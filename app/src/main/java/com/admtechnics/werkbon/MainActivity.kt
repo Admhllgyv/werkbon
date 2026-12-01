@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,12 +27,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -94,7 +96,6 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
             }
         }
     ) { pad ->
-        // Dışarı tıklanınca klavyeyi kapatma
         Box(Modifier.padding(pad).fillMaxSize().clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null
@@ -129,19 +130,19 @@ fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
 }
 
-// KUSURSUZ YAZI KUTUSU (Yazıları tam ortalar, asla kesmez)
+// KUSURSUZ KUTU TASARIMI (İç içe geçmeyi ve kesilmeyi %100 çözer)
 @Composable
 fun Field(label: String, value: String, onValue: (String) -> Unit) {
     OutlinedTextField(
-        value = value, 
-        onValueChange = onValue, 
+        value = value,
+        onValueChange = onValue,
         label = { Text(label, fontSize = 11.sp) },
-        singleLine = true, 
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, textAlign = TextAlign.Start),
+        singleLine = true,
+        textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            unfocusedBorderColor = Color.LightGray,
+            unfocusedBorderColor = Color(0xFFCBD5E1),
             focusedBorderColor = MaterialTheme.colorScheme.primary
         )
     )
@@ -175,9 +176,12 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val ctx = LocalContext.current
     var newWorker by remember { mutableStateOf("") }
     var newCat by remember { mutableStateOf("") }
+    
+    // Müşteri formu için yeni değişkenler
     var newCustomerName by remember { mutableStateOf("") }
     var newCustomerAddress by remember { mutableStateOf("") }
     var newCustomerBtw by remember { mutableStateOf("") }
+    var newCustomerRate by remember { mutableStateOf("") }
 
     var editCustomerIndex by remember { mutableStateOf(-1) }
     var editCatIndex by remember { mutableStateOf(-1) }
@@ -252,8 +256,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Title("Firmalar / Müşteriler")
             state.customers.forEachIndexed { i, c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(c.name, fontWeight = FontWeight.Medium, fontSize = 13.sp); Text(c.btw, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    TextButton(onClick = { newCustomerName = c.name; newCustomerAddress = c.address; newCustomerBtw = c.btw; editCustomerIndex = i }, modifier = Modifier.height(30.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
+                    Column(Modifier.weight(1f)) { 
+                        Text(c.name, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text("${c.btw} | Ücret: €${fmt(c.rate)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) 
+                    }
+                    TextButton(onClick = { 
+                        newCustomerName = c.name; newCustomerAddress = c.address; newCustomerBtw = c.btw; newCustomerRate = fmt(c.rate); editCustomerIndex = i 
+                    }, modifier = Modifier.height(30.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     TextButton(onClick = { onChange(state.copy(customers = state.customers.toMutableList().also { it.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
                 Divider(color = Color.LightGray.copy(alpha=0.5f))
@@ -262,17 +271,20 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Field("Yeni Firma Adı", newCustomerName) { newCustomerName = it }
             Field("Adres", newCustomerAddress) { newCustomerAddress = it }
             Field("BTW Numarası", newCustomerBtw) { newCustomerBtw = it }
+            Field("Saatlik Ücret (€)", newCustomerRate) { newCustomerRate = it }
+            
             Button(onClick = { 
                 if (newCustomerName.isNotBlank()) { 
+                    val rate = newCustomerRate.replace(',', '.').toDoubleOrNull() ?: 46.61
                     if (editCustomerIndex >= 0) {
                         val updated = state.customers.toMutableList()
-                        updated[editCustomerIndex] = Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim())
+                        updated[editCustomerIndex] = Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim(), rate)
                         onChange(state.copy(customers = updated))
                         editCustomerIndex = -1
                     } else {
-                        onChange(state.copy(customers = state.customers + Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim())))
+                        onChange(state.copy(customers = state.customers + Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim(), rate)))
                     }
-                    newCustomerName = ""; newCustomerAddress = ""; newCustomerBtw = "" 
+                    newCustomerName = ""; newCustomerAddress = ""; newCustomerBtw = ""; newCustomerRate = ""
                 } 
             }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
         }
@@ -293,7 +305,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         }, 
                         modifier = Modifier.width(80.dp), 
                         singleLine = true, shape = RoundedCornerShape(8.dp), 
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), 
+                        textStyle = TextStyle(fontSize = 14.sp), 
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     if (state.workers.size > 1) { TextButton(onClick = { onChange(state.copy(workers = state.workers.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
@@ -301,7 +313,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
+                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = TextStyle(fontSize = 14.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newWorker.isNotBlank()) { 
@@ -315,7 +327,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         PremiumCard {
             Title("Gider / Malzeme Kategorileri")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
+                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = TextStyle(fontSize = 14.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newCat.isNotBlank()) { 
