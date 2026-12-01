@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -38,9 +36,10 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
     
-    // Ücret artık AppState'ten okunuyor ve oraya yazılıyor
-    val hourlyRate = state.lastProformaRate
-    
+    // Fiyatı Proje seçimine göre otomatik alacağız, manuel değiştirilebilsin diye bir state tutuyoruz
+    var currentRate by rememberSaveable { mutableStateOf("46,61") }
+    var isRateManuallyChanged by remember { mutableStateOf(false) }
+
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
 
@@ -52,6 +51,19 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
     if (selectedProject.isNotEmpty() && !availableProjects.contains(selectedProject)) {
         selectedProject = ""
+        currentRate = "46,61"
+        isRateManuallyChanged = false
+    }
+
+    // Proje seçildiğinde çalışan otomatik fiyat çekme mantığı
+    LaunchedEffect(selectedProject) {
+        if (selectedProject.isNotEmpty()) {
+            val proj = state.projects.find { "${it.code} - ${it.name}" == selectedProject }
+            val customer = state.customers.find { it.name == proj?.customerName }
+            if (customer != null && !isRateManuallyChanged) {
+                currentRate = fmt(customer.rate)
+            }
+        }
     }
 
     val years = (2024..2030).toList()
@@ -63,7 +75,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })
 
-    val rateDouble = hourlyRate.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val rateDouble = currentRate.replace(',', '.').toDoubleOrNull() ?: 0.0
     val totalLabor = r2(totalHours * rateDouble)
     val subtotal = r2(totalLabor + totalExpenses)
     val btwAmount = r2(subtotal * (btwRate / 100.0))
@@ -85,7 +97,12 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
 
             Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
-                if (it != "Seçiniz") selectedProject = it else selectedProject = ""
+                if (it != "Seçiniz") {
+                    selectedProject = it
+                    isRateManuallyChanged = false // Yeni proje seçilince fiyatı tekrar müşteriden çek
+                } else {
+                    selectedProject = ""
+                }
             }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp)) {
@@ -96,8 +113,11 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(12.dp))
 
-            // Ücret Kutusu (Merkezi Field kullanıldı)
-            Field("Saatlik Ücret (€)", hourlyRate) { onChange(state.copy(lastProformaRate = it)) }
+            // Ücret Kutusu
+            Field("Saatlik Ücret (€)", currentRate) { 
+                currentRate = it 
+                isRateManuallyChanged = true // Kullanıcı manuel değiştirirse otomatik ezmesin
+            }
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
