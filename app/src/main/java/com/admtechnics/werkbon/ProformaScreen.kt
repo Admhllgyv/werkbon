@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,22 +36,30 @@ import java.time.LocalDate
 fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
     val ctx = LocalContext.current
     
-    // Seçim State'leri
-    var selectedProject by remember { mutableStateOf("") }
-    var selectedYear by remember { mutableStateOf(WeekNav.year) }
-    var selectedWeek by remember { mutableStateOf(WeekNav.week) }
-    var hourlyRate by remember { mutableStateOf("46,61") } // Varsayılan
-    var btwRate by remember { mutableStateOf(0.0) } // Varsayılan %0
+    var selectedProject by rememberSaveable { mutableStateOf("") }
+    var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
+    var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
+    var hourlyRate by rememberSaveable { mutableStateOf("46,61") } // Artık hafızada tutuluyor
+    var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
-
-    val projects = state.projects.map { "${it.code} - ${it.name}" }
-    val projectOptions = listOf("Seçiniz") + projects
-    val years = (2024..2030).toList()
-    val weeks = (1..53).toList()
 
     // Seçilen haftanın verilerini çek
     val weekKey = "$selectedYear-W$selectedWeek"
-    val weekEntries = WeekStore.load(ctx)[weekKey]?.filter { it.project == selectedProject } ?: emptyList()
+    val weekData = WeekStore.load(ctx)[weekKey] ?: emptyList()
+    
+    // O hafta işlem yapılmış projeleri otomatik bul
+    val availableProjects = weekData.map { it.project }.distinct()
+    val projectOptions = if (availableProjects.isEmpty()) listOf("Seçiniz") else listOf("Seçiniz") + availableProjects
+
+    // Eğer seçili proje o haftada yoksa sıfırla
+    if (selectedProject.isNotEmpty() && !availableProjects.contains(selectedProject)) {
+        selectedProject = ""
+    }
+
+    val years = (2024..2030).toList()
+    val weeks = (1..53).toList()
+
+    val weekEntries = weekData.filter { it.project == selectedProject }
     val weekExpenses = ExpenseStore.load(ctx)[weekKey]?.filter { it.project == selectedProject } ?: emptyList()
 
     val totalHours = r2(weekEntries.sumOf { it.hours() })
@@ -68,24 +77,21 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         PremiumCard {
             Title("Proforma Oluştur")
             
-            Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
-                if (it != "Seçiniz") selectedProject = it else selectedProject = ""
-            }, Modifier.fillMaxWidth())
-            
-            Spacer(Modifier.height(8.dp))
-            
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth())
+                    Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 }
                 Box(Modifier.weight(1f)) {
-                    Picker("Hafta", selectedWeek.toString(), weeks.map { it.toString() }, { selectedWeek = it.toInt() }, Modifier.fillMaxWidth())
+                    Picker("Hafta", selectedWeek.toString(), weeks.map { it.toString() }, { selectedWeek = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 }
             }
 
+            Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
+                if (it != "Seçiniz") selectedProject = it else selectedProject = ""
+            }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+
             Spacer(Modifier.height(8.dp))
 
-            // Otomatik Özet Bilgisi
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp)) {
                 Column(Modifier.padding(8.dp)) {
                     Text("Seçilen Hafta: $totalHours Saat, $totalExpenses € Gider", fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -100,7 +106,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Box {
-                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Color.LightGray)) {
+                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, Color.LightGray)) {
                         Text("%${btwRate.toInt()}")
                     }
                     DropdownMenu(expanded = btwMenuExpanded, onDismissRequest = { btwMenuExpanded = false }) {
@@ -142,7 +148,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
-// PDF OLUŞTURMA VE ÖNİZLEME FONKSİYONLARI
+// PDF Fonksiyonları (Aynı kalacak, sadece yukarıdaki görsel alanlar değişti)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
@@ -164,7 +170,6 @@ fun createProformaPdfFile(
     val proj = state.projects.find { "${it.code} - ${it.name}" == projectFullName }
     val customer = state.customers.find { it.name == proj?.customerName }
 
-    // 1. Üst Kısım (Müşteri ve Firma)
     if (customer != null) {
         canvas.drawText(customer.name, leftMargin, y, boldPaint); y += 15f
         canvas.drawText(customer.address, leftMargin, y, textPaint); y += 15f
@@ -180,7 +185,6 @@ fun createProformaPdfFile(
     canvas.drawText("BTW: ${state.compBtw}", rightX, y, textPaint); y += 15f
     canvas.drawText("GSM: ${state.compGsm}", rightX, y, textPaint);
 
-    // 2. Orta Kısım (Tarih, Proje, Hafta)
     y = 150f
     val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
     canvas.drawText(dateStr, leftMargin, y, textPaint)
@@ -190,7 +194,6 @@ fun createProformaPdfFile(
     y += 15f
     canvas.drawText("Week $week", leftMargin, y, textPaint)
 
-    // 3. Hesaplama Tablosu
     y += 40f
     canvas.drawText("Gepresteerde uren:", leftMargin, y, boldPaint)
     canvas.drawText("$totalHours uur à €${"%.2f".format(rate)}", 250f, y, textPaint)
@@ -200,7 +203,6 @@ fun createProformaPdfFile(
     canvas.drawText("Kosten:", leftMargin, y, boldPaint)
     canvas.drawText("€ ${"%.2f".format(totalExpenses)}", rightMargin - 50f, y, textPaint)
 
-    // 4. Toplam ve BTW
     y += 60f
     canvas.drawLine(300f, y, rightMargin, y, linePaint)
     y += 20f
@@ -222,7 +224,6 @@ fun createProformaPdfFile(
     canvas.drawText("Totaal", leftMargin, y, boldPaint)
     canvas.drawText("€ ${"%.2f".format(grandTotal)}", rightMargin - 50f, y, boldPaint)
 
-    // 5. Alt Notlar
     y += 80f
     val notes = listOf(
         "Manurenlijst toevoegen als PDF toevoegen in mail",
