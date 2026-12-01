@@ -52,7 +52,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             if (customerNames.isNotEmpty()) {
                 Picker("Firma / Müşteri Seçin", if (selectedCustomer.isEmpty()) "Seçiniz" else selectedCustomer, listOf("Seçiniz") + customerNames, { 
                     if (it != "Seçiniz") selectedCustomer = it else selectedCustomer = ""
-                }, Modifier.fillMaxWidth())
+                }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
             }
             
             Spacer(Modifier.height(8.dp))
@@ -69,7 +69,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                     }
                     newName = ""; newCode = ""; selectedCustomer = ""
                 }
-            }, modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp)) { 
+            }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { 
                 Text(if (editProjectIndex >= 0) "Projeyi Güncelle" else "Projeyi Kaydet", fontSize = 13.sp) 
             }
         }
@@ -85,7 +85,8 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                     Row(Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
-                            Text("${p.code} - ${p.customerName}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val customerText = if (p.customerName.isBlank()) "Müşteri Yok" else p.customerName
+                            Text("${p.code} - $customerText", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Default.KeyboardArrowDown, "Detaylar", modifier = Modifier.rotate(rotationState))
                     }
@@ -123,16 +124,22 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                             } else {
                                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))) {
                                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 6.dp)) {
-                                        TableHeader("Hafta", 1f); TableHeader("Gün", 1f); TableHeader("Çalışan", 1f); TableHeader("Başlangıç", 1f); TableHeader("Bitiş", 1f)
+                                        TableHeader("Tarih", 1f); TableHeader("Gün", 1f); TableHeader("Çalışan", 1f); TableHeader("Saat", 1f)
                                     }
                                     projEntriesWithWeek.sortedBy { it.first }.forEachIndexed { index, (weekKey, e) ->
                                         val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                                        
+                                        // Tarih formatını düzenleme (Hafta yerine tarih)
+                                        val year = weekKey.substringBefore("-W").toInt()
+                                        val week = weekKey.substringAfter("-W").toInt()
+                                        val mon = mondayOf(year, week)
+                                        val entryDate = mon.plusDays(e.day.toLong()).format(dateFmt)
+                                        
                                         Row(Modifier.fillMaxWidth().background(bgColor).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            TableCell(weekKey.replace("2026-", ""), 1f)
+                                            TableCell(entryDate, 1f)
                                             TableCell(dayTr[e.day], 1f)
                                             TableCell(e.worker, 1f)
-                                            TableCell(hm(e.start), 1f)
-                                            TableCell(hm(e.end), 1f)
+                                            TableCell("${hm(e.start)}-${hm(e.end)}", 1f)
                                         }
                                         Divider(color = Color.LightGray.copy(alpha = 0.5f))
                                     }
