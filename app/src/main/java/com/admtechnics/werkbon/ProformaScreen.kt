@@ -151,7 +151,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
-// PDF ÇIKTISI (ÇAKIŞMA TAMAMEN GİDERİLDİ)
+// PDF ÇIKTISI (Hizalamalar 1. Görsele Göre Ayarları)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
@@ -162,11 +162,9 @@ fun createProformaPdfFile(
     val page = doc.startPage(pageInfo)
     val canvas = page.canvas
 
-    // Yazı Tipleri
     val fontRegular = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     val fontBold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     
-    // Paint (Boya) Nesneleri - Renkler ve Fontlar Doğrudan Atandı
     val paintText = Paint().apply { 
         isAntiAlias = true
         color = android.graphics.Color.BLACK
@@ -188,7 +186,12 @@ fun createProformaPdfFile(
     var y = 70f
     val leftMargin = 50f
     val rightMargin = 545f
-    val rightColX = 300f
+    
+    // YENİ HİZALAMA AYARLARI
+    val rightColX = 300f // Sağdaki firma bilgisi için
+    val descColX = 180f  // Çarpım detayları için orta sütun
+    val priceColX = 450f // Euro işaretleri için
+    val rightAlignX = 540f // Tutarların sağa yaslanacağı nokta
 
     val proj = state.projects.find { "${it.code} - ${it.name}" == projectFullName }
     val customer = state.customers.find { it.name == proj?.customerName }
@@ -222,53 +225,59 @@ fun createProformaPdfFile(
     canvas.drawText("Week $week", leftMargin, y, paintText)
 
     y += 50f
+    
+    // SAAT HESABI HİZALAMASI
     canvas.drawText("Gepresteerde uren", leftMargin, y, paintBold)
     
     val hoursText = "${fmt(totalHours)} uur à €${"%.2f".format(rate).replace('.', ',')}"
-    canvas.drawText(hoursText, 200f, y, paintText)
-    canvas.drawText("€", 450f, y, paintText)
+    canvas.drawText(hoursText, descColX, y, paintText) // Çarpım detayı ortada
     
+    canvas.drawText("€", priceColX, y, paintText)
     val laborStr = "%.2f".format(totalLabor).replace('.', ',')
-    canvas.drawText(laborStr, rightMargin - paintText.measureText(laborStr), y, paintText)
+    canvas.drawText(laborStr, rightAlignX - paintText.measureText(laborStr), y, paintText) // Tutar en sağda
 
+    // MASRAF HİZALAMASI
     if (totalExpenses > 0.0) {
         y += 20f
         canvas.drawText("Kosten (Fişler)", leftMargin, y, paintBold)
-        canvas.drawText("€", 450f, y, paintText)
+        
+        canvas.drawText("€", priceColX, y, paintText)
         val expStr = "%.2f".format(totalExpenses).replace('.', ',')
-        canvas.drawText(expStr, rightMargin - paintText.measureText(expStr), y, paintText)
+        canvas.drawText(expStr, rightAlignX - paintText.measureText(expStr), y, paintText) // Tutar en sağda
     }
 
+    // ALT TOPLAM ÇİZGİLERİ VE HESAPLAR
     y += 40f
-    canvas.drawLine(rightColX, y, rightMargin, y, paintLine)
+    canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
     
     y += 20f
     canvas.drawText("Subtotaal", leftMargin, y, paintBold)
-    canvas.drawText("€", 450f, y, paintText)
+    canvas.drawText("€", priceColX, y, paintText)
     val subStr = "%.2f".format(subtotal).replace('.', ',')
-    canvas.drawText(subStr, rightMargin - paintText.measureText(subStr), y, paintText)
+    canvas.drawText(subStr, rightAlignX - paintText.measureText(subStr), y, paintText)
 
     y += 20f
     if (btwRate == 0.0) {
         canvas.drawText("BTW verlegd 0 %", leftMargin, y, paintBold)
-        canvas.drawText("€", 450f, y, paintText)
-        canvas.drawText("-", rightMargin - paintText.measureText("-"), y, paintText)
+        canvas.drawText("€", priceColX, y, paintText)
+        canvas.drawText("-", rightAlignX - paintText.measureText("-"), y, paintText)
     } else {
         canvas.drawText("BTW ${btwRate.toInt()} %", leftMargin, y, paintBold)
-        canvas.drawText("€", 450f, y, paintText)
+        canvas.drawText("€", priceColX, y, paintText)
         val btwStr = "%.2f".format(btwAmount).replace('.', ',')
-        canvas.drawText(btwStr, rightMargin - paintText.measureText(btwStr), y, paintText)
+        canvas.drawText(btwStr, rightAlignX - paintText.measureText(btwStr), y, paintText)
     }
 
     y += 25f
-    canvas.drawLine(rightColX, y, rightMargin, y, paintLine)
+    canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
     
     y += 25f
     canvas.drawText("Totaal", leftMargin, y, paintBold)
-    canvas.drawText("€", 450f, y, paintBold)
+    canvas.drawText("€", priceColX, y, paintBold)
     val totalStr = "%.2f".format(grandTotal).replace('.', ',')
-    canvas.drawText(totalStr, rightMargin - paintBold.measureText(totalStr), y, paintBold)
+    canvas.drawText(totalStr, rightAlignX - paintBold.measureText(totalStr), y, paintBold)
 
+    // ALT NOTLAR
     y += 80f
     val notes = listOf(
         "Manurenlijst toevoegen als PDF toevoegen in mail",
