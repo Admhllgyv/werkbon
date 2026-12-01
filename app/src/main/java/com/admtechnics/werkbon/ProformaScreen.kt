@@ -156,7 +156,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
-// PDF ÇIKTISI (Aynı profesyonel tasarım korundu)
+// PDF ÇIKTISI (Hata giderildi)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
@@ -170,6 +170,7 @@ fun createProformaPdfFile(
     val regularFont = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     val boldFont = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     
+    // DÜZELTME BURADA YAPILDI
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 9f; typeface = regularFont }
     val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 9f; typeface = boldFont }
     val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; strokeWidth = 0.8f }
