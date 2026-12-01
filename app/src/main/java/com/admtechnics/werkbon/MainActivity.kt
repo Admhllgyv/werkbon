@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
 fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
 
@@ -77,7 +79,7 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                 tabs.forEachIndexed { i, item ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = { tab = i },
+                        onClick = { tab = i; focusManager.clearFocus() }, // Sekme değişince klavyeyi kapat
                         icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(20.dp)) },
                         label = { Text(item.title, fontSize = 9.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = NavigationBarItemDefaults.colors(
@@ -90,7 +92,8 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        // Dışarı tıklanınca klavyeyi kapatma
+        Box(Modifier.padding(pad).fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { focusManager.clearFocus() }) {
             when (tab) {
                 0 -> WerkbonScreen(state, tabs[tab].title)
                 1 -> OzetScreen(state, tabs[tab].title) 
@@ -103,7 +106,6 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     }
 }
 
-// STANDART BAŞLIK KARTI
 @Composable
 fun TopHeaderCard(title: String) {
     Card(
@@ -122,7 +124,7 @@ fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
 }
 
-// STANDART YAZI KUTUSU (TÜM SAYFALARDA AYNI)
+// STANDART YAZI KUTUSU (48dp Yükseklik)
 @Composable
 fun Field(label: String, value: String, onValue: (String) -> Unit) {
     OutlinedTextField(
@@ -132,7 +134,7 @@ fun Field(label: String, value: String, onValue: (String) -> Unit) {
         singleLine = true, 
         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp),
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = Color.LightGray,
             focusedBorderColor = MaterialTheme.colorScheme.primary
@@ -153,7 +155,6 @@ fun PremiumCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-// TABLO FONKSİYONLARI (Hata almamak için tüm uygulama bunları buradan çağırır)
 @Composable
 fun RowScope.TableHeader(text: String, weight: Float) {
     Text(text = text, modifier = Modifier.weight(weight).padding(horizontal = 4.dp), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -225,15 +226,15 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         val intent = Intent(Intent.ACTION_SEND).apply { type = "application/octet-stream"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         ctx.startActivity(Intent.createChooser(intent, "Yedek Dosyasını Kaydet/Gönder"))
                     } catch (e: Exception) { Toast.makeText(ctx, "Yedekleme hatası", Toast.LENGTH_LONG).show() }
-                }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(8.dp)) { Text("📤 Yedekle", fontSize = 12.sp) }
+                }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(8.dp)) { Text("📤 Yedekle", fontSize = 12.sp) }
                 
-                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(8.dp)) { Text("📥 Geri Yükle", fontSize = 12.sp) }
+                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(8.dp)) { Text("📥 Geri Yükle", fontSize = 12.sp) }
             }
         }
 
         PremiumCard {
             Title("Firma Bilgileriniz")
-            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(40.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
+            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
             Spacer(Modifier.height(8.dp))
             Field("Firma Adı", state.compName) { onChange(state.copy(compName = it)) }
             Field("Adres", state.compAddress) { onChange(state.copy(compAddress = it)) }
@@ -268,7 +269,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     }
                     newCustomerName = ""; newCustomerAddress = ""; newCustomerBtw = "" 
                 } 
-            }, modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
+            }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
         }
 
         PremiumCard {
@@ -302,7 +303,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         onChange(state.copy(workers = state.workers + Worker(newWorker.trim(), 20.0)))
                         newWorker = "" 
                     } 
-                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(40.dp)) { Text("Ekle", fontSize = 12.sp) }
+                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp)) { Text("Ekle", fontSize = 12.sp) }
             }
         }
 
@@ -323,7 +324,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         }
                         newCat = "" 
                     } 
-                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(40.dp)) { Text(if (editCatIndex >= 0) "Güncelle" else "Ekle", fontSize = 12.sp) }
+                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp)) { Text(if (editCatIndex >= 0) "Güncelle" else "Ekle", fontSize = 12.sp) }
             }
             Spacer(Modifier.height(8.dp))
             state.categories.forEachIndexed { i, c ->
