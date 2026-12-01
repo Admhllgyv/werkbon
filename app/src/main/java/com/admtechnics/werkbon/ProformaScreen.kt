@@ -29,8 +29,6 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.time.temporal.IsoFields
-import java.time.LocalDate
 
 @Composable
 fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
@@ -39,11 +37,10 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
-    var hourlyRate by rememberSaveable { mutableStateOf("46,61") } // Artık hafızada tutuluyor
+    var hourlyRate by rememberSaveable { mutableStateOf("46,61") } // Hafızada tutuluyor
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
 
-    // Seçilen haftanın verilerini çek
     val weekKey = "$selectedYear-W$selectedWeek"
     val weekData = WeekStore.load(ctx)[weekKey] ?: emptyList()
     
@@ -51,7 +48,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val availableProjects = weekData.map { it.project }.distinct()
     val projectOptions = if (availableProjects.isEmpty()) listOf("Seçiniz") else listOf("Seçiniz") + availableProjects
 
-    // Eğer seçili proje o haftada yoksa sıfırla
     if (selectedProject.isNotEmpty() && !availableProjects.contains(selectedProject)) {
         selectedProject = ""
     }
@@ -102,7 +98,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Field("Saatlik Ücret (€)", hourlyRate) { hourlyRate = it }
 
-            // BTW (KDV) Seçici
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Box {
@@ -119,7 +114,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(16.dp))
 
-            // Hesaplama Özeti
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color.LightGray), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €$rateDouble)"); Text("€$totalLabor") }
@@ -148,7 +142,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
-// PDF Fonksiyonları (Aynı kalacak, sadece yukarıdaki görsel alanlar değişti)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
