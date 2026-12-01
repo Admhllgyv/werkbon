@@ -3,6 +3,7 @@ package com.admtechnics.werkbon
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -16,7 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,9 +37,8 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
     
-    // Fiyatı Proje seçimine göre otomatik alacağız, manuel değiştirilebilsin diye bir state tutuyoruz
-    var currentRate by rememberSaveable { mutableStateOf("46,61") }
-    var isRateManuallyChanged by remember { mutableStateOf(false) }
+    // Arka planda hesaplanacak müşteri ücreti (Ekranda gösterilmeyecek, sadece hesaplama için)
+    var customerRate by remember { mutableStateOf(46.61) }
 
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
@@ -51,18 +51,16 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
     if (selectedProject.isNotEmpty() && !availableProjects.contains(selectedProject)) {
         selectedProject = ""
-        currentRate = "46,61"
-        isRateManuallyChanged = false
     }
 
-    // Proje seçildiğinde çalışan otomatik fiyat çekme mantığı
+    // Proje seçildiğinde müşterinin fiyatını otomatik ayarla
     LaunchedEffect(selectedProject) {
         if (selectedProject.isNotEmpty()) {
             val proj = state.projects.find { "${it.code} - ${it.name}" == selectedProject }
             val customer = state.customers.find { it.name == proj?.customerName }
-            if (customer != null && !isRateManuallyChanged) {
-                currentRate = fmt(customer.rate)
-            }
+            customerRate = customer?.rate ?: 46.61 // Müşteri yoksa varsayılan
+        } else {
+            customerRate = 46.61
         }
     }
 
@@ -75,8 +73,8 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })
 
-    val rateDouble = currentRate.replace(',', '.').toDoubleOrNull() ?: 0.0
-    val totalLabor = r2(totalHours * rateDouble)
+    // Hesaplamalar
+    val totalLabor = r2(totalHours * customerRate)
     val subtotal = r2(totalLabor + totalExpenses)
     val btwAmount = r2(subtotal * (btwRate / 100.0))
     val grandTotal = r2(subtotal + btwAmount)
@@ -97,32 +95,27 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
 
             Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
-                if (it != "Seçiniz") {
-                    selectedProject = it
-                    isRateManuallyChanged = false // Yeni proje seçilince fiyatı tekrar müşteriden çek
-                } else {
-                    selectedProject = ""
-                }
+                if (it != "Seçiniz") selectedProject = it else selectedProject = ""
             }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp)) {
-                Column(Modifier.padding(8.dp)) {
-                    Text("Seçilen Hafta: $totalHours Saat, $totalExpenses € Gider", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Seçilen Hafta Özeti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Çalışma: $totalHours Saat (€$customerRate / Saat)", fontSize = 13.sp)
+                    Text("Fiş / Gider: $totalExpenses €", fontSize = 13.sp)
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // Ücret Kutusu
-            Field("Saatlik Ücret (€)", currentRate) { 
-                currentRate = it 
-                isRateManuallyChanged = true // Kullanıcı manuel değiştirirse otomatik ezmesin
-            }
-
+            // Sadece BTW (KDV) seçimi kaldı, fiyat girişi silindi
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Box {
-                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, Color.LightGray)) {
+                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, ComposeColor.LightGray)) {
                         Text("%${btwRate.toInt()}")
                     }
                     DropdownMenu(expanded = btwMenuExpanded, onDismissRequest = { btwMenuExpanded = false }) {
@@ -135,9 +128,9 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(16.dp))
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color.LightGray), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €$rateDouble)"); Text("€$totalLabor") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €$customerRate)"); Text("€$totalLabor") }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Kosten (Fişler)"); Text("€$totalExpenses") }
                     Divider(Modifier.padding(vertical = 4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotaal"); Text("€$subtotal") }
@@ -152,7 +145,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Button(
                 onClick = {
                     if (selectedProject.isNotEmpty()) {
-                        val pdfFile = createProformaPdfFile(ctx, state, selectedProject, selectedYear, selectedWeek, totalHours, rateDouble, totalLabor, totalExpenses, subtotal, btwRate, btwAmount, grandTotal)
+                        val pdfFile = createProformaPdfFile(ctx, state, selectedProject, selectedYear, selectedWeek, totalHours, customerRate, totalLabor, totalExpenses, subtotal, btwRate, btwAmount, grandTotal)
                         showProformaPdfOptions(ctx, pdfFile)
                     }
                 },
@@ -163,6 +156,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
+// PDF ÇIKTISI (Aynı profesyonel tasarım korundu)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
@@ -173,70 +167,96 @@ fun createProformaPdfFile(
     val page = doc.startPage(pageInfo)
     val canvas = page.canvas
 
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; textSize = 10f }
-    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; textSize = 10f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.LTGRAY; strokeWidth = 1f }
+    val regularFont = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    val boldFont = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     
-    var y = 50f
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 9f; typeface = regularFont }
+    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 9f; typeface = boldFont }
+    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; strokeWidth = 0.8f }
+    
+    var y = 70f
     val leftMargin = 50f
     val rightMargin = 545f
+    val rightColX = 300f
 
     val proj = state.projects.find { "${it.code} - ${it.name}" == projectFullName }
     val customer = state.customers.find { it.name == proj?.customerName }
 
+    var leftY = y
     if (customer != null) {
-        canvas.drawText(customer.name, leftMargin, y, boldPaint); y += 15f
-        canvas.drawText(customer.address, leftMargin, y, textPaint); y += 15f
-        canvas.drawText("BTW: ${customer.btw}", leftMargin, y, textPaint);
+        canvas.drawText(customer.name, leftMargin, leftY, boldPaint); leftY += 14f
+        canvas.drawText(customer.address, leftMargin, leftY, textPaint); leftY += 14f
+        if (customer.btw.isNotBlank()) {
+            canvas.drawText("BTW: ${customer.btw}", leftMargin, leftY, textPaint)
+        }
     } else {
-        canvas.drawText("Müşteri Bilgisi Yok", leftMargin, y, boldPaint)
+        canvas.drawText("Müşteri Bilgisi Yok", leftMargin, leftY, boldPaint)
     }
 
-    y = 50f
-    val rightX = 350f
-    canvas.drawText(state.compName, rightX, y, boldPaint); y += 15f
-    canvas.drawText(state.compAddress, rightX, y, textPaint); y += 15f
-    canvas.drawText("BTW: ${state.compBtw}", rightX, y, textPaint); y += 15f
-    canvas.drawText("GSM: ${state.compGsm}", rightX, y, textPaint);
+    var rightY = y
+    canvas.drawText(state.compName, rightColX, rightY, boldPaint); rightY += 14f
+    canvas.drawText(state.compAddress, rightColX, rightY, textPaint); rightY += 14f
+    canvas.drawText("BTW: ${state.compBtw}", rightColX, rightY, textPaint); rightY += 14f
+    if (state.compGsm.isNotBlank()) {
+        canvas.drawText("GSM: ${state.compGsm}", rightColX, rightY, textPaint)
+    }
 
-    y = 150f
+    y = 190f
     val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
     canvas.drawText(dateStr, leftMargin, y, textPaint)
     
-    y += 25f
+    y += 30f
     canvas.drawText("$projectFullName", leftMargin, y, boldPaint)
     y += 15f
     canvas.drawText("Week $week", leftMargin, y, textPaint)
 
+    y += 50f
+    canvas.drawText("Gepresteerde uren", leftMargin, y, boldPaint)
+    
+    val hoursText = "${fmt(totalHours)} uur à €${"%.2f".format(rate).replace('.', ',')}"
+    canvas.drawText(hoursText, 200f, y, textPaint)
+    canvas.drawText("€", 450f, y, textPaint)
+    
+    val laborStr = "%.2f".format(totalLabor).replace('.', ',')
+    canvas.drawText(laborStr, rightMargin - textPaint.measureText(laborStr), y, textPaint)
+
+    if (totalExpenses > 0.0) {
+        y += 20f
+        canvas.drawText("Kosten (Fişler)", leftMargin, y, boldPaint)
+        canvas.drawText("€", 450f, y, textPaint)
+        val expStr = "%.2f".format(totalExpenses).replace('.', ',')
+        canvas.drawText(expStr, rightMargin - textPaint.measureText(expStr), y, textPaint)
+    }
+
     y += 40f
-    canvas.drawText("Gepresteerde uren:", leftMargin, y, boldPaint)
-    canvas.drawText("$totalHours uur à €${"%.2f".format(rate)}", 250f, y, textPaint)
-    canvas.drawText("€ ${"%.2f".format(totalLabor)}", rightMargin - 50f, y, textPaint)
+    canvas.drawLine(rightColX, y, rightMargin, y, linePaint)
     
     y += 20f
-    canvas.drawText("Kosten:", leftMargin, y, boldPaint)
-    canvas.drawText("€ ${"%.2f".format(totalExpenses)}", rightMargin - 50f, y, textPaint)
-
-    y += 60f
-    canvas.drawLine(300f, y, rightMargin, y, linePaint)
-    y += 20f
-    canvas.drawText("Subtotaal", leftMargin, y, textPaint)
-    canvas.drawText("€ ${"%.2f".format(subtotal)}", rightMargin - 50f, y, textPaint)
+    canvas.drawText("Subtotaal", leftMargin, y, boldPaint)
+    canvas.drawText("€", 450f, y, textPaint)
+    val subStr = "%.2f".format(subtotal).replace('.', ',')
+    canvas.drawText(subStr, rightMargin - textPaint.measureText(subStr), y, textPaint)
 
     y += 20f
     if (btwRate == 0.0) {
-        canvas.drawText("BTW verlegd 0%", leftMargin, y, textPaint)
-        canvas.drawText("€ -", rightMargin - 50f, y, textPaint)
+        canvas.drawText("BTW verlegd 0 %", leftMargin, y, boldPaint)
+        canvas.drawText("€", 450f, y, textPaint)
+        canvas.drawText("-", rightMargin - textPaint.measureText("-"), y, textPaint)
     } else {
-        canvas.drawText("BTW ${btwRate.toInt()}%", leftMargin, y, textPaint)
-        canvas.drawText("€ ${"%.2f".format(btwAmount)}", rightMargin - 50f, y, textPaint)
+        canvas.drawText("BTW ${btwRate.toInt()} %", leftMargin, y, boldPaint)
+        canvas.drawText("€", 450f, y, textPaint)
+        val btwStr = "%.2f".format(btwAmount).replace('.', ',')
+        canvas.drawText(btwStr, rightMargin - textPaint.measureText(btwStr), y, textPaint)
     }
 
-    y += 20f
-    canvas.drawLine(300f, y, rightMargin, y, linePaint)
-    y += 20f
-    canvas.drawText("Totaal", leftMargin, y, boldPaint)
-    canvas.drawText("€ ${"%.2f".format(grandTotal)}", rightMargin - 50f, y, boldPaint)
+    y += 25f
+    canvas.drawLine(rightColX, y, rightMargin, y, linePaint)
+    
+    y += 25f
+    canvas.drawText("Totaal", leftMargin, y, boldFont)
+    canvas.drawText("€", 450f, y, boldFont)
+    val totalStr = "%.2f".format(grandTotal).replace('.', ',')
+    canvas.drawText(totalStr, rightMargin - boldPaint.measureText(totalStr), y, boldPaint)
 
     y += 80f
     val notes = listOf(
