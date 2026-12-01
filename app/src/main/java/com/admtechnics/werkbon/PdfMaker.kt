@@ -308,9 +308,9 @@ object PdfMaker {
             workerHours[e.worker] = (workerHours[e.worker] ?: 0.0) + e.hours()
         }
 
-        // DİNAMİK YÜKSEKLİK HESABI (Taşmayı önler)
+        // Dinamik kutu yüksekliği (çalışan sayısına göre büyür)
         val workerCount = workerHours.size
-        val boxH = 65f + (workerCount * 12f) + 25f // Başlık + Çalışan satırları + Alt toplamlar
+        val boxH = 65f + (workerCount * 12f) + 25f 
         
         drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), lightBg)
         drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), border, isStroke = true, strokeWidth = 1f)
@@ -330,14 +330,14 @@ object PdfMaker {
         val rightColX = MARGIN + 280f
         drawTextBold(canvas, "Klantakkoord / Handtekening:", rightColX, top + 18f, 8.5f)
 
-        // İmza çizgisini kutu yüksekliğine göre ayarla
+        // İmza çizgisi dinamik yüksekliğe göre en alta çekilir
         val lineY = top + boxH - 30f
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         linePaint.color = Color.parseColor("#94A3B8")
         linePaint.strokeWidth = 1f
         canvas.drawLine(rightColX, lineY, PW - MARGIN - 20f, lineY, linePaint)
 
-        // Alt Toplamlar
+        // Alt toplamlar
         drawTextBold(canvas, "Totale uren: ${fmt(totalH)} uur", MARGIN + 10f, top + boxH - 22f, 9f)
         drawTextBold(canvas, "Totale kosten: €%.2f".format(totalCost), MARGIN + 10f, top + boxH - 10f, 9f)
 
