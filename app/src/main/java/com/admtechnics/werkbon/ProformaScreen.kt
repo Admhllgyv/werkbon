@@ -151,7 +151,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 }
 
-// PDF ÇIKTISI (Hizalamalar 1. Görsele Göre Ayarları)
+// PDF ÇIKTISI (Alt Alta, Ferah ve Profesyonel Tasarım)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
@@ -187,10 +187,9 @@ fun createProformaPdfFile(
     val leftMargin = 50f
     val rightMargin = 545f
     
-    // YENİ HİZALAMA AYARLARI
-    val rightColX = 300f // Sağdaki firma bilgisi için
-    val descColX = 180f  // Çarpım detayları için orta sütun
-    val priceColX = 450f // Euro işaretleri için
+    // HİZALAMA AYARLARI
+    val rightColX = 320f  // Sağdaki firma bilgisi
+    val priceColX = 470f  // Euro işaretleri
     val rightAlignX = 540f // Tutarların sağa yaslanacağı nokta
 
     val proj = state.projects.find { "${it.code} - ${it.name}" == projectFullName }
@@ -226,27 +225,31 @@ fun createProformaPdfFile(
 
     y += 50f
     
-    // SAAT HESABI HİZALAMASI
+    // 1. SAATLER VE ÇARPIM DETAYI (Alt Alta)
     canvas.drawText("Gepresteerde uren", leftMargin, y, paintBold)
     
+    // Çarpım detayı bir alt satıra, ferah bir şekilde
+    y += 15f
     val hoursText = "${fmt(totalHours)} uur à €${"%.2f".format(rate).replace('.', ',')}"
-    canvas.drawText(hoursText, descColX, y, paintText) // Çarpım detayı ortada
+    canvas.drawText(hoursText, leftMargin, y, paintText)
     
+    // Saat ücreti tutarı en sağda
     canvas.drawText("€", priceColX, y, paintText)
     val laborStr = "%.2f".format(totalLabor).replace('.', ',')
-    canvas.drawText(laborStr, rightAlignX - paintText.measureText(laborStr), y, paintText) // Tutar en sağda
+    canvas.drawText(laborStr, rightAlignX - paintText.measureText(laborStr), y, paintText)
 
-    // MASRAF HİZALAMASI
+    // 2. MASRAFLAR (Eğer varsa alt alta)
     if (totalExpenses > 0.0) {
-        y += 20f
+        y += 25f
         canvas.drawText("Kosten (Fişler)", leftMargin, y, paintBold)
         
+        // Masraf tutarı aynı hizada en sağda
         canvas.drawText("€", priceColX, y, paintText)
         val expStr = "%.2f".format(totalExpenses).replace('.', ',')
-        canvas.drawText(expStr, rightAlignX - paintText.measureText(expStr), y, paintText) // Tutar en sağda
+        canvas.drawText(expStr, rightAlignX - paintText.measureText(expStr), y, paintText)
     }
 
-    // ALT TOPLAM ÇİZGİLERİ VE HESAPLAR
+    // 3. ALT TOPLAM VE ÇİZGİLER
     y += 40f
     canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
     
@@ -277,7 +280,7 @@ fun createProformaPdfFile(
     val totalStr = "%.2f".format(grandTotal).replace('.', ',')
     canvas.drawText(totalStr, rightAlignX - paintBold.measureText(totalStr), y, paintBold)
 
-    // ALT NOTLAR
+    // 4. ALT NOTLAR
     y += 80f
     val notes = listOf(
         "Manurenlijst toevoegen als PDF toevoegen in mail",
