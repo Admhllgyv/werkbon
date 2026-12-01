@@ -37,14 +37,16 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
-    var hourlyRate by rememberSaveable { mutableStateOf("46,61") } // Hafızada tutuluyor
+    
+    // Ücret artık AppState'ten okunuyor ve oraya yazılıyor
+    val hourlyRate = state.lastProformaRate
+    
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
 
     val weekKey = "$selectedYear-W$selectedWeek"
     val weekData = WeekStore.load(ctx)[weekKey] ?: emptyList()
     
-    // O hafta işlem yapılmış projeleri otomatik bul
     val availableProjects = weekData.map { it.project }.distinct()
     val projectOptions = if (availableProjects.isEmpty()) listOf("Seçiniz") else listOf("Seçiniz") + availableProjects
 
@@ -75,18 +77,16 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                    Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 }
                 Box(Modifier.weight(1f)) {
-                    Picker("Hafta", selectedWeek.toString(), weeks.map { it.toString() }, { selectedWeek = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                    Picker("Hafta", selectedWeek.toString(), weeks.map { it.toString() }, { selectedWeek = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 }
             }
 
             Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
                 if (it != "Seçiniz") selectedProject = it else selectedProject = ""
-            }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
-
-            Spacer(Modifier.height(8.dp))
+            }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp)) {
                 Column(Modifier.padding(8.dp)) {
@@ -96,7 +96,8 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(12.dp))
 
-            Field("Saatlik Ücret (€)", hourlyRate) { hourlyRate = it }
+            // Ücret Kutusu (Merkezi Field kullanıldı)
+            Field("Saatlik Ücret (€)", hourlyRate) { onChange(state.copy(lastProformaRate = it)) }
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
