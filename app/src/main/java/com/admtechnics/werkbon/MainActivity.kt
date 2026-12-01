@@ -93,7 +93,7 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
             }
         }
     ) { pad ->
-        // Dışarı tıklanınca klavyeyi kapatma (Hata burada düzeltildi)
+        // Dışarı tıklanınca klavyeyi kapatma (Tüm uygulamada geçerli)
         Box(Modifier.padding(pad).fillMaxSize().clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null
@@ -128,7 +128,7 @@ fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
 }
 
-// STANDART YAZI KUTUSU (48dp Yükseklik)
+// MERKEZİ STANDART METİN KUTUSU (Tüm yazılar tam sığar)
 @Composable
 fun Field(label: String, value: String, onValue: (String) -> Unit) {
     OutlinedTextField(
@@ -136,7 +136,7 @@ fun Field(label: String, value: String, onValue: (String) -> Unit) {
         onValueChange = onValue, 
         label = { Text(label, fontSize = 11.sp) },
         singleLine = true, 
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp),
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
         colors = OutlinedTextFieldDefaults.colors(
@@ -292,7 +292,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         }, 
                         modifier = Modifier.width(80.dp).height(52.dp), 
                         singleLine = true, shape = RoundedCornerShape(8.dp), 
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), 
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), 
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     if (state.workers.size > 1) { TextButton(onClick = { onChange(state.copy(workers = state.workers.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
@@ -300,7 +300,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp))
+                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newWorker.isNotBlank()) { 
@@ -314,7 +314,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         PremiumCard {
             Title("Gider / Malzeme Kategorileri")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp))
+                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newCat.isNotBlank()) { 
