@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,7 +80,7 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                 tabs.forEachIndexed { i, item ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = { tab = i; focusManager.clearFocus() }, // Sekme değişince klavyeyi kapat
+                        onClick = { tab = i; focusManager.clearFocus() },
                         icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(20.dp)) },
                         label = { Text(item.title, fontSize = 9.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = NavigationBarItemDefaults.colors(
@@ -92,8 +93,11 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
             }
         }
     ) { pad ->
-        // Dışarı tıklanınca klavyeyi kapatma
-        Box(Modifier.padding(pad).fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { focusManager.clearFocus() }) {
+        // Dışarı tıklanınca klavyeyi kapatma (Hata burada düzeltildi)
+        Box(Modifier.padding(pad).fillMaxSize().clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null
+        ) { focusManager.clearFocus() }) {
             when (tab) {
                 0 -> WerkbonScreen(state, tabs[tab].title)
                 1 -> OzetScreen(state, tabs[tab].title) 
