@@ -303,7 +303,15 @@ object PdfMaker {
         expWithCode: List<Pair<Expense, String>>,
         top: Float
     ): Float {
-        val boxH = 95f
+        val workerHours = mutableMapOf<String, Double>()
+        for (e in entries) {
+            workerHours[e.worker] = (workerHours[e.worker] ?: 0.0) + e.hours()
+        }
+
+        // DİNAMİK YÜKSEKLİK HESABI (Taşmayı önler)
+        val workerCount = workerHours.size
+        val boxH = 65f + (workerCount * 12f) + 25f // Başlık + Çalışan satırları + Alt toplamlar
+        
         drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), lightBg)
         drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), border, isStroke = true, strokeWidth = 1f)
 
@@ -311,26 +319,25 @@ object PdfMaker {
         drawTextBold(canvas, "Uren per medewerker:", MARGIN + 10f, y, 8.5f)
         y += 14f
 
-        val workerHours = mutableMapOf<String, Double>()
-        for (e in entries) {
-            workerHours[e.worker] = (workerHours[e.worker] ?: 0.0) + e.hours()
-        }
         for ((w, h) in workerHours) {
             drawTextNormal(canvas, "• $w: ${fmt(h)} uur", MARGIN + 14f, y, 8.5f)
             y += 12f
         }
+        
         val totalH = workerHours.values.sum()
         val totalCost = expWithCode.sumOf { it.first.amount }
 
         val rightColX = MARGIN + 280f
         drawTextBold(canvas, "Klantakkoord / Handtekening:", rightColX, top + 18f, 8.5f)
 
-        y = top + boxH - 30f
+        // İmza çizgisini kutu yüksekliğine göre ayarla
+        val lineY = top + boxH - 30f
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         linePaint.color = Color.parseColor("#94A3B8")
         linePaint.strokeWidth = 1f
-        canvas.drawLine(rightColX, y, PW - MARGIN - 20f, y, linePaint)
+        canvas.drawLine(rightColX, lineY, PW - MARGIN - 20f, lineY, linePaint)
 
+        // Alt Toplamlar
         drawTextBold(canvas, "Totale uren: ${fmt(totalH)} uur", MARGIN + 10f, top + boxH - 22f, 9f)
         drawTextBold(canvas, "Totale kosten: €%.2f".format(totalCost), MARGIN + 10f, top + boxH - 10f, 9f)
 
@@ -343,7 +350,6 @@ object PdfMaker {
         return top + 14f
     }
 
-    // YENİ: Resim çözünürlüğü optimize edildi (Hız için)
     private fun drawImageGrid(canvas: Canvas, items: List<Pair<Expense, String>>, top: Float) {
         val ctx = admContextHolder ?: return
         val cellW = (PW - 2 * MARGIN) / 2f
@@ -367,7 +373,6 @@ object PdfMaker {
 
             val file = File(receiptsDir(ctx), e.image)
             if (file.exists()) {
-                // Bellek dostu ve hızlı yükleme için "inSampleSize" kullanıyoruz
                 val bmp = decodeSampledBitmapFromFile(file, imgArea.width().toInt(), imgArea.height().toInt())
                 
                 if (bmp != null) {
