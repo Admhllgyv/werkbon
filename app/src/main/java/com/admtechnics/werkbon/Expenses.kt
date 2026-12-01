@@ -117,7 +117,7 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
                         onChange(e.copy(amount = cleanValue.toDoubleOrNull() ?: 0.0))
                     }
                 },
-                label = { Text("Tutar (€)", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), shape = RoundedCornerShape(8.dp),
+                label = { Text("Tutar (€)", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), shape = RoundedCornerShape(8.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().height(52.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.LightGray)
             )
             
