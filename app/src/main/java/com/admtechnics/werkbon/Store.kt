@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.io.File
 
 data class Worker(val name: String, val rate: Double)
-data class Customer(val name: String, val address: String, val btw: String)
+data class Customer(val name: String, val address: String, val btw: String, val rate: Double = 46.61) // Fiyat Eklendi
 data class Project(val code: String, val name: String, val customerName: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "")
@@ -23,8 +23,7 @@ data class AppState(
     val categories: List<String>,
     val proformas: List<Proforma> = emptyList(),
     val customers: List<Customer> = emptyList(),
-    val themeName: String = "blue",
-    val lastProformaRate: String = "46,61" // ÜCRET HAFIZASI BURAYA EKLENDİ
+    val themeName: String = "blue"
 )
 
 object Store {
@@ -45,11 +44,10 @@ object Store {
         categories = listOf("Malzeme", "Parking", "Eten", "Hotel"),
         proformas = emptyList(),
         customers = listOf(
-            Customer("Kruidvat", "België", "BE 0123.456.789"),
-            Customer("ICI Paris XL", "België", "BE 987.654.321")
+            Customer("Kruidvat", "België", "BE 0123.456.789", 48.0),
+            Customer("ICI Paris XL", "België", "BE 987.654.321", 46.61)
         ),
-        themeName = "blue",
-        lastProformaRate = "46,61"
+        themeName = "blue"
     )
 
     fun load(ctx: Context): AppState {
@@ -71,7 +69,6 @@ object Store {
         o.put("compBtw", s.compBtw)
         o.put("compLogoPath", s.compLogoPath)
         o.put("themeName", s.themeName)
-        o.put("lastProformaRate", s.lastProformaRate) // Kaydediliyor
         
         val wa = JSONArray()
         for (w in s.workers) wa.put(JSONObject().put("name", w.name).put("rate", w.rate))
@@ -86,7 +83,7 @@ object Store {
         o.put("categories", ca)
 
         val cua = JSONArray()
-        for (c in s.customers) cua.put(JSONObject().put("name", c.name).put("address", c.address).put("btw", c.btw))
+        for (c in s.customers) cua.put(JSONObject().put("name", c.name).put("address", c.address).put("btw", c.btw).put("rate", c.rate))
         o.put("customers", cua)
 
         val pra = JSONArray()
@@ -125,7 +122,7 @@ object Store {
         val cua = o.optJSONArray("customers") ?: JSONArray()
         for (i in 0 until cua.length()) {
             val x = cua.getJSONObject(i)
-            customers.add(Customer(x.getString("name"), x.getString("address"), x.getString("btw")))
+            customers.add(Customer(x.getString("name"), x.getString("address"), x.getString("btw"), x.optDouble("rate", 46.61)))
         }
 
         val proformas = ArrayList<Proforma>()
@@ -153,8 +150,7 @@ object Store {
             categories = cats,
             proformas = proformas,
             customers = customers,
-            themeName = o.optString("themeName", "blue"),
-            lastProformaRate = o.optString("lastProformaRate", "46,61") // Geri yükleniyor
+            themeName = o.optString("themeName", "blue")
         )
     }
 }
