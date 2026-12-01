@@ -47,7 +47,9 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
         PremiumCard {
             Title(if (editProjectIndex >= 0) "Projeyi Düzenle" else "Yeni Proje Ekle")
             Field("Proje / Müşteri adı", newName) { newName = it }
+            Spacer(Modifier.height(4.dp))
             Field("Proje kodu (örn. E260320)", newCode) { newCode = it }
+            Spacer(Modifier.height(4.dp))
             
             if (customerNames.isNotEmpty()) {
                 Picker("Firma / Müşteri Seçin", if (selectedCustomer.isEmpty()) "Seçiniz" else selectedCustomer, listOf("Seçiniz") + customerNames, { 
@@ -129,7 +131,6 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                     projEntriesWithWeek.sortedBy { it.first }.forEachIndexed { index, (weekKey, e) ->
                                         val bgColor = if (index % 2 == 0) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                                         
-                                        // Tarih formatını düzenleme (Hafta yerine tarih)
                                         val year = weekKey.substringBefore("-W").toInt()
                                         val week = weekKey.substringAfter("-W").toInt()
                                         val mon = mondayOf(year, week)
