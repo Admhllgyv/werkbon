@@ -23,7 +23,8 @@ data class AppState(
     val categories: List<String>,
     val proformas: List<Proforma> = emptyList(),
     val customers: List<Customer> = emptyList(),
-    val themeName: String = "blue"
+    val themeName: String = "blue",
+    val lastProformaRate: String = "46,61" // ÜCRET HAFIZASI BURAYA EKLENDİ
 )
 
 object Store {
@@ -47,7 +48,8 @@ object Store {
             Customer("Kruidvat", "België", "BE 0123.456.789"),
             Customer("ICI Paris XL", "België", "BE 987.654.321")
         ),
-        themeName = "blue"
+        themeName = "blue",
+        lastProformaRate = "46,61"
     )
 
     fun load(ctx: Context): AppState {
@@ -69,6 +71,7 @@ object Store {
         o.put("compBtw", s.compBtw)
         o.put("compLogoPath", s.compLogoPath)
         o.put("themeName", s.themeName)
+        o.put("lastProformaRate", s.lastProformaRate) // Kaydediliyor
         
         val wa = JSONArray()
         for (w in s.workers) wa.put(JSONObject().put("name", w.name).put("rate", w.rate))
@@ -150,10 +153,10 @@ object Store {
             categories = cats,
             proformas = proformas,
             customers = customers,
-            themeName = o.optString("themeName", "blue")
+            themeName = o.optString("themeName", "blue"),
+            lastProformaRate = o.optString("lastProformaRate", "46,61") // Geri yükleniyor
         )
     }
 }
 
-// EKSİK OLAN YARDIMCI FONKSİYON EKLENDİ
 fun fmt(d: Double): String = if (d % 1.0 == 0.0) d.toInt().toString() else d.toString()
