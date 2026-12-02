@@ -28,7 +28,6 @@ object BillitManager {
             return
         }
 
-        // Arka planda (Ana thread'i dondurmadan) internet isteği atıyoruz
         thread {
             try {
                 val proj = state.projects.find { "${it.code} - ${it.name}" == projectLabel }
@@ -50,7 +49,7 @@ object BillitManager {
                     }
                     put("Customer", custObj)
 
-                    // Fatura Kalemleri (Sizin görselinizdeki gibi tek satır açıklama)
+                    // Fatura Kalemleri
                     val linesArray = JSONArray()
                     val lineObj = JSONObject().apply {
                         put("Description", "Uitgevoerde werken: $projectLabel")
@@ -62,15 +61,17 @@ object BillitManager {
                     put("OrderLines", linesArray)
                 }
 
-                // API Bağlantısı
+                // Sandbox (Test) API adresi
                 val url = URL("https://api.sandbox.billit.be/v1/orders")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
-                // Header kısmına API Key ve Party ID ekliyoruz
-                conn.setRequestProperty("Authorization", "Bearer $apiKey")
-                conn.setRequestProperty("X-Party-Id", partyId) 
+                
+                // DÜZELTİLEN BAŞLIKLAR
+                conn.setRequestProperty("ApiKey", apiKey)
+                conn.setRequestProperty("PartyID", partyId) 
+                
                 conn.doOutput = true
 
                 val os = conn.outputStream
@@ -82,12 +83,10 @@ object BillitManager {
                 val responseCode = conn.responseCode
 
                 if (responseCode in 200..299) {
-                    // Başarılıysa
                     (ctx as? MainActivity)?.runOnUiThread {
                         onResult(true, "Fatura Billit sistemine başarıyla aktarıldı (Taslak).")
                     }
                 } else {
-                    // Hata varsa
                     val errorStream = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
                     (ctx as? MainActivity)?.runOnUiThread {
                         onResult(false, "Billit Hatası ($responseCode): $errorStream")
