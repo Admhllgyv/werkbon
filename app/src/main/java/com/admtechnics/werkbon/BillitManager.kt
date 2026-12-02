@@ -74,8 +74,8 @@ object BillitManager {
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
                 
-                // ESKİ ÇALIŞAN BAŞLIKLARA GERİ DÖNÜLDÜ
-                conn.setRequestProperty("Authorization", "Bearer $apiKey")
+                // İLK ÇALIŞAN BAŞLIKLAR (ApiKey ve PartyID)
+                conn.setRequestProperty("ApiKey", apiKey)
                 conn.setRequestProperty("PartyID", partyId)
                 
                 conn.doOutput = true
