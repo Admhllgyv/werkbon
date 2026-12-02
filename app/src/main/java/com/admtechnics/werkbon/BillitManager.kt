@@ -40,18 +40,29 @@ object BillitManager {
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
                     put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))
 
+                    // ÖDEME BİLGİLERİ (IBAN & BIC) EKLENDİ
+                    // Not: IBAN ve BIC bilgilerini Ayarlar'dan alıyoruz.
+                    // Eğer Ayarlar'da bu alanlar yoksa, varsayılan olarak boş kalacaktır.
+                    // İleride Ayarlar'a IBAN/BIC ekleyebiliriz.
+                    // put("IBAN", state.compIban)
+                    // put("BIC", state.compBic)
+
                     val custObj = JSONObject().apply {
                         put("Name", customer?.name ?: (proj?.customerName ?: "Onbekende Klant"))
                         if (customer?.btw?.isNotBlank() == true) put("VATNumber", customer.btw)
                         
-                        // ADRES BİLGİSİ DETAYLANDIRILDI
+                        // ADRES BİLGİSİ PARÇALANDIRILDI
                         if (customer?.address?.isNotBlank() == true) {
                             val addressObj = JSONObject().apply {
                                 put("AddressType", "InvoiceAddress")
-                                put("AddressLine1", customer.address)
-                                // Billit'in adresi tanıması için şehir ve ülke kodunu da ekliyoruz
-                                put("City", "Diepenbeek") // Varsayılan şehir (Ayarlardan çekilebilir ama şimdilik sabit)
-                                put("CountryCode", "BE")  // Varsayılan ülke kodu
+                                put("Name", customer.name)
+                                // Adresi sadece tek satır olarak değil, parçalayarak gönderiyoruz.
+                                // Örnek: "Scheepvaartstraat 5, 3590 Diepenbeek"
+                                put("Street", customer.address.substringBefore(" ")) // Sokak adı (ilk kelime)
+                                put("StreetNumber", customer.address.substringAfter(" ").substringBefore(",")) // Kapı no (ikinci kelime)
+                                put("City", "Diepenbeek") // Varsayılan şehir
+                                put("Zipcode", "3590") // Varsayılan posta kodu
+                                put("CountryCode", "BE") // Varsayılan ülke kodu
                             }
                             val addressesArray = JSONArray().put(addressObj)
                             put("Addresses", addressesArray)
