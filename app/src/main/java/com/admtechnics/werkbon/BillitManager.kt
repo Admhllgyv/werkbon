@@ -20,8 +20,8 @@ object BillitManager {
         btwRate: Double,
         onResult: (Boolean, String) -> Unit
     ) {
-        val apiKey = state.billitApiKey
-        val partyId = state.billitPartyId
+        val apiKey = state.billitApiKey.trim()
+        val partyId = state.billitPartyId.trim()
 
         if (apiKey.isEmpty() || partyId.isEmpty()) {
             Toast.makeText(ctx, "Lütfen Ayarlar'dan Billit API ve Party ID bilgilerini girin.", Toast.LENGTH_LONG).show()
@@ -33,15 +33,13 @@ object BillitManager {
                 val proj = state.projects.find { "${it.code} - ${it.name}" == projectLabel }
                 val customer = state.customers.find { it.name == proj?.customerName }
 
-                // Billit'in istediği JSON formatını oluşturuyoruz
                 val jsonPayload = JSONObject().apply {
                     put("OrderType", "Invoice")
                     put("OrderDirection", "Income")
                     put("OrderNumber", invoiceNumber)
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
-                    put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000))) // 30 gün vade
+                    put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))
 
-                    // Müşteri Bilgileri
                     val custObj = JSONObject().apply {
                         put("Name", customer?.name ?: (proj?.customerName ?: "Onbekende Klant"))
                         if (customer?.btw?.isNotBlank() == true) put("VATNumber", customer.btw)
@@ -49,7 +47,6 @@ object BillitManager {
                     }
                     put("Customer", custObj)
 
-                    // Fatura Kalemleri
                     val linesArray = JSONArray()
                     val lineObj = JSONObject().apply {
                         put("Description", "Uitgevoerde werken: $projectLabel")
@@ -61,16 +58,15 @@ object BillitManager {
                     put("OrderLines", linesArray)
                 }
 
-                // Sandbox (Test) API adresi
                 val url = URL("https://api.sandbox.billit.be/v1/orders")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
                 
-                // DÜZELTİLEN BAŞLIKLAR
+                // BILLIT DOKÜMANLARINA GÖRE DÜZELTİLMİŞ BAŞLIKLAR
                 conn.setRequestProperty("ApiKey", apiKey)
-                conn.setRequestProperty("PartyID", partyId) 
+                conn.setRequestProperty("PartyID", partyId)
                 
                 conn.doOutput = true
 
