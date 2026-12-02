@@ -16,11 +16,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
     val ctx = LocalContext.current
     
+    // Fatura Oluşturma State'leri
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
@@ -28,6 +30,13 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var customerRate by remember { mutableStateOf(46.61) }
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
+
+    // Düzenleme (Dialog) State'leri
+    var editingInvoice by remember { mutableStateOf<SentInvoice?>(null) }
+    var editInvNumber by remember { mutableStateOf("") }
+    var editCustomerName by remember { mutableStateOf("") }
+    var editProjectName by remember { mutableStateOf("") }
+    var editAmount by remember { mutableStateOf("") }
 
     val weekKey = "$selectedYear-W$selectedWeek"
     val weekData = WeekStore.load(ctx)[weekKey] ?: emptyList()
@@ -66,6 +75,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
+        // 1. BÖLÜM: FATURA OLUŞTURMA
         PremiumCard {
             Title("Fatura Oluştur")
             
@@ -150,8 +160,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             ) { Text("Faturayı Billit'e Gönder", fontSize = 15.sp) }
         }
 
+        // 2. BÖLÜM: GÖNDERİLEN FATURALAR LİSTESİ
         if (state.sentInvoices.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Text("🧾 Gönderilen Faturalar", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
             
             state.sentInvoices.reversed().forEach { inv ->
@@ -167,10 +178,60 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                             Text(inv.customerName, fontSize = 12.sp)
                             Text("${inv.date} | ${inv.projectName}", fontSize = 11.sp, color = ComposeColor.Gray)
                         }
-                        Text("€${"%.2f".format(inv.amount)}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("€${"%.2f".format(inv.amount)}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            TextButton(
+                                onClick = { 
+                                    editingInvoice = inv
+                                    editInvNumber = inv.invoiceNumber
+                                    editCustomerName = inv.customerName
+                                    editProjectName = inv.projectName
+                                    editAmount = inv.amount.toString()
+                                },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("✏️ Düzenle", fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    // DÜZENLEME PENCERESİ (DIALOG)
+    if (editingInvoice != null) {
+        AlertDialog(
+            onDismissRequest = { editingInvoice = null },
+            title = { Text("Faturayı Düzenle") },
+            text = {
+                Column {
+                    OutlinedTextField(value = editInvNumber, onValueChange = { editInvNumber = it }, label = { Text("Fatura No") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                    OutlinedTextField(value = editCustomerName, onValueChange = { editCustomerName = it }, label = { Text("Müşteri Adı") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                    OutlinedTextField(value = editProjectName, onValueChange = { editProjectName = it }, label = { Text("Proje Adı") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                    OutlinedTextField(value = editAmount, onValueChange = { editAmount = it }, label = { Text("Tutar (€)") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updatedList = state.sentInvoices.map { 
+                        if (it.invoiceNumber == editingInvoice?.invoiceNumber) {
+                            it.copy(
+                                invoiceNumber = editInvNumber,
+                                customerName = editCustomerName,
+                                projectName = editProjectName,
+                                amount = editAmount.toDoubleOrNull() ?: it.amount
+                            )
+                        } else it
+                    }
+                    onChange(state.copy(sentInvoices = updatedList))
+                    editingInvoice = null
+                }) { Text("Kaydet") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingInvoice = null }) { Text("İptal") }
+            }
+        )
     }
 }
