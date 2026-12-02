@@ -65,12 +65,14 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
 
     data class TabItem(val title: String, val icon: ImageVector)
+    // YENİ SEKME EKLENDİ: Faturalar (Icons.Default.Receipt)
     val tabs = listOf(
         TabItem("Werkbon", Icons.Default.Assignment),
         TabItem("Özet", Icons.Default.BarChart),
         TabItem("Aylık", Icons.Default.CalendarMonth),
         TabItem("Projeler", Icons.Default.Folder),
         TabItem("Proforma", Icons.Default.Description),
+        TabItem("Faturalar", Icons.Default.Receipt), // YENİ SEKME
         TabItem("Ayarlar", Icons.Default.Settings)
     )
 
@@ -81,8 +83,8 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i; focusManager.clearFocus() },
-                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(20.dp)) },
-                        label = { Text(item.title, fontSize = 9.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
+                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(18.dp)) }, // İkon boyutu küçültüldü
+                        label = { Text(item.title, fontSize = 8.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) }, // Yazı boyutu küçültüldü
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -103,7 +105,8 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                 2 -> AylikRaporScreen(state, tabs[tab].title)
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, tabs[tab].title)
-                5 -> SettingsScreen(state, onChange, tabs[tab].title)
+                5 -> InvoicesScreen(state, onChange, tabs[tab].title) // YENİ FATURALAR EKRANI
+                6 -> SettingsScreen(state, onChange, tabs[tab].title)
             }
         }
     }
@@ -219,12 +222,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
         }
 
-        // BILLIT ENTEGRASYON KARTI EKLENDİ
         PremiumCard {
             Title("🧾 Billit Entegrasyonu")
             Field("Billit API Key", state.billitApiKey) { onChange(state.copy(billitApiKey = it)) }
             Field("Party ID (46910562)", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
-            Text("Not: API Key ve Party ID girildikten sonra proforma ekranından fatura gönderebilirsiniz.", fontSize = 11.sp, color = Color.Gray)
+            Text("Not: API Key ve Party ID girildikten sonra faturalar sekmesinden fatura gönderebilirsiniz.", fontSize = 11.sp, color = Color.Gray)
         }
 
         PremiumCard {
