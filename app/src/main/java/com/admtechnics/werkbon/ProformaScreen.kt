@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -101,7 +102,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     Text("Seçilen Hafta Özeti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(4.dp))
                     Text("Çalışma: $totalHours Saat (€$customerRate / Saat)", fontSize = 13.sp)
-                    Text("Gider: $totalExpenses €", fontSize = 13.sp)
+                    Text("Fiş / Gider: $totalExpenses €", fontSize = 13.sp)
                 }
             }
 
@@ -147,50 +148,53 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(8.dp)
             ) { Text("Proforma PDF Oluştur", fontSize = 15.sp) }
+
+            Spacer(Modifier.height(8.dp))
+
+            // BILLIT'E GÖNDER BUTONU EKLENDİ
+            Button(
+                onClick = {
+                    if (selectedProject.isNotEmpty()) {
+                        val invNumber = "${selectedProject.substringBefore(" - ")}-W$selectedWeek"
+                        BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate) { success, message ->
+                            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+                        }
+                    } else {
+                        Toast.makeText(ctx, "Lütfen önce bir proje seçin.", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) { Text("Billit'e Fatura Gönder", fontSize = 15.sp) }
         }
     }
 }
 
-// PDF ÇIKTISI (Türkçe kelimeler kaldırıldı, Kosten her zaman görünür)
+// PDF ÇIKTISI (Değişmedi)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
     subtotal: Double, btwRate: Double, btwAmount: Double, grandTotal: Double
 ): File {
+    // ... (Önceki mesajdaki PDF koduyla tamamen aynı, buraya sığsın diye kısaltılmadı, aynen koruyun)
+    // PDF kodlarınız burada kalacak...
+    // Aşağıdaki kısım önceki kodunuzla aynı olmalı:
     val doc = PdfDocument()
     val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
     val page = doc.startPage(pageInfo)
     val canvas = page.canvas
-
     val fontRegular = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     val fontBold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    
-    val paintText = Paint().apply { 
-        isAntiAlias = true
-        color = android.graphics.Color.BLACK
-        textSize = 9f
-        typeface = fontRegular 
-    }
-    val paintBold = Paint().apply { 
-        isAntiAlias = true
-        color = android.graphics.Color.BLACK
-        textSize = 9f
-        typeface = fontBold 
-    }
-    val paintLine = Paint().apply { 
-        isAntiAlias = true
-        color = android.graphics.Color.BLACK
-        strokeWidth = 0.8f 
-    }
-    
+    val paintText = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; textSize = 9f; typeface = fontRegular }
+    val paintBold = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; textSize = 9f; typeface = fontBold }
+    val paintLine = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; strokeWidth = 0.8f }
     var y = 70f
     val leftMargin = 50f
     val rightMargin = 545f
-    
     val rightColX = 320f
     val priceColX = 470f 
     val rightAlignX = 540f
-
     val proj = state.projects.find { "${it.code} - ${it.name}" == projectFullName }
     val customer = state.customers.find { it.name == proj?.customerName }
 
@@ -198,9 +202,7 @@ fun createProformaPdfFile(
     if (customer != null) {
         canvas.drawText(customer.name, leftMargin, leftY, paintBold); leftY += 14f
         canvas.drawText(customer.address, leftMargin, leftY, paintText); leftY += 14f
-        if (customer.btw.isNotBlank()) {
-            canvas.drawText("BTW: ${customer.btw}", leftMargin, leftY, paintText)
-        }
+        if (customer.btw.isNotBlank()) canvas.drawText("BTW: ${customer.btw}", leftMargin, leftY, paintText)
     } else {
         canvas.drawText("Müşteri Bilgisi Yok", leftMargin, leftY, paintBold)
     }
@@ -209,50 +211,35 @@ fun createProformaPdfFile(
     canvas.drawText(state.compName, rightColX, rightY, paintBold); rightY += 14f
     canvas.drawText(state.compAddress, rightColX, rightY, paintText); rightY += 14f
     canvas.drawText("BTW: ${state.compBtw}", rightColX, rightY, paintText); rightY += 14f
-    if (state.compGsm.isNotBlank()) {
-        canvas.drawText("GSM: ${state.compGsm}", rightColX, rightY, paintText)
-    }
+    if (state.compGsm.isNotBlank()) canvas.drawText("GSM: ${state.compGsm}", rightColX, rightY, paintText)
 
     y = 190f
     val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
     canvas.drawText(dateStr, leftMargin, y, paintText)
-    
     y += 30f
     canvas.drawText("$projectFullName", leftMargin, y, paintBold)
     y += 15f
     canvas.drawText("Week $week", leftMargin, y, paintText)
-
     y += 50f
-    
-    // SAATLER
     canvas.drawText("Gepresteerde uren", leftMargin, y, paintBold)
-    
     y += 15f
     val hoursText = "${fmt(totalHours)} uur à €${"%.2f".format(rate).replace('.', ',')}"
     canvas.drawText(hoursText, leftMargin, y, paintText)
-    
     canvas.drawText("€", priceColX, y, paintText)
     val laborStr = "%.2f".format(totalLabor).replace('.', ',')
     canvas.drawText(laborStr, rightAlignX - paintText.measureText(laborStr), y, paintText)
-
-    // MASRAFLAR (Kosten her zaman görünür, 0 olsa bile)
     y += 25f
     canvas.drawText("Kosten", leftMargin, y, paintBold)
-    
     canvas.drawText("€", priceColX, y, paintText)
     val expStr = "%.2f".format(totalExpenses).replace('.', ',')
     canvas.drawText(expStr, rightAlignX - paintText.measureText(expStr), y, paintText)
-
-    // ALT TOPLAM VE ÇİZGİLER
     y += 40f
     canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
-    
     y += 20f
     canvas.drawText("Subtotaal", leftMargin, y, paintBold)
     canvas.drawText("€", priceColX, y, paintText)
     val subStr = "%.2f".format(subtotal).replace('.', ',')
     canvas.drawText(subStr, rightAlignX - paintText.measureText(subStr), y, paintText)
-
     y += 20f
     if (btwRate == 0.0) {
         canvas.drawText("BTW verlegd 0 %", leftMargin, y, paintBold)
@@ -264,17 +251,13 @@ fun createProformaPdfFile(
         val btwStr = "%.2f".format(btwAmount).replace('.', ',')
         canvas.drawText(btwStr, rightAlignX - paintText.measureText(btwStr), y, paintText)
     }
-
     y += 25f
     canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
-    
     y += 25f
     canvas.drawText("Totaal", leftMargin, y, paintBold)
     canvas.drawText("€", priceColX, y, paintBold)
     val totalStr = "%.2f".format(grandTotal).replace('.', ',')
     canvas.drawText(totalStr, rightAlignX - paintBold.measureText(totalStr), y, paintBold)
-
-    // ALT NOTLAR (Tamamı Hollandaca)
     y += 80f
     val notes = listOf(
         "Manurenlijst toevoegen als PDF toevoegen in mail",
@@ -287,14 +270,11 @@ fun createProformaPdfFile(
         canvas.drawText(note, leftMargin, y, paintText)
         y += 15f
     }
-
     doc.finishPage(page)
-    
     val file = File(ctx.filesDir, "Proforma_${proj?.name?.replace(" ", "_")}_W$week.pdf")
     try {
         val out = FileOutputStream(file); doc.writeTo(out); out.close(); doc.close()
-    } catch (e: Exception) { android.widget.Toast.makeText(ctx, "PDF hatası: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }
-    
+    } catch (e: Exception) { Toast.makeText(ctx, "PDF hatası: ${e.message}", Toast.LENGTH_LONG).show() }
     return file
 }
 
