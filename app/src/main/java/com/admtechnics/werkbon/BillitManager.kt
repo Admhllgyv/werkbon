@@ -63,7 +63,7 @@ object BillitManager {
                 }
 
                 // API Bağlantısı
-                val url = URL("https://api.billit.be/v1/orders")
+                val url = URL("https://api.sandbox.billit.be/v1/orders")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
