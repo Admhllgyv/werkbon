@@ -6,12 +6,21 @@ import org.json.JSONObject
 import java.io.File
 
 data class Worker(val name: String, val rate: Double)
-data class Customer(val name: String, val address: String, val btw: String, val rate: Double = 46.61)
+// MÜŞTERİ SINIFI GÜNCELLENDİ (Adres parçaları eklendi)
+data class Customer(
+    val name: String, 
+    val street: String = "", 
+    val houseNumber: String = "", 
+    val zipCode: String = "", 
+    val city: String = "", 
+    val country: String = "BE",
+    val btw: String, 
+    val rate: Double = 46.61
+)
 data class Project(val code: String, val name: String, val customerName: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "")
 
-// YENİ: Gönderilen Fatura Modeli
 data class SentInvoice(
     val invoiceNumber: String,
     val date: String,
@@ -22,10 +31,16 @@ data class SentInvoice(
 
 data class AppState(
     val compName: String,
-    val compAddress: String,
+    val compStreet: String, // Firma Sokak
+    val compHouseNumber: String, // Firma Kapı No
+    val compZipCode: String, // Firma Posta Kodu
+    val compCity: String, // Firma Şehir
+    val compCountry: String, // Firma Ülke
     val compEmail: String,
     val compGsm: String,
     val compBtw: String,
+    val compIban: String, // YENİ
+    val compBic: String, // YENİ
     val compLogoPath: String,
     val workers: List<Worker>,
     val projects: List<Project>,
@@ -35,7 +50,7 @@ data class AppState(
     val themeName: String = "blue",
     val billitApiKey: String = "",
     val billitPartyId: String = "",
-    val sentInvoices: List<SentInvoice> = emptyList() // FATURA GEÇMİŞİ
+    val sentInvoices: List<SentInvoice> = emptyList()
 )
 
 object Store {
@@ -43,10 +58,16 @@ object Store {
 
     fun defaults() = AppState(
         compName = "ADM TECHNICS",
-        compAddress = "Scheepvaartstraat 5, Diepenbeek/België",
+        compStreet = "Scheepvaartstraat",
+        compHouseNumber = "5",
+        compZipCode = "3590",
+        compCity = "Diepenbeek",
+        compCountry = "BE",
         compEmail = "admtechnics2018@gmail.com",
         compGsm = "0467752557",
         compBtw = "0707743276",
+        compIban = "BE9868932157293",
+        compBic = "GKCCBEBB",
         compLogoPath = "",
         workers = listOf(Worker("Adem", 25.0), Worker("Melih", 20.0)),
         projects = listOf(
@@ -56,8 +77,8 @@ object Store {
         categories = listOf("Malzeme", "Parking", "Eten", "Hotel"),
         proformas = emptyList(),
         customers = listOf(
-            Customer("Kruidvat", "België", "BE 0123.456.789", 48.0),
-            Customer("ICI Paris XL", "België", "BE 987.654.321", 46.61)
+            Customer("Kruidvat", "Kerkstraat", "10", "3590", "Diepenbeek", "BE", "BE 0123.456.789", 48.0),
+            Customer("ICI Paris XL", "Demerstraat", "25", "3500", "Hasselt", "BE", "BE 987.654.321", 46.61)
         ),
         themeName = "blue",
         sentInvoices = emptyList()
@@ -76,10 +97,16 @@ object Store {
     private fun toJson(s: AppState): JSONObject {
         val o = JSONObject()
         o.put("compName", s.compName)
-        o.put("compAddress", s.compAddress)
+        o.put("compStreet", s.compStreet)
+        o.put("compHouseNumber", s.compHouseNumber)
+        o.put("compZipCode", s.compZipCode)
+        o.put("compCity", s.compCity)
+        o.put("compCountry", s.compCountry)
         o.put("compEmail", s.compEmail)
         o.put("compGsm", s.compGsm)
         o.put("compBtw", s.compBtw)
+        o.put("compIban", s.compIban)
+        o.put("compBic", s.compBic)
         o.put("compLogoPath", s.compLogoPath)
         o.put("themeName", s.themeName)
         o.put("billitApiKey", s.billitApiKey)
@@ -98,7 +125,18 @@ object Store {
         o.put("categories", ca)
 
         val cua = JSONArray()
-        for (c in s.customers) cua.put(JSONObject().put("name", c.name).put("address", c.address).put("btw", c.btw).put("rate", c.rate))
+        for (c in s.customers) {
+            cua.put(JSONObject()
+                .put("name", c.name)
+                .put("street", c.street)
+                .put("houseNumber", c.houseNumber)
+                .put("zipCode", c.zipCode)
+                .put("city", c.city)
+                .put("country", c.country)
+                .put("btw", c.btw)
+                .put("rate", c.rate)
+            )
+        }
         o.put("customers", cua)
 
         val pra = JSONArray()
@@ -144,7 +182,16 @@ object Store {
         val cua = o.optJSONArray("customers") ?: JSONArray()
         for (i in 0 until cua.length()) {
             val x = cua.getJSONObject(i)
-            customers.add(Customer(x.getString("name"), x.getString("address"), x.getString("btw"), x.optDouble("rate", 46.61)))
+            customers.add(Customer(
+                name = x.getString("name"),
+                street = x.optString("street", ""),
+                houseNumber = x.optString("houseNumber", ""),
+                zipCode = x.optString("zipCode", ""),
+                city = x.optString("city", ""),
+                country = x.optString("country", "BE"),
+                btw = x.getString("btw"),
+                rate = x.optDouble("rate", 46.61)
+            ))
         }
 
         val proformas = ArrayList<Proforma>()
@@ -169,10 +216,16 @@ object Store {
 
         return AppState(
             compName = o.optString("compName", d.compName),
-            compAddress = o.optString("compAddress", d.compAddress),
+            compStreet = o.optString("compStreet", d.compStreet),
+            compHouseNumber = o.optString("compHouseNumber", d.compHouseNumber),
+            compZipCode = o.optString("compZipCode", d.compZipCode),
+            compCity = o.optString("compCity", d.compCity),
+            compCountry = o.optString("compCountry", d.compCountry),
             compEmail = o.optString("compEmail", d.compEmail),
             compGsm = o.optString("compGsm", d.compGsm),
             compBtw = o.optString("compBtw", d.compBtw),
+            compIban = o.optString("compIban", d.compIban),
+            compBic = o.optString("compBic", d.compBic),
             compLogoPath = o.optString("compLogoPath", ""),
             workers = workers,
             projects = projects,
