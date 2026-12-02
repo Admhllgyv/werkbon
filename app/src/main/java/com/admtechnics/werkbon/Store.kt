@@ -11,6 +11,15 @@ data class Project(val code: String, val name: String, val customerName: String 
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "")
 
+// YENİ: Gönderilen Fatura Modeli
+data class SentInvoice(
+    val invoiceNumber: String,
+    val date: String,
+    val customerName: String,
+    val projectName: String,
+    val amount: Double
+)
+
 data class AppState(
     val compName: String,
     val compAddress: String,
@@ -24,9 +33,9 @@ data class AppState(
     val proformas: List<Proforma> = emptyList(),
     val customers: List<Customer> = emptyList(),
     val themeName: String = "blue",
-    // BILLIT ENTEGRASYON ALANLARI EKLENDİ
     val billitApiKey: String = "",
-    val billitPartyId: String = ""
+    val billitPartyId: String = "",
+    val sentInvoices: List<SentInvoice> = emptyList() // FATURA GEÇMİŞİ
 )
 
 object Store {
@@ -50,7 +59,8 @@ object Store {
             Customer("Kruidvat", "België", "BE 0123.456.789", 48.0),
             Customer("ICI Paris XL", "België", "BE 987.654.321", 46.61)
         ),
-        themeName = "blue"
+        themeName = "blue",
+        sentInvoices = emptyList()
     )
 
     fun load(ctx: Context): AppState {
@@ -100,6 +110,13 @@ object Store {
             pra.put(prObj)
         }
         o.put("proformas", pra)
+
+        val sia = JSONArray()
+        for (inv in s.sentInvoices) {
+            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount))
+        }
+        o.put("sentInvoices", sia)
+
         return o
     }
 
@@ -143,6 +160,13 @@ object Store {
             proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", "")))
         }
 
+        val sentInvoices = ArrayList<SentInvoice>()
+        val sia = o.optJSONArray("sentInvoices") ?: JSONArray()
+        for (i in 0 until sia.length()) {
+            val x = sia.getJSONObject(i)
+            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.optDouble("amount", 0.0)))
+        }
+
         return AppState(
             compName = o.optString("compName", d.compName),
             compAddress = o.optString("compAddress", d.compAddress),
@@ -157,7 +181,8 @@ object Store {
             customers = customers,
             themeName = o.optString("themeName", "blue"),
             billitApiKey = o.optString("billitApiKey", ""),
-            billitPartyId = o.optString("billitPartyId", "")
+            billitPartyId = o.optString("billitPartyId", ""),
+            sentInvoices = sentInvoices
         )
     }
 }
