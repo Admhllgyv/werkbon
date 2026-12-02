@@ -18,7 +18,7 @@ object BillitManager {
         invoiceNumber: String,
         totalAmount: Double,
         btwRate: Double,
-        onResult: (Boolean, String) -> Unit
+        onSuccess: (AppState) -> Unit
     ) {
         val apiKey = state.billitApiKey.trim()
         val partyId = state.billitPartyId.trim()
@@ -43,6 +43,15 @@ object BillitManager {
                     val custObj = JSONObject().apply {
                         put("Name", customer?.name ?: (proj?.customerName ?: "Onbekende Klant"))
                         if (customer?.btw?.isNotBlank() == true) put("VATNumber", customer.btw)
+                        
+                        if (customer?.address?.isNotBlank() == true) {
+                            val addressObj = JSONObject().apply {
+                                put("AddressType", "InvoiceAddress")
+                                put("AddressLine1", customer.address)
+                            }
+                            val addressesArray = JSONArray().put(addressObj)
+                            put("Addresses", addressesArray)
+                        }
                         put("PartyType", "Customer")
                     }
                     put("Customer", custObj)
@@ -58,16 +67,13 @@ object BillitManager {
                     put("OrderLines", linesArray)
                 }
 
-                val url = URL("https://api.sandbox.billit.be/v1/orders")
+                val url = URL("https://api.billit.be/v1/orders")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
-                
-                // BILLIT DOKÜMANLARINA GÖRE DÜZELTİLMİŞ BAŞLIKLAR
                 conn.setRequestProperty("ApiKey", apiKey)
                 conn.setRequestProperty("PartyID", partyId)
-                
                 conn.doOutput = true
 
                 val os = conn.outputStream
@@ -79,18 +85,28 @@ object BillitManager {
                 val responseCode = conn.responseCode
 
                 if (responseCode in 200..299) {
+                    val newInvoice = SentInvoice(
+                        invoiceNumber = invoiceNumber,
+                        date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
+                        customerName = customer?.name ?: (proj?.customerName ?: "Onbekende Klant"),
+                        projectName = projectLabel,
+                        amount = totalAmount
+                    )
+                    val newState = state.copy(sentInvoices = state.sentInvoices + newInvoice)
+                    
                     (ctx as? MainActivity)?.runOnUiThread {
-                        onResult(true, "Fatura Billit sistemine başarıyla aktarıldı (Taslak).")
+                        onSuccess(newState)
+                        Toast.makeText(ctx, "Fatura Billit'e aktarıldı. Sıra: $invoiceNumber", Toast.LENGTH_LONG).show()
                     }
                 } else {
                     val errorStream = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
                     (ctx as? MainActivity)?.runOnUiThread {
-                        onResult(false, "Billit Hatası ($responseCode): $errorStream")
+                        Toast.makeText(ctx, "Billit Hatası ($responseCode): $errorStream", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {
                 (ctx as? MainActivity)?.runOnUiThread {
-                    onResult(false, "Bağlantı Hatası: ${e.message}")
+                    Toast.makeText(ctx, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
