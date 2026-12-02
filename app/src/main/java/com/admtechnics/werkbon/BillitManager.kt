@@ -67,13 +67,17 @@ object BillitManager {
                     put("OrderLines", linesArray)
                 }
 
-                val url = URL("https://api.billit.be/v1/orders")
+                // SANDBOX (TEST) ADRESİ
+                val url = URL("https://api.sandbox.billit.be/v1/orders")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
-                conn.setRequestProperty("ApiKey", apiKey)
+                
+                // ESKİ ÇALIŞAN BAŞLIKLARA GERİ DÖNÜLDÜ
+                conn.setRequestProperty("Authorization", "Bearer $apiKey")
                 conn.setRequestProperty("PartyID", partyId)
+                
                 conn.doOutput = true
 
                 val os = conn.outputStream
@@ -85,6 +89,7 @@ object BillitManager {
                 val responseCode = conn.responseCode
 
                 if (responseCode in 200..299) {
+                    // BAŞARILI: Faturayı listeye ekle
                     val newInvoice = SentInvoice(
                         invoiceNumber = invoiceNumber,
                         date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
