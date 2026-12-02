@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.io.File
 
 data class Worker(val name: String, val rate: Double)
-data class Customer(val name: String, val address: String, val btw: String, val rate: Double = 46.61) // Fiyat Eklendi
+data class Customer(val name: String, val address: String, val btw: String, val rate: Double = 46.61)
 data class Project(val code: String, val name: String, val customerName: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "")
@@ -23,7 +23,10 @@ data class AppState(
     val categories: List<String>,
     val proformas: List<Proforma> = emptyList(),
     val customers: List<Customer> = emptyList(),
-    val themeName: String = "blue"
+    val themeName: String = "blue",
+    // BILLIT ENTEGRASYON ALANLARI EKLENDİ
+    val billitApiKey: String = "",
+    val billitPartyId: String = ""
 )
 
 object Store {
@@ -69,6 +72,8 @@ object Store {
         o.put("compBtw", s.compBtw)
         o.put("compLogoPath", s.compLogoPath)
         o.put("themeName", s.themeName)
+        o.put("billitApiKey", s.billitApiKey)
+        o.put("billitPartyId", s.billitPartyId)
         
         val wa = JSONArray()
         for (w in s.workers) wa.put(JSONObject().put("name", w.name).put("rate", w.rate))
@@ -150,7 +155,9 @@ object Store {
             categories = cats,
             proformas = proformas,
             customers = customers,
-            themeName = o.optString("themeName", "blue")
+            themeName = o.optString("themeName", "blue"),
+            billitApiKey = o.optString("billitApiKey", ""),
+            billitPartyId = o.optString("billitPartyId", "")
         )
     }
 }
