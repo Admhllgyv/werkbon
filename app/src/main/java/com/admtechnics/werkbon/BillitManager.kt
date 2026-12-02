@@ -44,10 +44,14 @@ object BillitManager {
                         put("Name", customer?.name ?: (proj?.customerName ?: "Onbekende Klant"))
                         if (customer?.btw?.isNotBlank() == true) put("VATNumber", customer.btw)
                         
+                        // ADRES BİLGİSİ DETAYLANDIRILDI
                         if (customer?.address?.isNotBlank() == true) {
                             val addressObj = JSONObject().apply {
                                 put("AddressType", "InvoiceAddress")
                                 put("AddressLine1", customer.address)
+                                // Billit'in adresi tanıması için şehir ve ülke kodunu da ekliyoruz
+                                put("City", "Diepenbeek") // Varsayılan şehir (Ayarlardan çekilebilir ama şimdilik sabit)
+                                put("CountryCode", "BE")  // Varsayılan ülke kodu
                             }
                             val addressesArray = JSONArray().put(addressObj)
                             put("Addresses", addressesArray)
@@ -74,7 +78,7 @@ object BillitManager {
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 conn.setRequestProperty("Accept", "application/json")
                 
-                // İLK ÇALIŞAN BAŞLIKLAR (ApiKey ve PartyID)
+                // ÇALIŞAN BAŞLIKLAR (ApiKey ve PartyID)
                 conn.setRequestProperty("ApiKey", apiKey)
                 conn.setRequestProperty("PartyID", partyId)
                 
@@ -89,7 +93,6 @@ object BillitManager {
                 val responseCode = conn.responseCode
 
                 if (responseCode in 200..299) {
-                    // BAŞARILI: Faturayı listeye ekle
                     val newInvoice = SentInvoice(
                         invoiceNumber = invoiceNumber,
                         date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
