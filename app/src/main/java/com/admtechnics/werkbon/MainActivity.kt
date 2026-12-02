@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,11 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -130,19 +127,18 @@ fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
 }
 
-// KUSURSUZ KUTU TASARIMI (İç içe geçmeyi ve kesilmeyi %100 çözer)
 @Composable
 fun Field(label: String, value: String, onValue: (String) -> Unit) {
     OutlinedTextField(
-        value = value,
-        onValueChange = onValue,
+        value = value, 
+        onValueChange = onValue, 
         label = { Text(label, fontSize = 11.sp) },
-        singleLine = true,
-        textStyle = TextStyle(fontSize = 14.sp, color = Color.Black),
+        singleLine = true, 
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp),
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            unfocusedBorderColor = Color(0xFFCBD5E1),
+            unfocusedBorderColor = Color.LightGray,
             focusedBorderColor = MaterialTheme.colorScheme.primary
         )
     )
@@ -176,8 +172,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val ctx = LocalContext.current
     var newWorker by remember { mutableStateOf("") }
     var newCat by remember { mutableStateOf("") }
-    
-    // Müşteri formu için yeni değişkenler
     var newCustomerName by remember { mutableStateOf("") }
     var newCustomerAddress by remember { mutableStateOf("") }
     var newCustomerBtw by remember { mutableStateOf("") }
@@ -223,6 +217,14 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     Box(modifier = Modifier.size(32.dp).background(color, CircleShape).clickable { onChange(state.copy(themeName = name)) }.then(if (state.themeName == name) Modifier.border(2.dp, Color.Black, CircleShape) else Modifier))
                 }
             }
+        }
+
+        // BILLIT ENTEGRASYON KARTI EKLENDİ
+        PremiumCard {
+            Title("🧾 Billit Entegrasyonu")
+            Field("Billit API Key", state.billitApiKey) { onChange(state.copy(billitApiKey = it)) }
+            Field("Party ID (46910562)", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
+            Text("Not: API Key ve Party ID girildikten sonra proforma ekranından fatura gönderebilirsiniz.", fontSize = 11.sp, color = Color.Gray)
         }
 
         PremiumCard {
@@ -303,9 +305,9 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                                 onChange(state.copy(workers = state.workers.toMutableList().also { l -> l[i] = w.copy(rate = nr) })) 
                             }
                         }, 
-                        modifier = Modifier.width(80.dp), 
+                        modifier = Modifier.width(80.dp).height(52.dp), 
                         singleLine = true, shape = RoundedCornerShape(8.dp), 
-                        textStyle = TextStyle(fontSize = 14.sp), 
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), 
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
                     if (state.workers.size > 1) { TextButton(onClick = { onChange(state.copy(workers = state.workers.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
@@ -313,7 +315,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = TextStyle(fontSize = 14.sp))
+                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newWorker.isNotBlank()) { 
@@ -327,7 +329,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         PremiumCard {
             Title("Gider / Malzeme Kategorileri")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), textStyle = TextStyle(fontSize = 14.sp))
+                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newCat.isNotBlank()) { 
