@@ -65,14 +65,13 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
 
     data class TabItem(val title: String, val icon: ImageVector)
-    // YENİ SEKME EKLENDİ: Faturalar (Icons.Default.Receipt)
     val tabs = listOf(
         TabItem("Werkbon", Icons.Default.Assignment),
         TabItem("Özet", Icons.Default.BarChart),
         TabItem("Aylık", Icons.Default.CalendarMonth),
         TabItem("Projeler", Icons.Default.Folder),
         TabItem("Proforma", Icons.Default.Description),
-        TabItem("Faturalar", Icons.Default.Receipt), // YENİ SEKME
+        TabItem("Faturalar", Icons.Default.Receipt),
         TabItem("Ayarlar", Icons.Default.Settings)
     )
 
@@ -83,8 +82,8 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i; focusManager.clearFocus() },
-                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(18.dp)) }, // İkon boyutu küçültüldü
-                        label = { Text(item.title, fontSize = 8.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) }, // Yazı boyutu küçültüldü
+                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(18.dp)) },
+                        label = { Text(item.title, fontSize = 8.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -105,7 +104,7 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                 2 -> AylikRaporScreen(state, tabs[tab].title)
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, tabs[tab].title)
-                5 -> InvoicesScreen(state, onChange, tabs[tab].title) // YENİ FATURALAR EKRANI
+                5 -> InvoicesScreen(state, onChange, tabs[tab].title)
                 6 -> SettingsScreen(state, onChange, tabs[tab].title)
             }
         }
@@ -175,8 +174,14 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val ctx = LocalContext.current
     var newWorker by remember { mutableStateOf("") }
     var newCat by remember { mutableStateOf("") }
+    
+    // YENİ MÜŞTERİ FORMU İÇİN AYRI DEĞİŞKENLER
     var newCustomerName by remember { mutableStateOf("") }
-    var newCustomerAddress by remember { mutableStateOf("") }
+    var newCustomerStreet by remember { mutableStateOf("") }
+    var newCustomerHouseNumber by remember { mutableStateOf("") }
+    var newCustomerZipCode by remember { mutableStateOf("") }
+    var newCustomerCity by remember { mutableStateOf("") }
+    var newCustomerCountry by remember { mutableStateOf("BE") }
     var newCustomerBtw by remember { mutableStateOf("") }
     var newCustomerRate by remember { mutableStateOf("") }
 
@@ -226,7 +231,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Title("🧾 Billit Entegrasyonu")
             Field("Billit API Key", state.billitApiKey) { onChange(state.copy(billitApiKey = it)) }
             Field("Party ID (46910562)", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
-            Text("Not: API Key ve Party ID girildikten sonra faturalar sekmesinden fatura gönderebilirsiniz.", fontSize = 11.sp, color = Color.Gray)
         }
 
         PremiumCard {
@@ -245,27 +249,50 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
         }
 
+        // FİRMA BİLGİLERİ GÜNCELLENDİ
         PremiumCard {
             Title("Firma Bilgileriniz")
             OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
             Spacer(Modifier.height(8.dp))
             Field("Firma Adı", state.compName) { onChange(state.copy(compName = it)) }
-            Field("Adres", state.compAddress) { onChange(state.copy(compAddress = it)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(2f)) { Field("Sokak", state.compStreet) { onChange(state.copy(compStreet = it)) } }
+                Box(Modifier.weight(1f)) { Field("Kapı No", state.compHouseNumber) { onChange(state.copy(compHouseNumber = it)) } }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Field("Posta Kodu", state.compZipCode) { onChange(state.copy(compZipCode = it)) } }
+                Box(Modifier.weight(2f)) { Field("Şehir", state.compCity) { onChange(state.copy(compCity = it)) } }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Field("Ülke Kodu", state.compCountry) { onChange(state.copy(compCountry = it)) } }
+                Box(Modifier.weight(2f)) { Field("BTW", state.compBtw) { onChange(state.copy(compBtw = it)) } }
+            }
             Field("E-posta", state.compEmail) { onChange(state.copy(compEmail = it)) }
             Field("GSM", state.compGsm) { onChange(state.copy(compGsm = it)) }
-            Field("BTW", state.compBtw) { onChange(state.copy(compBtw = it)) }
+            Field("IBAN", state.compIban) { onChange(state.copy(compIban = it)) }
+            Field("BIC", state.compBic) { onChange(state.copy(compBic = it)) }
         }
 
+        // MÜŞTERİ FORMU GÜNCELLENDİ
         PremiumCard {
             Title("Firmalar / Müşteriler")
             state.customers.forEachIndexed { i, c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { 
                         Text(c.name, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text("${c.street} ${c.houseNumber}, ${c.zipCode} ${c.city}", fontSize = 11.sp, color = Color.Gray)
                         Text("${c.btw} | Ücret: €${fmt(c.rate)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) 
                     }
                     TextButton(onClick = { 
-                        newCustomerName = c.name; newCustomerAddress = c.address; newCustomerBtw = c.btw; newCustomerRate = fmt(c.rate); editCustomerIndex = i 
+                        newCustomerName = c.name
+                        newCustomerStreet = c.street
+                        newCustomerHouseNumber = c.houseNumber
+                        newCustomerZipCode = c.zipCode
+                        newCustomerCity = c.city
+                        newCustomerCountry = c.country
+                        newCustomerBtw = c.btw
+                        newCustomerRate = fmt(c.rate)
+                        editCustomerIndex = i 
                     }, modifier = Modifier.height(30.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     TextButton(onClick = { onChange(state.copy(customers = state.customers.toMutableList().also { it.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
@@ -273,8 +300,18 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
             Spacer(Modifier.height(8.dp))
             Field("Yeni Firma Adı", newCustomerName) { newCustomerName = it }
-            Field("Adres", newCustomerAddress) { newCustomerAddress = it }
-            Field("BTW Numarası", newCustomerBtw) { newCustomerBtw = it }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(2f)) { Field("Sokak", newCustomerStreet) { newCustomerStreet = it } }
+                Box(Modifier.weight(1f)) { Field("Kapı No", newCustomerHouseNumber) { newCustomerHouseNumber = it } }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Field("Posta Kodu", newCustomerZipCode) { newCustomerZipCode = it } }
+                Box(Modifier.weight(2f)) { Field("Şehir", newCustomerCity) { newCustomerCity = it } }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Field("Ülke Kodu", newCustomerCountry) { newCustomerCountry = it } }
+                Box(Modifier.weight(2f)) { Field("BTW Numarası", newCustomerBtw) { newCustomerBtw = it } }
+            }
             Field("Saatlik Ücret (€)", newCustomerRate) { newCustomerRate = it }
             
             Button(onClick = { 
@@ -282,13 +319,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     val rate = newCustomerRate.replace(',', '.').toDoubleOrNull() ?: 46.61
                     if (editCustomerIndex >= 0) {
                         val updated = state.customers.toMutableList()
-                        updated[editCustomerIndex] = Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim(), rate)
+                        updated[editCustomerIndex] = Customer(newCustomerName.trim(), newCustomerStreet.trim(), newCustomerHouseNumber.trim(), newCustomerZipCode.trim(), newCustomerCity.trim(), newCustomerCountry.trim(), newCustomerBtw.trim(), rate)
                         onChange(state.copy(customers = updated))
                         editCustomerIndex = -1
                     } else {
-                        onChange(state.copy(customers = state.customers + Customer(newCustomerName.trim(), newCustomerAddress.trim(), newCustomerBtw.trim(), rate)))
+                        onChange(state.copy(customers = state.customers + Customer(newCustomerName.trim(), newCustomerStreet.trim(), newCustomerHouseNumber.trim(), newCustomerZipCode.trim(), newCustomerCity.trim(), newCustomerCountry.trim(), newCustomerBtw.trim(), rate)))
                     }
-                    newCustomerName = ""; newCustomerAddress = ""; newCustomerBtw = ""; newCustomerRate = ""
+                    newCustomerName = ""; newCustomerStreet = ""; newCustomerHouseNumber = ""; newCustomerZipCode = ""; newCustomerCity = ""; newCustomerCountry = "BE"; newCustomerBtw = ""; newCustomerRate = ""
                 } 
             }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
         }
