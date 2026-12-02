@@ -38,7 +38,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
     
     var customerRate by remember { mutableStateOf(46.61) }
-
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
     var btwMenuExpanded by remember { mutableStateOf(false) }
 
@@ -148,38 +147,16 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(8.dp)
             ) { Text("Proforma PDF Oluştur", fontSize = 15.sp) }
-
-            Spacer(Modifier.height(8.dp))
-
-            // BILLIT'E GÖNDER BUTONU EKLENDİ
-            Button(
-                onClick = {
-                    if (selectedProject.isNotEmpty()) {
-                        val invNumber = "${selectedProject.substringBefore(" - ")}-W$selectedWeek"
-                        BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate) { success, message ->
-                            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
-                        }
-                    } else {
-                        Toast.makeText(ctx, "Lütfen önce bir proje seçin.", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-            ) { Text("Billit'e Fatura Gönder", fontSize = 15.sp) }
         }
     }
 }
 
-// PDF ÇIKTISI (Değişmedi)
+// PDF ÇIKTISI (Aynı)
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
     subtotal: Double, btwRate: Double, btwAmount: Double, grandTotal: Double
 ): File {
-    // ... (Önceki mesajdaki PDF koduyla tamamen aynı, buraya sığsın diye kısaltılmadı, aynen koruyun)
-    // PDF kodlarınız burada kalacak...
-    // Aşağıdaki kısım önceki kodunuzla aynı olmalı:
     val doc = PdfDocument()
     val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
     val page = doc.startPage(pageInfo)
