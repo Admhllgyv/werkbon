@@ -1,0 +1,116 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.admtechnics.werkbon.ui.theme.WerkbonTheme
+import com.admtechnics.werkbon.ui.theme.getPrimaryColor
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import java.io.File
+
+/** Financial UI checks with isolated local data. Never confirms an external Billit request. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "tr-rTR-w393dp-h820dp-port-notnight-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FinanceUiRegressionTest {
+    @get:Rule val compose = createComposeRule()
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val projectLabel = "G26001 - Antwerpen"
+    private lateinit var fixture: AppState
+
+    @Before fun seedData() {
+        fixture = Store.defaults().copy(
+            themeName = "orange",
+            customers = listOf(Customer("GÖZEN", "Voorbeeldstraat", "12", "3500", "Hasselt", "BE", "BE0123456789", 32.0)),
+            projects = listOf(Project("G26001", "Antwerpen", "GÖZEN")),
+            workers = listOf(Worker("Adem", 25.0)),
+            proformas = emptyList(), sentInvoices = emptyList(), billitApiKey = "", billitPartyId = ""
+        )
+        WeekNav.year = 2026; WeekNav.week = 48
+        WeekStore.save(context, mapOf("2026-W48" to listOf(WorkEntry(0, projectLabel, "Adem", 420, 45, 945))))
+        ExpenseStore.save(context, emptyMap())
+        Store.save(context, fixture)
+    }
+
+    private fun showInvoices(state: AppState = fixture) {
+        Store.save(context, state)
+        compose.setContent {
+            var current by remember { mutableStateOf(state) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                InvoicesScreen(current, { current = it; Store.save(context, it) }, "Faturalar")
+            }
+        }
+        compose.onNodeWithText("Proje seçin").performClick()
+        compose.onNodeWithText(projectLabel).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst() {
+        showInvoices()
+        compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("Faturayı kontrol edin").assertIsDisplayed()
+        compose.onNodeWithText("Billit sandbox'a aktarılacak").assertIsDisplayed()
+        compose.onNodeWithText("Onayla ve gönder").assertIsEnabled()
+        assertTrue("Opening the review sheet must not create/send an invoice", Store.load(context).sentInvoices.isEmpty())
+        // Intentionally do not click 'Onayla ve gönder'.
+    }
+
+    @Test fun aPreviouslyInvoicedProjectWeekDisablesTheSendAction() {
+        val invoice = SentInvoice("2026W48-01-001", "03/12/2026", "GÖZEN", projectLabel, 256.0,
+            workYear = 2026, workWeek = 48, workProjectCode = "G26001", workCustomerVat = "BE0123456789")
+        showInvoices(fixture.copy(sentInvoices = listOf(invoice)))
+        compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Bu çalışma daha önce faturalanmış: 2026W48-01-001.").assertExists()
+        assertEquals(1, Store.load(context).sentInvoices.size)
+    }
+
+    @Test fun cachedProformaReopensItsOriginalPdfAndOffersAllActions() {
+        // Robolectric 4.13 has no PdfDocument JNI/shadow. Native Android PDF creation
+        // needs a device check; this test verifies the real cached-PDF/history UI.
+        val record = Proforma("pdf-fixture", projectLabel, "03/12/2026",
+            listOf(ProformaItem("Uren", 8.0, 32.0)), year = 2026, week = 48, subtotal = 256.0)
+        fixture = fixture.copy(proformas = listOf(record))
+        Store.save(context, fixture)
+        val file = File(context.filesDir, "proforma_pdfs/Proforma_${record.id}.pdf")
+        file.parentFile?.mkdirs()
+        PDDocument().use { document ->
+            document.addPage(PDPage(PDRectangle.A4))
+            document.save(file)
+        }
+        val originalBytes = file.readBytes()
+        compose.setContent {
+            var current by remember { mutableStateOf(fixture) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                ProformaScreen(current, { current = it; Store.save(context, it) }, "Proforma")
+            }
+        }
+        compose.onNodeWithText("Proje seçin").performClick()
+        // The modal selector and underlying history both contain the project name.
+        compose.onAllNodesWithText(projectLabel).onLast().performClick()
+        compose.onNodeWithText("Kayıtlı proformayı aç").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("Görüntüle").assertIsDisplayed()
+        compose.onNodeWithText("İndir ve kaydet").assertIsDisplayed()
+        compose.onNodeWithText("Paylaş").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/13-pdf-actions.png")
+        compose.onNodeWithText("Kapat").performClick()
+        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
+        compose.onNodeWithText("PDF işlemleri").performScrollTo().performClick()
+        compose.onNodeWithText("Görüntüle").assertIsDisplayed()
+        assertArrayEquals("Reopening must preserve the exact original PDF", originalBytes, file.readBytes())
+        assertEquals(listOf(record), Store.load(context).proformas)
+    }
+}

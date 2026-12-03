@@ -1,314 +1,291 @@
 package com.admtechnics.werkbon
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color as ComposeColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.temporal.IsoFields
+import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
     val ctx = LocalContext.current
-    
-    // Fatura Oluşturma State'leri
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
     var selectedWeek by rememberSaveable { mutableStateOf(WeekNav.week) }
-    
-    var customerRate by remember { mutableStateOf(46.61) }
-    var btwRate by rememberSaveable { mutableStateOf(0.0) } 
+    var btwRate by rememberSaveable { mutableStateOf(0.0) }
     var reverseCharge by rememberSaveable { mutableStateOf(true) }
-    var btwMenuExpanded by remember { mutableStateOf(false) }
-
     var reference by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var manualAmount by rememberSaveable { mutableStateOf("") }
-    var approval by remember { mutableStateOf<Bestelling?>(null) }
+    // These primitives survive activity recreation together with the imported reference.
+    var orderNumber by rememberSaveable { mutableStateOf("") }
+    var orderProject by rememberSaveable { mutableStateOf("") }
+    var orderWeek by rememberSaveable { mutableStateOf(0) }
+    var orderAmount by rememberSaveable { mutableStateOf(0.0) }
+    val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount)
     var busy by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            reading = true
-            scope.launch {
-                try {
-                    val order = withContext(Dispatchers.IO) { BestellingReader.read(ctx, uri) }
-                    val project = state.projects.filter { it.code.equals(order.project, true) }.singleOrNull() ?: error("Proje bulunamadı veya birden fazla kayıt var")
-                    selectedWeek = order.week
-                    selectedProject = "${project.code} - ${project.name}"
-                    approval = order
-                    reference = order.reference
-                    description = ""
-                    manual = false
-                    message = "PDF okundu. Çalışma yılını ve tutarı kontrol edin."
-                } catch (e: Exception) {
-                    message = "PDF okunamadı: ${e.message}"
-                } finally { reading = false }
-            }
-        }
-    }
-
-    // Düzenleme (Dialog) State'leri
+    var detailSheet by remember { mutableStateOf(false) }
+    var orderSheet by remember { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf("") }
+    var messageError by rememberSaveable { mutableStateOf(false) }
+    var historyQuery by rememberSaveable { mutableStateOf("") }
+    var historyRecord by remember { mutableStateOf<SentInvoice?>(null) }
     var editingInvoice by remember { mutableStateOf<SentInvoice?>(null) }
     var editInvNumber by remember { mutableStateOf("") }
     var editCustomerName by remember { mutableStateOf("") }
     var editProjectName by remember { mutableStateOf("") }
     var editAmount by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val latestState by rememberUpdatedState(state)
+    val latestOnChange by rememberUpdatedState(onChange)
+
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) {
+            reading = true
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) { BestellingReader.read(ctx, uri) }
+                    val project = latestState.projects.singleOrNull { it.code.trim().equals(imported.project, true) }
+                        ?: error("Proje bulunamadı veya birden fazla proje eşleşti.")
+                    selectedWeek = imported.week
+                    selectedProject = WeekStore.load(ctx)["$selectedYear-W${imported.week}"].orEmpty()
+                        .map { it.project }.distinct().singleOrNull { resolveProject(latestState, it) == project }
+                        ?: "${project.code} - ${project.name}"
+                    orderNumber = imported.order
+                    orderProject = imported.project
+                    orderWeek = imported.week
+                    orderAmount = imported.amount
+                    reference = imported.reference
+                    description = ""
+                    manual = false
+                    message = "PDF okundu. Çalışma yılını ve eşleşen tutarı kontrol edin."
+                    messageError = false
+                    orderSheet = true
+                } catch (e: Exception) {
+                    message = "PDF okunamadı: ${e.message.orEmpty()}"
+                    messageError = true
+                } finally { reading = false }
+            }
+        }
+    }
 
     val weekKey = "$selectedYear-W$selectedWeek"
-    val weekData = WeekStore.load(ctx)[weekKey] ?: emptyList()
-    
+    val weekData = WeekStore.load(ctx)[weekKey].orEmpty()
     val availableProjects = weekData.map { it.project }.distinct()
-    val projectOptions = if (availableProjects.isEmpty()) listOf("Seçiniz") else listOf("Seçiniz") + availableProjects
-
-    if (selectedProject.isNotEmpty() && !availableProjects.contains(selectedProject)) {
-        selectedProject = ""
-    }
-
-    LaunchedEffect(selectedProject, selectedYear, state.customers, state.projects) {
-        if (selectedProject.isNotEmpty()) {
-            val proj = state.projects.find { "${it.code} - ${it.name}" == selectedProject }
-            val customer = state.customers.find { it.name == proj?.customerName }
-            customerRate = if (customer?.name?.contains("FRIED VAN DE LAAR", ignoreCase = true) == true && selectedYear == 2026) 46.61 else if (customer?.name?.contains("FRIED VAN DE LAAR", ignoreCase = true) == true && selectedYear == 2027) 48.0 else customer?.rate ?: 46.61
-        } else {
-            customerRate = 46.61
-        }
-    }
-
-    val years = (2024..2030).toList()
-    val weeks = (1..53).toList()
-
+    val selectedProjectInfo = resolveProject(state, selectedProject)
+    val customer = customerForProject(state, selectedProject)
+    val customerRate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
     val weekEntries = weekData.filter { it.project == selectedProject }
-    val weekExpenses = ExpenseStore.load(ctx)[weekKey]?.filter { it.project == selectedProject } ?: emptyList()
-
+    val weekExpenses = ExpenseStore.load(ctx)[weekKey].orEmpty().filter { it.project == selectedProject }
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })
-
     val totalLabor = r2(totalHours * customerRate)
     val calculatedSubtotal = r2(totalLabor + totalExpenses)
-    val enteredAmount = manualAmount.replace(',', '.').toDoubleOrNull()
-    val subtotal = if (manual) r2(enteredAmount ?: 0.0) else calculatedSubtotal
-    val order = approval
-    val selectedCode = state.projects.find { "${it.code} - ${it.name}" == selectedProject }?.code
-    val matchesOrder = order == null || (selectedCode.equals(order.project, true) && selectedWeek == order.week && kotlin.math.abs(subtotal - order.amount) < 0.005 && reference.trim().equals(order.reference, true))
-    val matchingProformas = state.proformas.filter { it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek && kotlin.math.abs(it.subtotal - (order?.amount ?: subtotal)) < 0.005 && it.invoiceNumber.isBlank() && (it.reference.isBlank() || it.reference.equals(reference.trim(), true)) }
+    val subtotal = if (manual) r2(financeNumber(manualAmount) ?: 0.0) else calculatedSubtotal
+    val matchesOrder = order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week && abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true))
+    val matchingProformas = state.proformas.filter {
+        it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek &&
+            abs(it.subtotal - (order?.amount ?: subtotal)) < .005 && it.invoiceNumber.isBlank() &&
+            (it.reference.isBlank() || it.reference.equals(reference.trim(), true))
+    }
     val matchedProforma = matchingProformas.singleOrNull()
     val orderKey = reference.substringBefore('/').trim()
-    val duplicateOrder = state.sentInvoices.any { inv -> orderKey.isNotBlank() && inv.reference.substringBefore('/').trim().equals(orderKey, true) }
-    val duplicateWork = BillitManager.duplicateWork(state, selectedProject, selectedYear, selectedWeek)
-    val duplicate = duplicateOrder || duplicateWork != null
-    val canSend = !busy && !reading && selectedProject.isNotBlank() && subtotal.isFinite() && subtotal > 0 && matchesOrder && !duplicate
+    val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
+    val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
+    val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
+    val canSend = !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
-    val btwAmount = r2(subtotal * (btwRate / 100.0))
+    val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
+    val maxWeek = LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+    val years = ((minOf(2024, selectedYear - 2))..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
+    val vatLabel = if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}"
+    val vatOptions = listOf("BTW verlegd", "%0", "%6", "%9", "%12", "%21")
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        TopHeaderCard(title)
-
-        // 1. BÖLÜM: FATURA OLUŞTURMA
-        PremiumCard {
-            Title("Fatura Oluştur")
-            OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf")) }, enabled = !busy && !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Bestelling PDF Yükle") }
-            if (message.isNotBlank()) Text(message)
-            if (order != null) {
-                Text("${order.reference} · W${order.week} · €${money14(order.amount)}")
-                Text(if (matchesOrder) "Sipariş tutarı eşleşiyor" else "Sipariş ve seçilen kayıt uyuşmuyor", color = if (matchesOrder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                if (matchedProforma != null && matchesOrder) {
-                    Text("Proforma eşleşti")
-                    if (matchedProforma.reference.isBlank()) TextButton(onClick = { onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it })) }, enabled = !busy && !duplicate) { Text("Proforma onayını kaydet") }
-                } else Text("Tekil proforma eşleşmesi yok; mevcut fatura akışı kullanılabilir.")
-                TextButton(onClick = { manual = true; manualAmount = order.amount.toString() }, enabled = !busy) { Text("Bestelling tutarını kullan") }
-                TextButton(onClick = { approval = null; reference = ""; message = "" }, enabled = !busy) { Text("PDF seçimini kaldır") }
-            }
-            
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                }
-                Box(Modifier.weight(1f)) {
-                    Picker("Hafta", selectedWeek.toString(), weeks.map { it.toString() }, { selectedWeek = it.toInt() }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                }
-            }
-
-            Picker("Proje Seçin", if (selectedProject.isEmpty()) "Seçiniz" else selectedProject, projectOptions, { 
-                if (it != "Seçiniz") selectedProject = it else selectedProject = ""
-            }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
-
-            Spacer(Modifier.height(8.dp))
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Seçilen Hafta Özeti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Çalışma: $totalHours Saat (€${money14(customerRate)} / Saat)", fontSize = 13.sp)
-                    Text("Fiş / Gider: ${money14(totalExpenses)} €", fontSize = 13.sp)
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Box {
-                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, ComposeColor.LightGray)) {
-                        Text(if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}")
-                    }
-                    DropdownMenu(expanded = btwMenuExpanded, onDismissRequest = { btwMenuExpanded = false }) {
-                        DropdownMenuItem(text = { Text("BTW verlegd / Medecontractant") }, onClick = { btwRate = 0.0; reverseCharge = true; btwMenuExpanded = false })
-                        listOf(0.0, 6.0, 9.0, 12.0, 21.0).forEach { rate ->
-                            DropdownMenuItem(text = { Text("%${rate.toInt()}") }, onClick = { btwRate = rate; reverseCharge = false; btwMenuExpanded = false })
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    if (manual) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Manuel tutar"); Text("€${money14(subtotal)}") }
-                    } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €${money14(customerRate)})"); Text("€${money14(totalLabor)}") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Kosten"); Text("€${money14(totalExpenses)}") }
-                    }
-                    Divider(Modifier.padding(vertical = 4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotaal"); Text("€${money14(subtotal)}") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("BTW (%${btwRate.toInt()})"); Text("€${money14(btwAmount)}") }
-                    Divider(Modifier.padding(vertical = 4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Totaal", fontWeight = FontWeight.Bold); Text("€${money14(grandTotal)}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text("Uw referentie") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-            OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Omschrijving (isteğe bağlı)") }, placeholder = { Text(finalDescription) }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = manual, onCheckedChange = { manual = it; if (it) manualAmount = calculatedSubtotal.toString() }, enabled = !busy)
-                Text("Manuel tutar (BTW hariç)")
-            }
-            if (manual) OutlinedTextField(value = manualAmount, onValueChange = { manualAmount = it }, label = { Text("Tutar (€)") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-            if (duplicateOrder) Text("Bu sipariş numarası daha önce gönderilmiş.", color = MaterialTheme.colorScheme.error)
-            if (duplicateWork != null) Text("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}. Tekrar gönderilemez.", color = MaterialTheme.colorScheme.error)
-            Button(onClick = { confirm = true }, enabled = canSend, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Gönderiliyor..." else "Faturayı Billit'e Gönder") }
-
+    fun sendInvoice() {
+        if (!canSend || busy) return
+        confirm = false
+        busy = true
+        val sequenceNumber = String.format(Locale.ROOT, "%02d", availableProjects.indexOf(selectedProject) + 1)
+        val counterStr = String.format(Locale.ROOT, "%03d", state.sentInvoices.size + 1)
+        val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
+        val matchedId = matchedProforma?.id
+        val importedReference = order?.reference
+        BillitManager.sendInvoice(ctx, state, canonicalProject, invNumber, grandTotal, btwRate, subtotal,
+            reference.trim(), finalDescription, reverseCharge, { busy = false }) { responseState ->
+            // Settings or another screen may have changed while the HTTP request was running.
+            // Only merge the new invoice/status into the most recently persisted application state.
+            val latest = Store.load(ctx)
+            val invoice = responseState.sentInvoices.lastOrNull { it.invoiceNumber == invNumber }
+            val updatedInvoices = if (invoice != null && latest.sentInvoices.none { it.invoiceNumber == invNumber }) latest.sentInvoices + invoice else latest.sentInvoices
+            val updatedProformas = if (matchedId != null && importedReference != null && matchesOrder) {
+                latest.proformas.map { if (it.id == matchedId) it.copy(reference = importedReference, invoiceNumber = invNumber) else it }
+            } else latest.proformas
+            latestOnChange(latest.copy(sentInvoices = updatedInvoices, proformas = updatedProformas))
+            message = "Fatura Billit sandbox'a kaydedildi: $invNumber"
+            messageError = false
         }
+    }
 
-        // 2. BÖLÜM: GÖNDERİLEN FATURALAR LİSTESİ
-        if (state.sentInvoices.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text("Gönderilen Faturalar", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
-            
-            var historyQuery by remember { mutableStateOf("") }
-            Field("Fatura, proje veya müşteri ara", historyQuery) { historyQuery = it }
-            state.sentInvoices.reversed().filter { "${it.invoiceNumber} ${it.projectName} ${it.customerName} ${it.reference}".contains(historyQuery, ignoreCase = true) }.forEach { inv ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, ComposeColor.LightGray),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                ) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(inv.invoiceNumber, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-                            Text(inv.customerName, fontSize = 12.sp)
-                            if (inv.reference.isNotBlank()) Text(inv.reference, fontSize = 12.sp)
-                            Text("${inv.date} | ${inv.projectName}", fontSize = 11.sp, color = ComposeColor.Gray)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("€${"%.2f".format(inv.amount)}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            TextButton(
-                                onClick = { 
-                                    editingInvoice = inv
-                                    editInvNumber = inv.invoiceNumber
-                                    editCustomerName = inv.customerName
-                                    editProjectName = inv.projectName
-                                    editAmount = inv.amount.toString()
-                                },
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text("Düzenle", fontSize = 11.sp)
-                            }
-                        }
-                    }
+    AdmScreen {
+        AdmCard {
+            AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
+            AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", { pdfPicker.launch(arrayOf("application/pdf")) }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Picker("Yıl", selectedYear.toString(), years, { selectedYear = it.toInt(); selectedWeek = selectedWeek.coerceAtMost(LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)); if (order == null) selectedProject = "" }, Modifier.weight(1f))
+                Picker("Hafta", selectedWeek.toString(), (1..maxWeek).map { it.toString() }, { selectedWeek = it.toInt(); if (order == null) selectedProject = "" }, Modifier.weight(1f))
+            }
+            Picker("Proje", selectedProject.ifBlank { "Proje seçin" }, availableProjects, { selectedProject = it }, Modifier.fillMaxWidth())
+            if (order != null) {
+                AdmListRow(order.reference, if (matchesOrder) "Sipariş eşleşti · ${money(order.amount)}" else "Eşleşmeyi kontrol edin · ${money(order.amount)}", Icons.Default.FactCheck, onClick = { orderSheet = true })
+            }
+            if (availableProjects.isEmpty() && order == null) Text("Bu haftada çalışma kaydı yok. Werkbon ekranından kayıt ekleyin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (message.isNotBlank()) FinanceNotice(message, messageError)
+        FinanceSummary(totalHours, customerRate, totalExpenses)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("BTW (KDV)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Picker("Vergi", vatLabel, vatOptions, { value -> reverseCharge = value == "BTW verlegd"; btwRate = if (reverseCharge) 0.0 else value.removePrefix("%").toDouble() }, Modifier.width(190.dp))
+        }
+        AdmCard(padding = 10.dp) {
+            Column {
+            if (manual) FinanceAmountRow("Manuel tutar", subtotal, Icons.Default.Edit)
+            else {
+                FinanceAmountRow("İşçilik · ${hoursText(totalHours)} × ${money(customerRate)}", totalLabor, Icons.Default.Schedule)
+                FinanceAmountRow("Giderler", totalExpenses, Icons.Default.Receipt)
+            }
+            AdmDivider()
+            FinanceAmountRow("Ara toplam", subtotal)
+            FinanceAmountRow(if (reverseCharge) "BTW verlegd · %0" else "BTW · %${btwRate.toInt()}", btwAmount)
+            AdmDivider()
+            FinanceAmountRow("Toplam", grandTotal, Icons.Default.AccountBalanceWallet, strong = true)
+            }
+        }
+        AdmCard(padding = 0.dp) {
+            AdmListRow("Referans ve açıklama", reference.ifBlank { "İsteğe bağlı açıklama veya manuel tutar" }, Icons.Default.EditNote, onClick = { if (!busy) detailSheet = true })
+        }
+        if (selectedProject.isNotBlank() && selectedProject !in availableProjects) FinanceNotice("Bu projeye ait çalışma seçilen haftada bulunamadı. Yıl ve haftayı kontrol edin.", true)
+        if (selectedProject.isNotBlank() && customer == null) FinanceNotice("Bu projeye bağlı müşteri bulunamadı veya müşteri adı birden fazla kayıtla eşleşiyor. Projeler ekranında müşteri bağlantısını kontrol edin.", true)
+        if (order != null && !matchesOrder) FinanceNotice("PDF'teki proje, hafta, referans veya tutar seçilen kayıtla uyuşmuyor. Sipariş ayrıntılarını açarak kontrol edin.", true)
+        if (manual && (financeNumber(manualAmount) == null || subtotal <= 0)) FinanceNotice("Manuel tutara sıfırdan büyük bir sayı girin.", true)
+        if (duplicateOrder) FinanceNotice("Bu sipariş numarası daha önce gönderilmiş. Tekrar gönderilemez.", true)
+        if (duplicateWork != null) FinanceNotice("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}.", true)
+        AdmAction(if (busy) "Billit'e gönderiliyor…" else "Faturayı Billit'e gönder", { confirm = true }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
+        Text("Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        AdmSection("Fatura geçmişi", Icons.Default.History)
+        if (state.sentInvoices.isEmpty()) AdmEmpty("Henüz fatura yok", "Billit'e aktardığınız faturalar burada listelenir.", Icons.Default.ReceiptLong)
+        else {
+            AdmField("", historyQuery, { historyQuery = it }, icon = Icons.Default.Search, placeholder = "Fatura, proje veya müşteri ara")
+            val invoices = state.sentInvoices.asReversed().filter { "${it.invoiceNumber} ${it.projectName} ${it.customerName} ${it.reference}".contains(historyQuery, true) }
+            if (invoices.isEmpty()) AdmEmpty("Sonuç bulunamadı", "Fatura numarası, proje veya müşteri adıyla arayın.", Icons.Default.SearchOff)
+            else AdmCard(padding = 0.dp) {
+                invoices.forEachIndexed { index, inv ->
+                    if (index > 0) AdmDivider()
+                    AdmListRow(inv.invoiceNumber, "${inv.projectName}\n${inv.customerName}", Icons.Default.ReceiptLong, trailing = {
+                        FinanceTrailing(inv.amount)
+                    }, onClick = { historyRecord = inv })
                 }
             }
         }
     }
 
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Sandbox fatura onayı") },
-        text = { Text("$selectedYear / W$selectedWeek\n$selectedProject\n$finalDescription\n$reference\nBTW: ${if (reverseCharge && btwRate == 0.0) "Verlegging van heffing" else "%${btwRate.toInt()}"}\nToplam: €${money14(grandTotal)}") },
-        confirmButton = { TextButton(enabled = canSend, onClick = {
-            confirm = false
-            busy = true
-            val sequenceNumber = String.format("%02d", weekData.map { it.project }.distinct().indexOf(selectedProject) + 1)
-            val counterStr = String.format("%03d", state.sentInvoices.size + 1)
-            val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
-            BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal, reference.trim(), finalDescription, reverseCharge, { busy = false }) { newState ->
-                onChange(if (matchedProforma != null && order != null && matchesOrder) newState.copy(proformas = newState.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference, invoiceNumber = invNumber) else it }) else newState)
-            }
-        }) { Text("Gönder") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("İptal") } }
-    )
+    if (detailSheet) AdmSheet("Referans ve açıklama", { detailSheet = false }, "Faturada kullanılacak bilgiler") {
+        AdmField("Referans (isteğe bağlı)", reference, { reference = it }, icon = Icons.Default.Tag, placeholder = "BE26… / E26…")
+        AdmField("Açıklama (isteğe bağlı)", description, { description = it }, icon = Icons.Default.Notes, multiline = true, placeholder = finalDescription)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("Manuel tutar", style = MaterialTheme.typography.titleSmall); Text("BTW hariç toplamı kendiniz girin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Switch(manual, { checked -> manual = checked; if (checked && manualAmount.isBlank()) manualAmount = calculatedSubtotal.toString() })
+        }
+        if (manual) AdmField("Tutar (€)", manualAmount, { manualAmount = it }, icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal)
+        AdmAction("Tamam", { detailSheet = false }, Modifier.fillMaxWidth(), Icons.Default.Check)
+    }
 
-    // DÜZENLEME PENCERESİ (DIALOG)
-    if (editingInvoice != null) {
-        AlertDialog(
-            onDismissRequest = { editingInvoice = null },
-            title = { Text("Faturayı Düzenle") },
-            text = {
-                Column {
-                    OutlinedTextField(value = editInvNumber, onValueChange = { editInvNumber = it }, label = { Text("Fatura No") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                    OutlinedTextField(value = editCustomerName, onValueChange = { editCustomerName = it }, label = { Text("Müşteri Adı") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                    OutlinedTextField(value = editProjectName, onValueChange = { editProjectName = it }, label = { Text("Proje Adı") }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-                    OutlinedTextField(value = editAmount, onValueChange = { editAmount = it }, label = { Text("Tutar (€)") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val updatedList = state.sentInvoices.map { 
-                        if (it.invoiceNumber == editingInvoice?.invoiceNumber) {
-                            it.copy(
-                                invoiceNumber = editInvNumber,
-                                customerName = editCustomerName,
-                                projectName = editProjectName,
-                                amount = editAmount.toDoubleOrNull() ?: it.amount
-                            )
-                        } else it
-                    }
-                    onChange(state.copy(sentInvoices = updatedList))
+    if (orderSheet && order != null) AdmSheet("Sipariş kontrolü", { orderSheet = false }, order.reference) {
+        FinanceAmountRow("PDF tutarı (BTW hariç)", order.amount, Icons.Default.PictureAsPdf, strong = true)
+        FinanceAmountRow("Seçilen kayıt tutarı", subtotal, Icons.Default.Receipt)
+        Text("Proje: ${order.project} · Hafta: ${order.week}", style = MaterialTheme.typography.bodyMedium)
+        Text("Çalışma yılı: $selectedYear", style = MaterialTheme.typography.titleSmall)
+        FinanceNotice("Sipariş PDF'inden hafta okunur; çalışma yılını sizin seçiminiz belirler.")
+        FinanceNotice(if (matchesOrder) "Proje, hafta, referans ve tutar eşleşiyor." else "Seçilen kayıt PDF ile uyuşmuyor.", !matchesOrder)
+        if (matchedProforma != null && matchesOrder) {
+            Text("Proforma eşleşti", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (matchedProforma.reference.isBlank()) AdmAction("Proforma onayını kaydet", {
+                onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it }))
+            }, Modifier.fillMaxWidth(), Icons.Default.TaskAlt, primary = false, enabled = !busy && !duplicateOrder && duplicateWork == null)
+        } else Text("Tek bir proforma eşleşmedi. Doğrudan fatura oluşturabilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AdmAction("Bestelling tutarını kullan", { manual = true; manualAmount = order.amount.toString() }, Modifier.fillMaxWidth(), Icons.Default.Euro, primary = false, enabled = !busy)
+        AdmAction("Kontrolü tamamla", { orderSheet = false }, Modifier.fillMaxWidth(), Icons.Default.Check)
+        TextButton(onClick = { orderNumber = ""; reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
+    }
+
+    if (confirm) AdmSheet("Faturayı kontrol edin", { confirm = false }, "Billit sandbox'a aktarılacak") {
+        Text(canonicalProject, style = MaterialTheme.typography.titleMedium)
+        Text("$selectedYear · Hafta $selectedWeek", style = MaterialTheme.typography.bodyMedium)
+        Text(customer?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+        if (reference.isNotBlank()) FinanceNotice(reference)
+        Text(finalDescription, style = MaterialTheme.typography.bodyMedium)
+        FinanceAmountRow("Ara toplam", subtotal)
+        FinanceAmountRow(vatLabel, btwAmount)
+        AdmDivider()
+        FinanceAmountRow("Toplam", grandTotal, strong = true)
+        AdmAction("Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
+        AdmAction("Geri dön", { confirm = false }, Modifier.fillMaxWidth(), primary = false)
+    }
+
+    historyRecord?.let { inv ->
+        AdmSheet("Fatura kaydı", { historyRecord = null }, inv.invoiceNumber) {
+            FinanceStatus("Billit'e aktarıldı", completed = true)
+            Text(inv.customerName, style = MaterialTheme.typography.titleMedium)
+            Text(inv.projectName, style = MaterialTheme.typography.bodyMedium)
+            Text(inv.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (inv.reference.isNotBlank()) FinanceNotice(inv.reference)
+            FinanceAmountRow("Fatura toplamı", inv.amount, strong = true)
+            AdmAction("Yerel kaydı düzenle", {
+                editingInvoice = inv; historyRecord = null
+                editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
+                editProjectName = inv.projectName; editAmount = inv.amount.toString()
+            }, Modifier.fillMaxWidth(), Icons.Default.Edit, primary = false)
+            AdmAction("Kapat", { historyRecord = null }, Modifier.fillMaxWidth())
+        }
+    }
+    editingInvoice?.let { original ->
+        val editedAmount = financeNumber(editAmount)
+        val numberUsed = state.sentInvoices.any { it.invoiceNumber == editInvNumber.trim() && it != original }
+        AdmSheet("Yerel fatura kaydını düzenle", { editingInvoice = null }, original.invoiceNumber) {
+            FinanceNotice("Bu değişiklik yalnızca uygulamadaki listeye uygulanır. Billit'teki fatura değişmez.")
+            AdmField("Fatura numarası", editInvNumber, { editInvNumber = it }, icon = Icons.Default.Tag)
+            AdmField("Müşteri adı", editCustomerName, { editCustomerName = it }, icon = Icons.Default.Business)
+            AdmField("Proje adı", editProjectName, { editProjectName = it }, icon = Icons.Default.Folder)
+            AdmField("Tutar (€)", editAmount, { editAmount = it }, keyboardType = KeyboardType.Decimal, icon = Icons.Default.Euro)
+            if (numberUsed) FinanceNotice("Bu fatura numarası başka bir kayıtta kullanılıyor.", true)
+            AdmAction("Kaydet", {
+                if (editedAmount != null && editedAmount > 0 && !numberUsed) {
+                    onChange(state.copy(sentInvoices = state.sentInvoices.map {
+                        if (it == original) it.copy(invoiceNumber = editInvNumber.trim(), customerName = editCustomerName.trim(), projectName = editProjectName.trim(), amount = editedAmount) else it
+                    }))
                     editingInvoice = null
-                }) { Text("Kaydet") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingInvoice = null }) { Text("İptal") }
-            }
-        )
+                }
+            }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = editInvNumber.isNotBlank() && editCustomerName.isNotBlank() && editProjectName.isNotBlank() && editedAmount != null && editedAmount > 0 && !numberUsed)
+            AdmAction("İptal", { editingInvoice = null }, Modifier.fillMaxWidth(), primary = false)
+        }
     }
 }
-
-private fun money14(value: Double): String = String.format(java.util.Locale.forLanguageTag("nl-BE"), "%.2f", value)

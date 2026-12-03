@@ -1,125 +1,161 @@
 package com.admtechnics.werkbon
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.IsoFields
+import java.util.Locale
+
+internal val ReportMonthSaver = Saver<YearMonth, String>(save = { it.toString() }, restore = { runCatching { YearMonth.parse(it) }.getOrNull() })
+internal val reportMonths = listOf("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
+internal data class ReportWork(val date: LocalDate, val year: Int, val week: Int, val entry: WorkEntry)
+internal data class ReportExpense(val date: LocalDate, val expense: Expense)
+internal fun reportWork(weeks: Map<String, List<WorkEntry>>): List<ReportWork> = weeks.flatMap { (key, rows) ->
+    runCatching {
+        val year = key.substringBefore("-W").toInt(); val week = key.substringAfter("-W").toInt(); val monday = mondayOf(year, week)
+        rows.map { ReportWork(monday.plusDays(it.day.toLong()), year, week, it) }
+    }.getOrDefault(emptyList())
+}
+internal fun reportExpenses(weeks: Map<String, List<Expense>>): List<ReportExpense> = weeks.flatMap { (key, rows) ->
+    runCatching {
+        val monday = mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt())
+        rows.map { ReportExpense(monday.plusDays(it.day.toLong()), it) }
+    }.getOrDefault(emptyList())
+}
+internal fun reportAmount(state: AppState, work: List<ReportWork>): Double = r2(work.groupBy { it.year }.values.sumOf { rows -> estimateWork(state, rows.map { it.entry }, rows.first().year).amount })
+internal fun reportMissing(state: AppState, work: List<ReportWork>): List<String> = work.groupBy { it.year }.values.flatMap { rows -> estimateWork(state, rows.map { it.entry }, rows.first().year).missingLabels }.distinct()
+
+@Composable
+internal fun ReportMonthPicker(month: YearMonth, onChange: (YearMonth) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    AdmPeriod("${reportMonths[month.monthValue - 1]} ${month.year}", onPrevious = { onChange(month.minusMonths(1)) }, onNext = { onChange(month.plusMonths(1)) }, onChoose = { open = true })
+    if (open) {
+        var year by rememberSaveable { mutableStateOf(month.year) }
+        var number by rememberSaveable { mutableStateOf(month.monthValue) }
+        AdmSheet("Ay seçin", { open = false }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Picker("Yıl", year.toString(), (minOf(2020, year)..maxOf(LocalDate.now().year + 5, year)).map { it.toString() }, { year = it.toInt() }, Modifier.weight(1f))
+                Picker("Ay", reportMonths[number - 1], reportMonths, { number = reportMonths.indexOf(it) + 1 }, Modifier.weight(1f))
+            }
+            AdmAction("Göster", { onChange(YearMonth.of(year, number)); open = false }, icon = Icons.Default.Check)
+        }
+    }
+}
+
+@Composable
+internal fun ReportTotalsList(title: String, rows: Map<String, Double>, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    AdmSection(title, icon)
+    AdmCard(padding = 0.dp) {
+        rows.entries.forEachIndexed { index, entry ->
+            AdmListRow(entry.key, icon = icon, trailing = { Text("${hoursText(entry.value)} sa", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) })
+            if (index < rows.size - 1) AdmDivider()
+        }
+    }
+}
+
+@Composable
+private fun MonthlyTotalBand(hours: Double, amount: Double, partial: Boolean) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Functions, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text("Aylık toplam", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${hoursText(hours)} sa", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.weight(1.2f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Payments, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(if (partial) "Kısmi iş tutarı" else "Tahmini iş tutarı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(money(amount), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun AylikRaporScreen(state: AppState, title: String) {
     val ctx = LocalContext.current
+    var month by rememberSaveable(stateSaver = ReportMonthSaver) { mutableStateOf(YearMonth.from(mondayOf(WeekNav.year, WeekNav.week))) }
+    var workerFilter by rememberSaveable { mutableStateOf("Tümü") }
+    var selectedWeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val allWork = remember { reportWork(WeekStore.load(ctx)) }
+    val allExpenses = remember { reportExpenses(ExpenseStore.load(ctx)) }
+    val work = allWork.filter { YearMonth.from(it.date) == month && (workerFilter == "Tümü" || it.entry.worker == workerFilter) }
+    val expenses = allExpenses.filter { YearMonth.from(it.date) == month }
+    val workers = (listOf("Tümü") + state.workers.map { it.name } + allWork.map { it.entry.worker }).distinct()
+    val totalHours = r2(work.sumOf { it.entry.hours() })
+    val totalAmount = reportAmount(state, work)
+    val missing = reportMissing(state, work)
+    val dateFormat = DateTimeFormatter.ofPattern("dd MMM", Locale("tr", "TR"))
+    val weeks = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }.takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(4) >= month.atDay(1) }.toList()
+    val workerHours = work.groupBy { it.entry.worker }.mapValues { r2(it.value.sumOf { row -> row.entry.hours() }) }
 
-    var selectedYear by remember { mutableStateOf(WeekNav.year) }
-    var selectedMonth by remember { mutableStateOf(LocalDate.now().monthValue) }
-    var selectedWorkerFilter by remember { mutableStateOf("Tümü") }
-
-    val months = listOf("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
-    val years = (2024..2030).toList()
-    val workersList = listOf("Tümü") + state.workers.map { it.name }
-
-    val weeksData = WeekStore.load(ctx)
-    val expensesData = ExpenseStore.load(ctx)
-
-    val monthlyEntries = mutableListOf<WorkEntry>()
-    val monthlyExpenses = mutableListOf<Expense>()
-
-    for ((key, entries) in weeksData) {
-        try {
-            val y = key.substringBefore("-W").toInt(); val w = key.substringAfter("-W").toInt(); val mon = mondayOf(y, w)
-            entries.forEach { e -> val entryDate = mon.plusDays(e.day.toLong()); if (entryDate.year == selectedYear && entryDate.monthValue == selectedMonth) { if (selectedWorkerFilter == "Tümü" || e.worker == selectedWorkerFilter) { monthlyEntries.add(e) } } }
-        } catch (e: Exception) {}
-    }
-
-    for ((key, exps) in expensesData) {
-        try {
-            val y = key.substringBefore("-W").toInt(); val w = key.substringAfter("-W").toInt(); val mon = mondayOf(y, w)
-            exps.forEach { ex -> val expDate = mon.plusDays(ex.day.toLong()); if (expDate.year == selectedYear && expDate.monthValue == selectedMonth) { monthlyExpenses.add(ex) } }
-        } catch (e: Exception) {}
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-        TopHeaderCard(title)
-        
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("Filtreler", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(8.dp))
-                Picker("Yıl", selectedYear.toString(), years.map { it.toString() }, { selectedYear = it.toInt() }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                Picker("Ay", months[selectedMonth - 1], months, { selectedMonth = months.indexOf(it) + 1 }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                Picker("Çalışan", selectedWorkerFilter, workersList, { selectedWorkerFilter = it }, Modifier.fillMaxWidth())
+    AdmScreen {
+        ReportMonthPicker(month) { month = it; selectedWeek = null }
+        Picker("Çalışan", workerFilter, workers, { workerFilter = it }, Modifier.fillMaxWidth())
+        AdmCard(padding = 0.dp) {
+            weeks.forEachIndexed { index, monday ->
+                val year = monday.get(IsoFields.WEEK_BASED_YEAR); val week = monday.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+                val rows = work.filter { it.year == year && it.week == week }
+                val start = maxOf(monday, month.atDay(1)); val end = minOf(monday.plusDays(4), month.atEndOfMonth())
+                val label = if (start > end) "Bu ayda iş günü yok" else "${start.format(dateFormat)} – ${end.format(dateFormat)}"
+                AdmListRow("Hafta $week", label, Icons.Default.CalendarToday,
+                    trailing = {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("${hoursText(rows.sumOf { it.entry.hours() })} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(money(reportAmount(state, rows)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }, onClick = { selectedWeek = year to week })
+                if (index < weeks.lastIndex) AdmDivider()
             }
         }
-
-        if (monthlyEntries.isNotEmpty()) {
-            Text("Aylık Kazanç Hesaplama", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
-            
-            val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
-            var totalEarnings = 0.0
-
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) {
-                    TableHeader("Çalışan", 1f); TableHeader("Saat", 1f); TableHeader("Ücret", 1f); TableHeader("Kazanç", 1.2f)
-                }
-                workerHoursMap.forEach { (worker, hours) ->
-                    val rate = state.workers.find { it.name == worker }?.rate ?: 0.0
-                    val earnings = r2(hours * rate); totalEarnings += earnings
-
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TableCell(worker, 1f, FontWeight.Medium); TableCell("$hours", 1f); TableCell("€${rate}", 1f); TableCell("€${earnings}", 1.2f, FontWeight.Bold, MaterialTheme.colorScheme.primary)
-                    }
-                    Divider(color = Color.LightGray.copy(alpha = 0.5f))
+        MonthlyTotalBand(totalHours, totalAmount, missing.isNotEmpty())
+        if (missing.isNotEmpty()) Text("${missing.size} projede müşteri/ücret eşleşmesi eksik. İş tutarı yalnızca eşleşen kayıtlardan hesaplandı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text("İş tutarı çalışma saatleri üzerinden hesaplanır; KDV ve giderler dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (work.isEmpty()) AdmEmpty("Bu dönem için çalışma yok", "Başka bir ay veya çalışan seçebilirsiniz.", Icons.Default.EventNote)
+        else {
+            AdmSection("Çalışan ücretleri", Icons.Default.Groups)
+            AdmCard(padding = 0.dp) {
+                workerHours.entries.forEachIndexed { index, item ->
+                    val rate = state.workers.find { it.name == item.key }?.rate
+                    AdmListRow(item.key, "${hoursText(item.value)} sa · ${rate?.let { money(it) + " / saat" } ?: "Saatlik ücret bulunamadı"}", Icons.Default.PersonOutline,
+                        trailing = { Text(rate?.let { money(r2(item.value * it)) } ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+                    if (index < workerHours.size - 1) AdmDivider()
                 }
             }
-            Text("Seçilen Dönem Toplam Kazanç: €$totalEarnings", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(8.dp))
+            AdmStat("Toplam çalışan ücreti", money(workerHours.entries.sumOf { (name, hours) -> r2(hours * (state.workers.find { it.name == name }?.rate ?: 0.0)) }), Icons.Default.Payments)
+            Text("Ücretler Ayarlar’daki güncel çalışan ücretleriyle hesaplanır.${if (workerHours.keys.any { name -> state.workers.none { it.name == name } }) " Ücreti bulunmayan çalışanlar toplama dahil edilmedi." else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-
-        val totalHours = r2(monthlyEntries.sumOf { it.hours() })
-        val totalExpenses = r2(monthlyExpenses.sumOf { it.amount })
-        
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text("${months[selectedMonth - 1]} $selectedYear Toplam Çalışma Saati", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$totalHours Saat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(8.dp))
-                Text("${months[selectedMonth - 1]} $selectedYear Toplam Gider / Malzeme", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("€$totalExpenses", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+        AdmStat("Fiş ve gider toplamı", money(expenses.sumOf { it.expense.amount }), Icons.Default.ReceiptLong)
+        if (workerFilter != "Tümü") Text("Gider toplamı tüm çalışanları kapsar.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (work.isNotEmpty()) ReportTotalsList("Proje bazında çalışma", work.groupBy { it.entry.project }.mapValues { it.value.sumOf { row -> row.entry.hours() } }, Icons.Default.FolderOpen)
+    }
+    selectedWeek?.let { (year, week) ->
+        val rows = work.filter { it.year == year && it.week == week }.sortedBy { it.date }
+        AdmSheet("Hafta $week", { selectedWeek = null }, "${reportMonths[month.monthValue - 1]} ${month.year} · seçili ayın kayıtları") {
+            if (rows.isEmpty()) AdmEmpty("Çalışma kaydı yok", "Bu hafta ve filtre için saat kaydedilmemiş.", Icons.Default.EventNote)
+            rows.forEach { row ->
+                AdmListRow(row.entry.worker, "${row.date.format(dateFormat)} · ${row.entry.project}", Icons.Default.PersonOutline,
+                    trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+                AdmDivider()
             }
         }
-
-        if (monthlyEntries.isNotEmpty()) {
-            Text("Çalışan Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
-            val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
-            
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Çalışan", 1f); TableHeader("Saat", 1f) }
-                workerHoursMap.forEach { (worker, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(worker, 1f, FontWeight.Medium); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
-            }
-            Spacer(Modifier.height(8.dp))
-
-            Text("Proje Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
-            val projHoursMap = monthlyEntries.groupBy { it.project }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
-            
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Proje", 1.5f); TableHeader("Saat", 1f) }
-                projHoursMap.forEach { (proj, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(proj, 1.5f); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }

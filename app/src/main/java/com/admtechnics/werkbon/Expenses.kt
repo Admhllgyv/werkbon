@@ -5,20 +5,22 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -26,12 +28,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 data class Expense(
     val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String
@@ -86,108 +87,143 @@ fun decodeSampled(file: File, sample: Int): ImageBitmap? {
     return BitmapFactory.decodeFile(file.absolutePath, o)?.asImageBitmap()
 }
 
+private val ExpenseDraftSaver = Saver<Expense?, String>(
+    save = { entry -> entry?.let { JSONObject().put("id", it.id).put("day", it.day).put("project", it.project).put("category", it.category).put("amount", it.amount).put("image", it.image).toString() }.orEmpty() },
+    restore = { value -> runCatching { val item = JSONObject(value); Expense(item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"), item.getDouble("amount"), item.getString("image")) }.getOrNull() }
+)
+
 @Composable
 fun Thumb(file: File) {
     var big by remember { mutableStateOf(false) }
-    val small = remember(file.path) { decodeSampled(file, 4) }
-    if (small != null) { Image(bitmap = small, contentDescription = "Fiş", modifier = Modifier.height(50.dp).clickable { big = true }) }
+    val small = remember(file.path, file.lastModified()) { decodeSampled(file, 4) }
+    if (small != null) Image(small, "Fişi büyüt", Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable { big = true }, contentScale = ContentScale.Crop)
     if (big) {
-        val large = remember(file.path) { decodeSampled(file, 2) }
-        Dialog(onDismissRequest = { big = false }) { if (large != null) { Image(bitmap = large, contentDescription = "Fiş", modifier = Modifier.fillMaxWidth().clickable { big = false }, contentScale = ContentScale.Fit) } }
+        val large = remember(file.path, file.lastModified()) { decodeSampled(file, 2) }
+        AdmSheet("Fiş görüntüsü", { big = false }) {
+            if (large != null) Image(large, "Fiş", Modifier.fillMaxWidth().heightIn(max = 520.dp), contentScale = ContentScale.Fit)
+            else AdmEmpty("Görsel açılamadı", "Bu fişin görüntü dosyası bulunamadı.", Icons.Default.BrokenImage)
+        }
     }
 }
 
 @Composable
 fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
-    var txt by remember(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
-    
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(10.dp)) {
-            Picker("Proje", e.project, projects, { v -> onChange(e.copy(project = v)) }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            Picker("Gider", e.category, cats, { v -> onChange(e.copy(category = v)) }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            
-            OutlinedTextField(
-                value = txt, onValueChange = { v -> 
-                    txt = v
-                    val cleanValue = v.replace(',', '.')
-                    if (cleanValue.isEmpty() || cleanValue.matches(Regex("^\\d*\\.?\\d*$"))) {
-                        onChange(e.copy(amount = cleanValue.toDoubleOrNull() ?: 0.0))
-                    }
-                },
-                label = { Text("Tutar (€)", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.LightGray)
-            )
-            
-            Spacer(Modifier.height(8.dp))
-            
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onCamera, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📷 Çek", fontSize = 10.sp, color = Color.Black) }
-                OutlinedButton(onClick = onGallery, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("🖼 Galeri", fontSize = 10.sp, color = Color.Black) }
-                OutlinedButton(onClick = onFiles, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📁 Dosyalar", fontSize = 10.sp, color = Color.Black) }
+    var amountText by rememberSaveable(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth())
+        Picker("Kategori", e.category, (cats + e.category).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(category = it)) }, Modifier.fillMaxWidth())
+        AdmField("Tutar (€)", amountText, { value ->
+            val clean = value.replace(',', '.')
+            if (clean.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                amountText = value
+                onChange(e.copy(amount = clean.toDoubleOrNull() ?: 0.0))
             }
-            
-            Spacer(Modifier.height(6.dp))
-            
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                if (e.image.isNotEmpty()) { Box(Modifier.weight(1f)) { Thumb(File(receiptsDir(ctx), e.image)) } } else { Spacer(Modifier.weight(1f)) }
-                TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Fişi sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+        }, icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
+        AdmSection("Fiş fotoğrafı", Icons.Default.AddPhotoAlternate)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AdmAction("Çek", onCamera, Modifier.weight(1f), Icons.Default.PhotoCamera, primary = false)
+            AdmAction("Galeri", onGallery, Modifier.weight(1f), Icons.Default.PhotoLibrary, primary = false)
+            AdmAction("Dosya", onFiles, Modifier.weight(1f), Icons.Default.FolderOpen, primary = false)
+        }
+        if (e.image.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Thumb(File(receiptsDir(ctx), e.image))
+                Text("Görüntüyü büyütmek için dokun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
 @Composable
-fun ExpensesSection(state: AppState, key: String, day: Int) {
+fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Unit = {}) {
     val ctx = LocalContext.current
-    val allExpenses = ExpenseStore.load(ctx)[key] ?: emptyList()
-    var items by remember(key, day, allExpenses) { mutableStateOf(allExpenses.filter { it.day == day }) }
+    var items by remember(key, day) { mutableStateOf(ExpenseStore.load(ctx)[key].orEmpty().filter { it.day == day }) }
+    var draft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
+    var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
-    var pendingIdx by rememberSaveable { mutableStateOf(-1) }
+    var pendingId by rememberSaveable { mutableStateOf("") }
     val projects = state.projects.sortedByDescending { it.code }.map { "${it.code} - ${it.name}" }
     val cats = state.categories
 
     fun update(list: List<Expense>) {
-        val currentAll = ExpenseStore.load(ctx)[key] ?: emptyList()
-        val otherDays = currentAll.filter { it.day != day }
-        val newListForAll = (otherDays + list).sortedBy { it.day }
         val all = LinkedHashMap(ExpenseStore.load(ctx))
-        all[key] = newListForAll
-        ExpenseStore.save(ctx, all)
-        items = list
+        all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
+        ExpenseStore.save(ctx, all); items = list; onUpdated()
+    }
+    fun attachImage(name: String) {
+        if (draft?.id == pendingId) draft = draft?.copy(image = name)
+        else if (items.any { it.id == pendingId }) update(items.map { if (it.id == pendingId) it.copy(image = name) else it })
+        pendingId = ""
+    }
+    fun importImage(uri: android.net.Uri) {
+        val name = "r_${UUID.randomUUID()}.jpg"
+        val file = File(receiptsDir(ctx), name)
+        try {
+            val input = ctx.contentResolver.openInputStream(uri) ?: error("Dosya okunamadı")
+            input.use { source -> file.outputStream().use { source.copyTo(it) } }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            if (bounds.outWidth <= 0) { file.delete(); error("Lütfen bir fotoğraf veya görsel dosyası seçin.") }
+            downscaleReceipt(file); attachImage(name)
+        } catch (e: Exception) { Toast.makeText(ctx, e.message ?: "Görsel alınamadı.", Toast.LENGTH_LONG).show() }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val name = pendingFile
+        if (ok && name.isNotEmpty()) { downscaleReceipt(File(receiptsDir(ctx), name)); attachImage(name) }
+        else if (name.isNotEmpty()) File(receiptsDir(ctx), name).delete()
+        pendingFile = ""
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
+    fun takePhoto() {
+        try {
+            val name = "r_${UUID.randomUUID()}.jpg"; val file = File(receiptsDir(ctx), name); file.createNewFile()
+            pendingId = draft?.id.orEmpty(); pendingFile = name
+            camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file))
+        } catch (e: Exception) { Toast.makeText(ctx, "Kamera açılamadı: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
-    fun attachImage(name: String) { if (pendingIdx in items.indices) { val l = items.toMutableList(); l[pendingIdx] = l[pendingIdx].copy(image = name); update(l) } }
-
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> val name = pendingFile; if (ok && name.isNotEmpty()) { downscaleReceipt(File(receiptsDir(ctx), name)); attachImage(name) }; pendingFile = "" }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) { val name = "r_${System.currentTimeMillis()}.jpg"; val f = File(receiptsDir(ctx), name); try { ctx.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { out -> input.copyTo(out) } }; downscaleReceipt(f); attachImage(name) } catch (ex: Exception) {} } }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) { val name = "f_${System.currentTimeMillis()}.jpg"; val f = File(receiptsDir(ctx), name); try { ctx.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { out -> input.copyTo(out) } }; downscaleReceipt(f); attachImage(name) } catch (ex: Exception) {} } }
-
-    fun takePhoto(idx: Int) { val name = "r_${System.currentTimeMillis()}.jpg"; val f = File(receiptsDir(ctx), name); f.createNewFile(); val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f); pendingFile = name; pendingIdx = idx; camera.launch(uri) }
-
-    val total = r2(items.map { it.amount }.sum())
-    val totalTxt = "%.2f".format(total)
-
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp)) {
-        if (items.isNotEmpty()) { Text("Bu günün fiş toplamı: €$totalTxt", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
-        
-        items.forEachIndexed { idx, e ->
-            ExpenseCard(e = e, projects = projects, cats = cats, 
-                onChange = { ne -> update(items.toMutableList().also { l -> l[idx] = ne }) }, 
-                onCamera = { takePhoto(idx) }, 
-                onGallery = { pendingIdx = idx; gallery.launch("image/*") }, 
-                onFiles = { pendingIdx = idx; files.launch("*/*") },
-                onDelete = { if (e.image.isNotEmpty()) File(receiptsDir(ctx), e.image).delete(); update(items.toMutableList().also { l -> l.removeAt(idx) }) })
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (items.isEmpty()) Text("Bu güne ait fiş yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        items.forEach { expense ->
+            androidx.compose.runtime.key(expense.id) {
+                AdmListRow(expense.category, expense.project, Icons.Default.ReceiptLong,
+                    trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(money(expense.amount), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.ChevronRight, "Fişi düzenle", Modifier.size(20.dp))
+                    } }, onClick = { draft = expense })
+            }
         }
-        
-        if (projects.isNotEmpty() && cats.isNotEmpty()) {
-            Button(
-                onClick = { update(items + Expense(id = System.currentTimeMillis().toString(), day = day, project = projects[0], category = cats[0], amount = 0.0, image = "")) }, 
-                shape = RoundedCornerShape(12.dp), 
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)
-            ) { Text("+ Fiş ekle", fontSize = 13.sp) }
+        if (items.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Günlük gider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(money(items.sumOf { it.amount }), fontWeight = FontWeight.Bold)
         }
+        AdmAction("Fiş ekle", { draft = Expense(UUID.randomUUID().toString(), day, projects.first(), cats.first(), 0.0, "") },
+            icon = Icons.Default.Add, primary = false, enabled = projects.isNotEmpty() && cats.isNotEmpty())
+        if (cats.isEmpty()) Text("Ayarlar’dan bir gider kategorisi ekleyin.", style = MaterialTheme.typography.bodySmall)
+    }
+    draft?.let { expense ->
+        val exists = items.any { it.id == expense.id }
+        AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { draft = null }, dayTr.getOrElse(day) { "Gider" }) {
+            ExpenseCard(expense, projects, cats, { draft = it }, { takePhoto() },
+                { pendingId = expense.id; gallery.launch("image/*") },
+                { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense })
+            AdmAction("Kaydet", {
+                update(if (exists) items.map { if (it.id == expense.id) expense else it } else items + expense)
+                draft = null
+            }, icon = Icons.Default.Check, enabled = expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite())
+            if (exists) TextButton(onClick = { confirmDelete = expense }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(6.dp)); Text("Fişi sil", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    confirmDelete?.let { expense ->
+        AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri ve bağlı fotoğrafı silinecek.", "Sil", {
+            update(items.filterNot { it.id == expense.id })
+            if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
+            draft = null; confirmDelete = null
+        }, { confirmDelete = null }, destructive = true)
     }
 }

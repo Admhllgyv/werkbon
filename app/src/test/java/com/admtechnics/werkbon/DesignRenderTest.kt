@@ -1,0 +1,111 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Density
+import androidx.test.core.app.ApplicationProvider
+import com.admtechnics.werkbon.ui.theme.WerkbonTheme
+import com.admtechnics.werkbon.ui.theme.getPrimaryColor
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Actual Compose UI rendered on Android/Robolectric, with isolated sample data. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "tr-rTR-w393dp-h820dp-port-notnight-mdpi")
+@OptIn(ExperimentalRoborazziApi::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DesignRenderTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var fixture: AppState
+
+    @Before fun seedData() {
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val p1="E260315 - Kruidvat Groningen"
+        val p2="E260111 - ICI Paris XL Nieuwpoort"
+        val p3="E260320 - Kruidvat Hasselt"
+        val customers=listOf(
+            Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE","Handelsweg","1","5683 PS","Best","NL","BE1004539918",46.61),
+            Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL","Handelsweg","1","5683 PS","Best","NL","NL857297582B02",46.61),
+            Customer("GÖZEN","Voorbeeldstraat","12","3500","Hasselt","BE","BE0123456789",32.0)
+        )
+        fixture=Store.defaults().copy(themeName="orange",workers=listOf(Worker("Adem",25.0),Worker("Melih",20.0),Worker("Hasan",20.0),Worker("Ahmet",22.0)),
+            customers=customers,projects=listOf(Project("E260315","Kruidvat Groningen",customers[0].name),Project("E260111","ICI Paris XL Nieuwpoort",customers[1].name),Project("E260320","Kruidvat Hasselt",customers[0].name)),
+            proformas=listOf(Proforma("PF-2026-014",p1,"23/11/2026",listOf(ProformaItem("Werkzaamheden",84.75,46.61)),year=2026,week=48,subtotal=3950.20),
+                Proforma("PF-2026-013",p2,"23/11/2026",listOf(ProformaItem("Werkzaamheden",48.0,46.61)),year=2026,week=48,subtotal=2237.28,reference="BE261824 / E260111")),
+            sentInvoices=listOf(SentInvoice("2026W47-01-006","24/11/2026 16:30",customers[0].name,p1,3200.0,"BE261776 / E260315",2026,47,"E260315","BE1004539918")))
+        val dayHours=listOf(listOf(11.0,10.5,10.5,10.5),List(4){10.0},List(4){10.0},listOf(10.5,10.5,10.5,10.75),listOf(8.0))
+        val work=dayHours.flatMapIndexed { day, values -> values.mapIndexed { index,hours ->
+            WorkEntry(day,when(day){0,3->p1;1,4->p2;else->p3},fixture.workers[index].name,420,45,420+45+(hours*60).toInt())
+        } }
+        WeekStore.save(ctx,(44..48).associate { week -> "2026-W$week" to work })
+        ExpenseStore.save(ctx,mapOf("2026-W48" to listOf(Expense("example-1",0,p1,"Malzeme",220.64,""))))
+        Store.save(ctx,fixture)
+        WeekNav.year=2026; WeekNav.week=48
+    }
+
+    private fun launch(tab:Int,fontScale:Float=1f) {
+        compose.setContent {
+            var state by remember { mutableStateOf(fixture) }
+            val density=LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density,fontScale)) {
+                WerkbonTheme(getPrimaryColor("orange")) { WerkbonApp(state,initialTab=tab,onChange={state=it}) }
+            }
+        }
+        compose.waitForIdle()
+    }
+    private fun capture(tab:Int,name:String,fontScale:Float=1f) {
+        launch(tab,fontScale)
+        if (tab == 4 || tab == 5) {
+            compose.onNodeWithText("Proje seçin").performClick()
+            val project=fixture.projects.first()
+            compose.onAllNodesWithText("${project.code} - ${project.name}").onLast().performClick()
+            compose.waitForIdle()
+        }
+        compose.onRoot().captureRoboImage("build/outputs/design/$name.png")
+    }
+    @Test fun dashboard()=capture(7,"01-dashboard")
+    @Test fun werkbon()=capture(0,"02-werkbon")
+    @Test fun projects()=capture(3,"03-projects")
+    @Test fun invoices()=capture(5,"04-invoices")
+    @Test fun summary()=capture(1,"05-summary")
+    @Test fun monthly()=capture(2,"06-monthly")
+    @Test fun proforma()=capture(4,"07-proforma")
+    @Test fun settings()=capture(6,"08-settings")
+    @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
+    fun narrowWerkbon()=capture(0,"09-werkbon-360",1.0f)
+    @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
+    fun largerTextInvoices()=capture(5,"10-invoices-360-large-text",1.3f)
+    @Test fun weekSelectionSheet() {
+        launch(7)
+        compose.onNodeWithText("2026 · Hafta 48").performClick()
+        compose.onNodeWithText("Haftayı göster").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/11-week-sheet.png")
+    }
+    @Test fun workEntryEditor() {
+        launch(0)
+        compose.onNodeWithText("Pazartesi").performClick()
+        compose.onNodeWithText("Adem").performClick()
+        compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/12-work-editor.png")
+    }
+    @Test fun customerEditor() {
+        launch(6)
+        compose.onNodeWithText("Firmalar / Müşteriler").performClick()
+        compose.onNodeWithText(fixture.customers.first().name).performClick()
+        compose.onNodeWithText("Müşteri düzenle").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/14-customer-editor.png")
+        compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().assertIsDisplayed()
+    }
+
+}

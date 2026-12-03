@@ -1,0 +1,101 @@
+{
+  "apk_sha256": "230cadac847c423eb299d0601a8f685484aad2038f128ac8015cc7295dbc9ec2",
+  "tests": [
+    {
+      "name": "com.admtechnics.werkbon.BusinessRegressionTest",
+      "tests": "6",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.063",
+      "cases": [
+        "monthReportsSplitYearBoundariesWithoutChangingBillingYear",
+        "existingDataSurvivesLoadAndSave",
+        "sameProjectWeekIsBlockedButAnotherProjectAndVatRemainAllowed",
+        "estimatesResolveUniqueRenamedProjectsAndExposeMissingMatches",
+        "hoursAndExpensesRetainTheExistingWeekKeys",
+        "customerOrderReferencesAreReadWithoutGeneratingNewNumbers"
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.DesignRenderTest",
+      "tests": "13",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "2.686",
+      "cases": [
+        "largerTextInvoices",
+        "summary",
+        "narrowWerkbon",
+        "dashboard",
+        "proforma",
+        "projects",
+        "weekSelectionSheet",
+        "invoices",
+        "workEntryEditor",
+        "monthly",
+        "werkbon",
+        "settings",
+        "customerEditor"
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.FinanceUiRegressionTest",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "7.747",
+      "cases": [
+        "directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst",
+        "aPreviouslyInvoicedProjectWeekDisablesTheSendAction",
+        "cachedProformaReopensItsOriginalPdfAndOffersAllActions"
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.WorkUiRegressionTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "0.55",
+      "cases": [
+        "receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords",
+        "changingPauseOnlyPersistsAfterSavingTheWorkSheet"
+      ]
+    }
+  ],
+  "preserved_files": [
+    {
+      "file": "app/debug.keystore",
+      "sha256": "73c7a8e1f4f147a6cd31e216901cd1666b0036bffad809390fdd0f17384b3dcf",
+      "unchanged": true
+    },
+    {
+      "file": "app/src/main/java/com/admtechnics/werkbon/Store.kt",
+      "sha256": "e7b407e063577201b4ca35d7aa4bf9780b740706d35c135cea03f829f0632066",
+      "unchanged": true
+    },
+    {
+      "file": "app/src/main/java/com/admtechnics/werkbon/BillitManager.kt",
+      "sha256": "2c323188d6410a5ac3995ec4724031f073bc872b69c18b86b3c069a1eb2d52e4",
+      "unchanged": true
+    },
+    {
+      "file": "app/src/main/java/com/admtechnics/werkbon/Bestelling.kt",
+      "sha256": "f9f4845ebf21e58f307956f08114b9c98265e5b0ad66ed4f0c0c9dd8e8c51884",
+      "unchanged": true
+    },
+    {
+      "file": "app/src/main/java/com/admtechnics/werkbon/PdfMaker.kt",
+      "sha256": "9ecfbcd1f282f09a8a22ce826e9984d05f253c0cac64c23a99b67b5bf6bc7df5",
+      "unchanged": true
+    },
+    {
+      "file": "app/src/main/res/drawable-nodpi/adm_logo.png",
+      "sha256": "3251adf469225d544f89cbd98f13add5b4b901f14578d82404d3176156759aef",
+      "unchanged": true
+    }
+  ]
+}

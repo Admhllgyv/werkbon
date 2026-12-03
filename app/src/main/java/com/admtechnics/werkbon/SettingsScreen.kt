@@ -1,0 +1,378 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.admtechnics.werkbon.ui.theme.*
+import java.io.File
+
+@Composable
+fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
+    val ctx = LocalContext.current
+    var section by remember { mutableStateOf(-1) }
+    var editingCustomer by remember { mutableStateOf<Int?>(null) }
+    var editingWorker by remember { mutableStateOf<Int?>(null) }
+    var editingCategory by remember { mutableStateOf<Int?>(null) }
+    var deletingCustomer by remember { mutableStateOf<Int?>(null) }
+    var deletingWorker by remember { mutableStateOf<Int?>(null) }
+    var deletingCategory by remember { mutableStateOf<Int?>(null) }
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var customerSearch by remember { mutableStateOf("") }
+    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { restoreUri = it }
+    BackHandler(enabled = section != -1) { section = -1 }
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Ücret ayarları", "Uygulama bilgisi")
+    AdmScreen {
+        if (section == -1) {
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Firmalar / Müşteriler", "Müşteri bilgilerini yönetin", Icons.Default.Business, onClick = { section = 4 })
+                AdmDivider()
+                AdmListRow("Çalışanlar", "Çalışan ekleyin ve düzenleyin", Icons.Default.Groups, onClick = { section = 5 })
+                AdmDivider()
+                AdmListRow("Ücret ayarları", "Saatlik ücretler ve maliyetler", Icons.Default.Payments, onClick = { section = 7 })
+                AdmDivider()
+                AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
+                Box(Modifier.padding(start = 43.dp, end = 5.dp, bottom = 5.dp)) {
+                    ThemeColors(state.themeName) { onChange(state.copy(themeName = it)) }
+                }
+            }
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Firma bilgilerim", "Adres, iletişim, banka ve logo", Icons.Default.Badge, onClick = { section = 3 })
+                AdmDivider()
+                AdmListRow("Gider kategorileri", "Malzeme, ulaşım ve diğer giderler", Icons.Default.Category, onClick = { section = 6 })
+            }
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Yedekleme", "Verileri yedekle / geri yükle", Icons.Default.Backup, onClick = { section = 2 })
+                AdmDivider()
+                AdmListRow("Billit entegrasyonu", "Bağlantı ve fatura ayarları", Icons.Default.ReceiptLong, onClick = { section = 1 })
+                AdmDivider()
+                AdmListRow("Uygulama bilgisi", "Sürüm 2.0.0", Icons.Default.Info, onClick = { section = 8 })
+            }
+            Text("ADM TECHNICS · Çalışma alanınız", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { section = -1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tüm ayarlar", tint = MaterialTheme.colorScheme.primary) }
+                Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
+            }
+            when (section) {
+                0 -> {
+                    AdmCard {
+                        AdmSection("Vurgu renginiz", Icons.Default.Palette)
+                        Text("Düğmeler, simgeler, grafikler ve seçimler aynı renk ailesini kullanır.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ThemeColors(state.themeName) { onChange(state.copy(themeName = it)) }
+                    }
+                    AdmHero("Tasarım önizlemesi", "ADM TECHNICS", "Seçtiğiniz renk tüm ekranlara uygulanır", Icons.Default.Palette)
+                    AdmCard {
+                        AdmSection("Ortak görünüm", Icons.Default.CheckCircle)
+                        AdmAction("Seçili tema", {}, Modifier.fillMaxWidth(), Icons.Default.Check)
+                    }
+                }
+                1 -> BillitSettings(state, onChange)
+                2 -> {
+                    AdmCard {
+                        AdmSection("Kayıtlarınızı saklayın", Icons.Default.Backup)
+                        Text("Firma ve müşteri bilgileri, haftalık çalışmalar, proformalar, fatura geçmişi ve gider kayıtları yedeklenir.", style = MaterialTheme.typography.bodyMedium)
+                        Text("Bu JSON yedeği fiş görsellerini ve oluşturulmuş PDF dosyalarını içermez.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AdmAction("Yedek dosyası oluştur", {
+                            runCatching {
+                                val file = BackupManager.createBackup(ctx)
+                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                ctx.startActivity(Intent.createChooser(intent, "Yedeği kaydet / paylaş"))
+                            }.onFailure { toast(ctx, "Yedek oluşturulamadı: ${it.message}") }
+                        }, Modifier.fillMaxWidth(), Icons.Default.FileDownload)
+                        AdmAction("Yedekten geri yükle", { backupPicker.launch("*/*") }, Modifier.fillMaxWidth(), Icons.Default.Restore, primary = false)
+                    }
+                }
+                3 -> CompanySettings(state, onChange)
+                4 -> {
+                    AdmAction("Yeni müşteri ekle", { editingCustomer = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
+                    AdmField("", customerSearch, { customerSearch = it }, icon = Icons.Default.Search, placeholder = "Firma adı veya BTW ara…")
+                    AdmCard(padding = 0.dp) {
+                        val filtered = state.customers.withIndex().filter { it.value.name.contains(customerSearch, true) || it.value.btw.contains(customerSearch, true) }
+                        if (filtered.isEmpty()) AdmEmpty("Müşteri bulunamadı", "Yeni bir müşteri ekleyebilir veya aramanızı değiştirebilirsiniz.", Icons.Default.Business)
+                        filtered.forEachIndexed { index, item ->
+                            if (index > 0) AdmDivider()
+                            AdmListRow(item.value.name, "${item.value.btw} · ${item.value.city} · ${item.value.country}", Icons.Default.Business,
+                                onClick = { editingCustomer = item.index })
+                        }
+                    }
+                }
+                5 -> {
+                    AdmAction("Çalışan ekle", { editingWorker = -1 }, Modifier.fillMaxWidth(), Icons.Default.PersonAdd)
+                    AdmCard(padding = 0.dp) {
+                        if (state.workers.isEmpty()) AdmEmpty("Henüz çalışan yok", "İlk çalışanınızı ekleyin.", Icons.Default.Groups)
+                        state.workers.forEachIndexed { index, worker ->
+                            if (index > 0) AdmDivider()
+                            AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
+                        }
+                    }
+                }
+                6 -> {
+                    AdmAction("Kategori ekle", { editingCategory = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
+                    AdmCard(padding = 0.dp) {
+                        state.categories.forEachIndexed { index, category ->
+                            if (index > 0) AdmDivider()
+                            AdmListRow(category, "Gider / malzeme", Icons.Default.Category, onClick = { editingCategory = index })
+                        }
+                    }
+                }
+                7 -> {
+                    AdmSection("Müşteri ücretleri", Icons.Default.Business)
+                    AdmCard(padding = 0.dp) {
+                        state.customers.forEachIndexed { index, customer ->
+                            if (index > 0) AdmDivider()
+                            AdmListRow(customer.name, "${money(customer.rate)} / saat", Icons.Default.Payments, onClick = { editingCustomer = index })
+                        }
+                    }
+                    Text("FVDL için mevcut yıl anlaşması kullanılır: 2026'da €46,61; 2027'de €48,00.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AdmSection("Çalışan ücretleri", Icons.Default.Groups)
+                    AdmCard(padding = 0.dp) {
+                        state.workers.forEachIndexed { index, worker ->
+                            if (index > 0) AdmDivider()
+                            AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
+                        }
+                    }
+                }
+                8 -> AdmCard {
+                    Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.align(Alignment.CenterHorizontally).width(160.dp).height(90.dp))
+                    Text("Werkbon · 2.0.0", style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Text("Haftalık çalışmalar, projeler, proformalar ve faturalar tek çalışma alanında.", style = MaterialTheme.typography.bodyMedium)
+                    AdmDivider()
+                    AdmListRow("Ortak tasarım sistemi", "Sabit başlık, ortak bileşenler ve sekiz doğrudan sekme", Icons.Default.Dashboard)
+                    AdmListRow("Billit test ortamı", "Mevcut bağlantı: sandbox", Icons.Default.ReceiptLong)
+                }
+            }
+        }
+    }
+    editingCustomer?.let { index ->
+        val original = state.customers.getOrNull(index)
+        CustomerEditor(original, state.customers.filterIndexed { i, _ -> i != index }, { editingCustomer = null }, onSave = { customer ->
+            val updated = state.customers.toMutableList()
+            if (index in updated.indices) updated[index] = customer else updated.add(customer)
+            val projects = if (original != null && original.name != customer.name)
+                state.projects.map { if (it.customerName == original.name) it.copy(customerName = customer.name) else it } else state.projects
+            onChange(state.copy(customers = updated, projects = projects)); editingCustomer = null
+        }, onDelete = if (original != null) ({ editingCustomer = null; deletingCustomer = index }) else null)
+    }
+    editingWorker?.let { index ->
+        WorkerEditor(state.workers.getOrNull(index), state.workers.filterIndexed { i, _ -> i != index }, { editingWorker = null }, { worker ->
+            val updated = state.workers.toMutableList()
+            if (index in updated.indices) updated[index] = worker else updated.add(worker)
+            onChange(state.copy(workers = updated)); editingWorker = null
+        }, if (index >= 0 && state.workers.size > 1) ({ editingWorker = null; deletingWorker = index }) else null)
+    }
+    editingCategory?.let { index ->
+        var name by remember(index) { mutableStateOf(state.categories.getOrNull(index).orEmpty()) }
+        AdmSheet(if (index < 0) "Kategori ekle" else "Kategori düzenle", { editingCategory = null }) {
+            AdmField("Kategori adı", name, { name = it }, icon = Icons.Default.Category)
+            AdmAction("Kaydet", {
+                val value = name.trim()
+                if (state.categories.filterIndexed { i, _ -> i != index }.any { it.equals(value, true) }) toast(ctx, "Bu kategori zaten var.")
+                else {
+                    val list = state.categories.toMutableList()
+                    if (index in list.indices) list[index] = value else list.add(value)
+                    onChange(state.copy(categories = list)); editingCategory = null
+                }
+            }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = name.isNotBlank())
+            if (index >= 0 && state.categories.size > 1) TextButton(onClick = { editingCategory = null; deletingCategory = index }, modifier = Modifier.fillMaxWidth()) {
+                Text("Kategoriyi sil", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    deletingCustomer?.let { index ->
+        val item = state.customers.getOrNull(index)
+        if (item != null) {
+            val used = state.projects.any { it.customerName == item.name }
+            AdmConfirm(if (used) "Müşteri projelere bağlı" else "Müşteriyi sil", if (used) "${item.name} için kayıtlı projeler var. Önce bu projelerin müşteri bağlantısını güncelleyin." else "${item.name} müşteri listesinden kaldırılacak. Geçmiş faturalar korunur.",
+                if (used) "Tamam" else "Sil", {
+                    if (!used) onChange(state.copy(customers = state.customers.filterIndexed { i, _ -> i != index }))
+                    deletingCustomer = null
+                }, { deletingCustomer = null }, destructive = !used)
+        }
+    }
+    deletingWorker?.let { index ->
+        AdmConfirm("Çalışanı sil", "Çalışan listeden kaldırılacak. Önceki çalışma kayıtları korunur.", "Sil", {
+            onChange(state.copy(workers = state.workers.filterIndexed { i, _ -> i != index })); deletingWorker = null
+        }, { deletingWorker = null }, true)
+    }
+    deletingCategory?.let { index ->
+        AdmConfirm("Kategoriyi sil", "Kategori listeden kaldırılacak. Önceki gider kayıtları korunur.", "Sil", {
+            onChange(state.copy(categories = state.categories.filterIndexed { i, _ -> i != index })); deletingCategory = null
+        }, { deletingCategory = null }, true)
+    }
+    restoreUri?.let { uri ->
+        AdmConfirm("Yedeği geri yükle", "Mevcut kayıtlar seçtiğiniz yedekle değiştirilecek. Devam etmeden önce güncel yedeğinizi kaydettiğinizden emin olun.", "Geri yükle", {
+            runCatching {
+                val file = File(ctx.cacheDir, "restore_preview.json")
+                ctx.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("Dosya okunamadı")
+                BackupManager.restoreData(ctx, file)
+                onChange(Store.load(ctx)); toast(ctx, "Yedek geri yüklendi.")
+            }.onFailure { toast(ctx, "Geri yükleme başarısız: ${it.message}") }
+            restoreUri = null
+        }, { restoreUri = null })
+    }
+}
+
+@Composable
+private fun ThemeColors(selected: String, onSelect: (String) -> Unit) {
+    val colors = listOf("orange" to ThemeOrange, "blue" to ThemeBlue, "green" to ThemeGreen, "red" to ThemeRed, "purple" to ThemePurple, "dark" to ThemeDarkGray)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        colors.forEach { (name, color) ->
+            Box(Modifier.size(42.dp).clickable { onSelect(name) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(25.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                    if (selected == name) Icon(Icons.Default.Check, "Seçili renk", Modifier.size(17.dp), tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BillitSettings(state: AppState, onChange: (AppState) -> Unit) {
+    val ctx = LocalContext.current
+    var key by remember { mutableStateOf(state.billitApiKey) }
+    var party by remember { mutableStateOf(state.billitPartyId) }
+    AdmCard {
+        AdmSection("Billit bağlantısı", Icons.Default.ReceiptLong)
+        Text("Sandbox · Test ortamı", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        AdmField("API anahtarı", key, { key = it }, icon = Icons.Default.Key, secret = true)
+        AdmField("Party ID", party, { party = it }, icon = Icons.Default.Business, keyboardType = KeyboardType.Number)
+        AdmAction("Bağlantı bilgilerini kaydet", { onChange(state.copy(billitApiKey = key.trim(), billitPartyId = party.trim())); toast(ctx, "Billit bilgileri kaydedildi.") },
+            Modifier.fillMaxWidth(), Icons.Default.Check)
+    }
+}
+
+@Composable
+private fun CompanySettings(state: AppState, onChange: (AppState) -> Unit) {
+    val ctx = LocalContext.current
+    var draft by remember { mutableStateOf(state) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching {
+            val logoFile = File(ctx.filesDir, "company_logo.jpg")
+            ctx.contentResolver.openInputStream(uri)?.use { input -> logoFile.outputStream().use { input.copyTo(it) } } ?: error("Görsel okunamadı")
+            draft = draft.copy(compLogoPath = logoFile.absolutePath)
+        }.onFailure { toast(ctx, "Logo eklenemedi: ${it.message}") }
+    }
+    AdmCard {
+        AdmSection("Firma kimliği", Icons.Default.Business)
+        AdmAction(if (draft.compLogoPath.isBlank()) "Firma logosu ekle" else "Firma logosunu değiştir", { picker.launch("image/*") },
+            Modifier.fillMaxWidth(), Icons.Default.AddPhotoAlternate, primary = false)
+        AdmField("Firma adı", draft.compName, { draft = draft.copy(compName = it) }, icon = Icons.Default.Business)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdmField("Sokak", draft.compStreet, { draft = draft.copy(compStreet = it) }, Modifier.weight(2f))
+            AdmField("Kapı no", draft.compHouseNumber, { draft = draft.copy(compHouseNumber = it) }, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdmField("Posta kodu", draft.compZipCode, { draft = draft.copy(compZipCode = it) }, Modifier.weight(1f))
+            AdmField("Şehir", draft.compCity, { draft = draft.copy(compCity = it) }, Modifier.weight(2f))
+        }
+        Picker("Adres ülkesi", draft.compCountry, listOf("BE", "NL", "DE", "FR", "LU", "TR"), { draft = draft.copy(compCountry = it) }, Modifier.fillMaxWidth())
+        AdmField("BTW numarası", draft.compBtw, { draft = draft.copy(compBtw = it) }, icon = Icons.Default.Numbers)
+    }
+    AdmCard {
+        AdmSection("İletişim ve banka", Icons.Default.AccountBalance)
+        AdmField("E-posta", draft.compEmail, { draft = draft.copy(compEmail = it) }, icon = Icons.Default.AlternateEmail, keyboardType = KeyboardType.Email)
+        AdmField("Telefon", draft.compGsm, { draft = draft.copy(compGsm = it) }, icon = Icons.Default.Phone, keyboardType = KeyboardType.Phone)
+        AdmField("IBAN", draft.compIban, { draft = draft.copy(compIban = it) }, icon = Icons.Default.AccountBalance)
+        AdmField("BIC", draft.compBic, { draft = draft.copy(compBic = it) }, icon = Icons.Default.Tag)
+    }
+    AdmAction("Firma bilgilerini kaydet", {
+        onChange(state.copy(compName = draft.compName.trim(), compStreet = draft.compStreet.trim(), compHouseNumber = draft.compHouseNumber.trim(),
+            compZipCode = draft.compZipCode.trim(), compCity = draft.compCity.trim(), compCountry = draft.compCountry,
+            compBtw = draft.compBtw.trim(), compEmail = draft.compEmail.trim(), compGsm = draft.compGsm.trim(),
+            compIban = draft.compIban.trim(), compBic = draft.compBic.trim(), compLogoPath = draft.compLogoPath))
+        toast(ctx, "Firma bilgileri kaydedildi.")
+    }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = draft.compName.isNotBlank())
+}
+
+@Composable
+private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismiss: () -> Unit,
+                           onSave: (Customer) -> Unit, onDelete: (() -> Unit)?) {
+    val ctx = LocalContext.current
+    var draft by remember(original) { mutableStateOf(original ?: Customer(name = "", btw = "")) }
+    var rate by remember(original) { mutableStateOf(original?.rate?.let { fmt(it) }.orEmpty()) }
+    var error by remember { mutableStateOf("") }
+    AdmSheet(if (original == null) "Yeni müşteri" else "Müşteri düzenle", onDismiss, "Adres ve vergi bilgileri") {
+        AdmCard {
+            AdmField("Firma adı", draft.name, { draft = draft.copy(name = it); error = "" }, icon = Icons.Default.Business)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdmField("Sokak", draft.street, { draft = draft.copy(street = it) }, Modifier.weight(2f))
+                AdmField("Kapı no", draft.houseNumber, { draft = draft.copy(houseNumber = it) }, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdmField("Posta kodu", draft.zipCode, { draft = draft.copy(zipCode = it) }, Modifier.weight(1f))
+                AdmField("Şehir", draft.city, { draft = draft.copy(city = it) }, Modifier.weight(2f))
+            }
+            Picker("Adres ülkesi", draft.country, listOf("BE", "NL", "DE", "FR", "LU", "TR"), { draft = draft.copy(country = it) }, Modifier.fillMaxWidth())
+            Text("Adres ülkesi ile BTW ülke kodu farklı olabilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AdmField("BTW numarası", draft.btw, { draft = draft.copy(btw = it) }, icon = Icons.Default.Numbers)
+            AdmField("Saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
+        }
+        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        AdmAction("Müşteriyi kaydet", {
+            val parsed = rate.trim().replace(',', '.').toDoubleOrNull()
+            error = when {
+                draft.name.isBlank() -> "Firma adını girin."
+                others.any { it.name.trim().equals(draft.name.trim(), true) } -> "Bu firma adı zaten var. BE / NL ayrımını firma adına ekleyin."
+                parsed == null || !parsed.isFinite() || parsed < 0 -> "Geçerli bir saatlik ücret girin."
+                else -> ""
+            }
+            if (error.isBlank()) onSave(draft.copy(name = draft.name.trim(), street = draft.street.trim(), houseNumber = draft.houseNumber.trim(),
+                zipCode = draft.zipCode.trim(), city = draft.city.trim(), btw = draft.btw.trim(), rate = parsed!!))
+        }, Modifier.fillMaxWidth(), Icons.Default.Check)
+        if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Müşteriyi sil", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
+    var name by remember { mutableStateOf(original?.name.orEmpty()) }
+    var rate by remember { mutableStateOf(original?.rate?.let { fmt(it) } ?: "20") }
+    var error by remember { mutableStateOf("") }
+    AdmSheet(if (original == null) "Çalışan ekle" else "Çalışan düzenle", onDismiss) {
+        if (original == null) AdmField("Çalışan adı", name, { name = it; error = "" }, icon = Icons.Default.PersonOutline)
+        else AdmListRow(original.name, "Kayıtlı çalışan", Icons.Default.PersonOutline)
+        AdmField("Saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
+        if (original != null) Text("Geçmiş kayıtlarla bağlantıyı korumak için çalışan adı sabittir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        AdmAction("Kaydet", {
+            val parsed = rate.trim().replace(',', '.').toDoubleOrNull()
+            error = when {
+                name.isBlank() -> "Çalışan adını girin."
+                others.any { it.name.equals(name.trim(), true) } -> "Bu çalışan adı zaten var."
+                parsed == null || !parsed.isFinite() || parsed < 0 -> "Geçerli bir saatlik ücret girin."
+                else -> ""
+            }
+            if (error.isBlank()) onSave(Worker(name.trim(), parsed!!))
+        }, Modifier.fillMaxWidth(), Icons.Default.Check)
+        if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Çalışanı sil", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+private fun toast(ctx: Context, text: String) { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
