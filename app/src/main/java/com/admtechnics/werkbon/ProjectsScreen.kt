@@ -41,7 +41,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     val expensesData = ExpenseStore.load(ctx)
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopHeaderCard("Projeler")
 
         PremiumCard {
@@ -71,7 +71,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                     }
                     newName = ""; newCode = ""; selectedCustomer = ""
                 }
-            }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { 
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { 
                 Text(if (editProjectIndex >= 0) "Projeyi Güncelle" else "Projeyi Kaydet", fontSize = 13.sp) 
             }
         }
@@ -82,7 +82,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             var isExpanded by remember { mutableStateOf(false) }
             val rotationState by animateFloatAsState(if (isExpanded) 180f else 0f)
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column {
                     Row(Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -102,10 +102,10 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                 TextButton(onClick = { 
                                     newName = p.name; newCode = p.code; selectedCustomer = p.customerName
                                     editProjectIndex = i 
-                                }, modifier = Modifier.height(30.dp)) { 
+                                }, modifier = Modifier.heightIn(min = 48.dp)) { 
                                     Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) 
                                 }
-                                TextButton(onClick = { onChange(state.copy(projects = state.projects.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { 
+                                TextButton(onClick = { onChange(state.copy(projects = state.projects.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { 
                                     Text("🗑️ Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) 
                                 }
                             }
@@ -124,8 +124,8 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                             if (projEntriesWithWeek.isEmpty()) {
                                 Text("Kayıt yok.", fontSize = 12.sp)
                             } else {
-                                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))) {
-                                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 6.dp)) {
+                                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
+                                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 6.dp)) {
                                         TableHeader("Tarih", 1f); TableHeader("Gün", 1f); TableHeader("Çalışan", 1f); TableHeader("Saat", 1f)
                                     }
                                     projEntriesWithWeek.sortedBy { it.first }.forEachIndexed { index, (weekKey, e) ->
@@ -156,7 +156,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                 Text("Kayıt yok.", fontSize = 12.sp)
                             } else {
                                 projExpenses.forEachIndexed { idx, ex ->
-                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             if (ex.image.isNotEmpty()) {
                                                 val file = File(receiptsDir(ctx), ex.image)

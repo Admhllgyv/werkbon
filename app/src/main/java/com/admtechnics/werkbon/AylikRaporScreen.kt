@@ -50,10 +50,10 @@ fun AylikRaporScreen(state: AppState, title: String) {
         } catch (e: Exception) {}
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopHeaderCard(title)
         
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Column(Modifier.padding(12.dp)) {
                 Text("Filtreler", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
@@ -71,8 +71,8 @@ fun AylikRaporScreen(state: AppState, title: String) {
             val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             var totalEarnings = 0.0
 
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) {
                     TableHeader("Çalışan", 1f); TableHeader("Saat", 1f); TableHeader("Ücret", 1f); TableHeader("Kazanç", 1.2f)
                 }
                 workerHoursMap.forEach { (worker, hours) ->
@@ -92,7 +92,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
         val totalHours = r2(monthlyEntries.sumOf { it.hours() })
         val totalExpenses = r2(monthlyExpenses.sumOf { it.amount })
         
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Column(Modifier.padding(12.dp)) {
                 Text("📌 ${months[selectedMonth - 1]} $selectedYear Toplam Çalışma Saati", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("$totalHours Saat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -106,8 +106,8 @@ fun AylikRaporScreen(state: AppState, title: String) {
             Text("👷 Çalışan Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 8.dp)) { TableHeader("Çalışan", 1f); TableHeader("Saat", 1f) }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Çalışan", 1f); TableHeader("Saat", 1f) }
                 workerHoursMap.forEach { (worker, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(worker, 1f, FontWeight.Medium); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
             Spacer(Modifier.height(24.dp))
@@ -115,8 +115,8 @@ fun AylikRaporScreen(state: AppState, title: String) {
             Text("📁 Proje Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             val projHoursMap = monthlyEntries.groupBy { it.project }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp))) {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).padding(vertical = 8.dp)) { TableHeader("Proje", 1.5f); TableHeader("Saat", 1f) }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Proje", 1.5f); TableHeader("Saat", 1f) }
                 projHoursMap.forEach { (proj, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(proj, 1.5f); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
         }

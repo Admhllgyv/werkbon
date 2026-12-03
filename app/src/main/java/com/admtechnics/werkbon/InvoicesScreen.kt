@@ -72,7 +72,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val btwAmount = r2(subtotal * (btwRate / 100.0))
     val grandTotal = r2(subtotal + btwAmount)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopHeaderCard(title)
 
         // 1. BÖLÜM: FATURA OLUŞTURMA
@@ -94,7 +94,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(8.dp))
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Seçilen Hafta Özeti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(4.dp))
@@ -108,7 +108,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Box {
-                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp), border = BorderStroke(1.dp, ComposeColor.LightGray)) {
+                    OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, ComposeColor.LightGray)) {
                         Text("%${btwRate.toInt()}")
                     }
                     DropdownMenu(expanded = btwMenuExpanded, onDismissRequest = { btwMenuExpanded = false }) {
@@ -121,7 +121,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Spacer(Modifier.height(16.dp))
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €$customerRate)"); Text("€$totalLabor") }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Kosten"); Text("€$totalExpenses") }
@@ -154,8 +154,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         Toast.makeText(ctx, "Lütfen önce bir proje seçin.", Toast.LENGTH_SHORT).show()
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Faturayı Billit'e Gönder", fontSize = 15.sp) }
         }
@@ -169,7 +169,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, ComposeColor.LightGray),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -189,7 +189,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                                     editAmount = inv.amount.toString()
                                 },
                                 contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text("✏️ Düzenle", fontSize = 11.sp)
                             }

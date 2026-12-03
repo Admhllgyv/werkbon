@@ -102,7 +102,7 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
     val ctx = LocalContext.current
     var txt by remember(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
     
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(10.dp)) {
             Picker("Proje", e.project, projects, { v -> onChange(e.copy(project = v)) }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
@@ -117,23 +117,23 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
                         onChange(e.copy(amount = cleanValue.toDoubleOrNull() ?: 0.0))
                     }
                 },
-                label = { Text("Tutar (€)", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), shape = RoundedCornerShape(8.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().height(52.dp), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.LightGray)
+                label = { Text("Tutar (€)", fontSize = 11.sp) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.LightGray)
             )
             
             Spacer(Modifier.height(8.dp))
             
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onCamera, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(36.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📷 Çek", fontSize = 10.sp, color = Color.Black) }
-                OutlinedButton(onClick = onGallery, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(36.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("🖼 Galeri", fontSize = 10.sp, color = Color.Black) }
-                OutlinedButton(onClick = onFiles, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(36.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📁 Dosyalar", fontSize = 10.sp, color = Color.Black) }
+                OutlinedButton(onClick = onCamera, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📷 Çek", fontSize = 10.sp, color = Color.Black) }
+                OutlinedButton(onClick = onGallery, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("🖼 Galeri", fontSize = 10.sp, color = Color.Black) }
+                OutlinedButton(onClick = onFiles, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) { Text("📁 Dosyalar", fontSize = 10.sp, color = Color.Black) }
             }
             
             Spacer(Modifier.height(6.dp))
             
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 if (e.image.isNotEmpty()) { Box(Modifier.weight(1f)) { Thumb(File(receiptsDir(ctx), e.image)) } } else { Spacer(Modifier.weight(1f)) }
-                TextButton(onClick = onDelete, modifier = Modifier.height(30.dp), contentPadding = PaddingValues(0.dp)) { Text("Fişi sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Fişi sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
             }
         }
     }
@@ -185,8 +185,8 @@ fun ExpensesSection(state: AppState, key: String, day: Int) {
         if (projects.isNotEmpty() && cats.isNotEmpty()) {
             Button(
                 onClick = { update(items + Expense(id = System.currentTimeMillis().toString(), day = day, project = projects[0], category = cats[0], amount = 0.0, image = "")) }, 
-                shape = RoundedCornerShape(8.dp), 
-                modifier = Modifier.fillMaxWidth().height(40.dp).padding(top = 8.dp)
+                shape = RoundedCornerShape(12.dp), 
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)
             ) { Text("+ Fiş ekle", fontSize = 13.sp) }
         }
     }

@@ -71,7 +71,7 @@ fun pickTime(ctx: Context, minutes: Int, onPicked: (Int) -> Unit) { TimePickerDi
 fun Picker(label: String, value: String, options: List<String>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp), border = BorderStroke(1.dp, Color.LightGray)) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp), border = BorderStroke(1.dp, Color.LightGray)) {
             Text("$label: $value", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color.Black)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -83,7 +83,7 @@ fun Picker(label: String, value: String, options: List<String>, onPick: (String)
 @Composable
 fun TimeButton(label: String, minutes: Int, onPicked: (Int) -> Unit, modifier: Modifier) {
     val ctx = LocalContext.current
-    OutlinedButton(onClick = { pickTime(ctx, minutes, onPicked) }, modifier = modifier.height(44.dp), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) {
+    OutlinedButton(onClick = { pickTime(ctx, minutes, onPicked) }, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp), border = BorderStroke(1.dp, Color.LightGray)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, fontSize = 10.sp, color = Color.Gray)
             Text(hm(minutes), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.Black)
@@ -93,7 +93,7 @@ fun TimeButton(label: String, minutes: Int, onPicked: (Int) -> Unit, modifier: M
 
 @Composable
 fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onChange: (WorkEntry) -> Unit, onDelete: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(10.dp)) {
             Picker("Proje", e.project, projects, { p -> onChange(e.copy(project = p)) }, Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
@@ -106,7 +106,7 @@ fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onCha
             }
             Row(Modifier.fillMaxWidth().padding(top=8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Net: ${fmt(e.hours())} saat", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = onDelete, modifier = Modifier.height(30.dp), contentPadding = PaddingValues(0.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
             }
         }
     }
@@ -127,11 +127,11 @@ fun WerkbonScreen(state: AppState, title: String) {
     fun setEntries(list: List<WorkEntry>) { val m = LinkedHashMap(weeks); m[key] = list; weeks = m; WeekStore.save(ctx, m) }
     fun shift(delta: Long) { val m = mondayOf(year, week).plusWeeks(delta); year = m.get(IsoFields.WEEK_BASED_YEAR); week = m.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR); WeekNav.year = year; WeekNav.week = week }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopHeaderCard(title)
 
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 12.dp)) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 64.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { shift(-1L) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) { Text("◀", fontSize = 14.sp) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("$year - Hafta $week", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
@@ -142,7 +142,13 @@ fun WerkbonScreen(state: AppState, title: String) {
         }
 
         val total = r2(entries.map { it.hours() }.sum())
-        Text("Hafta toplamı: ${fmt(total)} saat", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Haftalık toplam", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp)
+                Text("${fmt(total)} saat", color = MaterialTheme.colorScheme.onPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp)
+            }
+        }
 
         for (d in 0..4) {
             val dayEntries = entries.withIndex().filter { it.value.day == d }
@@ -152,7 +158,7 @@ fun WerkbonScreen(state: AppState, title: String) {
             var isExpanded by remember { mutableStateOf(false) }
             val rotationState by animateFloatAsState(if (isExpanded) 180f else 0f)
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, if(isExpanded) MaterialTheme.colorScheme.primary else Color(0xFFE2E8F0)), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, if(isExpanded) MaterialTheme.colorScheme.primary else Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column {
                     Row(Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -180,8 +186,8 @@ fun WerkbonScreen(state: AppState, title: String) {
                             if (projects.isNotEmpty() && workers.isNotEmpty()) {
                                 Button(
                                     onClick = { val w = workers[0]; val t = defaultTimes(w); setEntries(entries + WorkEntry(d, projects[0], w, t[0], t[1], t[2])) },
-                                    modifier = Modifier.fillMaxWidth().height(40.dp).padding(top = 8.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) { Text("+ Kayıt ekle", fontSize = 13.sp) }
                             }
 
@@ -205,8 +211,8 @@ fun WerkbonScreen(state: AppState, title: String) {
             pdfItems.forEach { pLabel ->
                 OutlinedButton(
                     onClick = { PdfMaker.admContextHolder = ctx; val expList = ExpenseStore.load(ctx)[key] ?: emptyList(); val result = PdfMaker.makePdf(ctx, state, pLabel, entries, expList, year, week); showPdfOptions(ctx, result.file) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(40.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) { Text("📄 PDF: $pLabel", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
             }

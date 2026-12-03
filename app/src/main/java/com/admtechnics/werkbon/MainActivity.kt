@@ -82,8 +82,8 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i; focusManager.clearFocus() },
-                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(18.dp)) },
-                        label = { Text(item.title, fontSize = 8.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
+                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp)) },
+                        label = { Text(item.title, fontSize = 9.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -113,14 +113,11 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
 
 @Composable
 fun TopHeaderCard(title: String) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 12.dp)
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Text("ADM TECHNICS", color = MaterialTheme.colorScheme.primary,
+            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 24.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -130,15 +127,16 @@ fun Title(text: String) {
 }
 
 @Composable
-fun Field(label: String, value: String, onValue: (String) -> Unit) {
+fun Field(label: String, value: String, secret: Boolean = false, onValue: (String) -> Unit) {
     OutlinedTextField(
-        value = value, 
+        value = value,
+        visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         onValueChange = onValue, 
         label = { Text(label, fontSize = 11.sp) },
         singleLine = true, 
         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = Color.LightGray,
             focusedBorderColor = MaterialTheme.colorScheme.primary
@@ -155,7 +153,7 @@ fun PremiumCard(content: @Composable ColumnScope.() -> Unit) {
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
     ) {
-        Column(Modifier.padding(12.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
@@ -166,7 +164,7 @@ fun RowScope.TableHeader(text: String, weight: Float) {
 
 @Composable
 fun RowScope.TableCell(text: String, weight: Float, fontWeight: FontWeight = FontWeight.Normal, color: Color = Color.Black) {
-    Text(text = text, modifier = Modifier.weight(weight).padding(horizontal = 4.dp), fontSize = 12.sp, fontWeight = fontWeight, color = color, maxLines = 1)
+    Text(text = text, modifier = Modifier.weight(weight).padding(horizontal = 4.dp), fontSize = 12.sp, fontWeight = fontWeight, color = color, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -214,7 +212,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopHeaderCard(title)
 
         PremiumCard {
@@ -229,8 +227,8 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
         PremiumCard {
             Title("🧾 Billit Entegrasyonu")
-            Field("Billit API Key", state.billitApiKey) { onChange(state.copy(billitApiKey = it)) }
-            Field("Party ID (46910562)", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
+            Field("Billit API Key", state.billitApiKey, secret = true) { onChange(state.copy(billitApiKey = it)) }
+            Field("Party ID", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
         }
 
         PremiumCard {
@@ -243,16 +241,16 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         val intent = Intent(Intent.ACTION_SEND).apply { type = "application/octet-stream"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         ctx.startActivity(Intent.createChooser(intent, "Yedek Dosyasını Kaydet/Gönder"))
                     } catch (e: Exception) { Toast.makeText(ctx, "Yedekleme hatası", Toast.LENGTH_LONG).show() }
-                }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(8.dp)) { Text("📤 Yedekle", fontSize = 12.sp) }
+                }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("📤 Yedekle", fontSize = 12.sp) }
                 
-                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(8.dp)) { Text("📥 Geri Yükle", fontSize = 12.sp) }
+                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("📥 Geri Yükle", fontSize = 12.sp) }
             }
         }
 
         // FİRMA BİLGİLERİ GÜNCELLENDİ
         PremiumCard {
             Title("Firma Bilgileriniz")
-            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
+            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
             Spacer(Modifier.height(8.dp))
             Field("Firma Adı", state.compName) { onChange(state.copy(compName = it)) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -293,8 +291,8 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         newCustomerBtw = c.btw
                         newCustomerRate = fmt(c.rate)
                         editCustomerIndex = i 
-                    }, modifier = Modifier.height(30.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
-                    TextButton(onClick = { onChange(state.copy(customers = state.customers.toMutableList().also { it.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
+                    TextButton(onClick = { onChange(state.copy(customers = state.customers.toMutableList().also { it.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
                 Divider(color = Color.LightGray.copy(alpha=0.5f))
             }
@@ -327,7 +325,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     }
                     newCustomerName = ""; newCustomerStreet = ""; newCustomerHouseNumber = ""; newCustomerZipCode = ""; newCustomerCity = ""; newCustomerCountry = "BE"; newCustomerBtw = ""; newCustomerRate = ""
                 } 
-            }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(8.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
         }
 
         PremiumCard {
@@ -344,31 +342,31 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                                 onChange(state.copy(workers = state.workers.toMutableList().also { l -> l[i] = w.copy(rate = nr) })) 
                             }
                         }, 
-                        modifier = Modifier.width(80.dp).height(52.dp), 
-                        singleLine = true, shape = RoundedCornerShape(8.dp), 
+                        modifier = Modifier.width(80.dp), 
+                        singleLine = true, shape = RoundedCornerShape(12.dp), 
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), 
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
-                    if (state.workers.size > 1) { TextButton(onClick = { onChange(state.copy(workers = state.workers.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
+                    if (state.workers.size > 1) { TextButton(onClick = { onChange(state.copy(workers = state.workers.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
+                OutlinedTextField(value = newWorker, onValueChange = { newWorker = it }, label = { Text("Yeni çalışan", fontSize=11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newWorker.isNotBlank()) { 
                         onChange(state.copy(workers = state.workers + Worker(newWorker.trim(), 20.0)))
                         newWorker = "" 
                     } 
-                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp)) { Text("Ekle", fontSize = 12.sp) }
+                }, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text("Ekle", fontSize = 12.sp) }
             }
         }
 
         PremiumCard {
             Title("Gider / Malzeme Kategorileri")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(8.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
+                OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { 
                     if (newCat.isNotBlank()) { 
@@ -382,14 +380,14 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         }
                         newCat = "" 
                     } 
-                }, shape = RoundedCornerShape(8.dp), modifier = Modifier.height(48.dp)) { Text(if (editCatIndex >= 0) "Güncelle" else "Ekle", fontSize = 12.sp) }
+                }, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text(if (editCatIndex >= 0) "Güncelle" else "Ekle", fontSize = 12.sp) }
             }
             Spacer(Modifier.height(8.dp))
             state.categories.forEachIndexed { i, c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("• $c", Modifier.weight(1f), fontSize = 13.sp)
-                    TextButton(onClick = { newCat = c; editCatIndex = i }, modifier = Modifier.height(30.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
-                    if (state.categories.size > 1) { TextButton(onClick = { onChange(state.copy(categories = state.categories.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.height(30.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
+                    TextButton(onClick = { newCat = c; editCatIndex = i }, modifier = Modifier.heightIn(min = 48.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
+                    if (state.categories.size > 1) { TextButton(onClick = { onChange(state.copy(categories = state.categories.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
                 }
             }
         }
