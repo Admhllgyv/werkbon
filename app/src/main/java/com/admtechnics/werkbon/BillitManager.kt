@@ -19,6 +19,9 @@ object BillitManager {
         totalAmount: Double,
         btwRate: Double,
         subtotalAmount: Double,
+        reference: String = "",
+        description: String = "",
+        onFinished: () -> Unit = {},
         onSuccess: (AppState) -> Unit
     ) {
         val apiKey = state.billitApiKey.trim()
@@ -26,6 +29,7 @@ object BillitManager {
 
         if (apiKey.isEmpty() || partyId.isEmpty()) {
             Toast.makeText(ctx, "Lütfen Ayarlar'dan Billit API ve Party ID bilgilerini girin.", Toast.LENGTH_LONG).show()
+            onFinished()
             return
         }
 
@@ -34,10 +38,12 @@ object BillitManager {
         val customer = matches.singleOrNull()
         if (customer == null) {
             Toast.makeText(ctx, "Projenin müşteri bağlantısı eksik veya belirsiz. Projeler ekranından doğru firmayı seçip kaydedin.", Toast.LENGTH_LONG).show()
+            onFinished()
             return
         }
         if (listOf(customer.name, customer.btw, customer.street, customer.houseNumber, customer.zipCode, customer.city, customer.country).any { it.isBlank() }) {
             Toast.makeText(ctx, "Müşteri adresi veya BTW numarası eksik. Ayarlar ekranını kontrol edin.", Toast.LENGTH_LONG).show()
+            onFinished()
             return
         }
         thread {
@@ -47,6 +53,7 @@ object BillitManager {
                     put("OrderType", "Invoice")
                     put("OrderDirection", "Income")
                     put("OrderNumber", invoiceNumber)
+                    if (reference.isNotBlank()) put("OrderReference", reference)
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
                     put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))
 
@@ -78,7 +85,7 @@ object BillitManager {
 
                     val linesArray = JSONArray()
                     val lineObj = JSONObject().apply {
-                        put("Description", "Uitgevoerde werken: $projectLabel")
+                        put("Description", description.ifBlank { "Uitgevoerde werken: $projectLabel" })
                         put("Quantity", 1)
                         put("UnitPriceExcl", subtotalAmount)
                         put("VATPercentage", btwRate)
@@ -98,6 +105,8 @@ object BillitManager {
                 conn.setRequestProperty("ApiKey", apiKey)
                 conn.setRequestProperty("PartyID", partyId)
                 
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
                 conn.doOutput = true
 
                 val os = conn.outputStream
@@ -114,7 +123,8 @@ object BillitManager {
                         date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
                         customerName = customer.name,
                         projectName = projectLabel,
-                        amount = totalAmount
+                        amount = totalAmount,
+                        reference = reference
                     )
                     val newState = state.copy(sentInvoices = state.sentInvoices + newInvoice)
                     
@@ -130,8 +140,10 @@ object BillitManager {
                 }
             } catch (e: Exception) {
                 (ctx as? MainActivity)?.runOnUiThread {
-                    Toast.makeText(ctx, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, "Bağlantı sonucu belirsiz. Tekrar göndermeden Billit listesini kontrol edin: ${e.message}", Toast.LENGTH_LONG).show()
                 }
+            } finally {
+                (ctx as? MainActivity)?.runOnUiThread { onFinished() }
             }
         }
     }
