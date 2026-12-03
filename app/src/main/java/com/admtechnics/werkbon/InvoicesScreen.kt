@@ -34,6 +34,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     
     var customerRate by remember { mutableStateOf(46.61) }
     var btwRate by rememberSaveable { mutableStateOf(0.0) } 
+    var reverseCharge by rememberSaveable { mutableStateOf(true) }
     var btwMenuExpanded by remember { mutableStateOf(false) }
 
     var reference by rememberSaveable { mutableStateOf("") }
@@ -84,11 +85,11 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         selectedProject = ""
     }
 
-    LaunchedEffect(selectedProject, state.customers, state.projects) {
+    LaunchedEffect(selectedProject, selectedYear, state.customers, state.projects) {
         if (selectedProject.isNotEmpty()) {
             val proj = state.projects.find { "${it.code} - ${it.name}" == selectedProject }
             val customer = state.customers.find { it.name == proj?.customerName }
-            customerRate = customer?.rate ?: 46.61
+            customerRate = if (customer?.name?.contains("FRIED VAN DE LAAR", ignoreCase = true) == true && selectedYear == 2026) 46.61 else if (customer?.name?.contains("FRIED VAN DE LAAR", ignoreCase = true) == true && selectedYear == 2027) 48.0 else customer?.rate ?: 46.61
         } else {
             customerRate = 46.61
         }
@@ -126,8 +127,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             OutlinedButton(onClick = { picker.launch(arrayOf("application/pdf")) }, enabled = !busy && !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Bestelling PDF Yükle") }
             if (message.isNotBlank()) Text(message)
             if (order != null) {
-                Text("${order.reference} · W${order.week} · €${order.amount}")
+                Text("${order.reference} · W${order.week} · €${money14(order.amount)}")
                 Text(if (matchesOrder) "Sipariş tutarı eşleşiyor" else "Sipariş ve seçilen kayıt uyuşmuyor", color = if (matchesOrder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                TextButton(onClick = { manual = true; manualAmount = order.amount.toString() }, enabled = !busy) { Text("Bestelling tutarını kullan") }
                 TextButton(onClick = { approval = null; reference = ""; message = "" }, enabled = !busy) { Text("PDF seçimini kaldır") }
             }
             
@@ -150,8 +152,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Column(Modifier.padding(12.dp)) {
                     Text("Seçilen Hafta Özeti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(4.dp))
-                    Text("Çalışma: $totalHours Saat (€$customerRate / Saat)", fontSize = 13.sp)
-                    Text("Fiş / Gider: $totalExpenses €", fontSize = 13.sp)
+                    Text("Çalışma: $totalHours Saat (€${money14(customerRate)} / Saat)", fontSize = 13.sp)
+                    Text("Fiş / Gider: ${money14(totalExpenses)} €", fontSize = 13.sp)
                 }
             }
 
@@ -161,11 +163,12 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Box {
                     OutlinedButton(onClick = { btwMenuExpanded = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, ComposeColor.LightGray)) {
-                        Text("%${btwRate.toInt()}")
+                        Text(if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}")
                     }
                     DropdownMenu(expanded = btwMenuExpanded, onDismissRequest = { btwMenuExpanded = false }) {
-                        listOf(0.0, 9.0, 21.0).forEach { rate ->
-                            DropdownMenuItem(text = { Text("%${rate.toInt()}") }, onClick = { btwRate = rate; btwMenuExpanded = false })
+                        DropdownMenuItem(text = { Text("BTW verlegd / Medecontractant") }, onClick = { btwRate = 0.0; reverseCharge = true; btwMenuExpanded = false })
+                        listOf(0.0, 6.0, 9.0, 12.0, 21.0).forEach { rate ->
+                            DropdownMenuItem(text = { Text("%${rate.toInt()}") }, onClick = { btwRate = rate; reverseCharge = false; btwMenuExpanded = false })
                         }
                     }
                 }
@@ -175,13 +178,17 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €$customerRate)"); Text("€$totalLabor") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Kosten"); Text("€$totalExpenses") }
+                    if (manual) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Manuel tutar"); Text("€${money14(subtotal)}") }
+                    } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Uren ($totalHours x €${money14(customerRate)})"); Text("€${money14(totalLabor)}") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Kosten"); Text("€${money14(totalExpenses)}") }
+                    }
                     Divider(Modifier.padding(vertical = 4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotaal"); Text("€$subtotal") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("BTW (%${btwRate.toInt()})"); Text("€$btwAmount") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Subtotaal"); Text("€${money14(subtotal)}") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("BTW (%${btwRate.toInt()})"); Text("€${money14(btwAmount)}") }
                     Divider(Modifier.padding(vertical = 4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Totaal", fontWeight = FontWeight.Bold); Text("€$grandTotal", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Totaal", fontWeight = FontWeight.Bold); Text("€${money14(grandTotal)}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
                 }
             }
 
@@ -243,14 +250,14 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Sandbox fatura onayı") },
-        text = { Text("$selectedYear / W$selectedWeek\n$selectedProject\n$finalDescription\n$reference\nToplam: €$grandTotal") },
+        text = { Text("$selectedYear / W$selectedWeek\n$selectedProject\n$finalDescription\n$reference\nBTW: ${if (reverseCharge && btwRate == 0.0) "Verlegging van heffing" else "%${btwRate.toInt()}"}\nToplam: €${money14(grandTotal)}") },
         confirmButton = { TextButton(enabled = canSend, onClick = {
             confirm = false
             busy = true
             val sequenceNumber = String.format("%02d", weekData.map { it.project }.distinct().indexOf(selectedProject) + 1)
             val counterStr = String.format("%03d", state.sentInvoices.size + 1)
             val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
-            BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal, reference.trim(), finalDescription, { busy = false }) { newState -> onChange(newState) }
+            BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal, reference.trim(), finalDescription, reverseCharge, { busy = false }) { newState -> onChange(newState) }
         }) { Text("Gönder") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("İptal") } }
     )
@@ -290,3 +297,5 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         )
     }
 }
+
+private fun money14(value: Double): String = String.format(java.util.Locale.forLanguageTag("nl-BE"), "%.2f", value)

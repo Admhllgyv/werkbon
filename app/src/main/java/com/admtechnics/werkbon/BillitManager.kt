@@ -21,6 +21,7 @@ object BillitManager {
         subtotalAmount: Double,
         reference: String = "",
         description: String = "",
+        reverseCharge: Boolean = false,
         onFinished: () -> Unit = {},
         onSuccess: (AppState) -> Unit
     ) {
@@ -53,7 +54,8 @@ object BillitManager {
                     put("OrderType", "Invoice")
                     put("OrderDirection", "Income")
                     put("OrderNumber", invoiceNumber)
-                    if (reference.isNotBlank()) put("OrderReference", reference)
+                    if (reference.isNotBlank()) put("Reference", reference)
+                    if (reverseCharge && btwRate == 0.0) put("VentilationCode", "21")
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
                     put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))
 
