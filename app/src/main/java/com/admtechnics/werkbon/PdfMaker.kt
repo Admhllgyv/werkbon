@@ -145,7 +145,7 @@ object PdfMaker {
         drawTextBold(canvas, state.compName, x, yLine, 11f)
         
         yLine += 16f
-        drawTextNormal(canvas, state.compAddress, x, yLine, 8f, textMuted)
+        drawTextNormal(canvas, listOf(listOf(state.compStreet, state.compHouseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(state.compZipCode, state.compCity).filter { it.isNotBlank() }.joinToString(" "), state.compCountry).filter { it.isNotBlank() }.joinToString(", "), x, yLine, 8f, textMuted)
         
         yLine += 13f
         drawTextNormal(canvas, "E-mail: ${state.compEmail} | GSM: ${state.compGsm}", x, yLine, 8f, textMuted)

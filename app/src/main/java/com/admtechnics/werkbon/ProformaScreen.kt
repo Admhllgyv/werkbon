@@ -178,7 +178,7 @@ fun createProformaPdfFile(
     var leftY = y
     if (customer != null) {
         canvas.drawText(customer.name, leftMargin, leftY, paintBold); leftY += 14f
-        canvas.drawText(customer.address, leftMargin, leftY, paintText); leftY += 14f
+        canvas.drawText(listOf(listOf(customer.street, customer.houseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(customer.zipCode, customer.city).filter { it.isNotBlank() }.joinToString(" "), customer.country).filter { it.isNotBlank() }.joinToString(", "), leftMargin, leftY, paintText); leftY += 14f
         if (customer.btw.isNotBlank()) canvas.drawText("BTW: ${customer.btw}", leftMargin, leftY, paintText)
     } else {
         canvas.drawText("Müşteri Bilgisi Yok", leftMargin, leftY, paintBold)
@@ -186,7 +186,7 @@ fun createProformaPdfFile(
 
     var rightY = y
     canvas.drawText(state.compName, rightColX, rightY, paintBold); rightY += 14f
-    canvas.drawText(state.compAddress, rightColX, rightY, paintText); rightY += 14f
+    canvas.drawText(listOf(listOf(state.compStreet, state.compHouseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(state.compZipCode, state.compCity).filter { it.isNotBlank() }.joinToString(" "), state.compCountry).filter { it.isNotBlank() }.joinToString(", "), rightColX, rightY, paintText); rightY += 14f
     canvas.drawText("BTW: ${state.compBtw}", rightColX, rightY, paintText); rightY += 14f
     if (state.compGsm.isNotBlank()) canvas.drawText("GSM: ${state.compGsm}", rightColX, rightY, paintText)
 
