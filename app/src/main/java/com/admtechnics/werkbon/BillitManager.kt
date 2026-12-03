@@ -18,6 +18,7 @@ object BillitManager {
         invoiceNumber: String,
         totalAmount: Double,
         btwRate: Double,
+        subtotalAmount: Double,
         onSuccess: (AppState) -> Unit
     ) {
         val apiKey = state.billitApiKey.trim()
@@ -28,10 +29,19 @@ object BillitManager {
             return
         }
 
+        val proj = state.projects.find { "${it.code} - ${it.name}" == projectLabel }
+        val matches = state.customers.filter { it.name.trim().equals(proj?.customerName?.trim(), ignoreCase = true) }
+        val customer = matches.singleOrNull()
+        if (customer == null) {
+            Toast.makeText(ctx, "Projenin müşteri bağlantısı eksik veya belirsiz. Projeler ekranından doğru firmayı seçip kaydedin.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (listOf(customer.name, customer.btw, customer.street, customer.houseNumber, customer.zipCode, customer.city, customer.country).any { it.isBlank() }) {
+            Toast.makeText(ctx, "Müşteri adresi veya BTW numarası eksik. Ayarlar ekranını kontrol edin.", Toast.LENGTH_LONG).show()
+            return
+        }
         thread {
             try {
-                val proj = state.projects.find { "${it.code} - ${it.name}" == projectLabel }
-                val customer = state.customers.find { it.name == proj?.customerName }
 
                 val jsonPayload = JSONObject().apply {
                     put("OrderType", "Invoice")
@@ -45,11 +55,11 @@ object BillitManager {
                     put("BIC", state.compBic)
 
                     val custObj = JSONObject().apply {
-                        put("Name", customer?.name ?: (proj?.customerName ?: "Onbekende Klant"))
-                        if (customer?.btw?.isNotBlank() == true) put("VATNumber", customer.btw)
+                        put("Name", customer.name)
+                        put("VATNumber", customer.btw.trim())
                         
                         // ADRES BİLGİSİ PARÇALANDIRILDI
-                        if (customer != null) {
+                        run {
                             val addressObj = JSONObject().apply {
                                 put("AddressType", "InvoiceAddress")
                                 put("Name", customer.name)
@@ -70,7 +80,7 @@ object BillitManager {
                     val lineObj = JSONObject().apply {
                         put("Description", "Uitgevoerde werken: $projectLabel")
                         put("Quantity", 1)
-                        put("UnitPriceExcl", totalAmount)
+                        put("UnitPriceExcl", subtotalAmount)
                         put("VATPercentage", btwRate)
                     }
                     linesArray.put(lineObj)
@@ -102,7 +112,7 @@ object BillitManager {
                     val newInvoice = SentInvoice(
                         invoiceNumber = invoiceNumber,
                         date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
-                        customerName = customer?.name ?: (proj?.customerName ?: "Onbekende Klant"),
+                        customerName = customer.name,
                         projectName = projectLabel,
                         amount = totalAmount
                     )

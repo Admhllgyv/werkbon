@@ -147,7 +147,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         
                         val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
                         
-                        BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate) { newState ->
+                        BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal) { newState ->
                             onChange(newState)
                         }
                     } else {

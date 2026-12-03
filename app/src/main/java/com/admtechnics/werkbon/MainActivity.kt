@@ -318,7 +318,12 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     if (editCustomerIndex >= 0) {
                         val updated = state.customers.toMutableList()
                         updated[editCustomerIndex] = Customer(newCustomerName.trim(), newCustomerStreet.trim(), newCustomerHouseNumber.trim(), newCustomerZipCode.trim(), newCustomerCity.trim(), newCustomerCountry.trim(), newCustomerBtw.trim(), rate)
-                        onChange(state.copy(customers = updated))
+                        val oldName = state.customers[editCustomerIndex].name
+                        val newName = updated[editCustomerIndex].name
+                        val updatedProjects = state.projects.map { project ->
+                            if (project.customerName == oldName) project.copy(customerName = newName) else project
+                        }
+                        onChange(state.copy(customers = updated, projects = updatedProjects))
                         editCustomerIndex = -1
                     } else {
                         onChange(state.copy(customers = state.customers + Customer(newCustomerName.trim(), newCustomerStreet.trim(), newCustomerHouseNumber.trim(), newCustomerZipCode.trim(), newCustomerCity.trim(), newCustomerCountry.trim(), newCustomerBtw.trim(), rate)))
