@@ -75,7 +75,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val btwAmount = r2(subtotal * (btwRate / 100.0))
     val grandTotal = r2(subtotal + btwAmount)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
         PremiumCard {
@@ -121,7 +121,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -135,7 +135,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
 
             Button(
                 onClick = {
@@ -159,7 +159,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             state.proformas.asReversed().forEach { record ->
                 Text(record.projectName, fontWeight = FontWeight.Bold)
                 Text("${record.year} / W${record.week} · €${String.format(Locale.GERMANY, "%.2f", record.subtotal)}")
-                Text(when { record.invoiceNumber.isNotBlank() -> "Faturalandı: ${record.invoiceNumber}"; record.reference.isNotBlank() -> "Onaylandı: ${record.reference}"; else -> "Onay bekliyor" })
+                Text(when { record.invoiceNumber.isNotBlank() -> "Faturalandı: ${record.invoiceNumber}"; record.reference.isNotBlank() -> "Onaylandı: ${record.reference}"; else -> "Onay bekliyor" }, color = when { record.invoiceNumber.isNotBlank() -> ComposeColor(0xFF047857); record.reference.isNotBlank() -> ComposeColor(0xFF1F4E78); else -> ComposeColor(0xFF9A5B12) })
                 Divider(Modifier.padding(vertical = 8.dp))
             }
         }
@@ -271,7 +271,7 @@ fun createProformaPdfFile(
 }
 
 fun showProformaPdfOptions(ctx: Context, file: File) {
-    val options = arrayOf("👁️ Görüntüle", "📥 İndir (Kaydet)", "📤 Paylaş")
+    val options = arrayOf("👁️ Görüntüle", "İndir (Kaydet)", "Paylaş")
     android.app.AlertDialog.Builder(ctx).setTitle("Proforma PDF İşlemleri").setItems(options) { _, which ->
         when (which) {
             0 -> {

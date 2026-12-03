@@ -50,7 +50,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
         } catch (e: Exception) {}
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
         
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
@@ -66,7 +66,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
         }
 
         if (monthlyEntries.isNotEmpty()) {
-            Text("💶 Aylık Kazanç Hesaplama", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text("Aylık Kazanç Hesaplama", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             
             val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             var totalEarnings = 0.0
@@ -86,7 +86,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
                 }
             }
             Text("Seçilen Dönem Toplam Kazanç: €$totalEarnings", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
         }
 
         val totalHours = r2(monthlyEntries.sumOf { it.hours() })
@@ -94,25 +94,25 @@ fun AylikRaporScreen(state: AppState, title: String) {
         
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text("📌 ${months[selectedMonth - 1]} $selectedYear Toplam Çalışma Saati", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${months[selectedMonth - 1]} $selectedYear Toplam Çalışma Saati", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("$totalHours Saat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
-                Text("💶 ${months[selectedMonth - 1]} $selectedYear Toplam Gider / Malzeme", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${months[selectedMonth - 1]} $selectedYear Toplam Gider / Malzeme", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("€$totalExpenses", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             }
         }
 
         if (monthlyEntries.isNotEmpty()) {
-            Text("👷 Çalışan Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text("Çalışan Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             val workerHoursMap = monthlyEntries.groupBy { it.worker }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Çalışan", 1f); TableHeader("Saat", 1f) }
                 workerHoursMap.forEach { (worker, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(worker, 1f, FontWeight.Medium); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Text("📁 Proje Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text("Proje Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             val projHoursMap = monthlyEntries.groupBy { it.project }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
             
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))) {
@@ -120,6 +120,6 @@ fun AylikRaporScreen(state: AppState, title: String) {
                 projHoursMap.forEach { (proj, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(proj, 1.5f); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }

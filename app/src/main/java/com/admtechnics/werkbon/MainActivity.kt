@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +61,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(7) }
+    var more by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
@@ -77,21 +80,14 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                tabs.forEachIndexed { i, item ->
-                    NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i; focusManager.clearFocus() },
-                        icon = { Icon(item.icon, contentDescription = item.title, modifier = Modifier.size(22.dp)) },
-                        label = { Text(item.title, fontSize = 9.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                        )
-                    )
+            NavigationBar(containerColor = Color(0xFF142536), contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(72.dp)) {
+                listOf(7 to TabItem("Ana sayfa", Icons.Default.Home), 0 to tabs[0], 3 to tabs[3], 5 to tabs[5], 8 to TabItem("Diğer", Icons.Default.Menu)).forEach { (i, item) ->
+                    NavigationBarItem(selected = tab == i || (i == 8 && tab in listOf(1,2,4,6)), onClick = { if (i == 8) more = true else tab = i; focusManager.clearFocus() },
+                        icon = { Icon(item.icon, item.title, Modifier.size(22.dp)) }, label = { Text(item.title, fontSize = 10.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Color(0xFFFFB77A), selectedTextColor = Color.White, indicatorColor = Color(0xFF34485A), unselectedIconColor = Color(0xFFB8C6D3), unselectedTextColor = Color(0xFFB8C6D3)))
                 }
             }
+            if (more) AlertDialog(onDismissRequest = { more = false }, title = { Text("Diğer işlemler") }, text = { Column { listOf(1,2,4,6).forEach { i -> TextButton(onClick = { tab = i; more = false }, modifier = Modifier.fillMaxWidth()) { Icon(tabs[i].icon, null); Spacer(Modifier.width(12.dp)); Text(tabs[i].title); Spacer(Modifier.weight(1f)) } } } }, confirmButton = { TextButton(onClick = { more = false }) { Text("Kapat") } })
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().clickable(
@@ -106,6 +102,7 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
                 4 -> ProformaScreen(state, onChange, tabs[tab].title)
                 5 -> InvoicesScreen(state, onChange, tabs[tab].title)
                 6 -> SettingsScreen(state, onChange, tabs[tab].title)
+                7 -> DashboardScreen(state) { tab = it }
             }
         }
     }
@@ -113,17 +110,20 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
 
 @Composable
 fun TopHeaderCard(title: String) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        Text("ADM TECHNICS", color = MaterialTheme.colorScheme.primary,
-            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Text(title, color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Surface(color = Color(0xFF142536), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ADM TECHNICS", color = Color(0xFFFFB77A), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Text(title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            }
+            Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.width(88.dp).height(50.dp))
+        }
     }
 }
 
 @Composable
 fun Title(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 5.dp))
 }
 
 @Composable
@@ -153,7 +153,7 @@ fun PremiumCard(content: @Composable ColumnScope.() -> Unit) {
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
@@ -170,6 +170,7 @@ fun RowScope.TableCell(text: String, weight: Float, fontWeight: FontWeight = Fon
 @Composable
 fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
     val ctx = LocalContext.current
+    var section by remember { mutableStateOf(-1) }
     var newWorker by remember { mutableStateOf("") }
     var newCat by remember { mutableStateOf("") }
     
@@ -212,11 +213,17 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
-        PremiumCard {
-            Title("🎨 Uygulama Tema Rengi")
+        val sections = listOf("Görünüm", "Billit entegrasyonu", "Veri yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri")
+        if (section == -1) {
+            sections.forEachIndexed { i, label ->
+                PremiumCard { Row(Modifier.fillMaxWidth().clickable { section = i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Icon(Icons.Default.KeyboardArrowRight, null) } }
+            }
+        } else TextButton(onClick = { section = -1 }) { Text("‹ Tüm ayarlar") }
+        if (section == 0) PremiumCard {
+            Title("Uygulama Tema Rengi")
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 val colors = listOf("blue" to ThemeBlue, "green" to ThemeGreen, "red" to ThemeRed, "orange" to ThemeOrange, "purple" to ThemePurple, "dark" to ThemeDarkGray)
                 colors.forEach { (name, color) ->
@@ -225,14 +232,14 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
         }
 
-        PremiumCard {
-            Title("🧾 Billit Entegrasyonu")
+        if (section == 1) PremiumCard {
+            Title("Billit Entegrasyonu")
             Field("Billit API Key", state.billitApiKey, secret = true) { onChange(state.copy(billitApiKey = it)) }
             Field("Party ID", state.billitPartyId) { onChange(state.copy(billitPartyId = it)) }
         }
 
-        PremiumCard {
-            Title("💾 Veri Yedekleme")
+        if (section == 2) PremiumCard {
+            Title("Veri Yedekleme")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { 
                     try {
@@ -241,16 +248,16 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         val intent = Intent(Intent.ACTION_SEND).apply { type = "application/octet-stream"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         ctx.startActivity(Intent.createChooser(intent, "Yedek Dosyasını Kaydet/Gönder"))
                     } catch (e: Exception) { Toast.makeText(ctx, "Yedekleme hatası", Toast.LENGTH_LONG).show() }
-                }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("📤 Yedekle", fontSize = 12.sp) }
+                }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("Yedekle", fontSize = 12.sp) }
                 
-                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("📥 Geri Yükle", fontSize = 12.sp) }
+                OutlinedButton(onClick = { backupFilePicker.launch("*/*") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("Geri Yükle", fontSize = 12.sp) }
             }
         }
 
         // FİRMA BİLGİLERİ GÜNCELLENDİ
-        PremiumCard {
+        if (section == 3) PremiumCard {
             Title("Firma Bilgileriniz")
-            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (state.compLogoPath.isEmpty()) "🖼️ Logo Ekle" else "🖼️ Logoyu Değiştir", fontSize = 12.sp) }
+            OutlinedButton(onClick = { logoPicker.launch("image/*") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (state.compLogoPath.isEmpty()) "Logo Ekle" else "Logoyu Değiştir", fontSize = 12.sp) }
             Spacer(Modifier.height(8.dp))
             Field("Firma Adı", state.compName) { onChange(state.copy(compName = it)) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +279,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         }
 
         // MÜŞTERİ FORMU GÜNCELLENDİ
-        PremiumCard {
+        if (section == 4) PremiumCard {
             Title("Firmalar / Müşteriler")
             state.customers.forEachIndexed { i, c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -291,7 +298,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         newCustomerBtw = c.btw
                         newCustomerRate = fmt(c.rate)
                         editCustomerIndex = i 
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     TextButton(onClick = { onChange(state.copy(customers = state.customers.toMutableList().also { it.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
                 Divider(color = Color.LightGray.copy(alpha=0.5f))
@@ -333,7 +340,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text(if (editCustomerIndex >= 0) "Firmayı Güncelle" else "Firmayı Kaydet", fontSize = 13.sp) }
         }
 
-        PremiumCard {
+        if (section == 5) PremiumCard {
             Title("Çalışanlar ve Saatlik Ücretler")
             state.workers.forEachIndexed { i, w ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -368,7 +375,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
         }
 
-        PremiumCard {
+        if (section == 6) PremiumCard {
             Title("Gider / Malzeme Kategorileri")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = newCat, onValueChange = { newCat = it }, label = { Text("Yeni kategori", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp))
@@ -391,7 +398,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             state.categories.forEachIndexed { i, c ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("• $c", Modifier.weight(1f), fontSize = 13.sp)
-                    TextButton(onClick = { newCat = c; editCatIndex = i }, modifier = Modifier.heightIn(min = 48.dp)) { Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
+                    TextButton(onClick = { newCat = c; editCatIndex = i }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     if (state.categories.size > 1) { TextButton(onClick = { onChange(state.copy(categories = state.categories.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) } }
                 }
             }

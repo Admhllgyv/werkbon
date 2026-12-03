@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newCode by remember { mutableStateOf("") }
     var selectedCustomer by remember { mutableStateOf("") }
@@ -41,7 +42,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     val expensesData = ExpenseStore.load(ctx)
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard("Projeler")
 
         PremiumCard {
@@ -78,7 +79,10 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
 
         Title("Mevcut Projeler ve Geçmiş")
         
+        Field("Proje veya müşteri ara", query) { query = it }
         state.projects.forEachIndexed { i, p ->
+            if (query.isNotBlank() && !"${p.name} ${p.code} ${p.customerName}".contains(query, ignoreCase = true)) return@forEachIndexed
+            key(i, p.code) {
             var isExpanded by remember { mutableStateOf(false) }
             val rotationState by animateFloatAsState(if (isExpanded) 180f else 0f)
 
@@ -103,7 +107,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                     newName = p.name; newCode = p.code; selectedCustomer = p.customerName
                                     editProjectIndex = i 
                                 }, modifier = Modifier.heightIn(min = 48.dp)) { 
-                                    Text("✏️ Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) 
+                                    Text("Düzenle", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) 
                                 }
                                 TextButton(onClick = { onChange(state.copy(projects = state.projects.toMutableList().also { l -> l.removeAt(i) })) }, modifier = Modifier.heightIn(min = 48.dp)) { 
                                     Text("🗑️ Sil", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) 
@@ -119,7 +123,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                 }
                             }
                             
-                            Text("📋 Projeye Ait Geçmiş Çalışma Kayıtları", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            Text("Projeye Ait Geçmiş Çalışma Kayıtları", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                             
                             if (projEntriesWithWeek.isEmpty()) {
                                 Text("Kayıt yok.", fontSize = 12.sp)
@@ -147,10 +151,10 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                                 }
                             }
 
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(8.dp))
 
                             val projExpenses = expensesData.values.flatten().filter { it.project == projectFullName }
-                            Text("💶 Projeye Ait Fiş ve Gider Detayları", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            Text("Projeye Ait Fiş ve Gider Detayları", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                             
                             if (projExpenses.isEmpty()) {
                                 Text("Kayıt yok.", fontSize = 12.sp)
@@ -179,6 +183,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }

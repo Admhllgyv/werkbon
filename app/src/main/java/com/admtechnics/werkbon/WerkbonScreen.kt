@@ -127,7 +127,7 @@ fun WerkbonScreen(state: AppState, title: String) {
     fun setEntries(list: List<WorkEntry>) { val m = LinkedHashMap(weeks); m[key] = list; weeks = m; WeekStore.save(ctx, m) }
     fun shift(delta: Long) { val m = mondayOf(year, week).plusWeeks(delta); year = m.get(IsoFields.WEEK_BASED_YEAR); week = m.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR); WeekNav.year = year; WeekNav.week = week }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 64.dp)) {
@@ -142,7 +142,7 @@ fun WerkbonScreen(state: AppState, title: String) {
         }
 
         val total = r2(entries.map { it.hours() }.sum())
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF142536)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Haftalık toplam", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp)
                 Text("${fmt(total)} saat", color = MaterialTheme.colorScheme.onPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -192,7 +192,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                             }
 
                             Spacer(Modifier.height(12.dp))
-                            Text("💶 Fiş / Gider", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                            Text("Fiş / Gider", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                             ExpensesSection(state, key, day = d)
                         }
                     }
@@ -200,7 +200,7 @@ fun WerkbonScreen(state: AppState, title: String) {
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
         Text("Werkbon PDF", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
 
         val pdfItems = projects.filter { pLabel -> entries.any { it.project == pLabel } || ExpenseStore.load(ctx)[key]?.any { it.project == pLabel } == true }
@@ -214,15 +214,15 @@ fun WerkbonScreen(state: AppState, title: String) {
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                ) { Text("📄 PDF: $pLabel", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                ) { Text("PDF: $pLabel", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 fun showPdfOptions(ctx: Context, file: File) {
-    val options = arrayOf("👁️ Görüntüle", "📥 İndir (Kaydet)", "📤 Paylaş")
+    val options = arrayOf("👁️ Görüntüle", "İndir (Kaydet)", "Paylaş")
     AlertDialog.Builder(ctx).setTitle("PDF İşlemleri").setItems(options) { _, which ->
         when (which) { 0 -> viewPdf(ctx, file); 1 -> savePdfToDownloads(ctx, file); 2 -> sharePdf(ctx, file) }
     }.show()

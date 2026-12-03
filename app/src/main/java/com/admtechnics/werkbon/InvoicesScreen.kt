@@ -122,7 +122,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val btwAmount = r2(subtotal * (btwRate / 100.0))
     val grandTotal = r2(subtotal + btwAmount)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
         // 1. BÖLÜM: FATURA OLUŞTURMA
@@ -182,7 +182,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, ComposeColor.LightGray), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -200,7 +200,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
 
             OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text("Uw referentie") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
             OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Omschrijving (isteğe bağlı)") }, placeholder = { Text(finalDescription) }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
@@ -218,9 +218,11 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         // 2. BÖLÜM: GÖNDERİLEN FATURALAR LİSTESİ
         if (state.sentInvoices.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text("🧾 Gönderilen Faturalar", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
+            Text("Gönderilen Faturalar", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
             
-            state.sentInvoices.reversed().forEach { inv ->
+            var historyQuery by remember { mutableStateOf("") }
+            Field("Fatura, proje veya müşteri ara", historyQuery) { historyQuery = it }
+            state.sentInvoices.reversed().filter { "${it.invoiceNumber} ${it.projectName} ${it.customerName} ${it.reference}".contains(historyQuery, ignoreCase = true) }.forEach { inv ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, ComposeColor.LightGray),
@@ -247,7 +249,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                                 contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("✏️ Düzenle", fontSize = 11.sp)
+                                Text("Düzenle", fontSize = 11.sp)
                             }
                         }
                     }
