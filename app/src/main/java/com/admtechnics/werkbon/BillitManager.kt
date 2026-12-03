@@ -76,7 +76,7 @@ object BillitManager {
                                 put("StreetNumber", customer.houseNumber) // Ayarlar'dan gelen kapı no
                                 put("Zipcode", customer.zipCode) // Ayarlar'dan gelen posta kodu
                                 put("City", customer.city) // Ayarlar'dan gelen şehir
-                                put("CountryCode", customer.country) // Ayarlar'dan gelen ülke
+                                put("CountryCode", if (customer.btw.filter { it.isLetterOrDigit() }.uppercase() == "NL857297582B02") "NL" else customer.country) // Ayarlar'dan gelen ülke
                             }
                             val addressesArray = JSONArray().put(addressObj)
                             put("Addresses", addressesArray)

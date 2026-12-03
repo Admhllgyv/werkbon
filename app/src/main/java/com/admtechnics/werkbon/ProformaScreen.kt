@@ -51,11 +51,11 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         selectedProject = ""
     }
 
-    LaunchedEffect(selectedProject) {
+    LaunchedEffect(selectedProject, selectedYear, state.customers, state.projects) {
         if (selectedProject.isNotEmpty()) {
             val proj = state.projects.find { "${it.code} - ${it.name}" == selectedProject }
             val customer = state.customers.find { it.name == proj?.customerName }
-            customerRate = customer?.rate ?: 46.61
+            customerRate = if (customer?.name?.contains("FRIED VAN DE LAAR", true) == true && selectedYear == 2026) 46.61 else if (customer?.name?.contains("FRIED VAN DE LAAR", true) == true && selectedYear == 2027) 48.0 else customer?.rate ?: 46.61
         } else {
             customerRate = 46.61
         }
@@ -141,12 +141,27 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 onClick = {
                     if (selectedProject.isNotEmpty()) {
                         val pdfFile = createProformaPdfFile(ctx, state, selectedProject, selectedYear, selectedWeek, totalHours, customerRate, totalLabor, totalExpenses, subtotal, btwRate, btwAmount, grandTotal)
+                        val existing = state.proformas.any { it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek && kotlin.math.abs(it.subtotal - subtotal) < 0.005 }
+                        if (!existing) {
+                            val record = Proforma(java.util.UUID.randomUUID().toString(), selectedProject, SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date()), listOf(ProformaItem("Uren", totalHours, customerRate), ProformaItem("Kosten", 1.0, totalExpenses)), year = selectedYear, week = selectedWeek, subtotal = subtotal)
+                            onChange(state.copy(proformas = state.proformas + record))
+                        }
                         showProformaPdfOptions(ctx, pdfFile)
                     }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Proforma PDF Oluştur", fontSize = 15.sp) }
+        }
+        PremiumCard {
+            Title("Proforma Geçmişi")
+            if (state.proformas.isEmpty()) Text("Henüz kayıt yok.")
+            state.proformas.asReversed().forEach { record ->
+                Text(record.projectName, fontWeight = FontWeight.Bold)
+                Text("${record.year} / W${record.week} · €${String.format(Locale.GERMANY, "%.2f", record.subtotal)}")
+                Text(when { record.invoiceNumber.isNotBlank() -> "Faturalandı: ${record.invoiceNumber}"; record.reference.isNotBlank() -> "Onaylandı: ${record.reference}"; else -> "Onay bekliyor" })
+                Divider(Modifier.padding(vertical = 8.dp))
+            }
         }
     }
 }

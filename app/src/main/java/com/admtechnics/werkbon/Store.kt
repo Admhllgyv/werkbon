@@ -19,7 +19,7 @@ data class Customer(
 )
 data class Project(val code: String, val name: String, val customerName: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
-data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "")
+data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "")
 
 data class SentInvoice(
     val invoiceNumber: String,
@@ -142,7 +142,7 @@ object Store {
 
         val pra = JSONArray()
         for (pr in s.proformas) {
-            val prObj = JSONObject().put("id", pr.id).put("projectName", pr.projectName).put("date", pr.date).put("note", pr.note)
+            val prObj = JSONObject().put("id", pr.id).put("projectName", pr.projectName).put("date", pr.date).put("note", pr.note).put("year", pr.year).put("week", pr.week).put("subtotal", pr.subtotal).put("reference", pr.reference).put("invoiceNumber", pr.invoiceNumber)
             val ia = JSONArray()
             for (item in pr.items) ia.put(JSONObject().put("description", item.description).put("quantity", item.quantity).put("price", item.price))
             prObj.put("items", ia)
@@ -189,7 +189,7 @@ object Store {
                 houseNumber = x.optString("houseNumber", ""),
                 zipCode = x.optString("zipCode", ""),
                 city = x.optString("city", ""),
-                country = x.optString("country", "BE"),
+                country = if (x.optString("btw").filter { it.isLetterOrDigit() }.uppercase() == "NL857297582B02") "NL" else x.optString("country", "BE"),
                 btw = x.getString("btw"),
                 rate = x.optDouble("rate", 46.61)
             ))
@@ -205,7 +205,7 @@ object Store {
                 val iObj = ia.getJSONObject(j)
                 items.add(ProformaItem(iObj.getString("description"), iObj.optDouble("quantity", 1.0), iObj.optDouble("price", 0.0)))
             }
-            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", "")))
+            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.optDouble("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber")))
         }
 
         val sentInvoices = ArrayList<SentInvoice>()

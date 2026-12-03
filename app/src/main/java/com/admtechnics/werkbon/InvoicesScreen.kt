@@ -111,6 +111,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val order = approval
     val selectedCode = state.projects.find { "${it.code} - ${it.name}" == selectedProject }?.code
     val matchesOrder = order == null || (selectedCode.equals(order.project, true) && selectedWeek == order.week && kotlin.math.abs(subtotal - order.amount) < 0.005 && reference.trim().equals(order.reference, true))
+    val matchingProformas = state.proformas.filter { it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek && kotlin.math.abs(it.subtotal - (order?.amount ?: subtotal)) < 0.005 && it.invoiceNumber.isBlank() && (it.reference.isBlank() || it.reference.equals(reference.trim(), true)) }
+    val matchedProforma = matchingProformas.singleOrNull()
     val orderKey = reference.substringBefore('/').trim()
     val duplicate = state.sentInvoices.any { inv -> orderKey.isNotBlank() && inv.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canSend = !busy && !reading && selectedProject.isNotBlank() && subtotal.isFinite() && subtotal > 0 && matchesOrder && !duplicate
@@ -129,6 +131,10 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             if (order != null) {
                 Text("${order.reference} · W${order.week} · €${money14(order.amount)}")
                 Text(if (matchesOrder) "Sipariş tutarı eşleşiyor" else "Sipariş ve seçilen kayıt uyuşmuyor", color = if (matchesOrder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                if (matchedProforma != null && matchesOrder) {
+                    Text("Proforma eşleşti")
+                    if (matchedProforma.reference.isBlank()) TextButton(onClick = { onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it })) }, enabled = !busy && !duplicate) { Text("Proforma onayını kaydet") }
+                } else Text("Tekil proforma eşleşmesi yok; mevcut fatura akışı kullanılabilir.")
                 TextButton(onClick = { manual = true; manualAmount = order.amount.toString() }, enabled = !busy) { Text("Bestelling tutarını kullan") }
                 TextButton(onClick = { approval = null; reference = ""; message = "" }, enabled = !busy) { Text("PDF seçimini kaldır") }
             }
@@ -257,7 +263,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             val sequenceNumber = String.format("%02d", weekData.map { it.project }.distinct().indexOf(selectedProject) + 1)
             val counterStr = String.format("%03d", state.sentInvoices.size + 1)
             val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
-            BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal, reference.trim(), finalDescription, reverseCharge, { busy = false }) { newState -> onChange(newState) }
+            BillitManager.sendInvoice(ctx, state, selectedProject, invNumber, grandTotal, btwRate, subtotal, reference.trim(), finalDescription, reverseCharge, { busy = false }) { newState ->
+                onChange(if (matchedProforma != null && order != null && matchesOrder) newState.copy(proformas = newState.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference, invoiceNumber = invNumber) else it }) else newState)
+            }
         }) { Text("Gönder") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("İptal") } }
     )
