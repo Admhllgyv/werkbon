@@ -114,7 +114,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val matchingProformas = state.proformas.filter { it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek && kotlin.math.abs(it.subtotal - (order?.amount ?: subtotal)) < 0.005 && it.invoiceNumber.isBlank() && (it.reference.isBlank() || it.reference.equals(reference.trim(), true)) }
     val matchedProforma = matchingProformas.singleOrNull()
     val orderKey = reference.substringBefore('/').trim()
-    val duplicate = state.sentInvoices.any { inv -> orderKey.isNotBlank() && inv.reference.substringBefore('/').trim().equals(orderKey, true) }
+    val duplicateOrder = state.sentInvoices.any { inv -> orderKey.isNotBlank() && inv.reference.substringBefore('/').trim().equals(orderKey, true) }
+    val duplicateWork = BillitManager.duplicateWork(state, selectedProject, selectedYear, selectedWeek)
+    val duplicate = duplicateOrder || duplicateWork != null
     val canSend = !busy && !reading && selectedProject.isNotBlank() && subtotal.isFinite() && subtotal > 0 && matchesOrder && !duplicate
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * (btwRate / 100.0))
@@ -207,7 +209,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Text("Manuel tutar (BTW hariç)")
             }
             if (manual) OutlinedTextField(value = manualAmount, onValueChange = { manualAmount = it }, label = { Text("Tutar (€)") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-            if (duplicate) Text("Bu sipariş numarası daha önce gönderilmiş.", color = MaterialTheme.colorScheme.error)
+            if (duplicateOrder) Text("Bu sipariş numarası daha önce gönderilmiş.", color = MaterialTheme.colorScheme.error)
+            if (duplicateWork != null) Text("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}. Tekrar gönderilemez.", color = MaterialTheme.colorScheme.error)
             Button(onClick = { confirm = true }, enabled = canSend, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Gönderiliyor..." else "Faturayı Billit'e Gönder") }
 
         }

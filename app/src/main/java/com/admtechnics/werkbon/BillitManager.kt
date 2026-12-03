@@ -11,6 +11,20 @@ import kotlin.concurrent.thread
 
 object BillitManager {
 
+    fun duplicateWork(state: AppState, projectLabel: String, year: Int, week: Int): SentInvoice? {
+        val project = state.projects.find { "${it.code} - ${it.name}" == projectLabel } ?: return null
+        val customer = state.customers.singleOrNull { it.name.trim().equals(project.customerName.trim(), true) } ?: return null
+        val vat = customer.btw.filter { it.isLetterOrDigit() }.uppercase()
+        return state.sentInvoices.firstOrNull { inv ->
+            val period = Regex("^(\\d{4})W(\\d{1,2})-").find(inv.invoiceNumber)
+            val oldYear = if (inv.workYear > 0) inv.workYear else period?.groupValues?.get(1)?.toIntOrNull()
+            val oldWeek = if (inv.workWeek > 0) inv.workWeek else period?.groupValues?.get(2)?.toIntOrNull()
+            val sameCustomer = if (inv.workCustomerVat.isNotBlank()) inv.workCustomerVat == vat else inv.customerName.trim().equals(customer.name.trim(), true)
+            val oldCode = inv.workProjectCode.ifBlank { inv.projectName.substringBefore(" - ") }
+            sameCustomer && oldYear == year && oldWeek == week && (oldCode.equals(project.code, true) || inv.projectName.equals(projectLabel, true))
+        }
+    }
+
     fun sendInvoice(
         ctx: Context,
         state: AppState,
@@ -44,6 +58,14 @@ object BillitManager {
         }
         if (listOf(customer.name, customer.btw, customer.street, customer.houseNumber, customer.zipCode, customer.city, customer.country).any { it.isBlank() }) {
             Toast.makeText(ctx, "Müşteri adresi veya BTW numarası eksik. Ayarlar ekranını kontrol edin.", Toast.LENGTH_LONG).show()
+            onFinished()
+            return
+        }
+        val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoiceNumber)
+        val workYear = period?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val workWeek = period?.groupValues?.get(2)?.toIntOrNull() ?: 0
+        if (duplicateWork(state, projectLabel, workYear, workWeek) != null) {
+            Toast.makeText(ctx, "Bu çalışma daha önce faturalanmış.", Toast.LENGTH_LONG).show()
             onFinished()
             return
         }
@@ -126,7 +148,11 @@ object BillitManager {
                         customerName = customer.name,
                         projectName = projectLabel,
                         amount = totalAmount,
-                        reference = reference
+                        reference = reference,
+                        workYear = workYear,
+                        workWeek = workWeek,
+                        workProjectCode = proj?.code.orEmpty(),
+                        workCustomerVat = customer.btw.filter { it.isLetterOrDigit() }.uppercase()
                     )
                     val newState = state.copy(sentInvoices = state.sentInvoices + newInvoice)
                     

@@ -27,7 +27,11 @@ data class SentInvoice(
     val customerName: String,
     val projectName: String,
     val amount: Double,
-    val reference: String = ""
+    val reference: String = "",
+    val workYear: Int = 0,
+    val workWeek: Int = 0,
+    val workProjectCode: String = "",
+    val workCustomerVat: String = ""
 )
 
 data class AppState(
@@ -152,7 +156,7 @@ object Store {
 
         val sia = JSONArray()
         for (inv in s.sentInvoices) {
-            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference))
+            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat))
         }
         o.put("sentInvoices", sia)
 
@@ -212,7 +216,7 @@ object Store {
         val sia = o.optJSONArray("sentInvoices") ?: JSONArray()
         for (i in 0 until sia.length()) {
             val x = sia.getJSONObject(i)
-            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.optDouble("amount", 0.0), x.optString("reference", "")))
+            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.optDouble("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat")))
         }
 
         return AppState(
