@@ -46,7 +46,7 @@ fun OzetScreen(state: AppState, title: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
         
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 64.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 64.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { shift(-1L) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(60.dp)) { Text("◀", fontSize = 14.sp) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -83,7 +83,7 @@ fun OzetScreen(state: AppState, title: String) {
                     Divider(color = Color.LightGray.copy(alpha = 0.5f))
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         if (expenses.isNotEmpty()) {
@@ -114,7 +114,7 @@ fun OzetScreen(state: AppState, title: String) {
                     Text("€${r2(expenses.sumOf { it.amount })}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         if (entries.isNotEmpty()) {
@@ -134,7 +134,7 @@ fun OzetScreen(state: AppState, title: String) {
                     Divider(color = Color.LightGray.copy(alpha = 0.5f))
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         if (entries.isNotEmpty()) {
@@ -155,6 +155,6 @@ fun OzetScreen(state: AppState, title: String) {
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }

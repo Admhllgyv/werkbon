@@ -184,6 +184,6 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             }
         }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -62,7 +63,6 @@ class MainActivity : ComponentActivity() {
 fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(7) }
-    var more by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
@@ -80,14 +80,18 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF142536), contentColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.height(72.dp)) {
-                listOf(7 to TabItem("Ana sayfa", Icons.Default.Home), 0 to tabs[0], 3 to tabs[3], 5 to tabs[5], 8 to TabItem("Diğer", Icons.Default.Menu)).forEach { (i, item) ->
-                    NavigationBarItem(selected = tab == i || (i == 8 && tab in listOf(1,2,4,6)), onClick = { if (i == 8) more = true else tab = i; focusManager.clearFocus() },
-                        icon = { Icon(item.icon, item.title, Modifier.size(22.dp)) }, label = { Text(item.title, fontSize = 10.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Color(0xFFFFB77A), selectedTextColor = Color.White, indicatorColor = Color(0xFF34485A), unselectedIconColor = Color(0xFFB8C6D3), unselectedTextColor = Color(0xFFB8C6D3)))
+            Surface(color = MaterialTheme.colorScheme.inverseSurface) {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+                    (listOf(7 to TabItem("Ana sayfa", Icons.Default.Home)) + tabs.mapIndexed { i, item -> i to item }).forEach { (i, item) ->
+                        val selected = tab == i
+                        val tint = if (selected) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.inverseOnSurface
+                        Column(Modifier.width(64.dp).height(54.dp).clickable { tab = i; focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Box(Modifier.width(42.dp).height(27.dp).background(if (selected) tint.copy(alpha = .16f) else Color.Transparent, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) { Icon(item.icon, item.title, Modifier.size(20.dp), tint = tint) }
+                            Text(item.title, fontSize = 10.sp, color = tint, maxLines = 1)
+                        }
+                    }
                 }
             }
-            if (more) AlertDialog(onDismissRequest = { more = false }, title = { Text("Diğer işlemler") }, text = { Column { listOf(1,2,4,6).forEach { i -> TextButton(onClick = { tab = i; more = false }, modifier = Modifier.fillMaxWidth()) { Icon(tabs[i].icon, null); Spacer(Modifier.width(12.dp)); Text(tabs[i].title); Spacer(Modifier.weight(1f)) } } } }, confirmButton = { TextButton(onClick = { more = false }) { Text("Kapat") } })
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().clickable(
@@ -110,13 +114,13 @@ fun WerkbonApp(state: AppState, onChange: (AppState) -> Unit) {
 
 @Composable
 fun TopHeaderCard(title: String) {
-    Surface(color = Color(0xFF142536), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).height(64.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ADM TECHNICS", color = Color(0xFFFFB77A), fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                Text(title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("ADM TECHNICS", color = MaterialTheme.colorScheme.inversePrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             }
-            Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.width(88.dp).height(50.dp))
+            Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.width(76.dp).height(44.dp))
         }
     }
 }
@@ -151,9 +155,9 @@ fun PremiumCard(content: @Composable ColumnScope.() -> Unit) {
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 

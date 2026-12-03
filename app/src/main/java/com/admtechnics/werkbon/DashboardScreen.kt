@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.temporal.IsoFields
 import java.util.Locale
 
@@ -33,25 +34,26 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
         val p = state.projects.singleOrNull { "${it.code} - ${it.name}" == label } ?: return null
         return state.customers.singleOrNull { it.name == p.customerName }?.rate
     }
-    val estimate = if (groups.keys.all { rate(it) != null }) groups.entries.sumOf { (label, rows) -> rows.sumOf { it.hours() } * (rate(label) ?: 0.0) } else null
+    val missing = groups.keys.filter { rate(it) == null }
+    val estimate = groups.entries.sumOf { (label, rows) -> rows.sumOf { it.hours() } * (rate(label) ?: 0.0) }
     fun money(value: Double) = "€" + String.format(Locale.GERMANY, "%,.2f", value)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard("İş yönetimi")
         PremiumCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { shift(-1) }) { Text("‹") }
+                TextButton(onClick = { shift(-1) }) { Text("‹", fontSize = 26.sp) }
                 Text("$year · Hafta $week", fontWeight = FontWeight.Bold)
-                TextButton(onClick = { shift(1) }) { Text("›") }
+                TextButton(onClick = { shift(1) }) { Text("›", fontSize = 26.sp) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { Metric("Çalışma", "${fmt(hours)} saat") }
-                Box(Modifier.weight(1f)) { Metric("Tahmini iş tutarı", estimate?.let { money(it) } ?: "—") }
+                Box(Modifier.weight(1f)) { Metric("Tahmini iş tutarı", money(estimate)) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { Metric("Proje", groups.size.toString()) }
                 Box(Modifier.weight(1f)) { Metric("Çalışan", entries.map { it.worker }.distinct().size.toString()) }
             }
-            Text("İş tutarı: güncel müşteri ücretleriyle, gider ve KDV hariç tahmin.", style = MaterialTheme.typography.bodySmall)
+            Text(if (missing.isEmpty()) "Gider ve KDV hariç tahmin." else "Kısmi toplam: müşteri/ücret eşleşmesi eksik: ${missing.joinToString()}", style = MaterialTheme.typography.bodySmall)
         }
         PremiumCard {
             Title("Haftalık çalışma dağılımı")
@@ -69,7 +71,7 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { navigate(0) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Saat ekle") }
             OutlinedButton(onClick = { navigate(5) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Fatura oluştur") }
         }
@@ -98,6 +100,6 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
 private fun Metric(label: String, value: String) {
     Column(Modifier.fillMaxWidth().background(Color(0xFFF0F3F6), RoundedCornerShape(10.dp)).padding(10.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFF526477))
-        Text(value, style = MaterialTheme.typography.titleLarge, color = Color(0xFF142536), fontWeight = FontWeight.Bold)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.inverseSurface, fontWeight = FontWeight.Bold)
     }
 }

@@ -31,6 +31,8 @@ import java.util.Locale
 
 @Composable
 fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
+    var activePdf by remember { mutableStateOf<java.io.File?>(null) }
+    activePdf?.let { PdfActionDialog(it) { activePdf = null } }
     val ctx = LocalContext.current
     
     var selectedProject by rememberSaveable { mutableStateOf("") }
@@ -105,7 +107,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("BTW (KDV): ", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -146,7 +148,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                             val record = Proforma(java.util.UUID.randomUUID().toString(), selectedProject, SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date()), listOf(ProformaItem("Uren", totalHours, customerRate), ProformaItem("Kosten", 1.0, totalExpenses)), year = selectedYear, week = selectedWeek, subtotal = subtotal)
                             onChange(state.copy(proformas = state.proformas + record))
                         }
-                        showProformaPdfOptions(ctx, pdfFile)
+                        activePdf = pdfFile
                     }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

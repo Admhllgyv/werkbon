@@ -2,6 +2,10 @@ package com.admtechnics.werkbon.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -27,7 +31,12 @@ fun WerkbonTheme(
     val colorScheme = lightColorScheme(
         primary = primaryColor,
         onPrimary = Color.White,
-        secondary = TextMuted,
+        secondary = primaryColor,
+        primaryContainer = lerp(Color.White, primaryColor, .12f),
+        onPrimaryContainer = TextDark,
+        inverseSurface = lerp(Color(0xFF142536), primaryColor, .12f),
+        inverseOnSurface = Color.White,
+        inversePrimary = lerp(primaryColor, Color.White, .42f),
         onSecondary = Color.White,
         background = BackgroundGray,
         onBackground = TextDark,
@@ -41,6 +50,7 @@ fun WerkbonTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = AppTypography,
+        shapes = Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(24.dp)),
         content = content
     )
 }

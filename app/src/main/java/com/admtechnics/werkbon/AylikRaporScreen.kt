@@ -86,7 +86,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
                 }
             }
             Text("Seçilen Dönem Toplam Kazanç: €$totalEarnings", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         val totalHours = r2(monthlyEntries.sumOf { it.hours() })
@@ -96,7 +96,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
             Column(Modifier.padding(12.dp)) {
                 Text("${months[selectedMonth - 1]} $selectedYear Toplam Çalışma Saati", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("$totalHours Saat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Text("${months[selectedMonth - 1]} $selectedYear Toplam Gider / Malzeme", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("€$totalExpenses", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             }
@@ -110,7 +110,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).padding(vertical = 8.dp)) { TableHeader("Çalışan", 1f); TableHeader("Saat", 1f) }
                 workerHoursMap.forEach { (worker, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(worker, 1f, FontWeight.Medium); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             Text("Proje Bazlı Aylık Toplamlar", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
             val projHoursMap = monthlyEntries.groupBy { it.project }.mapValues { r2(it.value.sumOf { e -> e.hours() }) }
@@ -120,6 +120,6 @@ fun AylikRaporScreen(state: AppState, title: String) {
                 projHoursMap.forEach { (proj, hours) -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { TableCell(proj, 1.5f); TableCell("$hours", 1f) }; Divider(color = Color.LightGray.copy(alpha = 0.5f)) }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }

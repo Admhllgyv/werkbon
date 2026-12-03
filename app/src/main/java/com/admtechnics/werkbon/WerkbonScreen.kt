@@ -1,6 +1,5 @@
 package com.admtechnics.werkbon
 
-import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.Context
@@ -72,10 +71,25 @@ fun Picker(label: String, value: String, options: List<String>, onPick: (String)
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp), border = BorderStroke(1.dp, Color.LightGray)) {
-            Text("$label: $value", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color.Black)
+            Text("$label: $value", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { o -> DropdownMenuItem(text = { Text(o, fontSize = 13.sp) }, onClick = { onPick(o); open = false }) }
+        if (open) {
+            var query by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest = { open = false }, shape = RoundedCornerShape(20.dp), title = { Text(label) }, text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (options.size > 7) OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Ara") }, modifier = Modifier.fillMaxWidth())
+                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                        options.filter { it.contains(query, ignoreCase = true) }.forEach { o ->
+                            Row(Modifier.fillMaxWidth().clickable { onPick(o); open = false }.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(o, Modifier.weight(1f), fontSize = 13.sp)
+                                if (o == value) Text("✓", color = MaterialTheme.colorScheme.primary)
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { open = false }) { Text("Kapat") } })
         }
     }
 }
@@ -114,6 +128,8 @@ fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onCha
 
 @Composable
 fun WerkbonScreen(state: AppState, title: String) {
+    var activePdf by remember { mutableStateOf<java.io.File?>(null) }
+    activePdf?.let { PdfActionDialog(it) { activePdf = null } }
     val ctx = LocalContext.current
     var year by remember { mutableStateOf(WeekNav.year) }
     var week by remember { mutableStateOf(WeekNav.week) }
@@ -130,7 +146,7 @@ fun WerkbonScreen(state: AppState, title: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         TopHeaderCard(title)
 
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 64.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 64.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { shift(-1L) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) { Text("◀", fontSize = 14.sp) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,7 +158,7 @@ fun WerkbonScreen(state: AppState, title: String) {
         }
 
         val total = r2(entries.map { it.hours() }.sum())
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF142536)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.inverseSurface), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Haftalık toplam", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp)
                 Text("${fmt(total)} saat", color = MaterialTheme.colorScheme.onPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -160,7 +176,7 @@ fun WerkbonScreen(state: AppState, title: String) {
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, if(isExpanded) MaterialTheme.colorScheme.primary else Color(0xFFE2E8F0)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column {
-                    Row(Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${dayTr[d]} (${dayNl[d]})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                             Text(date.format(dateFmt), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -191,7 +207,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                                 ) { Text("+ Kayıt ekle", fontSize = 13.sp) }
                             }
 
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text("Fiş / Gider", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                             ExpensesSection(state, key, day = d)
                         }
@@ -210,20 +226,20 @@ fun WerkbonScreen(state: AppState, title: String) {
         } else {
             pdfItems.forEach { pLabel ->
                 OutlinedButton(
-                    onClick = { PdfMaker.admContextHolder = ctx; val expList = ExpenseStore.load(ctx)[key] ?: emptyList(); val result = PdfMaker.makePdf(ctx, state, pLabel, entries, expList, year, week); showPdfOptions(ctx, result.file) },
+                    onClick = { PdfMaker.admContextHolder = ctx; val expList = ExpenseStore.load(ctx)[key] ?: emptyList(); val result = PdfMaker.makePdf(ctx, state, pLabel, entries, expList, year, week); activePdf = result.file },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) { Text("PDF: $pLabel", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 fun showPdfOptions(ctx: Context, file: File) {
     val options = arrayOf("👁️ Görüntüle", "İndir (Kaydet)", "Paylaş")
-    AlertDialog.Builder(ctx).setTitle("PDF İşlemleri").setItems(options) { _, which ->
+    android.app.AlertDialog.Builder(ctx).setTitle("PDF İşlemleri").setItems(options) { _, which ->
         when (which) { 0 -> viewPdf(ctx, file); 1 -> savePdfToDownloads(ctx, file); 2 -> sharePdf(ctx, file) }
     }.show()
 }
