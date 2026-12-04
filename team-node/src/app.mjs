@@ -1,6 +1,7 @@
 import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
@@ -368,9 +369,17 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     app.get('/', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(staticDir, 'index.html')));
     // Deliberately publish only product assets, never a deployment env/config/test file.
     for (const asset of ['app.js', 'runtime-check.js', 'format.mjs', 'styles.css', 'adm-logo.png', 'favicon.ico', 'manifest.webmanifest']) {
-      app.get('/' + asset, (_req, res) => {
-        if (asset.endsWith('.mjs')) res.type('text/javascript');
-        res.sendFile(path.join(staticDir, asset));
+      app.get('/' + asset, async (_req, res, next) => {
+        try {
+          if (asset.endsWith('.mjs')) {
+            // Some production MIME mappings send .mjs as text/plain. sendFile can
+            // override a preceding res.type(), so serve this module as text/javascript.
+            const source = await readFile(path.join(staticDir, asset), 'utf8');
+            res.set('Cache-Control', 'no-store').type('text/javascript').send(source);
+            return;
+          }
+          res.sendFile(path.join(staticDir, asset));
+        } catch (error) { next(error); }
       });
     }
   }
