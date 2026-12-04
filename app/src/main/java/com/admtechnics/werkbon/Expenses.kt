@@ -129,6 +129,7 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
     }
     val receiptDate = ReceiptFieldsParser.parseDateInput(e.receiptDate)
     val dateText = receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: e.receiptDate
+    val bankEvidence = (scanState as? ReceiptScanState.Ready)?.fields?.bankTransaction == true
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth())
         Picker("Kategori", e.category, (cats + e.category).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(category = it)) }, Modifier.fillMaxWidth())
@@ -140,7 +141,7 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
                 onChange(e.copy(amount = lastEmittedAmount))
             }
         }, modifier = Modifier.testTag("receipt-amount"), icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
-        AdmField("Fiş tarihi (isteğe bağlı)", dateText, { onChange(e.copy(receiptDate = it)) },
+        AdmField(if (bankEvidence) "İşlem tarihi (isteğe bağlı)" else "Fiş tarihi (isteğe bağlı)", dateText, { onChange(e.copy(receiptDate = it)) },
             modifier = Modifier.testTag("receipt-date"), icon = Icons.Default.CalendarToday, placeholder = "GG.AA.YYYY")
         if (e.receiptDate.isNotBlank() && receiptDate == null) {
             Text("Geçerli bir tarih girin: ör. 04.12.2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -184,10 +185,11 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
             val fields = state.fields
             var showReadText by remember(fields.rawText) { mutableStateOf(false) }
             AdmCard {
-                AdmSection("Fotoğraftan okunanlar", Icons.Default.DocumentScanner)
+                AdmSection(if (fields.bankTransaction) "Banka işleminden okunanlar" else "Fotoğraftan okunanlar",
+                    if (fields.bankTransaction) Icons.Default.AccountBalance else Icons.Default.DocumentScanner)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdmStat("Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
-                    AdmStat("Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
+                    AdmStat(if (fields.bankTransaction) "Gider önerisi" else "Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
+                    AdmStat(if (fields.bankTransaction) "İşlem tarihi" else "Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
                 }
                 fields.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 receiptDateMismatchMessage(fields.receiptDate, workDate)?.let {

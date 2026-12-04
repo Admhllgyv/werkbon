@@ -111,6 +111,28 @@ class API(unittest.TestCase):
   self.assertEqual(self.req('get','/api/admin/export',admin=True).json()['receipts'][0]['amount'],12.1)
  def test_invalid_images_not_saved(self):
   for raw in ('!!!!',base64.b64encode(b'not an image').decode()):self.assertEqual(self.req('post','/api/receipts',{'imageBase64':raw,'mimeType':'image/jpeg'}).status_code,422)
+ def test_bank_evidence_survives_reload_without_overwriting_manual_confirmation(self):
+  from unittest.mock import patch
+  text='Detail\nVoorbeeldwinkel\n3 december 2026\n€ -16,17\nIn behandeling\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\nBETALING DEBIT MASTERCARD VOORBEELDWINKEL'
+  def recognize(source,target):
+   target.write_bytes(source.read_bytes())
+   return parse_receipt(text)
+  data={'imageBase64':base64.b64encode(image_bytes()).decode(),'mimeType':'image/png','fileName':'synthetic-bank.png'}
+  with patch('app.recognize_image',side_effect=recognize):
+   response=self.req('post','/api/receipts',data)
+  self.assertEqual(response.status_code,200,response.text)
+  receipt=response.json()['receipt'];rid=receipt['id']
+  self.assertEqual(receipt['amount'],16.17);self.assertEqual(receipt['receiptDate'],'2026-12-03')
+  self.assertTrue(receipt['bankTransaction']);self.assertTrue(receipt['bankPending']);self.assertFalse(receipt['bankIncoming'])
+  self.assertFalse(receipt['confirmed']);self.assertTrue(any('beklemede' in w for w in receipt['warnings']))
+  self.assertEqual(self.req('get','/api/admin/export',admin=True).json()['receipts'],[])
+  self.assertEqual(self.req('post',f'/api/admin/receipts/{rid}/approve',{'revision':1},True).status_code,409)
+  changed=self.req('put',f'/api/receipts/{rid}',{'revision':1,'amount':12.34,'receiptDate':'2026-12-02','projectId':self.pid,'category':'Diğer'})
+  self.assertEqual(changed.status_code,200,changed.text)
+  reloaded=next(r for r in self.req('get','/api/receipts').json()['receipts'] if r['id']==rid)
+  self.assertEqual(reloaded['amount'],12.34);self.assertEqual(reloaded['receiptDate'],'2026-12-02')
+  self.assertTrue(reloaded['confirmed']);self.assertTrue(reloaded['bankPending']);self.assertTrue(reloaded['bankTransaction'])
+  self.assertTrue(any('beklemede' in w for w in reloaded['warnings']))
  def test_signed_webhook_is_idempotent_and_cannot_regress_delivery(self):
   import hashlib,hmac,json
   secret='test-only-webhook-secret'

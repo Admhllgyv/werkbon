@@ -16,16 +16,23 @@ data class ReceiptFields(
     val dateAmbiguous: Boolean = false,
     val currency: String? = null,
     val usedUnlabelledAmount: Boolean = false,
-    val creditOrRefund: Boolean = false
+    val creditOrRefund: Boolean = false,
+    val bankTransaction: Boolean = false,
+    val bankPending: Boolean = false,
+    val bankIncoming: Boolean = false
 ) {
     val warnings: List<String> get() = buildList {
-        if (creditOrRefund) add("İade veya alacak belgesi olabilir. Tutar pozitif gidere çevrilmedi; belgeyi kontrol edin.")
+        if (bankIncoming) add("Hesaba gelen bir banka işlemi görünüyor. Gelen tutar gider önerisine çevrilmedi.")
+        else if (creditOrRefund) add("İade veya alacak belgesi olabilir. Tutar pozitif gidere çevrilmedi; belgeyi kontrol edin.")
         else if (currency != null && currency != "EUR") add("Euro dışındaki veya birden fazla para birimindeki tutar otomatik uygulanmaz.")
         else if (amountAmbiguous) add("Birden fazla farklı toplam bulundu. Doğru tutarı fotoğraftan kontrol edin.")
+        else if (amount == null && bankTransaction) add("Banka işlem görüntüsü tanındı; açık bir euro alışveriş çıkışı bulunamadığı için gider tutarı önerilmedi.")
         else if (amount == null) add("Toplam tutar net okunamadı. Tutarı elle girebilirsiniz.")
         else if (usedUnlabelledAmount) add("Toplam başlığı bulunamadı; okunan tek para tutarını kontrol edin.")
-        if (dateAmbiguous) add("Fiş tarihi birden fazla şekilde okunuyor. Tarihi fotoğraftan kontrol edin.")
-        else if (receiptDate == null) add("Fiş tarihi net okunamadı. Tarihi elle girebilirsiniz.")
+        if (bankTransaction && amount != null) add("Banka kartı alışverişi: hesaptan çıkan tutar pozitif gider önerisi olarak gösteriliyor. Kontrol edip uygulayın.")
+        if (bankPending) add("Görüntüde işlem beklemede görünüyor (In behandeling). Bu görüntü, işlemin kesinleştiğini göstermiyor.")
+        if (dateAmbiguous) add(if (bankTransaction) "İşlem tarihi birden fazla şekilde okunuyor. Tarihi görüntüden kontrol edin." else "Fiş tarihi birden fazla şekilde okunuyor. Tarihi fotoğraftan kontrol edin.")
+        else if (receiptDate == null) add(if (bankTransaction) "İşlem tarihi net okunamadı. Tarihi elle girebilirsiniz." else "Fiş tarihi net okunamadı. Tarihi elle girebilirsiniz.")
     }
 }
 
@@ -52,6 +59,17 @@ object ReceiptFieldsParser {
     private val dayFirstDate = Regex("(?<!\\d)(\\d{1,2})([./-])(\\d{1,2})\\2(\\d{4}|\\d{2})(?!\\d)")
     private val namedDate = Regex("(?<!\\d)(\\d{1,2})\\s+([A-Z]+)\\.?\\s+(\\d{4}|\\d{2})(?!\\d)")
     private val monthFirstDate = Regex("\\b([A-Z]+)\\.?\\s+(\\d{1,2}),?\\s+(\\d{4}|\\d{2})(?!\\d)")
+    private val bankUiMarkers = listOf(
+        "BEDRAG SPLITSEN", "DETAILS VAN DE VERRICHTING", "IK HERKEN DEZE VERRICHTING NIET"
+    )
+    private val bankPurchase = Regex("\\b(BETALING\\s+DEBIT\\s+MASTERCARD|BANCONTACT[ -]+AANKOOP)\\b")
+    private val bankNonPurchase = Regex("\\b(SALDO|BALANCE|BANKAFSCHRIFT|AFSCHRIFT|REKENINGAFSCHRIFT|REKENINGUITTREKSEL|REKENINGOVERZICHT|TRANSACTIEOVERZICHT|VERRICHTINGENOVERZICHT|STATEMENT|OVERSCHRIJVING|OVERBOEKING|TRANSFER|SEPA|GELDOPNAME|CASH\\s+WITHDRAWAL)\\b")
+    private val bankRefund = Regex("\\b(REFUND(?:ED)?|TERUGBETALING|TERUGSTORTING|RESTITUTIE|STORNO|CREDIT\\s+MEMO|IADE)\\b")
+    private val bankIncomingLabel = Regex("\\b(BIJSCHRIJVING|INKOMEND(?:E)?|ONTVANGEN)\\b")
+    // Bank detail screens may show an original foreign currency as well as a euro conversion.
+    // This guard is bank-only; ordinary receipt currency recognition remains unchanged.
+    private val bankForeignCurrency = Regex("(?<![A-Z])(?:USD|GBP|CHF|TRY|TL|PLN|RON|CAD|AUD|NZD|JPY|CNY|RMB|HKD|SEK|NOK|DKK|HUF|CZK|BGN|ISK|RSD|BRL|INR|RUB|AED|SAR|ZAR)(?![A-Z])|[$£₺¥₹₽₣₴₫₪₩]")
+    private val dutchMonths = setOf("JANUARI", "FEBRUARI", "MAART", "APRIL", "MEI", "JUNI", "JULI", "AUGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DECEMBER")
     private val months = buildMap<String, Int> {
         listOf(
             "JAN JANUARY JANUARI JANVIER OCAK", "FEB FEBRUARY FEBRUARI FEV FEVRIER SUBAT",
@@ -63,6 +81,7 @@ object ReceiptFieldsParser {
     }
     private data class AmountCandidate(val cents: Long, val priority: Int)
     private data class DateCandidate(val date: LocalDate, val priority: Int, val ambiguous: Boolean)
+    private data class BankAmount(val cents: Long, val sign: Char?, val line: Int)
 
     fun parse(text: String): ReceiptFields {
         val raw = text.take(MAX_TEXT_LENGTH)
@@ -73,6 +92,11 @@ object ReceiptFieldsParser {
             when (match.value) { "€" -> "EUR"; "$" -> "USD"; "£" -> "GBP"; "₺", "TL" -> "TRY"; else -> match.value }
         }.distinct().toList()
         val currency = when (currencies.size) { 0 -> null; 1 -> currencies.single(); else -> "MIXED" }
+        val bankText = lines.joinToString(" ").replace(Regex("\\s+"), " ")
+        if (bankUiMarkers.count { bankText.contains(it) } >= 2) {
+            // A recognized bank screen never falls through to the ordinary receipt fallback.
+            return parseBankTransaction(raw, lines, amountLines, currency, bankText)
+        }
         val totals = mutableListOf<AmountCandidate>()
         var creditOrRefund = amountLines.any { creditLabel.containsMatchIn(it) }
         amountLines.forEachIndexed { index, line ->
@@ -138,6 +162,91 @@ object ReceiptFieldsParser {
         val dates = bestDates.map { it.date }.distinct()
         val dateAmbiguous = dates.size > 1 || bestDates.any { it.ambiguous }
         return ReceiptFields(amount, dates.singleOrNull()?.takeUnless { dateAmbiguous }, raw, amountAmbiguous, dateAmbiguous, currency, fallback, creditOrRefund)
+    }
+
+    private fun parseBankTransaction(raw: String, lines: List<String>, amountLines: List<String>, currency: String?, bankText: String): ReceiptFields {
+        val foreignCurrency = bankForeignCurrency.containsMatchIn(bankText)
+        val bankCurrency = when {
+            foreignCurrency && currency == "EUR" -> "MIXED"
+            foreignCurrency && currency == null -> "NON_EUR"
+            else -> currency
+        }
+        val candidates = amountLines.mapIndexedNotNull { index, line ->
+            val currencies = currencyToken.findAll(line).toList()
+            if (currencies.size != 1 || currencies.single().value !in setOf("EUR", "€")) return@mapIndexedNotNull null
+            val value = currencyToken.replace(line, "").trim()
+            val sign = value.firstOrNull()?.takeIf { it == '-' || it == '−' || it == '+' }
+            val unsigned = if (sign != null) value.drop(1).trimStart() else value
+            if (unsigned.firstOrNull()?.isDigit() != true) return@mapIndexedNotNull null
+            // A cropped/split cents line must not turn EUR -16 followed by ,17 into EUR 16.00.
+            if (!moneyToken.matches(unsigned)) return@mapIndexedNotNull null
+            val cents = moneyCents(unsigned) ?: return@mapIndexedNotNull null
+            BankAmount(cents, sign?.let { if (it == '−') '-' else it }, index)
+        }
+        // Check the whole screen for conflicting amounts, including unlabelled fees/details.
+        val allAmounts = (candidates.map { it.cents } + amountLines.flatMap { line ->
+            moneyToken.findAll(line).mapNotNull { match ->
+                moneyCents(match.value.removePrefix("-").removePrefix("−").removePrefix("+"))
+            }.toList()
+        }).distinct()
+        val signedAmounts = candidates.filter { it.sign != null }.map { it.cents to it.sign }.distinct()
+        val amountAmbiguous = allAmounts.size > 1 || signedAmounts.size > 1
+        val parsedLines = candidates.map { it.line }.toSet()
+        val unparsedEuroValue = amountLines.withIndex().any { (index, line) ->
+            index !in parsedLines && line.any(Char::isDigit) &&
+                currencyToken.findAll(line).any { it.value == "EUR" || it.value == "€" }
+        }
+        val headerEnd = amountLines.indexOfFirst { line -> bankUiMarkers.any { line.contains(it) } }
+            .takeIf { it >= 0 } ?: amountLines.size
+        val headerCandidates = candidates.filter { it.line < headerEnd }
+        val selected = (headerCandidates.ifEmpty { candidates }).distinctBy { it.cents to it.sign }.singleOrNull()
+        val refund = creditLabel.containsMatchIn(bankText) || bankRefund.containsMatchIn(bankText)
+        val incoming = candidates.any { it.sign == '+' }
+        val amount = selected?.takeIf {
+            it.sign == '-' && it.cents > 0 && bankCurrency == "EUR" && !foreignCurrency && !amountAmbiguous && !unparsedEuroValue && !refund && !incoming &&
+                bankPurchase.containsMatchIn(bankText) && !bankNonPurchase.containsMatchIn(bankText) && !bankIncomingLabel.containsMatchIn(bankText)
+        }?.let { it.cents / 100.0 }
+        val (receiptDate, dateAmbiguous) = bankDate(lines, bankText)
+        return ReceiptFields(amount, receiptDate, raw, amountAmbiguous, dateAmbiguous, bankCurrency,
+            creditOrRefund = refund, bankTransaction = true,
+            bankPending = bankText.contains("IN BEHANDELING"), bankIncoming = incoming)
+    }
+
+    /** A named Dutch header may confirm day/month ordering, but never override a conflicting date. */
+    private fun bankDate(lines: List<String>, bankText: String): Pair<LocalDate?, Boolean> {
+        val headerEnd = bankUiMarkers.mapNotNull { marker -> bankText.indexOf(marker).takeIf { it >= 0 } }.minOrNull() ?: bankText.length
+        val headerDates = namedDate.findAll(bankText.take(headerEnd)).mapNotNull { match ->
+            match.groupValues[2].takeIf { it in dutchMonths }?.let(months::get)?.let { month ->
+                date(year(match.groupValues[3]), month, match.groupValues[1].toInt())
+            }
+        }.distinct().toList()
+        val namedHeader = headerDates.singleOrNull()
+        val candidates = mutableListOf<DateCandidate>()
+        for (line in lines) {
+            if (dateExclusion.containsMatchIn(line)) continue
+            isoDate.findAll(line).forEach { match ->
+                date(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
+                    ?.let { candidates.add(DateCandidate(it, 0, false)) }
+            }
+            dayFirstDate.findAll(line).forEach { match ->
+                val day = match.groupValues[1].toInt(); val month = match.groupValues[3].toInt()
+                date(year(match.groupValues[4]), month, day)?.let { parsed ->
+                    val ambiguous = match.groupValues[2] != "." && day in 1..12 && month in 1..12 && day != month && parsed != namedHeader
+                    candidates.add(DateCandidate(parsed, 0, ambiguous))
+                }
+            }
+            namedDate.findAll(line).forEach { match ->
+                months[match.groupValues[2]]?.let { month -> date(year(match.groupValues[3]), month, match.groupValues[1].toInt()) }
+                    ?.let { candidates.add(DateCandidate(it, 0, false)) }
+            }
+            monthFirstDate.findAll(line).forEach { match ->
+                months[match.groupValues[1]]?.let { month -> date(year(match.groupValues[3]), month, match.groupValues[2].toInt()) }
+                    ?.let { candidates.add(DateCandidate(it, 0, false)) }
+            }
+        }
+        val dates = candidates.map { it.date }.distinct()
+        val ambiguous = dates.size > 1 || candidates.any { it.ambiguous }
+        return dates.singleOrNull()?.takeUnless { ambiguous } to ambiguous
     }
 
     /** User-facing date entry is explicitly day/month/year; stored values use ISO dates. */

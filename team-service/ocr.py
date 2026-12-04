@@ -16,6 +16,18 @@ CREDIT = re.compile(r'\b(creditnota|credit\s*(?:note|memo)|refund(?:ed)?|terugbe
 FOREIGN_CURRENCY = re.compile(r'(?<![A-Z])(?:USD|GBP|CHF|TRY|TL|PLN|RON|CAD|AUD|NZD|JPY|CNY|RMB|HKD|SEK|NOK|DKK|HUF|CZK|BGN|ISK|RSD|BRL|INR|RUB|AED|SAR|ZAR)(?![A-Z])|[$£₺¥₹₽₣₴₫₪₩]', re.I)
 CURRENCY_LINE = re.compile(r'\s*(?:EUR|€)\s*:?\s*', re.I)
 DATE_RE = re.compile(r'\b(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b|\b(20\d{2})-(\d{2})-(\d{2})\b')
+BANK_UI_MARKERS = ('bedragsplitsen', 'ikherkendezeverrichtingniet', 'detailsvandeverrichting')
+BANK_PURCHASE_MARKERS = ('betalingdebitmastercard', 'bancontactaankoop')
+BANK_BLOCKED_MARKERS = ('rekeningafschrift', 'bankafschrift', 'rekeningoverzicht', 'transactieoverzicht',
+                        'verrichtingenoverzicht', 'statement', 'saldo', 'balance',
+                        'overschrijving', 'overboeking', 'transfer', 'sepa', 'geldopname')
+BANK_INCOMING_MARKERS = ('bijschrijving', 'ontvangen', 'inkomend', 'terugbetaling', 'restitutie',
+                         'terugstorting', 'refund', 'creditnota', 'creditnote', 'storno')
+NL_MONTHS = {name: index for index, name in enumerate((
+    'januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli',
+    'augustus', 'september', 'oktober', 'november', 'december'), 1)}
+BANK_MONTH_DATE = re.compile(r'\b(\d{1,2})\s*(' + '|'.join(NL_MONTHS) + r')\s*(\d{4})\b', re.I)
+BANK_EUR = re.compile(r'(?<![A-Z])EUR(?![A-Z])|€', re.I)
 
 def amount_value(raw):
     cleaned = re.sub(r'\s', '', raw)
@@ -39,7 +51,81 @@ def negative_money(line):
     # Currency can occur between a sign/parenthesis and the number.
     return bool(re.search(r'[-−]\s*(?:EUR|€)?\s*\d|\d\s*(?:EUR|€)?\s*[-−]|\(\s*(?:EUR|€)?\s*\d[\d\s.,]*(?:EUR|€)?\s*\)', line, re.I))
 
+def bank_date(text):
+    """Bank-only Dutch month dates; matching numeric detail dates are allowed."""
+    dates = set()
+    for m in BANK_MONTH_DATE.finditer(text):
+        try:
+            d = date(int(m.group(3)), NL_MONTHS[m.group(2).lower()], int(m.group(1)))
+            if 2000 <= d.year <= 2100:
+                dates.add(d.isoformat())
+        except ValueError:
+            pass
+    for m in DATE_RE.finditer(text):
+        try:
+            if m.group(4):
+                d = date(int(m.group(4)), int(m.group(5)), int(m.group(6)))
+            else:
+                year = int(m.group(3)); year = 2000+year if year < 100 else year
+                d = date(year, int(m.group(2)), int(m.group(1)))
+            if 2000 <= d.year <= 2100:
+                dates.add(d.isoformat())
+        except ValueError:
+            pass
+    return next(iter(dates)) if len(dates) == 1 else None
+
+def bank_money(text):
+    """Only one amount on an otherwise currency/sign-only line is eligible."""
+    values = list(AMOUNT.finditer(text))
+    if len(values) != 1 or len(BANK_EUR.findall(text)) != 1:
+        return None, None
+    m = values[0]
+    start = text.rfind('\n', 0, m.start())+1
+    end = text.find('\n', m.end())
+    if end == -1:
+        end = len(text)
+    before = re.sub(r'\s', '', text[start:m.start()]).upper().replace('−', '-')
+    after = re.sub(r'\s', '', text[m.end():end]).upper().replace('−', '-')
+    for sign in ('-', '+', ''):
+        if ((before in (f'EUR{sign}', f'€{sign}', f'{sign}EUR', f'{sign}€') and not after)
+                or (before == sign and after in ('EUR', '€'))):
+            return amount_value(m.group()), sign
+    return None, None
+
+def parse_bank_transaction(text):
+    """A bank screenshot is a proposal, never a receipt or approved expense."""
+    compact = re.sub(r'[^a-z0-9]', '', text.lower())
+    if sum(marker in compact for marker in BANK_UI_MARKERS) < 2:
+        return None
+    pending = bool(re.search(r'\b(in\s*behandeling|pending|gereserveerd)\b', text, re.I))
+    value, sign = bank_money(text)
+    incoming = (sign == '+' or bool(CREDIT.search(text))
+                or any(marker in compact for marker in BANK_INCOMING_MARKERS))
+    purchase = any(marker in compact for marker in BANK_PURCHASE_MARKERS)
+    blocked = (bool(FOREIGN_CURRENCY.search(text))
+               or any(marker in compact for marker in BANK_BLOCKED_MARKERS))
+    amount = value if sign == '-' and purchase and not incoming and not blocked else None
+    receipt_date = bank_date(text)
+    warnings = ['Bu görüntü bir banka işlem ekranı. Kaydetmeden önce tutarı ve tarihi doğrulayın.']
+    if pending:
+        warnings.append('Görüntüde işlem beklemede görünüyor; nihai tutarı bankanızdan kontrol edin.')
+    if incoming:
+        warnings.append('Gelen ödeme veya iade, masraf tutarı olarak otomatik alınmadı.')
+    if amount is not None:
+        warnings.append('Kart ödemesindeki eksi tutar, pozitif masraf tutarı önerisine çevrildi.')
+    else:
+        warnings.append('Banka işleminin masraf tutarı güvenle belirlenemedi; tutarı elle kontrol edin.')
+    if receipt_date is None:
+        warnings.append('İşlem tarihini kontrol edin.')
+    return {'amount': amount, 'receiptDate': receipt_date, 'needsReview': True,
+            'bankTransaction': True, 'bankPending': pending, 'bankIncoming': incoming,
+            'ocrText': text[:30000], 'warnings': warnings}
+
 def parse_receipt(text: str):
+    bank = parse_bank_transaction(text)
+    if bank is not None:
+        # A recognized bank screen must never fall back to receipt TOTAL labels.
+        return bank
     candidates=[]
     negative_total=bool(CREDIT.search(text))
     lines=text.splitlines()
@@ -81,6 +167,7 @@ def parse_receipt(text: str):
             pass
     return {'amount':amount, 'receiptDate': next(iter(dates)) if len(dates)==1 else None,
             'needsReview':True, 'ocrText':text[:30000],
+            'bankTransaction':False, 'bankPending':False, 'bankIncoming':False,
             'warnings': [x for x in [('Tutarı kontrol edin.' if amount is None else ''),
                                       ('Fiş tarihini kontrol edin.' if len(dates)!=1 else '')] if x]}
 

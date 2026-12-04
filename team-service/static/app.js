@@ -384,6 +384,7 @@ function receiptTile(r,admin=false) {
   const p=findProject(r.projectId);
   const card=el('article',{class:'receipt-tile'},imageButton,el('div',{class:'receipt-tile-body'},el('strong',{},money(r.amount)),
     el('p',{},r.receiptDate?dateLabel(r.receiptDate,{day:'numeric',month:'long'}):'Tarih kontrol edilmeli'),
+    r.bankTransaction?el('p',{},r.bankPending?'Banka işlemi · görüntüde beklemede':'Banka işlem görüntüsü'):null,
     admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
     p?el('p',{},p.city || p.name):null,
     badge(r.status || (r.confirmed?'submitted':'draft')),
@@ -408,12 +409,14 @@ function chooseReceipt(camera=false) {
 }
 function receiptDialog(receipt,admin=false) {
   const locked=['approved','imported'].includes(receipt.status);
-  showModal(locked?'Fiş ayrıntısı':'Okunan bilgileri kontrol et',(body)=>{
+  showModal(locked?(receipt.bankTransaction?'Banka işlemi ayrıntısı':'Fiş ayrıntısı'):'Okunan bilgileri kontrol et',(body)=>{
     body.append(el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:'Yüklenen fişin tamamı'}));
-    if(!locked)body.append(notice(receipt.needsReview?'Bazı alanlar net okunamadı. Fotoğrafla karşılaştırıp bilgileri tamamla.':'Tutar ve tarih önerildi. Fotoğrafla karşılaştırıp doğrula.',receipt.needsReview?'amber':''));
+    const hasProposal=Number.isFinite(receipt.amount)&&receipt.amount>0&&Boolean(receipt.receiptDate);
+    if(!locked)body.append(notice(hasProposal?'Tutar ve tarih önerildi. Görüntüyle karşılaştırıp doğrula.':'Bazı alanlar net okunamadı. Görüntüyle karşılaştırıp bilgileri tamamla.',hasProposal?'':'amber'));
+    for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
-    const amount=field('Toplam tutar (€)','amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
-    const date=field('Fişteki tarih','receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
+    const amount=field(receipt.bankTransaction?'Gider tutarı (€)':'Toplam tutar (€)','amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
+    const date=field(receipt.bankTransaction?'İşlem tarihi':'Fişteki tarih','receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
     const project=field('Ait olduğu proje','projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(),attrs:{disabled:locked}});
     const category=field('Gider türü','category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:({Parking:'Park / ulaşım',Eten:'Yemek',Hotel:'Konaklama'})[v]||v})),attrs:{disabled:locked}});
     if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}

@@ -1,5 +1,7 @@
 # Werkbon 2.2.1 — fiş tutarı okuma düzeltmesi
 
+Banka işlem görüntüleri için sonraki düzeltme: [2.2.2 notları](WERKBON_2_2_2_BANKA_TR.md).
+
 Tarih: 4 Aralık 2026. Bu güncelleme 2.2 ekip pilotunun üzerine hazırlanmıştır.
 
 ## Bildirilen sorun

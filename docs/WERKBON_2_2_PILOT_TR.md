@@ -1,6 +1,7 @@
 # Werkbon 2.2 — Ekip saatleri ve fotoğraftan fiş okuma
 
 Fiş tutarı okuma düzeltmesi: [2.2.1 kullanım ve doğrulama notları](WERKBON_2_2_1_FIS_TR.md).
+Banka işlem görüntüsü desteği: [2.2.2 kullanım ve doğrulama notları](WERKBON_2_2_2_BANKA_TR.md).
 
 ## Bu sürümün durumu
 

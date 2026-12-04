@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field
 from db import Config, Database, new_id, now_iso, password_hash, password_valid, token_hash
-from ocr import recognize_image
+from ocr import recognize_image, parse_receipt
 from reminders import ZONE, tick, list_reminders, cancel_obsolete
 
 log=logging.getLogger('adm')
@@ -126,12 +126,19 @@ def entry_json(conn,row):
 def receipt_json(conn,row):
     user=conn.execute('SELECT name FROM users WHERE id=?',(row['user_id'],)).fetchone()
     project=conn.execute('SELECT * FROM projects WHERE id=?',(row['project_id'],)).fetchone() if row['project_id'] else None
+    # Classification comes from the original OCR evidence and survives reloads without a schema change.
+    # Stored/manual amount, date, confirmation and approval are never replaced by a fresh proposal.
+    evidence=parse_receipt(row['ocr_text'] or '')
+    bank=bool(evidence.get('bankTransaction',False))
     return {'id':row['id'],'workerId':row['user_id'],'workerName':user['name'],
             'amount':row['amount_cents']/100 if row['amount_cents'] is not None else None,
             'receiptDate':row['receipt_date'],'projectId':row['project_id'],
             'projectCode':project['code'] if project else '', 'projectName':project['name'] if project else '',
             'projectCity':project['city'] if project else '', 'category':row['category'],'ocrText':row['ocr_text'],
             'needsReview':bool(row['needs_review']),'confirmed':bool(row['confirmed']),
+            'bankTransaction':bank,'bankPending':bool(evidence.get('bankPending',False)),
+            'bankIncoming':bool(evidence.get('bankIncoming',False)),
+            'warnings':evidence.get('warnings',[]) if bank else [],
             'status':row['status'],'revision':row['revision'],'mimeType':row['mime_type'],'createdAt':row['created_at'],'updatedAt':row['updated_at']}
 
 def get_user(request:Request):

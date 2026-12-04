@@ -122,4 +122,43 @@ class ReceiptOcrRegressionTest {
         compose.onNodeWithText("Okunan metni gizle").performScrollTo().performClick()
         compose.onNodeWithTag("receipt-raw-text").assertDoesNotExist()
     }
+
+    @Test fun bankDebitIsShownAsPositiveProposalAndPendingEvidenceSurvivesSaving() {
+        // Synthetic merchant, no real account/card/reference or personal information.
+        val bankText = """Detail
+            |Voorbeeldwinkel
+            |3 december 2026
+            |€ -16,17
+            |In behandeling
+            |Bedrag splitsen
+            |Ik herken deze verrichting niet
+            |Details van de verrichting
+            |BETALING DEBIT MASTERCARD VOORBEELDWINKEL
+        """.trimMargin()
+        val original = Expense("bank_review", 3, label, "Parking", 7.25, "bank.jpg", "2026-11-23", bankText)
+        ExpenseStore.save(context, mapOf("2026-W49" to listOf(original)))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ExpensesSection(fixture, "2026-W49", 3) } }
+        compose.onNodeWithText("Parking").performClick()
+        compose.onNodeWithText("Banka işleminden okunanlar").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Gider önerisi").assertExists()
+        compose.onNodeWithText("beklemede", substring = true).performScrollTo().assertIsDisplayed()
+        amountField.assertTextEquals("7.25")
+        assertEquals(original, ExpenseStore.load(context).getValue("2026-W49").single())
+        compose.onNodeWithText("Okunan bilgileri kullan").performScrollTo().performClick()
+        compose.waitForIdle()
+        amountField.assertTextEquals("16.17")
+        dateField.assertTextEquals("03.12.2026")
+        assertEquals(original, ExpenseStore.load(context).getValue("2026-W49").single())
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        compose.waitForIdle()
+        val saved = ExpenseStore.load(context).getValue("2026-W49").single()
+        assertEquals(16.17, saved.amount, .0001)
+        assertEquals("2026-12-03", saved.receiptDate)
+        assertEquals(original.id, saved.id)
+        assertEquals(original.day, saved.day)
+        assertEquals(original.image, saved.image)
+        assertTrue(ReceiptFieldsParser.parse(saved.ocrText).bankPending)
+        compose.onNodeWithText("Parking").performClick()
+        compose.onNodeWithText("Banka işleminden okunanlar").performScrollTo().assertIsDisplayed()
+    }
 }
