@@ -11,8 +11,8 @@ android {
         applicationId = "com.admtechnics.werkbon"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "2.1.0"
+        versionCode = 22
+        versionName = "2.2.0"
     }
 
        signingConfigs {
@@ -45,6 +45,7 @@ buildFeatures { compose = true; buildConfig = true }
 
 dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))

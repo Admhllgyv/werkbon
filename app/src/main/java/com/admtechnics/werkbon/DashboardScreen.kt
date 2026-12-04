@@ -62,7 +62,8 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
         }
         AdmCard {
             AdmSection("Haftalık çalışma dağılımı", Icons.Default.BarChart)
-            AdmBarChart(listOf("Pzt", "Sal", "Çar", "Per", "Cum"), (0..4).map { day -> entries.filter { it.day == day }.sumOf { it.hours() } })
+            val dailyLabels = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").take(if (entries.any { it.day > 4 }) 7 else 5)
+            AdmBarChart(dailyLabels, dailyLabels.indices.map { day -> entries.filter { it.day == day }.sumOf { it.hours() } })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AdmAction("Saat ekle", { navigate(0) }, Modifier.weight(1f), Icons.Default.AddCircleOutline)

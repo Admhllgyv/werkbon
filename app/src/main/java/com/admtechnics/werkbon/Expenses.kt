@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -32,10 +33,30 @@ import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 
 data class Expense(
-    val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String
+    val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String,
+    val receiptDate: String = "", val ocrText: String = ""
+)
+
+private fun expenseJson(entry: Expense): JSONObject = JSONObject().put("id", entry.id).put("day", entry.day)
+    .put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image)
+    .put("receiptDate", entry.receiptDate).put("ocrText", entry.ocrText)
+
+private fun expenseFromJson(item: JSONObject): Expense = Expense(
+    item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"),
+    item.optDouble("amount", 0.0), item.optString("image", ""), item.optString("receiptDate", ""), item.optString("ocrText", "")
+)
+
+/** Called only by the explicit proposal-apply button, never by OCR completion. */
+internal fun expenseWithReceiptProposal(expense: Expense, fields: ReceiptFields): Expense = expense.copy(
+    amount = fields.amount ?: expense.amount,
+    receiptDate = fields.receiptDate?.toString() ?: expense.receiptDate,
+    ocrText = fields.rawText
 )
 
 object ExpenseStore {
@@ -48,8 +69,7 @@ object ExpenseStore {
         while (keys.hasNext()) {
             val key = keys.next(); val rows = json.getJSONArray(key)
             weeks[key] = (0 until rows.length()).map { index ->
-                val item = rows.getJSONObject(index)
-                Expense(item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"), item.optDouble("amount", 0.0), item.optString("image", ""))
+                expenseFromJson(rows.getJSONObject(index))
             }
         }
         return weeks
@@ -58,7 +78,7 @@ object ExpenseStore {
         val json = JSONObject()
         for ((key, entries) in weeks) {
             val rows = JSONArray()
-            for (entry in entries) rows.put(JSONObject().put("id", entry.id).put("day", entry.day).put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image))
+            for (entry in entries) rows.put(expenseJson(entry))
             json.put(key, rows)
         }
         DataFiles.writeText(ctx, FILE_NAME, json.toString())
@@ -88,8 +108,8 @@ fun decodeSampled(file: File, sample: Int): ImageBitmap? {
 }
 
 private val ExpenseDraftSaver = Saver<Expense?, String>(
-    save = { entry -> entry?.let { JSONObject().put("id", it.id).put("day", it.day).put("project", it.project).put("category", it.category).put("amount", it.amount).put("image", it.image).toString() }.orEmpty() },
-    restore = { value -> runCatching { val item = JSONObject(value); Expense(item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"), item.getDouble("amount"), item.getString("image")) }.getOrNull() }
+    save = { entry -> entry?.let { expenseJson(it).toString() }.orEmpty() },
+    restore = { value -> runCatching { expenseFromJson(JSONObject(value)) }.getOrNull() }
 )
 
 @Composable
@@ -107,9 +127,17 @@ fun Thumb(file: File) {
 }
 
 @Composable
-fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit) {
+fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit,
+    workDate: LocalDate? = null, scanState: ReceiptScanState = ReceiptScanState.Idle, onReadAgain: () -> Unit = {}) {
     val ctx = LocalContext.current
     var amountText by rememberSaveable(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
+    var lastEmittedAmount by rememberSaveable(e.id) { mutableStateOf(e.amount) }
+    LaunchedEffect(e.amount) {
+        // A proposal can change the amount externally; normal typing must retain "12," etc.
+        if (e.amount != lastEmittedAmount) { amountText = fmt(e.amount); lastEmittedAmount = e.amount }
+    }
+    val receiptDate = ReceiptFieldsParser.parseDateInput(e.receiptDate)
+    val dateText = receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: e.receiptDate
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth())
         Picker("Kategori", e.category, (cats + e.category).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(category = it)) }, Modifier.fillMaxWidth())
@@ -117,9 +145,18 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
             val clean = value.replace(',', '.')
             if (clean.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
                 amountText = value
-                onChange(e.copy(amount = clean.toDoubleOrNull() ?: 0.0))
+                lastEmittedAmount = clean.toDoubleOrNull() ?: 0.0
+                onChange(e.copy(amount = lastEmittedAmount))
             }
-        }, icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
+        }, modifier = Modifier.testTag("receipt-amount"), icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
+        AdmField("Fiş tarihi (isteğe bağlı)", dateText, { onChange(e.copy(receiptDate = it)) },
+            modifier = Modifier.testTag("receipt-date"), icon = Icons.Default.CalendarToday, placeholder = "GG.AA.YYYY")
+        if (e.receiptDate.isNotBlank() && receiptDate == null) {
+            Text("Geçerli bir tarih girin: ör. 04.12.2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        receiptDateMismatchMessage(receiptDate, workDate)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         AdmSection("Fiş fotoğrafı", Icons.Default.AddPhotoAlternate)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AdmAction("Çek", onCamera, Modifier.weight(1f), Icons.Default.PhotoCamera, primary = false)
@@ -130,6 +167,40 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Thumb(File(receiptsDir(ctx), e.image))
                 Text("Görüntüyü büyütmek için dokun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ReceiptReadingPreview(scanState, workDate, { fields -> onChange(expenseWithReceiptProposal(e, fields)) }, onReadAgain)
+        }
+    }
+}
+
+@Composable
+internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?, onApply: (ReceiptFields) -> Unit, onReadAgain: () -> Unit) {
+    when (state) {
+        ReceiptScanState.Idle -> Unit
+        ReceiptScanState.Reading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            Text("Fiş telefonda okunuyor…", style = MaterialTheme.typography.bodyMedium)
+        }
+        ReceiptScanState.Failed -> AdmCard {
+            Text("Fiş otomatik okunamadı. Fotoğraf korunuyor; tutar ve tarihi elle girebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+            AdmAction("Yeniden oku", onReadAgain, icon = Icons.Default.DocumentScanner, primary = false)
+        }
+        is ReceiptScanState.Ready -> {
+            val fields = state.fields
+            AdmCard {
+                AdmSection("Fotoğraftan okunanlar", Icons.Default.DocumentScanner)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdmStat("Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
+                    AdmStat("Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
+                }
+                fields.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                receiptDateMismatchMessage(fields.receiptDate, workDate)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Kontrol edip uygulayın. Tutar ve tarih alanlarını daha sonra düzenleyebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+                AdmAction("Okunan bilgileri kullan", { onApply(fields) }, icon = Icons.Default.Check,
+                    enabled = fields.amount != null || fields.receiptDate != null)
+                TextButton(onClick = onReadAgain, modifier = Modifier.fillMaxWidth()) { Text("Yeniden oku") }
             }
         }
     }
@@ -143,8 +214,37 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
     var pendingId by rememberSaveable { mutableStateOf("") }
+    var scanState by remember(key, day) { mutableStateOf<ReceiptScanState>(ReceiptScanState.Idle) }
+    var scanAttempt by remember(key, day) { mutableIntStateOf(0) }
+    val workDate = remember(key, day) { runCatching {
+        mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
+    }.getOrNull() }
     val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
     val cats = state.categories
+
+    LaunchedEffect(draft?.id, draft?.image, scanAttempt) {
+        val target = draft
+        when {
+            target == null || target.image.isBlank() -> scanState = ReceiptScanState.Idle
+            target.ocrText.isNotBlank() -> scanState = ReceiptScanState.Ready(ReceiptFieldsParser.parse(target.ocrText))
+            else -> {
+                scanState = ReceiptScanState.Reading
+                try {
+                    val photo = DataFiles.resolve(ctx, "receipts/${target.image}")
+                    val fields = ReceiptOcr.read(ctx, photo)
+                    val current = draft
+                    if (current?.id == target.id && current.image == target.image) {
+                        // Retain manual edits made while recognition was running.
+                        draft = current.copy(ocrText = fields.rawText)
+                        scanState = ReceiptScanState.Ready(fields)
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    if (draft?.id == target.id && draft?.image == target.image) scanState = ReceiptScanState.Failed
+                }
+            }
+        }
+    }
 
     fun update(list: List<Expense>): Boolean {
         return try {
@@ -160,8 +260,8 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
         }
     }
     fun attachImage(name: String) {
-        if (draft?.id == pendingId) draft = draft?.copy(image = name)
-        else if (items.any { it.id == pendingId }) update(items.map { if (it.id == pendingId) it.copy(image = name) else it })
+        // A returning camera/file picker must never bypass the editor's explicit Save action.
+        if (draft?.id == pendingId) draft = draft?.copy(image = name, ocrText = "")
         pendingId = ""
     }
     fun pendingImage(name: String): File = File(File(ctx.cacheDir, "pending_receipts").apply { mkdirs() }, name)
@@ -231,10 +331,14 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
         AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { draft = null }, dayTr.getOrElse(day) { "Gider" }) {
             ExpenseCard(expense, projects, cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
-                { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense })
+                { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
+                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ })
+            val parsedReceiptDate = ReceiptFieldsParser.parseDateInput(expense.receiptDate)
             AdmAction("Kaydet", {
-                if (update(if (exists) items.map { if (it.id == expense.id) expense else it } else items + expense)) draft = null
-            }, icon = Icons.Default.Check, enabled = expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite())
+                val saved = expense.copy(receiptDate = parsedReceiptDate?.toString().orEmpty())
+                if (update(if (exists) items.map { if (it.id == expense.id) saved else it } else items + saved)) draft = null
+            }, icon = Icons.Default.Check, enabled = expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite() &&
+                (expense.receiptDate.isBlank() || parsedReceiptDate != null))
             if (exists) TextButton(onClick = { confirmDelete = expense }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp)); Text("Fişi sil", color = MaterialTheme.colorScheme.error)
