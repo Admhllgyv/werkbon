@@ -15,3 +15,11 @@ team-service/.env
 *.sqlite3
 *.sqlite3-*
 team-service/.preview-data/
+node_modules/
+team-node/.env
+team-node/.env.*
+!team-node/.env.example
+team-node/backups/
+team-node/dist/
+team-node/coverage/
+team-node/*.log

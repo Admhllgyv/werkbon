@@ -1,0 +1,22 @@
+{
+  "name": "adm-technics-team-hostinger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22 <25" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "reminders": "node cron.mjs",
+    "manage": "node manage.mjs"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "express": "5.3.0",
+    "mysql2": "3.26.1",
+    "sharp": "0.35.6",
+    "tesseract.js": "7.0.0"
+  }
+}

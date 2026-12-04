@@ -6,9 +6,16 @@ Checkinatwork, otomatik telefon araması ve zorla cihaz alarmı kapsam dışınd
 
 ## Sunucu ve tarayıcı
 
-`team-service/`: Python FastAPI, SQLite, Tesseract OCR, statik mobil arayüz.
-Kendi sunucusuna Docker ile kurulabilir. Hiçbir gerçek kullanıcı, telefon veya gizli anahtar depoya konmaz.
-Sunucu çalışırken periyodik zamanlayıcı koşar; telefonun açık olması gerekmez.
+Hostinger kurulum yolu `team-node/`: Node.js 24, Express, MySQL/MariaDB ve yerel
+Tesseract.js OCR. Orijinal fotoğraf ile görüntüleme kopyası aynı InnoDB işleminde
+saklanır. Sonlu `cron.mjs` işi her beş dakikada çalıştırılır; web sürecinde sürekli
+zamanlayıcı yoktur. Kurulum: `team-node/README_TR.md`.
+
+Önceki bağımsız sunucu alternatifi `team-service/`: Python FastAPI, SQLite,
+Tesseract OCR ve aynı mobil arayüz. Kendi sunucusuna Docker ile kurulabilir.
+Hiçbir gerçek kullanıcı, telefon veya gizli anahtar depoya konmaz.
+Her iki sürüm aynı APK API sözleşmesini kullanır; sunucudaki zamanlama için
+telefonun açık olması gerekmez. Canlı Hostinger/WhatsApp kurulumu ayrıca yapılır.
 Zaman dilimi Europe/Amsterdam. Başlangıç 07:00 / 07:30 / 08:00 yönetici uyarısı;
 bitiş 17:00 / 17:30 / 18:00 yönetici uyarısı. Mesajlar gerçek sağlayıcı bağlanmadıkça gönderilmez.
 Kayıt, tatil/çalışmıyorum veya erteleme her gönderimden hemen önce yeniden kontrol edilir.

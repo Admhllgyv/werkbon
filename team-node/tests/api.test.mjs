@@ -1,0 +1,322 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createHmac } from 'node:crypto';
+import { createApp } from '../src/app.mjs';
+import { parseReceipt } from '../src/ocr.mjs';
+import { todayAmsterdam } from '../src/api-support.mjs';
+import { hasTestDb, testDatabase } from './helpers.mjs';
+
+const PASSWORD = 'Test-only-password-123!';
+// Synthetic fixture only: no merchant, phone, financial or personal production data.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6N10AAAAASUVORK5CYII=', 'base64');
+const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCfAB//2Q==', 'base64');
+const RECEIPT_TEXT = 'ADM TEST SHOP\n04.12.2026\nSubtotaal 10,00\nBTW 2,10\nTOTAAL 12,10';
+const BANK_TEXT = 'Detail\nVoorbeeldwinkel\n3 december 2026\n€ -16,17\nIn behandeling\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\nBETALING DEBIT MASTERCARD VOORBEELDWINKEL';
+
+async function fixture(t, options = {}) {
+  const { db, config } = await testDatabase(t, options.config || {});
+  const ownerId = await db.createAdmin('owner', 'Owner', PASSWORD);
+  const recognized = options.recognize || (async raw => {
+    if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
+    return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
+  });
+  const app = createApp({ db, config, recognize: recognized });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  async function request(method, url, payload, token, headers = {}) {
+    const response = await fetch(base + url, { method, headers: { ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: 'Bearer ' + token } : {}), ...headers }, body: payload === undefined ? undefined : JSON.stringify(payload) });
+    const bytes = Buffer.from(await response.arrayBuffer());
+    let data = null; try { data = JSON.parse(bytes.toString()); } catch {}
+    return { status: response.status, data, headers: response.headers, bytes };
+  }
+  async function login(username, password = PASSWORD) {
+    const result = await request('POST', '/api/login', { username, password });
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    return result.data.token;
+  }
+  const admin = await login('owner');
+  const project = await request('POST', '/api/admin/projects', { code: 'TEST', name: 'Test Project', city: 'Groningen' }, admin);
+  assert.equal(project.status, 200, JSON.stringify(project.data));
+  const pid = project.data.project.id;
+  const created = await request('POST', '/api/admin/users', { username: 'employee', name: 'Çalışan', password: PASSWORD, role: 'employee', phone: '+32470000001', projectIds: [pid] }, admin);
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const uid = created.data.user.id, employee = await login('employee');
+  function entryBody(changes = {}) { return { clientId: 'client-id-001', workDate: '2026-12-07', projectId: pid, start: '07:00', end: '17:00', breakMinutes: 30, receiptIds: [], note: '', status: 'submitted', ...changes }; }
+  async function entry(changes = {}) {
+    const result = await request('POST', '/api/entries', entryBody(changes), employee);
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    return result.data.entry;
+  }
+  async function upload() {
+    const result = await request('POST', '/api/receipts', { imageBase64: PNG.toString('base64'), mimeType: 'image/png', fileName: 'synthetic.png' }, employee);
+    assert.equal(result.status, 200, JSON.stringify(result.data)); return result.data.receipt;
+  }
+  return { db, config, app, server, base, request, login, ownerId, admin, employee, uid, pid, entry, entryBody, upload };
+}
+const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
+
+integration('missing public assets do not expose absolute hosting paths to anonymous visitors', async t => {
+  const f = await fixture(t, { config: { staticDir: '/adm-test-private-path-with-no-assets' } });
+  for (const asset of ['/', '/favicon.ico', '/manifest.webmanifest', '/app.js']) {
+    const result = await f.request('GET', asset);
+    assert.equal(result.status, 404);
+    assert.deepEqual(result.data, { detail: 'Sayfa bulunamadı.' });
+    assert.doesNotMatch(result.bytes.toString(), /adm-test-private-path|ENOENT|sendFile/);
+  }
+});
+
+integration('admin approval, export, idempotent ACK and recovery preserve API contract', async t => {
+  const f = await fixture(t), e = await f.entry();
+  assert.deepEqual((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.entries, []);
+  assert.equal((await f.request('POST', `/api/admin/entries/${e.id}/approve`, { revision: 1 }, f.employee)).status, 403);
+  const approved = await f.request('POST', `/api/admin/entries/${e.id}/approve`, { revision: 1 }, f.admin);
+  assert.equal(approved.status, 200); assert.equal(approved.data.entry.status, 'approved');
+  assert.equal((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.entries.length, 1);
+  for (let i = 0; i < 2; i++) assert.equal((await f.request('POST', '/api/admin/import-ack', { entryIds: [e.id] }, f.admin)).status, 200);
+  assert.deepEqual((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.entries, []);
+  assert.equal((await f.request('GET', '/api/admin/export?includeImported=true', undefined, f.admin)).data.entries.length, 1);
+  assert.equal((await f.request('PUT', `/api/entries/${e.id}`, f.entryBody({ revision: 1 }), f.employee)).status, 409);
+});
+
+integration('duplicate client ID is safe and changed payload cannot reuse it', async t => {
+  const f = await fixture(t), e = await f.entry();
+  assert.equal((await f.entry()).id, e.id);
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ end: '18:00' }), f.employee)).status, 409);
+  const r = await f.upload();
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ receiptIds: [r.id] }), f.employee)).status, 409);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM entries')).count), 1);
+});
+
+integration('time/date validation, overnight rejection and overlap checks', async t => {
+  const f = await fixture(t);
+  for (const changes of [{ end: '06:00' }, { start: '25:00' }, { end: '07:10' }, { end: null }, { workDate: '2026-02-31' }, { workDate: '2026-2-03' }, { workDate: '1999-12-31' }, { workDate: '2101-01-01' }, { breakMinutes: 0.5 }, { breakMinutes: -1 }]) assert.equal((await f.request('POST', '/api/entries', f.entryBody(changes), f.employee)).status, 422, JSON.stringify(changes));
+  await f.entry();
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ clientId: 'client-id-002', start: '16:00', end: '18:00' }), f.employee)).status, 409);
+  await f.entry({ clientId: 'client-id-003', start: '17:00', end: '18:00', breakMinutes: 0 });
+});
+
+integration('parallel overlapping submissions cannot both commit', async t => {
+  const f = await fixture(t);
+  const results = await Promise.all(['one', 'two'].map(suffix => f.request('POST', '/api/entries', f.entryBody({ clientId: 'parallel-' + suffix }), f.employee)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM entries')).count), 1);
+});
+
+integration('parallel same clientId submissions are idempotent', async t => {
+  const f = await fixture(t);
+  const results = await Promise.all([1, 2].map(() => f.request('POST', '/api/entries', f.entryBody(), f.employee)));
+  assert.deepEqual(results.map(r => r.status), [200, 200]);
+  assert.equal(results[0].data.entry.id, results[1].data.entry.id);
+});
+
+integration('employee cannot view administrative data or use an unassigned project', async t => {
+  const f = await fixture(t);
+  for (const url of ['/api/admin/pending', '/api/admin/users', '/api/admin/export', '/api/admin/reminders']) assert.equal((await f.request('GET', url, undefined, f.employee)).status, 403);
+  const other = (await f.request('POST', '/api/admin/projects', { code: 'OTHER', name: 'Other' }, f.admin)).data.project;
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ projectId: other.id }), f.employee)).status, 403);
+  const projects = (await f.request('GET', '/api/projects', undefined, f.employee)).data.projects;
+  assert.deepEqual(projects.map(p => p.id), [f.pid]);
+});
+
+integration('entry revision, rejection and resubmission preserve approval evidence', async t => {
+  const f = await fixture(t), e = await f.entry();
+  assert.equal((await f.request('PUT', `/api/entries/${e.id}`, f.entryBody({ revision: 99 }), f.employee)).status, 409);
+  const rejected = await f.request('POST', `/api/admin/entries/${e.id}/reject`, { revision: 1, reason: 'Mola eksik' }, f.admin);
+  assert.equal(rejected.status, 200); assert.equal(rejected.data.entry.revision, 2);
+  const edited = await f.request('PUT', `/api/entries/${e.id}`, f.entryBody({ revision: 2, breakMinutes: 45 }), f.employee);
+  assert.equal(edited.status, 200); assert.equal(edited.data.entry.revision, 3); assert.equal(edited.data.entry.rejectionReason, '');
+  assert.equal((await f.request('POST', `/api/admin/entries/${e.id}/approve`, { revision: 2 }, f.admin)).status, 409);
+  assert.equal((await f.request('POST', `/api/admin/entries/${e.id}/approve`, { revision: 3 }, f.admin)).status, 200);
+});
+
+integration('foreign worker records and receipt images are not exposed', async t => {
+  const f = await fixture(t);
+  const ownerEntry = await f.request('POST', '/api/entries', f.entryBody(), f.admin);
+  assert.equal(ownerEntry.status, 200);
+  assert.equal((await f.request('PUT', `/api/entries/${ownerEntry.data.entry.id}`, f.entryBody({ revision: 1 }), f.employee)).status, 404);
+  assert.deepEqual((await f.request('GET', '/api/entries', undefined, f.employee)).data.entries, []);
+  const foreign = await f.request('POST', '/api/admin/users', { username: 'another', name: 'Other', password: PASSWORD, projectIds: [f.pid] }, f.admin);
+  assert.equal(foreign.status, 200);
+  const token = await f.login('another'), receipt = await f.upload();
+  for (const suffix of ['', '?original=true']) assert.equal((await f.request('GET', `/api/receipts/${receipt.id}/image${suffix}`, undefined, token)).status, 404);
+  assert.equal((await f.request('PUT', `/api/receipts/${receipt.id}`, { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' }, token)).status, 404);
+});
+
+integration('day off cannot hide existing work; snooze validates local work date', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('POST', '/api/absence', { workDate: '2026-12-07' }, f.employee)).status, 200);
+  assert.equal((await f.request('GET', '/api/day-status?date=2026-12-07', undefined, f.employee)).data.off, true);
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody(), f.employee)).status, 409);
+  assert.equal((await f.request('DELETE', '/api/absence/2026-12-07', undefined, f.employee)).status, 200);
+  await f.entry();
+  assert.equal((await f.request('POST', '/api/absence', { workDate: '2026-12-07' }, f.employee)).status, 409);
+  assert.equal((await f.request('POST', '/api/snooze', { workDate: todayAmsterdam(), phase: 'end', minutes: 60 }, f.employee)).status, 200);
+  assert.equal((await f.request('POST', '/api/snooze', { workDate: todayAmsterdam(), phase: 'end', minutes: 5 }, f.employee)).status, 422);
+  assert.equal((await f.request('POST', '/api/snooze', { workDate: '2000-01-01', phase: 'end', minutes: 30 }, f.employee)).status, 422);
+});
+
+integration('WhatsApp opt-in belongs to employee and resets when phone changes', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { whatsappOptIn: true }, f.admin)).status, 403);
+  assert.equal((await f.request('PUT', '/api/profile', { whatsappOptIn: true }, f.employee)).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, true);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { phone: '+32470000002' }, f.admin)).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, false);
+});
+
+integration('deactivation, role and password changes revoke sessions; last admin stays active', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.ownerId}`, { active: false }, f.admin)).status, 409);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.ownerId}`, { role: 'employee' }, f.admin)).status, 409);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { role: 'admin' }, f.admin)).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).status, 401);
+  const fresh = await f.login('employee');
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { password: 'Replacement-test-only-123!' }, f.admin)).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, fresh)).status, 401);
+  const changed = await f.login('employee', 'Replacement-test-only-123!');
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { active: false }, f.admin)).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, changed)).status, 401);
+});
+
+integration('parallel administrator demotions cannot remove both active administrators', async t => {
+  const f = await fixture(t);
+  await f.request('PUT', `/api/admin/users/${f.uid}`, { role: 'admin' }, f.admin);
+  const token = await f.login('employee');
+  const results = await Promise.all([f.request('PUT', `/api/admin/users/${f.ownerId}`, { role: 'employee' }, f.admin), f.request('PUT', `/api/admin/users/${f.uid}`, { role: 'employee' }, token)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.equal(Number((await f.db.one("SELECT COUNT(*) AS count FROM users WHERE role='admin' AND active=1")).count), 1);
+});
+
+integration('cookie sessions require CSRF header; cross origin rejected; safe headers present', async t => {
+  const f = await fixture(t);
+  const login = await f.request('POST', '/api/login', { username: 'owner', password: PASSWORD });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.match(login.headers.get('set-cookie'), /HttpOnly/); assert.match(login.headers.get('set-cookie'), /SameSite=Strict/); assert.match(login.headers.get('set-cookie'), /Max-Age=604800/);
+  assert.equal((await f.request('POST', '/api/logout', {}, undefined, { Cookie: cookie })).status, 403);
+  assert.equal((await f.request('POST', '/api/logout', {}, undefined, { Cookie: cookie, Authorization: 'invalid' })).status, 403);
+  assert.equal((await f.request('POST', '/api/admin/projects', { code: 'A', name: 'B' }, f.admin, { Origin: 'https://evil.example' })).status, 403);
+  const me = await f.request('GET', '/api/me', undefined, undefined, { Cookie: cookie });
+  assert.equal(me.status, 200); assert.equal(me.headers.get('cache-control'), 'no-store'); assert.equal(me.headers.get('x-frame-options'), 'DENY'); assert.equal(me.headers.get('x-content-type-options'), 'nosniff'); assert.match(me.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal((await f.request('POST', '/api/logout', {}, undefined, { Cookie: cookie, 'X-Requested-With': 'XMLHttpRequest' })).status, 200);
+  assert.equal((await f.request('GET', '/api/me', undefined, undefined, { Cookie: cookie })).status, 401);
+});
+
+integration('login attempts persist, throttle after ten failures and ignore spoofed proxy headers', async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 10; i++) assert.equal((await f.request('POST', '/api/login', { username: 'unknown', password: 'wrong' }, undefined, { 'X-Forwarded-For': `198.51.100.${i}` })).status, 401);
+  assert.equal((await f.request('POST', '/api/login', { username: 'owner', password: PASSWORD })).status, 429);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM login_attempts')).count), 10);
+});
+
+integration('receipt proposal, confirmation, immutable images, revisions and export', async t => {
+  const f = await fixture(t), r = await f.upload();
+  assert.equal(r.amount, 12.1); assert.equal(r.receiptDate, '2026-12-04'); assert.equal(r.confirmed, false); assert.equal(r.needsReview, true);
+  assert.equal((await f.request('POST', `/api/admin/receipts/${r.id}/approve`, { revision: 1 }, f.admin)).status, 409);
+  const confirmed = await f.request('PUT', `/api/receipts/${r.id}`, { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' }, f.employee);
+  assert.equal(confirmed.status, 200); assert.equal(confirmed.data.receipt.revision, 2);
+  const image = await f.request('GET', `/api/receipts/${r.id}/image`, undefined, f.admin), original = await f.request('GET', `/api/receipts/${r.id}/image?original=true`, undefined, f.employee);
+  assert.equal(image.headers.get('content-type'), 'image/jpeg'); assert.deepEqual(image.bytes, JPEG); assert.deepEqual(original.bytes, PNG); assert.equal(original.headers.get('cache-control'), 'no-store');
+  assert.equal((await f.request('POST', `/api/admin/receipts/${r.id}/approve`, { revision: 1 }, f.admin)).status, 409);
+  assert.equal((await f.request('POST', `/api/admin/receipts/${r.id}/approve`, { revision: 2 }, f.admin)).status, 200);
+  assert.equal((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.receipts[0].amount, 12.1);
+  assert.equal((await f.request('PUT', `/api/receipts/${r.id}`, { revision: 2, amount: 15, receiptDate: '2026-12-04', projectId: f.pid, category: 'Diğer' }, f.employee)).status, 409);
+});
+
+integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
+  const f = await fixture(t), r = await f.upload();
+  const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };
+  for (const changes of [{ amount: 1.001 }, { amount: 0 }, { amount: -1 }, { amount: 1000000.01 }, { amount: '12.10' }, { category: '   ' }, { receiptDate: '2026-02-30' }]) assert.equal((await f.request('PUT', `/api/receipts/${r.id}`, { ...payload, ...changes }, f.employee)).status, 422);
+  const accepted = await f.request('PUT', `/api/receipts/${r.id}`, { ...payload, amount: 16.17 }, f.employee);
+  assert.equal(accepted.status, 200); assert.equal((await f.db.one('SELECT amount_cents FROM receipts WHERE id=?', [r.id])).amount_cents, 1617);
+});
+
+integration('bank screenshot evidence survives reload without replacing manual corrections', async t => {
+  const f = await fixture(t, { ocrText: BANK_TEXT }), r = await f.upload();
+  assert.equal(r.amount, 16.17); assert.equal(r.receiptDate, '2026-12-03'); assert.equal(r.bankTransaction, true); assert.equal(r.bankPending, true); assert.equal(r.bankIncoming, false); assert.equal(r.confirmed, false);
+  assert.ok(r.warnings.some(w => w.includes('beklemede')));
+  assert.deepEqual((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.receipts, []);
+  const changed = await f.request('PUT', `/api/receipts/${r.id}`, { revision: 1, amount: 12.34, receiptDate: '2026-12-02', projectId: f.pid, category: 'Diğer' }, f.employee);
+  assert.equal(changed.status, 200);
+  const saved = (await f.request('GET', '/api/receipts', undefined, f.employee)).data.receipts.find(x => x.id === r.id);
+  assert.equal(saved.amount, 12.34); assert.equal(saved.receiptDate, '2026-12-02'); assert.equal(saved.confirmed, true); assert.equal(saved.bankPending, true); assert.equal(saved.ocrText, BANK_TEXT);
+});
+
+integration('invalid image/base64/type requests leave no stored receipt or file', async t => {
+  const f = await fixture(t);
+  for (const payload of [{ imageBase64: '!!!!', mimeType: 'image/jpeg' }, { imageBase64: Buffer.from('not an image').toString('base64'), mimeType: 'image/jpeg' }, { imageBase64: PNG.toString('base64'), mimeType: 'image/svg+xml' }]) assert.equal((await f.request('POST', '/api/receipts', payload, f.employee)).status, 422);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM receipts')).count), 0);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM receipt_files')).count), 0);
+});
+
+integration('photo upload rechecks session after slow recognition before any write', async t => {
+  let release, started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const hold = new Promise(resolve => { release = resolve; });
+  const f = await fixture(t, { recognize: async () => { started(); await hold; return { ...parseReceipt(RECEIPT_TEXT), normalized: JPEG, originalMimeType: 'image/png' }; } });
+  const uploading = f.request('POST', '/api/receipts', { imageBase64: PNG.toString('base64'), mimeType: 'image/png' }, f.employee);
+  await ready;
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { active: false }, f.admin)).status, 200);
+  release(); assert.equal((await uploading).status, 401);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM receipts')).count), 0);
+});
+
+integration('receipts remain owner-bound, confirmed before submitting and single-linked', async t => {
+  const f = await fixture(t), r = await f.upload();
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ receiptIds: [r.id] }), f.employee)).status, 422);
+  await f.request('PUT', `/api/receipts/${r.id}`, { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' }, f.employee);
+  await f.entry({ receiptIds: [r.id] });
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ clientId: 'client-other-001', workDate: '2026-12-08', receiptIds: [r.id] }), f.employee)).status, 409);
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ receiptIds: [r.id] }), f.admin)).status, 422);
+});
+
+integration('image checksum failure is detected before serving bytes', async t => {
+  const f = await fixture(t), r = await f.upload();
+  await f.db.execute("UPDATE receipt_files SET data=? WHERE receipt_id=? AND kind='original'", [Buffer.from('corrupt'), r.id]);
+  assert.equal((await f.request('GET', `/api/receipts/${r.id}/image?original=true`, undefined, f.employee)).status, 503);
+  assert.equal((await f.request('GET', `/api/receipts/${r.id}/image`, undefined, f.employee)).status, 200);
+});
+
+integration('multi-item ACK rolls back every item when any is unapproved', async t => {
+  const f = await fixture(t), approved = await f.entry(), pending = await f.entry({ clientId: 'second-entry-001', workDate: '2026-12-08' });
+  await f.request('POST', `/api/admin/entries/${approved.id}/approve`, { revision: 1 }, f.admin);
+  assert.equal((await f.request('POST', '/api/admin/import-ack', { entryIds: [approved.id, pending.id] }, f.admin)).status, 409);
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?', [approved.id])).status, 'approved');
+  assert.equal((await f.db.one('SELECT imported_at FROM entries WHERE id=?', [approved.id])).imported_at, null);
+});
+
+integration('user assignments roll back atomically and invalid profiles stay unchanged', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { name: 'Wrong', projectIds: ['missing-project'] }, f.admin)).status, 422);
+  assert.equal((await f.db.one('SELECT name FROM users WHERE id=?', [f.uid])).name, 'Çalışan');
+  for (const changes of [{ role: 'superuser' }, { phone: '0400000000' }, { workDays: [0, 0] }, { active: 'false' }, { password: 'short' }, { name: ' ' }]) assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, changes, f.admin)).status, 422);
+  assert.equal((await f.request('POST', '/api/admin/users', { username: 'bad user', name: 'Bad', password: PASSWORD }, f.admin)).status, 422);
+});
+
+integration('auth, unknown fields, malformed JSON and private-path isolation', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('GET', '/api/me')).status, 401);
+  assert.equal((await f.request('GET', '/api/me', undefined, undefined, { Authorization: "Bearer ' OR 1=1" })).status, 401);
+  assert.equal((await f.request('POST', '/api/entries', { ...f.entryBody(), workerId: f.ownerId }, f.employee)).status, 422);
+  assert.equal((await f.request('POST', '/api/admin/projects', { code: 'X', name: 'Y', private: true }, f.admin)).status, 422);
+  for (const url of ['/.env', '/src/config.mjs', '/tests/api.test.mjs', '/%2e%2e/db.py']) assert.equal((await f.request('GET', url)).status, 404);
+  assert.equal((await fetch(f.base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad' })).status, 422);
+  assert.equal((await f.request('POST', '/webhooks/whatsapp', { entry: [] })).status, 403);
+});
+
+integration('signed WhatsApp webhook stays idempotent and cannot regress delivery', async t => {
+  const secret = 'test-only-webhook-secret';
+  const f = await fixture(t, { config: { whatsappAppSecret: secret } });
+  const now = new Date().toISOString();
+  await f.db.execute('INSERT INTO reminders(id,user_id,work_date,phase,stage,due_at,status,message_id,detail,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', ['synthetic-reminder', f.uid, '2026-12-07', 'start', 1, now, 'accepted', 'test-message', '', now, now]);
+  for (const state of ['read', 'sent', 'read']) {
+    const data = { entry: [{ changes: [{ value: { statuses: [{ id: 'test-message', status: state, timestamp: '123' }] } }] }] };
+    const signature = 'sha256=' + createHmac('sha256', secret).update(JSON.stringify(data)).digest('hex');
+    const result = await f.request('POST', '/webhooks/whatsapp', data, undefined, { 'X-Hub-Signature-256': signature });
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+  }
+  assert.equal((await f.db.one('SELECT status FROM reminders WHERE message_id=?', ['test-message'])).status, 'read');
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM webhook_events')).count), 2);
+});
