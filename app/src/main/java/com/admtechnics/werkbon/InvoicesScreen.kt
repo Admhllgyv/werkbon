@@ -102,11 +102,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val calculatedSubtotal = r2(totalLabor + totalExpenses)
     val subtotal = if (manual) r2(financeNumber(manualAmount) ?: 0.0) else calculatedSubtotal
     val matchesOrder = order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week && abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true))
-    val matchingProformas = state.proformas.filter {
-        it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek &&
-            abs(it.subtotal - (order?.amount ?: subtotal)) < .005 && it.invoiceNumber.isBlank() &&
-            (it.reference.isBlank() || it.reference.equals(reference.trim(), true))
-    }
+    val matchingProformas = matchingInvoiceProformas(state, selectedProject, selectedYear, selectedWeek, order?.amount ?: subtotal, reference)
     val matchedProforma = matchingProformas.singleOrNull()
     val orderKey = reference.substringBefore('/').trim()
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
@@ -128,8 +124,6 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         val sequenceNumber = String.format(Locale.ROOT, "%02d", availableProjects.indexOf(selectedProject) + 1)
         val counterStr = String.format(Locale.ROOT, "%03d", state.sentInvoices.size + 1)
         val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
-        val matchedId = matchedProforma?.id
-        val importedReference = order?.reference
         BillitManager.sendInvoice(ctx, state, canonicalProject, invNumber, grandTotal, btwRate, subtotal,
             reference.trim(), finalDescription, reverseCharge, { busy = false }) { responseState ->
             // Settings or another screen may have changed while the HTTP request was running.
@@ -137,10 +131,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             val latest = Store.load(ctx)
             val invoice = responseState.sentInvoices.lastOrNull { it.invoiceNumber == invNumber }
             val updatedInvoices = if (invoice != null && latest.sentInvoices.none { it.invoiceNumber == invNumber }) latest.sentInvoices + invoice else latest.sentInvoices
-            val updatedProformas = if (matchedId != null && importedReference != null && matchesOrder) {
-                latest.proformas.map { if (it.id == matchedId) it.copy(reference = importedReference, invoiceNumber = invNumber) else it }
-            } else latest.proformas
-            latestOnChange(latest.copy(sentInvoices = updatedInvoices, proformas = updatedProformas))
+            val merged = latest.copy(sentInvoices = updatedInvoices)
+            latestOnChange(if (invoice != null) linkInvoicedProforma(merged, invoice, subtotal) else merged)
             message = "Fatura Billit sandbox'a kaydedildi: $invNumber"
             messageError = false
         }
@@ -155,6 +147,12 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Picker("Hafta", selectedWeek.toString(), (1..maxWeek).map { it.toString() }, { selectedWeek = it.toInt(); if (order == null) selectedProject = "" }, Modifier.weight(1f))
             }
             Picker("Proje", selectedProject.ifBlank { "Proje seçin" }, availableProjects, { selectedProject = it }, Modifier.fillMaxWidth())
+            if (customer?.proformaRequired == false) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FinanceStatus("Proformasız")
+                    Text("Doğrudan haftalık fatura", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (order != null) {
                 AdmListRow(order.reference, if (matchesOrder) "Sipariş eşleşti · ${money(order.amount)}" else "Eşleşmeyi kontrol edin · ${money(order.amount)}", Icons.Default.FactCheck, onClick = { orderSheet = true })
             }
@@ -227,8 +225,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         FinanceNotice("Sipariş PDF'inden hafta okunur; çalışma yılını sizin seçiminiz belirler.")
         FinanceNotice(if (matchesOrder) "Proje, hafta, referans ve tutar eşleşiyor." else "Seçilen kayıt PDF ile uyuşmuyor.", !matchesOrder)
         if (matchedProforma != null && matchesOrder) {
-            Text("Proforma eşleşti", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (matchedProforma.reference.isBlank()) AdmAction("Proforma onayını kaydet", {
+            Text("${proformaDocumentLabel(state, matchedProforma)} eşleşti", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (requiresProforma(state, matchedProforma) && matchedProforma.reference.isBlank()) AdmAction("Proforma onayını kaydet", {
                 onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it }))
             }, Modifier.fillMaxWidth(), Icons.Default.TaskAlt, primary = false, enabled = !busy && !duplicateOrder && duplicateWork == null)
         } else Text("Tek bir proforma eşleşmedi. Doğrudan fatura oluşturabilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

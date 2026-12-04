@@ -1,5 +1,10 @@
 package com.admtechnics.werkbon
 
+import android.widget.Toast
+import android.content.Context
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.temporal.IsoFields
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -12,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -20,6 +26,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var newName by rememberSaveable { mutableStateOf("") }
     var newCode by rememberSaveable { mutableStateOf("") }
+    var newCity by rememberSaveable { mutableStateOf("") }
     var selectedCustomer by rememberSaveable { mutableStateOf("") }
     var selectedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf("") }
@@ -32,6 +39,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             AdmSection("Yeni proje ekle", Icons.Default.Add)
             AdmField("", newName, { newName = it; error = "" }, icon = Icons.Default.WorkOutline, placeholder = "Proje / müşteri adı")
             AdmField("", newCode, { newCode = it; error = "" }, icon = Icons.Default.Tag, placeholder = "Proje kodu (örn. E260320)")
+            AdmField("", newCity, { newCity = it }, icon = Icons.Default.LocationOn, placeholder = "Proje şehri (örn. Groningen)")
             Picker("Firma / müşteri", selectedCustomer.ifBlank { "Müşteri seçin" }, customerNames,
                 { selectedCustomer = it }, Modifier.fillMaxWidth())
             if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -39,19 +47,22 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 val name = newName.trim(); val code = newCode.trim()
                 if (state.projects.any { it.code.equals(code, true) && it.name.equals(name, true) }) error = "Bu proje zaten kayıtlı."
                 else {
-                    onChange(state.copy(projects = state.projects + Project(code, name, selectedCustomer)))
-                    newName = ""; newCode = ""; selectedCustomer = ""; error = ""
+                    onChange(state.copy(projects = state.projects + Project(code, name, selectedCustomer, newCity.trim())))
+                    newName = ""; newCode = ""; newCity = ""; selectedCustomer = ""; error = ""
                 }
             }, icon = Icons.Default.Check, enabled = newName.isNotBlank() && newCode.isNotBlank())
         }
         AdmSection("Mevcut projeler", Icons.Default.FolderOpen)
-        AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Proje veya müşteri ara…")
-        val filtered = state.projects.withIndex().filter { "${it.value.code} ${it.value.name} ${it.value.customerName}".contains(query, ignoreCase = true) }
-        if (filtered.isEmpty()) AdmEmpty(if (query.isBlank()) "İlk projenizi ekleyin" else "Sonuç bulunamadı", if (query.isBlank()) "Çalışma ve giderler projeler altında tutulur." else "Başka bir proje adı veya koduyla arayın.", Icons.Default.FolderOpen)
+        AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Şehir, proje veya müşteri ara…")
+        val order = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" }).withIndex().associate { it.value to it.index }
+        val filtered = state.projects.withIndex().filter { "${it.value.code} ${it.value.name} ${it.value.city} ${it.value.customerName}".contains(query, ignoreCase = true) }
+            .sortedBy { order["${it.value.code} - ${it.value.name}"] ?: Int.MAX_VALUE }
+        if (filtered.isEmpty()) AdmEmpty(if (query.isBlank()) "İlk projenizi ekleyin" else "Sonuç bulunamadı", if (query.isBlank()) "Çalışma ve giderler projeler altında tutulur." else "Başka bir şehir, proje adı veya koduyla arayın.", Icons.Default.FolderOpen)
         else AdmCard(padding = 0.dp) {
             filtered.forEachIndexed { index, item ->
                 val project = item.value
-                AdmListRow("${project.code} · ${project.name}", project.customerName.ifBlank { "Firma seçilmedi" }, Icons.Default.FolderOpen,
+                val subtitle = listOf(project.city, project.customerName.ifBlank { "Firma seçilmedi" }).filter { it.isNotBlank() }.joinToString(" · ")
+                AdmListRow("${project.code} · ${project.name}", subtitle, Icons.Default.FolderOpen,
                     trailing = { Icon(Icons.Default.ChevronRight, "Proje ayrıntıları") }, onClick = { selectedIndex = item.index })
                 if (index < filtered.lastIndex) AdmDivider()
             }
@@ -78,64 +89,284 @@ private fun ProjectDetails(
     var edit by rememberSaveable(project) { mutableStateOf(false) }
     var name by rememberSaveable(project) { mutableStateOf(project.name) }
     var code by rememberSaveable(project) { mutableStateOf(project.code) }
+    var city by rememberSaveable(project) { mutableStateOf(project.city) }
     var customer by rememberSaveable(project) { mutableStateOf(project.customerName) }
     var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var history by rememberSaveable { mutableStateOf("") }
+    var invoiceDetail by remember { mutableStateOf<SentInvoice?>(null) }
+    var proformaDetail by remember { mutableStateOf<Proforma?>(null) }
+    var activePdf by remember { mutableStateOf<File?>(null) }
+    var documentRevision by remember { mutableStateOf(0) }
+    var chooseWerkbon by rememberSaveable { mutableStateOf(false) }
     val fullName = "${project.code} - ${project.name}"
     val uniqueCode = state.projects.count { it.code.trim().equals(project.code.trim(), true) } == 1
-    fun belongs(label: String) = label == fullName || (uniqueCode && label.substringBefore(" - ").trim().equals(project.code.trim(), true))
-    val work = weeks.flatMap { (weekKey, rows) -> rows.filter { belongs(it.project) }.map { weekKey to it } }
-    val costs = expenses.values.flatten().filter { belongs(it.project) }
-    val codeUsed = work.isNotEmpty() || costs.isNotEmpty() || state.proformas.any { belongs(it.projectName) } || state.sentInvoices.any { belongs(it.projectName) || it.workProjectCode.equals(project.code, true) }
+    val uniqueLabel = state.projects.count { "${it.code} - ${it.name}" == fullName } == 1
+    fun belongs(label: String) = (uniqueLabel && label == fullName) || (uniqueCode && label.substringBefore(" - ").trim().equals(project.code.trim(), true))
+    fun referencesCode(label: String) = label.substringBefore(" - ").trim().equals(project.code.trim(), true)
+    val work = reportWork(weeks).filter { belongs(it.entry.project) }
+    val costs = reportExpenses(expenses).filter { belongs(it.expense.project) }
+    val proformas = state.proformas.filter { belongs(it.projectName) }
+    val invoices = state.sentInvoices.filter { belongs(it.projectName) || (uniqueCode && it.workProjectCode.equals(project.code, true)) }
+    val allDocuments = remember(documentRevision) { DocumentStore.load(ctx) }
+    val documents = allDocuments.filter { belongs(it.projectLabel) || (uniqueCode && it.projectCode.equals(project.code, true)) }
+    val werkbonDocuments = documents.filter { it.type == DocumentType.WERKBON }.sortedByDescending { it.createdAt }
+    val legacyDocuments = remember(documentRevision, project, weeks, expenses) {
+        val knownLabels = (state.projects.map { "${it.code} - ${it.name}" } + weeks.values.flatten().map { it.project } + expenses.values.flatten().map { it.project }).distinct()
+        existingLegacyWerkbonPdfs(ctx, knownLabels, ::belongs, werkbonDocuments)
+    }
+    val otherDocuments = documents.filter { it.type != DocumentType.WERKBON }.sortedByDescending { it.createdAt }
+    val codeUsed = weeks.values.flatten().any { referencesCode(it.project) } || expenses.values.flatten().any { referencesCode(it.project) } ||
+        state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || it.workProjectCode.equals(project.code, true) } ||
+        allDocuments.any { referencesCode(it.projectLabel) || it.projectCode.equals(project.code, true) } || legacyWerkbonReferencesCode(ctx, project.code)
+    val wages = workforceCosts(state, work.map { it.entry })
+    val missingRevenue = reportMissing(state, work)
+    val labor = reportAmount(state, work)
+    val expenseTotal = r2(costs.sumOf { it.expense.amount })
     val formatter = DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale("tr", "TR"))
 
-    AdmSheet(if (edit) "Projeyi düzenle" else project.name, onDismiss, project.code) {
+    fun openDocument(document: GeneratedDocument) {
+        val file = DocumentStore.file(ctx, document)
+        if (file != null) { history = ""; activePdf = file }
+        else Toast.makeText(ctx, "Bu kaydın orijinal PDF dosyası bulunamadı veya doğrulanamadı. Yedekten geri yükleyebilirsiniz.", Toast.LENGTH_LONG).show()
+    }
+
+    AdmSheet(if (edit) "Projeyi düzenle" else project.name, onDismiss, listOf(project.code, project.city).filter { it.isNotBlank() }.joinToString(" · ")) {
         if (edit) {
             AdmField("Proje adı", name, { name = it; error = "" }, icon = Icons.Default.WorkOutline)
             if (codeUsed) AdmListRow(project.code, "Kayıtlarda kullanılan proje kodu", Icons.Default.Tag)
             else AdmField("Proje kodu", code, { code = it; error = "" }, icon = Icons.Default.Tag)
+            AdmField("Proje şehri", city, { city = it }, icon = Icons.Default.LocationOn, placeholder = "Örn. Groningen")
+            Text("Şehir girilince listeler şehir adına göre sıralanır. Boşsa proje adı kullanılır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Picker("Firma / müşteri", customer.ifBlank { "Müşteri seçin" }, state.customers.map { it.name }.distinct(), { customer = it }, Modifier.fillMaxWidth())
-            if (codeUsed) Text("Geçmiş kayıtların eşleşmesi için proje kodu korunur. Proje adını ve bağlı firmayı düzenleyebilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (codeUsed) Text("Geçmiş kayıtların eşleşmesi için proje kodu korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AdmAction("Değişiklikleri kaydet", {
-                val updated = Project(code.trim(), name.trim(), customer)
+                val updated = Project(code.trim(), name.trim(), customer, city.trim())
                 if (state.projects.any { it !== project && it.code.equals(updated.code, true) && it.name.equals(updated.name, true) }) error = "Aynı kod ve adda başka bir proje var."
                 else onSave(updated)
             }, icon = Icons.Default.Check, enabled = name.isNotBlank() && code.isNotBlank())
             AdmAction("Ayrıntılara dön", { edit = false }, icon = Icons.Default.ArrowBack, primary = false)
         } else {
-            AdmListRow(project.customerName.ifBlank { "Firma seçilmedi" }, "Bağlı müşteri", Icons.Default.Business)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.second.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f))
-                AdmStat("Fiş ve gider", money(costs.sumOf { it.amount }), Icons.Default.ReceiptLong, Modifier.weight(1f))
+            AdmListRow(project.customerName.ifBlank { "Firma seçilmedi" }, project.city.ifBlank { "Proje şehri girilmedi" }, Icons.Default.Business)
+            if (!uniqueLabel) FinanceNotice("Aynı kod ve adda birden çok proje var. Geçmiş kayıtlar güvenle ayrılamadığı için otomatik eşleştirilmedi.", true)
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
+                AdmStat("Fiş ve gider", money(expenseTotal), Icons.Default.ReceiptLong, Modifier.weight(1f).fillMaxHeight())
             }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdmStat(if (missingRevenue.isEmpty()) "İşçilik geliri" else "Kısmi işçilik geliri", money(labor), Icons.Default.Payments, Modifier.weight(1f).fillMaxHeight())
+                AdmStat(if (wages.missingWorkers.isEmpty()) "Çalışan ücretleri" else "Bilinen ücretler", money(wages.total), Icons.Default.Groups, Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdmStat("Tahmini fatura · KDV hariç", if (missingRevenue.isEmpty()) money(r2(labor + expenseTotal)) else "—", Icons.Default.Receipt, Modifier.weight(1f).fillMaxHeight())
+                AdmStat("İşçilikten kalan", if (missingRevenue.isEmpty() && wages.missingWorkers.isEmpty()) money(r2(labor - wages.total)) else "—", Icons.Default.AccountBalanceWallet, Modifier.weight(1f).fillMaxHeight())
+            }
+            Text("Tutarlar kayıtlı saatler ve güncel ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (missingRevenue.isNotEmpty() || wages.missingWorkers.isNotEmpty()) Text("Eksik müşteri veya çalışan ücreti olduğu için bazı tutarlar kısmi gösteriliyor; kalan tutar hesaplanmadı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             AdmAction("Projeyi düzenle", { edit = true }, icon = Icons.Default.Edit)
+
+            AdmSection("Belgeler ve faturalar", Icons.Default.FolderOpen)
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Faturalar", "${invoices.size} Billit aktarım kaydı", Icons.Default.ReceiptLong, onClick = { history = "invoices" })
+                AdmDivider()
+                AdmListRow("Proformalar ve çalışma dökümleri", "${proformas.size} kayıt · ${otherDocuments.size} arşivlenmiş PDF", Icons.Default.Description, onClick = { history = "proformas" })
+                AdmDivider()
+                AdmListRow("Werkbon PDF arşivi", "${werkbonDocuments.size + legacyDocuments.size} kayıtlı PDF", Icons.Default.PictureAsPdf, onClick = { history = "werkbon" })
+            }
+
             AdmSection("Çalışma geçmişi", Icons.Default.History)
             if (work.isEmpty()) Text("Henüz çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            work.mapNotNull { (key, entry) ->
-                runCatching { mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(entry.day.toLong()) to entry }.getOrNull()
-            }.sortedByDescending { it.first }.forEach { (date, entry) ->
-                AdmListRow(entry.worker, "${date.format(formatter)} · ${hm(entry.start)} – ${hm(entry.end)}", Icons.Default.PersonOutline,
-                    trailing = { Text("${hoursText(entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
-                AdmDivider()
+            work.groupBy { it.year to it.week }.entries.sortedByDescending { mondayOf(it.key.first, it.key.second) }.forEach { (period, rows) ->
+                AdmListRow("${period.first} · Hafta ${period.second}", "${rows.map { it.date }.distinct().size} çalışma günü", Icons.Default.DateRange,
+                    trailing = { Text("${hoursText(rows.sumOf { it.entry.hours() })} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+                GroupedWorkDays(rows)
             }
             AdmSection("Fiş ve gider geçmişi", Icons.Default.ReceiptLong)
             if (costs.isEmpty()) Text("Henüz gider kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            costs.forEach { expense ->
-                AdmListRow(expense.category, dayTr.getOrElse(expense.day) { "" }, Icons.Default.ReceiptLong,
+            costs.sortedByDescending { it.date }.forEach { row ->
+                AdmListRow(row.expense.category, row.date.format(formatter), Icons.Default.ReceiptLong,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (expense.image.isNotBlank()) Thumb(File(receiptsDir(ctx), expense.image))
-                            Text(money(expense.amount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            if (row.expense.image.isNotBlank()) Thumb(File(receiptsDir(ctx), row.expense.image))
+                            Text(money(row.expense.amount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                     })
                 AdmDivider()
             }
-            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(6.dp)); Text("Projeyi sil", color = MaterialTheme.colorScheme.error)
+            if (codeUsed) Text("Bu projeye bağlı geçmiş kayıtlar var. Belgelerin ve hesapların doğru projeyle eşleşmesi için proje silinemez; adı, şehri ve müşteri bağlantısı düzenlenebilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(), enabled = !codeUsed) {
+                val tint = if (codeUsed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = tint)
+                Spacer(Modifier.width(6.dp)); Text("Projeyi sil", color = tint)
             }
         }
     }
-    if (confirmDelete) AdmConfirm("Proje silinsin mi?", "${project.code} · ${project.name} proje listesinden kaldırılacak. Geçmiş çalışma, gider ve fatura kayıtları tutulur; bu projeyle yeni fatura oluşturmak için projeyi yeniden eklemeniz gerekir.", "Projeyi sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
+
+    if (history.isNotBlank()) AdmSheet(when (history) { "invoices" -> "Proje faturaları"; "proformas" -> "Proje belgeleri"; else -> "Werkbon PDF arşivi" }, { history = "" }, fullName) {
+        when (history) {
+            "invoices" -> {
+                if (invoices.isEmpty()) AdmEmpty("Fatura kaydı yok", "Bu projeden Billit’e aktarılan faturalar burada görünür.", Icons.Default.ReceiptLong)
+                else AdmCard(padding = 0.dp) {
+                    invoices.asReversed().forEachIndexed { index, invoice ->
+                        AdmListRow(invoice.invoiceNumber, invoice.date, Icons.Default.ReceiptLong,
+                            trailing = { FinanceTrailing(invoice.amount) }, onClick = { invoiceDetail = invoice; history = "" })
+                        if (index < invoices.lastIndex) AdmDivider()
+                    }
+                }
+                Text("Billit aktarım kaydı, faturanın müşteriye gönderildiği veya ödendiği anlamına gelmez.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            "proformas" -> {
+                if (proformas.isEmpty() && otherDocuments.isEmpty()) AdmEmpty("Belge kaydı yok", "Bu projeye ait proformalar ve çalışma dökümleri burada görünür.", Icons.Default.Description)
+                if (proformas.isNotEmpty()) AdmCard(padding = 0.dp) {
+                    proformas.asReversed().forEachIndexed { index, record ->
+                        AdmListRow("${proformaDocumentLabel(state, record)} · ${record.year} / H${record.week}", "${record.date} · ${proformaStatusLabel(state, record)}", Icons.Default.Description,
+                            trailing = { FinanceTrailing(record.subtotal) }, onClick = { proformaDetail = record; history = "" })
+                        if (index < proformas.lastIndex) AdmDivider()
+                    }
+                }
+                if (otherDocuments.isNotEmpty()) {
+                    AdmSection("Oluşturulan PDF sürümleri", Icons.Default.PictureAsPdf)
+                    AdmCard(padding = 0.dp) {
+                        otherDocuments.forEachIndexed { index, document ->
+                            DocumentHistoryRow(document) { openDocument(document) }
+                            if (index < otherDocuments.lastIndex) AdmDivider()
+                        }
+                    }
+                }
+            }
+            else -> {
+                if (werkbonDocuments.isEmpty() && legacyDocuments.isEmpty()) AdmEmpty("Arşivlenmiş Werkbon yok", "Yeni oluşturduğunuz Werkbon PDF’leri burada saklanır.", Icons.Default.PictureAsPdf)
+                if (werkbonDocuments.isNotEmpty()) AdmCard(padding = 0.dp) {
+                    werkbonDocuments.forEachIndexed { index, document ->
+                        DocumentHistoryRow(document) { openDocument(document) }
+                        if (index < werkbonDocuments.lastIndex) AdmDivider()
+                    }
+                }
+                if (legacyDocuments.isNotEmpty()) {
+                    AdmSection("Eski sürümde kayıtlı PDF’ler", Icons.Default.History)
+                    AdmCard(padding = 0.dp) {
+                        legacyDocuments.forEachIndexed { index, legacy ->
+                            AdmListRow("Werkbon · ${legacy.year} / Hafta ${legacy.week}", "Eski sürümde kayıtlı PDF", Icons.Default.PictureAsPdf, onClick = {
+                                if (legacy.file.isFile) { history = ""; activePdf = legacy.file }
+                                else Toast.makeText(ctx, "Bu PDF dosyası artık bulunamıyor.", Toast.LENGTH_LONG).show()
+                            })
+                            if (index < legacyDocuments.lastIndex) AdmDivider()
+                        }
+                    }
+                }
+                Text("Yeni arşiv kayıtları PDF’nin oluşturulduğunu gösterir. Eski dosyalar yalnızca gerçekten saklanmışsa listelenir; oluşturulma tarihi tahmin edilmez. Yazdırma veya müşteriye teslim bilgisi tutulmaz. Saklanmamış PDF’ler geçmiş haftanın kayıtlarından yeniden oluşturulabilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AdmAction("Geçmiş haftadan PDF oluştur", { history = ""; chooseWerkbon = true }, icon = Icons.Default.Add, enabled = work.isNotEmpty() || costs.isNotEmpty())
+            }
+        }
+    }
+    invoiceDetail?.let { invoice ->
+        AdmSheet("Fatura aktarım kaydı", { invoiceDetail = null }, invoice.invoiceNumber) {
+            FinanceStatus("Billit’e aktarıldı", completed = true)
+            Text(invoice.customerName, style = MaterialTheme.typography.titleMedium)
+            Text(invoice.projectName, style = MaterialTheme.typography.bodyMedium)
+            Text(invoice.date, style = MaterialTheme.typography.bodySmall)
+            if (invoice.reference.isNotBlank()) FinanceNotice("Referans: ${invoice.reference}")
+            if (invoice.workYear > 0) Text("${invoice.workYear} · Hafta ${invoice.workWeek}", style = MaterialTheme.typography.bodyMedium)
+            FinanceAmountRow("Aktarılan fatura toplamı", invoice.amount, strong = true)
+            FinanceNotice("Faturanın PDF’si ve gönderim/ödeme durumu Billit’ten takip edilir.")
+        }
+    }
+    proformaDetail?.let { record ->
+        val original = originalProformaPdf(ctx, record)
+        AdmSheet(proformaDocumentLabel(state, record), { proformaDetail = null }, "${record.year} · Hafta ${record.week}") {
+            FinanceStatus(proformaStatusLabel(state, record), record.invoiceNumber.isNotBlank())
+            Text(record.projectName, style = MaterialTheme.typography.titleMedium)
+            Text(record.date, style = MaterialTheme.typography.bodySmall)
+            record.items.forEach { item -> FinanceAmountRow(item.description, r2(item.quantity * item.price)) }
+            FinanceAmountRow("Kaydedilen ara toplam", record.subtotal, strong = true)
+            if (record.note.isNotBlank()) Text(record.note)
+            if (record.reference.isNotBlank()) FinanceNotice("Referans: ${record.reference}")
+            if (record.invoiceNumber.isNotBlank()) FinanceNotice("Fatura: ${record.invoiceNumber}")
+            if (original != null) AdmAction("Orijinal PDF’yi aç", { proformaDetail = null; activePdf = original }, icon = Icons.Default.PictureAsPdf)
+            else FinanceNotice("Bu eski kaydın orijinal PDF dosyası bulunamadı. Yeni PDF oluşturmak için Proforma ekranında ilgili dönemi seçebilirsiniz.")
+        }
+    }
+    if (chooseWerkbon) AdmSheet("Werkbon haftası", { chooseWerkbon = false }, "Seçilen haftanın güncel kayıtlarından yeni PDF oluşturulur") {
+        val choices = (work.map { Triple(it.year, it.week, it.entry.project) } + costs.map { row -> Triple(row.date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR), row.date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR), row.expense.project) })
+            .distinct().sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second }.thenBy { it.third })
+        AdmCard(padding = 0.dp) {
+            choices.forEachIndexed { index, (year, week, label) ->
+                AdmListRow("$year · Hafta $week", label, Icons.Default.CalendarToday, onClick = {
+                    try {
+                        val document = DataFiles.withLock {
+                            PdfMaker.admContextHolder = ctx
+                            val key = "$year-W$week"
+                            val source = PdfMaker.makePdf(ctx, state, label, WeekStore.load(ctx)[key].orEmpty(), ExpenseStore.load(ctx)[key].orEmpty(), year, week, File(ctx.cacheDir, "werkbon_generation")).file
+                            try { DocumentStore.record(ctx, DocumentType.WERKBON, project.code, label, year, week, source) }
+                            finally { source.delete() }
+                        }
+                        activePdf = DocumentStore.file(ctx, document) ?: error("PDF arşivde bulunamadı.")
+                        documentRevision++; chooseWerkbon = false
+                    } catch (e: Exception) { Toast.makeText(ctx, "PDF oluşturulamadı veya arşivlenemedi: ${e.message}", Toast.LENGTH_LONG).show() }
+                })
+                if (index < choices.lastIndex) AdmDivider()
+            }
+        }
+    }
+    activePdf?.let { file -> PdfActionDialog(file) { activePdf = null } }
+    if (confirmDelete && !codeUsed) AdmConfirm("Proje silinsin mi?", "${project.code} · ${project.name} proje listesinden kaldırılacak. Bu projeye bağlı geçmiş kayıt bulunmuyor.", "Projeyi sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
+}
+
+@Composable
+private fun DocumentHistoryRow(document: GeneratedDocument, onClick: () -> Unit) {
+    val date = runCatching { LocalDateTime.parse(document.createdAt).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")) }.getOrDefault(document.createdAt)
+    AdmListRow("${documentTypeLabel(document.type)} · ${document.year} / Hafta ${document.week}", "$date · PDF oluşturuldu", Icons.Default.PictureAsPdf, onClick = onClick)
+}
+
+
+internal data class LegacyWerkbonPdf(val year: Int, val week: Int, val file: File)
+
+/** Read actual old files only; filenames establish the work period, never creation or delivery. */
+internal fun existingLegacyWerkbonPdfs(
+    ctx: Context, knownLabels: List<String>, belongs: (String) -> Boolean, archived: List<GeneratedDocument>
+): List<LegacyWerkbonPdf> = DataFiles.withLock {
+    val directory = File(ctx.filesDir, "pdfs").canonicalFile
+    if (!directory.isDirectory) return@withLock emptyList()
+    fun oldFilenameLabel(label: String) = label.replace(" ", "_").replace("(", "").replace(")", "")
+    val labelsByFilename = knownLabels.groupBy(::oldFilenameLabel)
+    val pattern = Regex("^Werkbon_W(\\d{1,2})(\\d{4})_(.+)\\.pdf$")
+    directory.listFiles().orEmpty().mapNotNull { file ->
+        val match = pattern.matchEntire(file.name) ?: return@mapNotNull null
+        if (!file.isFile || file.canonicalFile.parentFile != directory) return@mapNotNull null
+        val week = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        val year = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+        if (year !in 1900..9999 || week !in 1..LocalDate.of(year, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)) return@mapNotNull null
+        val matches = labelsByFilename[match.groupValues[3]].orEmpty()
+        if (matches.isEmpty() || matches.any { !belongs(it) }) return@mapNotNull null
+        val valid = runCatching { file.inputStream().use { input ->
+            val header = ByteArray(5)
+            input.read(header) == 5 && header.contentEquals("%PDF-".toByteArray(Charsets.US_ASCII))
+        } }.getOrDefault(false)
+        if (!valid) return@mapNotNull null
+        val samePeriod = archived.filter { it.year == year && it.week == week && it.sha256.isNotBlank() }
+        if (samePeriod.isNotEmpty()) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+            }
+            val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (samePeriod.any { it.sha256 == hash && DocumentStore.file(ctx, it) != null }) return@mapNotNull null
+        }
+        LegacyWerkbonPdf(year, week, file.canonicalFile)
+    }.sortedWith(compareByDescending<LegacyWerkbonPdf> { it.year }.thenByDescending { it.week }.thenBy { it.file.name })
+}
+
+
+private fun legacyWerkbonReferencesCode(ctx: Context, code: String): Boolean = DataFiles.withLock {
+    val directory = File(ctx.filesDir, "pdfs").canonicalFile
+    val cleanCode = code.replace(" ", "_").replace("(", "").replace(")", "")
+    if (cleanCode.isBlank()) return@withLock false
+    val pattern = Regex("^Werkbon_W\\d{5,6}_${Regex.escape(cleanCode)}_-_.+\\.pdf$")
+    directory.listFiles().orEmpty().any { file ->
+        file.isFile && file.canonicalFile.parentFile == directory && pattern.matches(file.name) && runCatching {
+            file.inputStream().use { input -> val header = ByteArray(5); input.read(header) == 5 && header.contentEquals("%PDF-".toByteArray(Charsets.US_ASCII)) }
+        }.getOrDefault(false)
+    }
 }

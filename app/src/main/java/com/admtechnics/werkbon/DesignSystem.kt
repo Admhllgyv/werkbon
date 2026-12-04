@@ -24,7 +24,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,8 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.admtechnics.werkbon.ui.theme.BrandNavy
-import com.admtechnics.werkbon.ui.theme.BrandNavyLight
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
@@ -341,17 +342,36 @@ fun AdmStat(label: String, value: String, icon: ImageVector, modifier: Modifier 
 }
 
 @Composable
+fun admChromeBrush(): Brush = Brush.linearGradient(listOf(
+    lerp(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.colorScheme.inverseOnSurface, .055f),
+    MaterialTheme.colorScheme.inverseSurface
+))
+
+/** Both weekly overview pages reserve exactly the same band, including at larger text sizes. */
+@Composable
+fun AdmSummaryBand(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Box(modifier.fillMaxWidth().height(92.dp * fontScale).testTag("weekly-summary")
+        .clip(RoundedCornerShape(16.dp)).background(admChromeBrush()),
+        contentAlignment = Alignment.Center, content = content)
+}
+
+@Composable
 fun AdmHero(label: String, value: String, detail: String = "", icon: ImageVector = Icons.Default.Schedule, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(BrandNavyLight, BrandNavy)))) {
-        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+    val fontScale = LocalDensity.current.fontScale
+    AdmSummaryBand(modifier) {
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val showDecoration = maxWidth >= 360.dp && fontScale <= 1.15f
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.inversePrimary)
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9D8E4))
-                Text(value, style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9D8E4))
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f))
+                Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.inverseOnSurface)
+                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f))
             }
-            Icon(Icons.Default.Engineering, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.inversePrimary.copy(alpha = .28f))
+            if (showDecoration) Icon(Icons.Default.Engineering, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.inversePrimary.copy(alpha = .28f))
         }
+      }
     }
 }
 
@@ -381,7 +401,7 @@ fun AdmBarChart(labels: List<String>, values: List<Double>, unit: String = "sa")
     AdmField(label, value, onValue, secret = secret)
 @Composable fun PremiumCard(content: @Composable ColumnScope.() -> Unit) = AdmCard(content = content)
 @Composable fun RowScope.TableHeader(text: String, weight: Float) {
-    Text(text, Modifier.weight(weight).padding(horizontal = 6.dp), color = Color.White,
+    Text(text, Modifier.weight(weight).padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.inverseOnSurface,
         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
 }
 @Composable fun RowScope.TableCell(text: String, weight: Float, fontWeight: FontWeight = FontWeight.Normal, color: Color = Color.Unspecified) {

@@ -151,11 +151,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
         val rows = work.filter { it.year == year && it.week == week }.sortedBy { it.date }
         AdmSheet("Hafta $week", { selectedWeek = null }, "${reportMonths[month.monthValue - 1]} ${month.year} · seçili ayın kayıtları") {
             if (rows.isEmpty()) AdmEmpty("Çalışma kaydı yok", "Bu hafta ve filtre için saat kaydedilmemiş.", Icons.Default.EventNote)
-            rows.forEach { row ->
-                AdmListRow(row.entry.worker, "${row.date.format(dateFormat)} · ${row.entry.project}", Icons.Default.PersonOutline,
-                    trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
-                AdmDivider()
-            }
+            GroupedWorkDays(rows)
         }
     }
 }

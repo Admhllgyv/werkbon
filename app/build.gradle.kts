@@ -11,8 +11,8 @@ android {
         applicationId = "com.admtechnics.werkbon"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.1.0"
     }
 
        signingConfigs {
@@ -23,7 +23,7 @@ android {
             keyPassword = "android"
         }
     }
-buildFeatures { compose = true }
+buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 
     compileOptions {
@@ -35,6 +35,8 @@ buildFeatures { compose = true }
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // Robolectric's ParcelFileDescriptor shadow releases real JVM file descriptors.
+            it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         }
@@ -43,6 +45,8 @@ buildFeatures { compose = true }
 
 dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.compose.material3:material3")

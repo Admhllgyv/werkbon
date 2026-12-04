@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="backups" />
+        <exclude domain="file" path="backup_work" />
+        <exclude domain="file" path="backup_inspect" />
+        <exclude domain="file" path="restore_transaction/payload" />
+        <exclude domain="sharedpref" path="werkbon_backup_status_v1.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="backups" />
+        <exclude domain="file" path="backup_work" />
+        <exclude domain="file" path="backup_inspect" />
+        <exclude domain="file" path="restore_transaction/payload" />
+        <exclude domain="sharedpref" path="werkbon_backup_status_v1.xml" />
+    </device-transfer>
+</data-extraction-rules>

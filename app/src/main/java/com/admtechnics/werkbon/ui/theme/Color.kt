@@ -1,6 +1,9 @@
 package com.admtechnics.werkbon.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import java.util.Locale
 
 val ThemeOrange = Color(0xFFEE6507)
 val ThemeBlue = Color(0xFF1278BF)
@@ -25,3 +28,19 @@ fun getPrimaryColor(themeName: String): Color = when (themeName) {
     "dark" -> ThemeDarkGray
     else -> ThemeOrange
 }
+
+fun parseThemeColor(value: String, fallback: Color): Color {
+    val hex = value.trim().removePrefix("#")
+    return if (hex.matches(Regex("[0-9a-fA-F]{6}"))) Color(0xFF000000L or hex.toLong(16)) else fallback
+}
+
+fun Color.hex(): String = String.format(Locale.ROOT, "#%06X", toArgb() and 0xFFFFFF)
+
+fun contrastRatio(a: Color, b: Color): Float {
+    val first = a.luminance()
+    val second = b.luminance()
+    return (maxOf(first, second) + .05f) / (minOf(first, second) + .05f)
+}
+
+fun readableOn(background: Color): Color =
+    if (contrastRatio(Color.White, background) >= contrastRatio(TextDark, background)) Color.White else TextDark

@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -41,19 +43,30 @@ object WeekNav { var year: Int = LocalDate.now().get(IsoFields.WEEK_BASED_YEAR);
 object WeekStore {
     private const val WEEKS_FILE = "werkbon_weeks.json"
     fun load(ctx: Context): Map<String, List<WorkEntry>> {
-        val f = File(ctx.filesDir, WEEKS_FILE); if (!f.exists()) return emptyMap()
-        return try { val o = JSONObject(f.readText()); val out = LinkedHashMap<String, List<WorkEntry>>(); val keys = o.keys()
-            while (keys.hasNext()) { val k = keys.next(); val arr = o.getJSONArray(k); val list = ArrayList<WorkEntry>()
-                for (i in 0 until arr.length()) { val x = arr.getJSONObject(i); list.add(WorkEntry(x.getInt("day"), x.getString("project"), x.getString("worker"), x.getInt("start"), x.getInt("pause"), x.getInt("end"))) }
-                out[k] = list }; out } catch (e: Exception) { emptyMap() }
+        val raw = DataFiles.readText(ctx, WEEKS_FILE) ?: return emptyMap()
+        val json = JSONObject(raw)
+        val weeks = LinkedHashMap<String, List<WorkEntry>>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next(); val rows = json.getJSONArray(key)
+            weeks[key] = (0 until rows.length()).map { index ->
+                val item = rows.getJSONObject(index)
+                WorkEntry(item.getInt("day"), item.getString("project"), item.getString("worker"), item.getInt("start"), item.getInt("pause"), item.getInt("end"))
+            }
+        }
+        return weeks
     }
     fun save(ctx: Context, weeks: Map<String, List<WorkEntry>>) {
-        val o = JSONObject(); for ((k, list) in weeks) { val arr = JSONArray()
-            for (e in list) { arr.put(JSONObject().put("day", e.day).put("project", e.project).put("worker", e.worker).put("start", e.start).put("pause", e.pause).put("end", e.end)) }
-            o.put(k, arr) }
-        File(ctx.filesDir, WEEKS_FILE).writeText(o.toString())
+        val json = JSONObject()
+        for ((key, entries) in weeks) {
+            val rows = JSONArray()
+            for (entry in entries) rows.put(JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end))
+            json.put(key, rows)
+        }
+        DataFiles.writeText(ctx, WEEKS_FILE, json.toString())
     }
 }
+
 val dayTr = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma")
 val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag")
 fun r2(x: Double): Double = Math.round(x * 100.0) / 100.0
@@ -71,10 +84,9 @@ private val WorkDraftSaver = Saver<WorkEntry, String>(save = { workDraftJson(it)
 private val OptionalWorkDraftSaver = Saver<WorkEntry?, String>(save = { it?.let(::workDraftJson).orEmpty() }, restore = { workDraftFromJson(it) })
 
 @Composable
-fun TimeButton(label: String, minutes: Int, onPicked: (Int) -> Unit, modifier: Modifier) {
-    var open by rememberSaveable(label, minutes) { mutableStateOf(false) }
+private fun TimeButton(label: String, minutes: Int, onClick: () -> Unit, modifier: Modifier) {
     Surface(
-        onClick = { open = true }, modifier = modifier.heightIn(min = 60.dp),
+        onClick = onClick, modifier = modifier.heightIn(min = 60.dp),
         shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -83,16 +95,57 @@ fun TimeButton(label: String, minutes: Int, onPicked: (Int) -> Unit, modifier: M
             Text(hm(minutes), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
-    if (open) {
-        var hour by rememberSaveable(minutes) { mutableStateOf((minutes / 60).toString().padStart(2, '0')) }
-        var minute by rememberSaveable(minutes) { mutableStateOf((minutes % 60).toString().padStart(2, '0')) }
-        val valid = hour.toIntOrNull()?.let { it in 0..23 } == true && minute.toIntOrNull()?.let { it in 0..59 } == true
-        AdmSheet(label, onDismiss = { open = false }, subtitle = if (label == "Mola") "Mola süresi · saat ve dakika" else "24 saat biçimi") {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AdmField("Saat", hour, { if (it.length <= 2 && it.all(Char::isDigit)) hour = it }, Modifier.weight(1f), keyboardType = KeyboardType.Number)
-                AdmField("Dakika", minute, { if (it.length <= 2 && it.all(Char::isDigit)) minute = it }, Modifier.weight(1f), keyboardType = KeyboardType.Number)
+}
+
+@Composable
+private fun PausePickerContent(minutes: Int, onApply: (Int) -> Unit) {
+    var duration by rememberSaveable(minutes) { mutableStateOf(minutes.coerceIn(0, 1439)) }
+    val presets = listOf(0 to "Yok", 15 to "15 dk", 30 to "30 dk", 45 to "45 dk", 60 to "1 sa", 90 to "90 dk", 105 to "105 dk", 120 to "2 sa")
+    presets.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEach { (value, text) ->
+                FilterChip(selected = duration == value, onClick = { duration = value }, label = { Text(text, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.weight(1f))
             }
-            AdmAction("Saati uygula", { onPicked(hour.toInt() * 60 + minute.toInt()); open = false }, icon = Icons.Default.Check, enabled = valid)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        DurationStepper("Saat", duration / 60, 23, { duration = it * 60 + duration % 60 }, Modifier.weight(1f))
+        DurationStepper("Dakika", duration % 60, 59, { duration = (duration / 60) * 60 + it }, Modifier.weight(1f))
+    }
+    AdmAction("Molayı uygula", { onApply(duration) }, icon = Icons.Default.Check)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClockPickerContent(minutes: Int, onApply: (Int) -> Unit) {
+    val time = rememberTimePickerState(initialHour = minutes / 60, initialMinute = minutes % 60, is24Hour = true)
+    var numericInput by rememberSaveable(minutes) { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (numericInput) TimeInput(time) else TimePicker(time)
+    }
+    TextButton(onClick = { numericInput = !numericInput; focus.clearFocus(); keyboard?.hide() }, modifier = Modifier.fillMaxWidth()) {
+        Icon(if (numericInput) Icons.Default.Schedule else Icons.Default.Keyboard, null, Modifier.size(19.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (numericInput) "Saat kadranına dön" else "Klavyeyle gir")
+    }
+    AdmAction("Saati uygula", { focus.clearFocus(); keyboard?.hide(); onApply(time.hour * 60 + time.minute) }, icon = Icons.Default.Check)
+}
+
+@Composable
+private fun DurationStepper(label: String, value: Int, maximum: Int, onChange: (Int) -> Unit, modifier: Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = { onChange(value + 1) }, enabled = value < maximum) {
+                Icon(Icons.Default.KeyboardArrowUp, "$label artır", tint = if (value < maximum) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+            }
+            Text(value.toString().padStart(2, '0'), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = { onChange(value - 1) }, enabled = value > 0) {
+                Icon(Icons.Default.KeyboardArrowDown, "$label azalt", tint = if (value > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+            }
         }
     }
 }
@@ -103,33 +156,62 @@ private fun WorkEntryEditor(
     onDismiss: () -> Unit, onSave: (WorkEntry) -> Unit, onDelete: () -> Unit
 ) {
     var draft by rememberSaveable(entry, stateSaver = WorkDraftSaver) { mutableStateOf(entry) }
+    var editorPage by rememberSaveable(entry) { mutableStateOf("entry") }
     var confirmDelete by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val valid = draft.project.isNotBlank() && draft.worker.isNotBlank() && draft.end > draft.start + draft.pause
-    AdmSheet(if (isNew) "Çalışma ekle" else "Çalışmayı düzenle", onDismiss, dayTr.getOrElse(entry.day) { "Çalışma" }) {
-        Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
-        Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
-            val times = defaultTimes(worker)
-            draft = draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
-        }, Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TimeButton("Başlangıç", draft.start, { draft = draft.copy(start = it) }, Modifier.weight(1f))
-            TimeButton("Mola", draft.pause, { draft = draft.copy(pause = it) }, Modifier.weight(1f))
-            TimeButton("Bitiş", draft.end, { draft = draft.copy(end = it) }, Modifier.weight(1f))
-        }
-        AdmStat("Net çalışma", "${hoursText(draft.hours())} saat", Icons.Default.Schedule)
-        if (!valid) Text("Bitiş, başlangıç ve mola toplamından sonra olmalı.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        AdmAction("Kaydet", { onSave(draft) }, icon = Icons.Default.Check, enabled = valid)
-        if (!isNew) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-            Spacer(Modifier.width(6.dp))
-            Text("Çalışma kaydını sil", color = MaterialTheme.colorScheme.error)
+    fun openPage(page: String) { focus.clearFocus(); keyboard?.hide(); editorPage = page }
+    val sheetTitle = when (editorPage) {
+        "start" -> "Başlangıç"
+        "pause" -> "Mola süresi"
+        "end" -> "Bitiş"
+        else -> if (isNew) "Çalışma ekle" else "Çalışmayı düzenle"
+    }
+    val sheetSubtitle = when (editorPage) {
+        "pause" -> "Süreyi seçin · klavye gerektirmez"
+        "start", "end" -> "24 saat biçimi"
+        else -> dayTr.getOrElse(entry.day) { "Çalışma" }
+    }
+    // Only one sheet is mounted. Keeping the draft above this key preserves it while
+    // returning from a clock, close/back, or a swipe that hides the current sheet.
+    key(editorPage) {
+        AdmSheet(sheetTitle, {
+            focus.clearFocus(); keyboard?.hide()
+            if (editorPage == "entry") onDismiss() else editorPage = "entry"
+        }, sheetSubtitle) {
+            when (editorPage) {
+                "pause" -> PausePickerContent(draft.pause) { draft = draft.copy(pause = it); editorPage = "entry" }
+                "start" -> ClockPickerContent(draft.start) { draft = draft.copy(start = it); editorPage = "entry" }
+                "end" -> ClockPickerContent(draft.end) { draft = draft.copy(end = it); editorPage = "entry" }
+                else -> {
+                    Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
+                    Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
+                        val times = defaultTimes(worker)
+                        draft = draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
+                    }, Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TimeButton("Başlangıç", draft.start, { openPage("start") }, Modifier.weight(1f))
+                        TimeButton("Mola", draft.pause, { openPage("pause") }, Modifier.weight(1f))
+                        TimeButton("Bitiş", draft.end, { openPage("end") }, Modifier.weight(1f))
+                    }
+                    AdmStat("Net çalışma", "${hoursText(draft.hours())} saat", Icons.Default.Schedule)
+                    if (!valid) Text("Bitiş, başlangıç ve mola toplamından sonra olmalı.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    AdmAction("Kaydet", { onSave(draft) }, icon = Icons.Default.Check, enabled = valid)
+                    if (!isNew) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Çalışma kaydını sil", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         }
     }
     if (confirmDelete) AdmConfirm("Çalışma silinsin mi?", "${entry.worker} · ${hoursText(entry.hours())} saat kaydı silinecek.", "Sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
 }
 
 @Composable
-fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onChange: (WorkEntry) -> Unit, onDelete: () -> Unit) {
+fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onChange: (WorkEntry) -> Boolean, onDelete: () -> Boolean) {
     var edit by rememberSaveable(e) { mutableStateOf(false) }
     AdmListRow(
         title = e.worker, subtitle = "${e.project}\n${hm(e.start)} – ${hm(e.end)} · Mola ${hm(e.pause)}",
@@ -139,7 +221,7 @@ fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onCha
             Icon(Icons.Default.Edit, "Düzenle", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         } }, onClick = { edit = true }
     )
-    if (edit) WorkEntryEditor(e, projects, workers, false, { edit = false }, { onChange(it); edit = false }, { onDelete(); edit = false })
+    if (edit) WorkEntryEditor(e, projects, workers, false, { edit = false }, { if (onChange(it)) edit = false }, { if (onDelete()) edit = false })
 }
 
 @Composable
@@ -154,13 +236,21 @@ fun WerkbonScreen(state: AppState, title: String) {
     val weekKey = "$year-W$week"
     val entries = weeks[weekKey].orEmpty()
     val expenses = remember(weekKey, expenseRevision) { ExpenseStore.load(ctx)[weekKey].orEmpty() }
-    val projects = state.projects.sortedByDescending { it.code }.map { "${it.code} - ${it.name}" }
+    val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
     val workers = state.workers.map { it.name }
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    fun saveEntries(list: List<WorkEntry>) {
-        val current = LinkedHashMap(WeekStore.load(ctx)); current[weekKey] = list
-        WeekStore.save(ctx, current); weeks = current
+    fun saveEntries(list: List<WorkEntry>): Boolean {
+        return try {
+            DataFiles.withLock {
+                val current = LinkedHashMap(WeekStore.load(ctx)); current[weekKey] = list
+                WeekStore.save(ctx, current); weeks = current
+            }
+            true
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "Çalışma kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+        }
     }
+    LaunchedEffect(year, week) { WeekNav.year = year; WeekNav.week = week }
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
@@ -182,7 +272,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                             AdmDivider()
                             if (rows.isEmpty()) Text("Henüz çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             rows.forEach { indexed ->
-                                EntryCard(indexed.value, projects, workers,
+                                EntryCard(indexed.value, orderedProjectLabels(state, projects + indexed.value.project), workers,
                                     { value -> saveEntries(entries.toMutableList().also { it[indexed.index] = value }) },
                                     { saveEntries(entries.toMutableList().also { it.removeAt(indexed.index) }) })
                             }
@@ -200,14 +290,20 @@ fun WerkbonScreen(state: AppState, title: String) {
             }
         }
         AdmSection("Werkbon PDF", Icons.Default.PictureAsPdf)
-        val pdfProjects = (entries.map { it.project } + expenses.map { it.project }).distinct().sortedDescending()
+        val pdfProjects = orderedProjectLabels(state, (entries.map { it.project } + expenses.map { it.project }).distinct())
         if (pdfProjects.isEmpty()) AdmEmpty("Bu hafta henüz boş", "Çalışma veya gider eklediğinde proje PDF’leri burada görünecek.", Icons.Default.Description)
         else AdmCard(padding = 0.dp) {
             pdfProjects.forEachIndexed { index, label ->
                 fun generate() {
                     try {
                         PdfMaker.admContextHolder = ctx
-                        activePdf = PdfMaker.makePdf(ctx, state, label, entries, ExpenseStore.load(ctx)[weekKey].orEmpty(), year, week).file
+                        val record = DataFiles.withLock {
+                            val generated = PdfMaker.makePdf(ctx, state, label, entries, ExpenseStore.load(ctx)[weekKey].orEmpty(), year, week, File(ctx.cacheDir, "werkbon_generation")).file
+                            try {
+                                DocumentStore.record(ctx, DocumentType.WERKBON, resolveProject(state, label)?.code ?: label.substringBefore(" - ").trim(), label, year, week, generated)
+                            } finally { generated.delete() }
+                        }
+                        activePdf = DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")
                     } catch (e: Exception) { Toast.makeText(ctx, "PDF oluşturulamadı: ${e.message}", Toast.LENGTH_LONG).show() }
                 }
                 AdmListRow(label, "Werkbon · $year / Hafta $week", Icons.Default.PictureAsPdf,
@@ -218,7 +314,7 @@ fun WerkbonScreen(state: AppState, title: String) {
         }
     }
     newEntry?.let { draft ->
-        WorkEntryEditor(draft, projects, workers, true, { newEntry = null }, { saveEntries(entries + it); newEntry = null }, { newEntry = null })
+        WorkEntryEditor(draft, projects, workers, true, { newEntry = null }, { if (saveEntries(entries + it)) newEntry = null }, { newEntry = null })
     }
     activePdf?.let { PdfActionDialog(it) { activePdf = null } }
 }
