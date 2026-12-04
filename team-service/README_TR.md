@@ -71,6 +71,7 @@ docker compose exec team python manage.py bootstrap --username yonetici --name A
 - Servis yalnızca sunucunun 127.0.0.1:8080 portuna açılır. Önüne TLS sertifikalı Nginx/Caddy gibi ters vekil gerekir.
 - `ADM_PUBLIC_URL` gerçek HTTPS adresi olmalıdır. Üretimde `ADM_INSECURE_LOCAL_COOKIES=0` kalır. Android yalnızca HTTPS bağlantısını kabul eder.
 - Bu Python/Docker uygulaması Hostinger Website Builder içine kopyalanarak çalışmaz; Docker/Python çalıştırabilen sunucu gerekir. Alan adı bu sunucuya yönlendirilebilir. Mevcut tanıtım sitesi ayrı kalabilir.
+- Mevcut **Unlimited Web Hosting** paketini kullanma alternatifi de araştırıldı: güncel Hostinger belgeleri Node.js, MySQL ve cron desteği bildiriyor. Bunun için bu Python sunucusu desteklenen yapıya uyarlanmalıdır; 2.2.1 bunu henüz yapmaz. Yeni paket alınmadan önce hesaptaki Web App seçeneği kontrol edilmelidir. [Hostinger değerlendirmesi ve kaynakları](../docs/WERKBON_2_2_1_FIS_TR.md#hostinger-için-sonraki-adım).
 - Tek uvicorn worker kullanılır. İç zamanlayıcı `ADM_SCHEDULER_ENABLED=1` ile 30 saniyede bir kontrol eder. Ayrı zamanlayıcı gerekiyorsa iç döngüyü kapatıp `python manage.py reminder-tick` çalıştırın; ikisini birlikte işletmeyin.
 - HTTPS vekilinde gövde boyutu 12 MB ile sınırlandırılmalıdır. Servis de aynı sınırı uygular.
 - Veriler `team-data` Docker hacmindedir. Kapsayıcıyı yenilemek verileri silmez; hacmi kaldırmak veriyi siler.

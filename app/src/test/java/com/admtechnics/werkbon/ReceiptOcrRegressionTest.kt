@@ -105,4 +105,21 @@ class ReceiptOcrRegressionTest {
         assertEquals(original.day, applied.day)
         assertEquals(original.id, applied.id)
     }
+
+    @Test fun rawRecognitionCanBeInspectedWithoutApplyingOrSavingIt() {
+        val original = Expense("manual", 0, label, "Parking", 7.25, "receipt.jpg")
+        ExpenseStore.save(context, mapOf("2026-W48" to listOf(original)))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) {
+            AdmSheet("Fiş", {}) {
+                ReceiptReadingPreview(ReceiptScanState.Ready(ReceiptFieldsParser.parse(ocrText)), null,
+                    { error("Inspection must not apply the proposal") }, {})
+            }
+        } }
+        compose.onNodeWithTag("receipt-raw-text").assertDoesNotExist()
+        compose.onNodeWithText("Okunan metni göster").performScrollTo().performClick()
+        compose.onNodeWithTag("receipt-raw-text").performScrollTo().assertTextEquals(ocrText)
+        assertEquals(original, ExpenseStore.load(context).getValue("2026-W48").single())
+        compose.onNodeWithText("Okunan metni gizle").performScrollTo().performClick()
+        compose.onNodeWithTag("receipt-raw-text").assertDoesNotExist()
+    }
 }

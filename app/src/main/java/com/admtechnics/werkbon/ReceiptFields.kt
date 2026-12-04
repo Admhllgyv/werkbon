@@ -33,11 +33,15 @@ data class ReceiptFields(
 object ReceiptFieldsParser {
     private const val MAX_TEXT_LENGTH = 60_000
     private val moneyToken = Regex("(?<![A-Z0-9.,])[-−+]?(?:\\d{1,3}(?:[.,'’\\u00A0 ]\\d{3})+|\\d+)[.,]\\d{2}(?![\\d.,])")
-    private val currencyToken = Regex("\\b(EUR|USD|GBP|TRY|TL|CHF|PLN|RON|DKK|SEK|NOK)\\b|[€$£₺]")
+    // Digits may touch either side of a currency code in OCR, but letters may not.
+    private val currencyToken = Regex("(?<![A-Z])(EUR|USD|GBP|TRY|TL|CHF|PLN|RON|DKK|SEK|NOK)(?![A-Z])|[€$£₺]")
+    private val attachedCurrency = Regex("\\b(EUR|USD|GBP|TRY|TL|CHF|PLN|RON|DKK|SEK|NOK)(?=[-−+]?\\d)")
+    private val spacedDecimal = Regex("(\\d)([.,])[ \\t\\u00A0]+(\\d{2})(?!\\d)")
+    private val bedragLine = Regex("BEDRAG\\b\\s*:?[ \\t]*(.*)")
     private val amountExclusion = Regex("\\b(SUB[ -]*TOTAL|SUBTOTAAL|SOUS[ -]?TOTAL|ARA\\s+TOPLAM|TOTAL\\s+H[ .]?T|TOTAAL\\s+EXCL\\w*|CHANGE|WISSELGELD|TERUG|PARA\\s+USTU|MONNAIE|DISCOUNT|KORTING|INDIRIM)\\b")
     private val creditLabel = Regex("\\b(CREDIT\\s+NOTE|CREDITNOTA|AVOIR|IADE\\s+FISI|REFUND\\s+RECEIPT|RETOURBON)\\b")
     private val taxWord = Regex("\\b(BTW|TVA|VAT|KDV|TAX)\\b")
-    private val taxIncluded = Regex("\\b(INCL\\w*|TTC|DAHIL)\\b")
+    private val taxIncluded = Regex("\\b(INCL\\w*|INBEGREPEN|TTC|DAHIL)\\b")
     private val topTotal = Regex("\\b(GRAND\\s+TOTAL|GENEL\\s+TOPLAM|TOPLAM\\s+TUTAR|ODENECEK(?:\\s+TUTAR)?|TE\\s+BETALEN|NET\\s+A\\s+PAYER|A\\s+PAYER|AMOUNT\\s+DUE|TOTAL\\s+DUE|BALANCE\\s+DUE)\\b")
     private val grossTotal = Regex("\\b(TOTAL\\s+TTC|MONTANT\\s+TOTAL|TOTAALBEDRAG|TOTAAL\\s+INCL\\w*)\\b")
     private val basicTotal = Regex("\\b(TOTAL|TOTAAL|TOPLAM)\\b")
@@ -63,23 +67,29 @@ object ReceiptFieldsParser {
     fun parse(text: String): ReceiptFields {
         val raw = text.take(MAX_TEXT_LENGTH)
         val lines = normalize(raw).lines().map { it.trim() }.filter { it.isNotBlank() }
-        val currencies = currencyToken.findAll(lines.joinToString("\n")).map { match ->
+        // Monetary OCR cleanup is deliberately separate: date text and its parsing stay unchanged.
+        val amountLines = lines.map(::normalizeAmountLine)
+        val currencies = currencyToken.findAll(amountLines.joinToString("\n")).map { match ->
             when (match.value) { "€" -> "EUR"; "$" -> "USD"; "£" -> "GBP"; "₺", "TL" -> "TRY"; else -> match.value }
         }.distinct().toList()
         val currency = when (currencies.size) { 0 -> null; 1 -> currencies.single(); else -> "MIXED" }
         val totals = mutableListOf<AmountCandidate>()
-        var creditOrRefund = lines.any { creditLabel.containsMatchIn(it) }
-        lines.forEachIndexed { index, line ->
+        var creditOrRefund = amountLines.any { creditLabel.containsMatchIn(it) }
+        amountLines.forEachIndexed { index, line ->
             val priority = totalPriority(line)
             if (priority > 0) {
                 if (negativeAmountPresent(line)) creditOrRefund = true
                 var values = amounts(line)
                 // Some thermal receipts put the total label and value on separate lines.
                 if (values.isEmpty()) {
-                    val next = lines.getOrNull(index + 1).orEmpty()
+                    var next = amountLines.getOrNull(index + 1).orEmpty()
+                    val separateEuroLine = isEuroOnly(next)
+                    if (separateEuroLine) next = amountLines.getOrNull(index + 2).orEmpty()
                     if (isOnlyMoney(next)) {
                         if (negativeAmountPresent(next)) creditOrRefund = true
-                        values = amounts(next)
+                        // Only one currency-only line may intervene. Explicit EUR also makes
+                        // an integer amount safe here, without guessing arbitrary receipt numbers.
+                        values = amounts(if (separateEuroLine) "EUR $next" else next)
                     }
                 }
                 totals.addAll(values.map { AmountCandidate(it, priority) })
@@ -87,8 +97,9 @@ object ReceiptFieldsParser {
         }
         var fallback = false
         if (totals.isEmpty() && !creditOrRefund) {
-            val standalone = lines.filterIndexed { index, line ->
-                val previous = lines.getOrNull(index - 1).orEmpty()
+            val standalone = amountLines.filterIndexed { index, line ->
+                var previous = amountLines.getOrNull(index - 1).orEmpty()
+                if (isEuroOnly(previous)) previous = amountLines.getOrNull(index - 2).orEmpty()
                 val previousLabelExcluded = amounts(previous).isEmpty() && (totalPriority(previous) < 0 || taxWord.containsMatchIn(previous))
                 totalPriority(line) >= 0 && !taxWord.containsMatchIn(line) && currencyToken.containsMatchIn(line) && !previousLabelExcluded
             }.flatMap(::amounts).distinct()
@@ -143,13 +154,22 @@ object ReceiptFieldsParser {
 
     private fun normalize(value: String): String = Normalizer.normalize(value.replace('ı', 'i'), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").uppercase(Locale.ROOT)
+    private fun normalizeAmountLine(line: String): String {
+        val separatedCurrency = attachedCurrency.replace(line) { "${it.groupValues[1]} " }
+        return spacedDecimal.replace(separatedCurrency) { "${it.groupValues[1]}${it.groupValues[2]}${it.groupValues[3]}" }
+    }
+    private fun isEuroOnly(line: String): Boolean = line == "EUR" || line == "€"
+    private fun isPlainBedragTotal(line: String): Boolean {
+        val value = bedragLine.matchEntire(line)?.groupValues?.get(1)?.trim() ?: return false
+        return value.isBlank() || isOnlyMoney(value)
+    }
     private fun year(value: String): Int = value.toInt().let { if (value.length == 2) 2000 + it else it }
     private fun date(year: Int, month: Int, day: Int): LocalDate? =
         if (year !in 1900..2099) null else runCatching { LocalDate.of(year, month, day) }.getOrNull()
     private fun totalPriority(line: String): Int {
         if (amountExclusion.containsMatchIn(line)) return -1
         if (taxWord.containsMatchIn(line) && !taxIncluded.containsMatchIn(line)) return -1
-        return when { topTotal.containsMatchIn(line) -> 3; grossTotal.containsMatchIn(line) -> 2; basicTotal.containsMatchIn(line) -> 1; else -> 0 }
+        return when { topTotal.containsMatchIn(line) -> 3; grossTotal.containsMatchIn(line) -> 2; basicTotal.containsMatchIn(line) || isPlainBedragTotal(line) -> 1; else -> 0 }
     }
     private fun amounts(line: String): List<Long> = moneyToken.findAll(line).mapNotNull { match ->
         if (line.substring(match.range.last + 1).trimStart().startsWith('%') || isNegativeMatch(line, match)) null
@@ -163,15 +183,19 @@ object ReceiptFieldsParser {
             else runCatching { BigDecimal(digits).movePointRight(2).longValueExact() }.getOrNull()
         }.toList()
     }
-    private fun negativeAmountPresent(line: String): Boolean = moneyToken.findAll(line).any { isNegativeMatch(line, it) } ||
-        Regex("(?:^|\\s|:)[-−]\\s*(?:EUR|€)?\\s*\\d+(?:[.,]\\d{2})?(?![\\d.,])").containsMatchIn(line) ||
-        Regex("(?<![\\d./-])\\d+(?:[.,]\\d{2})?\\s*[-−](?!\\d)").containsMatchIn(line) ||
-        Regex("\\(\\s*(?:EUR|€)?\\s*\\d+(?:[.,]\\d{2})?\\s*(?:EUR|€)?\\s*\\)").containsMatchIn(line)
+    private fun negativeAmountPresent(line: String): Boolean {
+        // Currency between the number and a minus/parenthesis does not turn a credit into a charge.
+        val withoutCurrency = currencyToken.replace(line, " ")
+        return moneyToken.findAll(line).any { isNegativeMatch(line, it) } ||
+            Regex("(?:^|\\s|:)[-−]\\s*\\d+(?:[.,]\\d{2})?(?![\\d.,])").containsMatchIn(withoutCurrency) ||
+            Regex("(?<![\\d./-])\\d+(?:[.,]\\d{2})?\\s*[-−](?!\\d)").containsMatchIn(withoutCurrency) ||
+            Regex("\\(\\s*\\d+(?:[.,]\\d{2})?\\s*\\)").containsMatchIn(withoutCurrency)
+    }
     private fun isNegativeMatch(line: String, match: MatchResult): Boolean {
-        val before = line.substring(0, match.range.first).trimEnd()
-        val after = line.substring(match.range.last + 1).trimStart()
+        val before = currencyToken.replace(line.substring(0, match.range.first), "").trimEnd()
+        val after = currencyToken.replace(line.substring(match.range.last + 1), "").trimStart()
         return match.value.startsWith('-') || match.value.startsWith('−') ||
-            Regex("[-−]\\s*(?:EUR|€)?\\s*$").containsMatchIn(before) ||
+            before.endsWith('-') || before.endsWith('−') ||
             (before.endsWith('(') && after.startsWith(')')) || after.startsWith('-') || after.startsWith('−')
     }
     private fun moneyCents(token: String): Long? {

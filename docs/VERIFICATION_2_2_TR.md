@@ -1,5 +1,8 @@
 # Werkbon 2.2 doğrulama kaydı
 
+Bu belge ilk 2.2.0 pilotunun kaydıdır. Sonraki fiş düzeltmesi için
+[2.2.1 notlarına](WERKBON_2_2_1_FIS_TR.md) bakın.
+
 Tarih: 4 Aralık 2026. Bu kayıt yerel geliştirme ortamındaki sonuçları anlatır.
 GitHub Actions ayrıca bu kaynak sürümü için Android ve sunucu kontrollerini çalıştırır.
 

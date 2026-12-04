@@ -43,6 +43,86 @@ class ReceiptFieldsTest {
         assertEquals(20.0, ReceiptFieldsParser.parse("TE BETALEN EUR 20").amount!!, .0001)
     }
 
+    @Test fun explicitTotalAllowsOnlyOneEuroOnlyLineBeforeItsValue() {
+        assertEquals(42.8, ReceiptFieldsParser.parse("TOTAAL\nEUR\n42,80").amount!!, .0001)
+        assertEquals(42.8, ReceiptFieldsParser.parse("TOTAL\n€\n42,80").amount!!, .0001)
+        assertEquals(20.0, ReceiptFieldsParser.parse("TE BETALEN\nEUR\n20").amount!!, .0001)
+        assertNull(ReceiptFieldsParser.parse("TOTAAL\nEUR\nEUR\n42,80").amount)
+        assertNull(ReceiptFieldsParser.parse("TOTAAL\nEUR\nArtikel\n42,80").amount)
+    }
+
+    @Test fun attachedCurrencyAndDecimalWhitespaceDoNotChangeDateParsing() {
+        assertEquals(12.34, ReceiptFieldsParser.parse("TOTAAL EUR12,34").amount!!, .0001)
+        val result = ReceiptFieldsParser.parse("DATUM 04.12.2026\nTOTAAL EUR42, 80")
+        assertEquals(42.8, result.amount!!, .0001)
+        assertEquals(LocalDate.of(2026, 12, 4), result.receiptDate)
+        assertEquals(1234.56, ReceiptFieldsParser.parse("TOTAAL EUR1.234, 56").amount!!, .0001)
+        assertNull(ReceiptFieldsParser.parse("TOTAL USD12. 34").amount)
+        assertNull(ReceiptFieldsParser.parse("TOTAL EUR12,34\nUSD2.00").amount)
+        assertNull(ReceiptFieldsParser.parse("DATUM 04. 12.2026\nTOTAAL EUR42, 80").receiptDate)
+        assertTrue(ReceiptFieldsParser.parse("DATE 03/04/2026\nTOTAL EUR42, 80").dateAmbiguous)
+    }
+
+    @Test fun bedragNeedsAWholeLabelWithOnlyAMonetaryValue() {
+        assertEquals(42.8, ReceiptFieldsParser.parse("BEDRAG 42,80").amount!!, .0001)
+        assertEquals(42.8, ReceiptFieldsParser.parse("BEDRAG: EUR42, 80").amount!!, .0001)
+        assertEquals(42.8, ReceiptFieldsParser.parse("BEDRAG\nEUR\n42,80").amount!!, .0001)
+        assertNull(ReceiptFieldsParser.parse("BEDRAG KORTING EUR5,00").amount)
+        assertNull(ReceiptFieldsParser.parse("BEDRAG PER ARTIKEL 42,80\nArtikel 4,50").amount)
+        assertNull(ReceiptFieldsParser.parse("Artikel EUR2, 50\nArtikel EUR4, 50").amount)
+        // A description containing BEDRAG is not promoted to an explicit total.
+        assertTrue(ReceiptFieldsParser.parse("BEDRAG PER ARTIKEL EUR42,80").usedUnlabelledAmount)
+    }
+
+    @Test fun inbegrepenOnlyAllowsAGrossTotalAndNeverTaxOrSubtotalAlone() {
+        assertEquals(42.8, ReceiptFieldsParser.parse("TOTAAL BTW INBEGREPEN EUR42,80").amount!!, .0001)
+        assertNull(ReceiptFieldsParser.parse("BTW INBEGREPEN EUR7,43").amount)
+        assertNull(ReceiptFieldsParser.parse("SUBTOTAAL BTW INBEGREPEN EUR42,80").amount)
+        assertNull(ReceiptFieldsParser.parse("TOTAAL EXCL BTW EUR42,80").amount)
+    }
+
+    @Test fun expandedLayoutsPreserveRefundAmbiguityAndTaxGuards() {
+        listOf(
+            "TOTAAL\nEUR\n-42, 80\nCARD EUR42,80",
+            "TOTAAL\nEUR\n(42,80)\nCARD EUR42,80",
+            "BEDRAG EUR-42,80\nCARD EUR42,80",
+            "TOTAAL EUR42, 80-\nCARD EUR42,80"
+        ).forEach { text ->
+            val result = ReceiptFieldsParser.parse(text)
+            assertNull(text, result.amount)
+            assertTrue(text, result.creditOrRefund)
+        }
+        assertNull(ReceiptFieldsParser.parse("BTW\nEUR\nEUR2,14").amount)
+        assertNull(ReceiptFieldsParser.parse("SUBTOTAAL\nEUR\nEUR100,00").amount)
+        val ambiguous = ReceiptFieldsParser.parse("TOTAAL\nEUR\n42,80\nTOTAAL\nEUR\n50,00")
+        assertNull(ambiguous.amount)
+        assertTrue(ambiguous.amountAmbiguous)
+    }
+
+    @Test fun attachedSuffixCurrenciesRemainExplicitAndMixedValuesAreRejected() {
+        assertEquals(12.34, ReceiptFieldsParser.parse("TOTAL 12,34EUR").amount!!, .0001)
+        assertEquals("EUR", ReceiptFieldsParser.parse("TOTAL 12,34EUR").currency)
+        listOf("USD", "GBP", "TRY", "TL", "CHF", "PLN", "RON", "DKK", "SEK", "NOK").forEach { currency ->
+            assertNull(currency, ReceiptFieldsParser.parse("TOTAL 12,34$currency").amount)
+        }
+        val mixed = ReceiptFieldsParser.parse("TOTAL EUR12,34USD")
+        assertEquals("MIXED", mixed.currency)
+        assertNull(mixed.amount)
+        // Currency abbreviations inside ordinary words are not standalone currency tokens.
+        assertEquals(12.34, ReceiptFieldsParser.parse("EURONET\nRONDE\nTOTAL EUR12,34").amount!!, .0001)
+    }
+
+    @Test fun currencyBetweenAnAmountAndCreditMarkerCannotEnablePositiveFallback() {
+        listOf("-EUR12,34", "12,34EUR-", "12,34 EUR-", "12,34€-", "(EUR12,34)", "(12,34EUR)", "20EUR-").forEach { value ->
+            val result = ReceiptFieldsParser.parse("TOTAAL $value\nCARD EUR12,34")
+            assertNull(value, result.amount)
+            assertTrue(value, result.creditOrRefund)
+        }
+        // The unlabelled single-currency fallback also rejects the trailing negative format.
+        assertNull(ReceiptFieldsParser.parse("Parking 12,34EUR-").amount)
+        assertNull(ReceiptFieldsParser.parse("Parking (EUR12,34)").amount)
+    }
+
     @Test fun conflictingTotalsStayUnknownInsteadOfSelectingLargest() {
         val result = ReceiptFieldsParser.parse("TOTAAL EUR 12,34\nTOTAAL EUR 25,00")
         assertNull(result.amount)

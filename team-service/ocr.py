@@ -7,13 +7,18 @@ import re, subprocess, shutil
 from PIL import Image, ImageOps
 
 MAX_PIXELS = 16_000_000
-TOTAL = re.compile(r'\b(totaal|total|toplam|te\s*betalen|amount\s*due|grand\s*total|net\s*a\s*payer|a\s*payer)\b', re.I)
-EXCLUDE = re.compile(r'\b(subtotaal|subtotal|sub\s*total|btw|vat|tax|tva|kdv|wisselgeld|change|cash|contant|paid|betaald|discount|korting)\b', re.I)
-AMOUNT = re.compile(r'(?<!\d)(\d{1,3}(?:[ .]\d{3})*[,.]\d{2}|\d+[,.]\d{2})(?!\d)')
+TOTAL = re.compile(r'\b(totaalbedrag|totaal|total|toplam|te\s*betalen|amount\s*due|grand\s*total|net\s*[aà]\s*payer|[aà]\s*payer)\b', re.I)
+EXCLUDE = re.compile(r'\b(subtotaal|sub\s*totaal|subtotal|sub\s*total|excl(?:usief|uding)?(?:\.?\s*(?:btw|vat|tax|tva))?|hors\s*taxes?|zonder\s*btw|wisselgeld|change|cash|contant|paid|betaald|discount|korting)\b', re.I)
+TAX = re.compile(r'\b(btw|vat|tax|tva|kdv)\b', re.I)
+GROSS = re.compile(r'\b(incl(?:usief|uded|uding)?\.?\s*(?:btw|vat|tax|tva)|(?:btw|vat|tax|tva)\s*(?:incl(?:usief|uded|uding)?|inbegrepen)|ttc|kdv\s*dahil)\b', re.I)
+AMOUNT = re.compile(r'(?<![\d.,])(\d{1,3}(?:[ .\u00a0]\d{3})*[,.][ \t\u00a0]*\d{2}|\d+[,.][ \t\u00a0]*\d{2})(?![\d.,])')
+CREDIT = re.compile(r'\b(creditnota|credit\s*(?:note|memo)|refund(?:ed)?|terugbetaling|storno|avoir|iade)\b', re.I)
+FOREIGN_CURRENCY = re.compile(r'(?<![A-Z])(?:USD|GBP|CHF|TRY|TL|PLN|RON|CAD|AUD|NZD|JPY|CNY|RMB|HKD|SEK|NOK|DKK|HUF|CZK|BGN|ISK|RSD|BRL|INR|RUB|AED|SAR|ZAR)(?![A-Z])|[$£₺¥₹₽₣₴₫₪₩]', re.I)
+CURRENCY_LINE = re.compile(r'\s*(?:EUR|€)\s*:?\s*', re.I)
 DATE_RE = re.compile(r'\b(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b|\b(20\d{2})-(\d{2})-(\d{2})\b')
 
 def amount_value(raw):
-    cleaned = raw.replace(' ','')
+    cleaned = re.sub(r'\s', '', raw)
     if ',' in cleaned:
         cleaned = cleaned.replace('.','').replace(',','.')
     try:
@@ -22,26 +27,45 @@ def amount_value(raw):
     except InvalidOperation:
         return None
 
+def money_only(line):
+    """A following line must contain one price, not a product/tax/payment row."""
+    matches = list(AMOUNT.finditer(line))
+    if len(matches) != 1:
+        return False
+    remainder = AMOUNT.sub('', line)
+    return not re.sub(r'EUR|[€:()\s−-]', '', remainder, flags=re.I)
+
+def negative_money(line):
+    # Currency can occur between a sign/parenthesis and the number.
+    return bool(re.search(r'[-−]\s*(?:EUR|€)?\s*\d|\d\s*(?:EUR|€)?\s*[-−]|\(\s*(?:EUR|€)?\s*\d[\d\s.,]*(?:EUR|€)?\s*\)', line, re.I))
+
 def parse_receipt(text: str):
     candidates=[]
-    negative_total=False
+    negative_total=bool(CREDIT.search(text))
     lines=text.splitlines()
     for i,line in enumerate(lines):
-        if TOTAL.search(line) and not EXCLUDE.search(line):
-            if re.search(r'[-−]\s*\d',line):
+        if TOTAL.search(line) and not EXCLUDE.search(line) and (not TAX.search(line) or GROSS.search(line)):
+            value_line = line
+            # At most the next two physical lines: optionally EUR, then one price.
+            # Never scan through unrelated text to find a plausible amount.
+            if not AMOUNT.search(line) and not re.search(r'\d', line) and i+1 < len(lines):
+                next_index = i+1
+                if CURRENCY_LINE.fullmatch(lines[next_index]):
+                    next_index += 1
+                if next_index < len(lines) and money_only(lines[next_index]):
+                    value_line = lines[next_index]
+            if negative_money(value_line):
                 negative_total=True
                 continue
-            values = [amount_value(x) for x in AMOUNT.findall(line)]
-            if not values and i+1 < len(lines) and not EXCLUDE.search(lines[i+1]):
-                if re.search(r'[-−]\s*\d',lines[i+1]): negative_total=True
-                else: values=[amount_value(x) for x in AMOUNT.findall(lines[i+1])]
+            values = [amount_value(m.group()) for m in AMOUNT.finditer(value_line)
+                      if not re.match(r'\s*%', value_line[m.end():])]
             for value in values:
                 if value is not None:
                     candidates.append(value)
     amounts=set(candidates)
     amount=next(iter(amounts)) if len(amounts)==1 and not negative_total else None
     # Do not silently interpret another currency as EUR.
-    if re.search(r'\b(USD|GBP|CHF|TRY|PLN|RON)\b|[$£]',text,re.I):
+    if FOREIGN_CURRENCY.search(text):
         amount=None
     dates=set()
     for m in DATE_RE.finditer(text):
