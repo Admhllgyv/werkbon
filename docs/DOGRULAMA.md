@@ -1,78 +1,60 @@
-# Derleme ve doğrulama kaydı
+# Werkbon 2.1.0 · Doğrulama kaydı
 
-Sürüm: **2.0.0 (20)**. Kaynak: kullanıcı tarafından gönderilen `werkbon-main(4).zip`.
+Sürüm: **2.1.0 (21)**. Temel: kullanıcı tarafından kurulan 2.0.0 tam kaynak paketi.
 
 ## Sonuç
 
-- Android `assembleDebug`: başarılı.
-- Testler: 24 başarılı, 0 hata, 0 atlanan.
+- `testDebugUnitTest`: **73 başarılı, 0 hata, 0 atlanan**.
+- `assembleDebug`: başarılı; Android APK üretildi.
 - Uygulama kimliği: `com.admtechnics.werkbon`.
-- APK: 24.417.941 bayt (23,29 MiB).
-- APK SHA-256: `230cadac847c423eb299d0601a8f685484aad2038f128ac8015cc7295dbc9ec2`.
-- İmza sertifikası: `4703889f46ae1e54a61e435c4cf20a53b04e72707fe9530213c4ded1cadcdd69`; gönderilen anahtarla aynı.
+- APK: 25,568,061 bayt.
+- APK SHA-256: `81e1b3db6ec5fd20e029d1e265922c9f6f8f481c7057a191b2d25bd8a867da63`.
+- İmza sertifikası SHA-256: `4703889f46ae1e54a61e435c4cf20a53b04e72707fe9530213c4ded1cadcdd69`. Önceki 2.0.0 paketinin anahtarıyla aynı.
 
-## Testler
+## Test sınıfları
 
-### BusinessRegressionTest
+| Sınıf | Başarılı kontrol |
+| --- | ---: |
+| BackupRegressionTest | 17 |
+| BackupUiRegressionTest | 1 |
+| BusinessRegressionTest | 6 |
+| CustomerWorkflowPersistenceTest | 2 |
+| DesignRenderTest | 18 |
+| DocumentStoreTest | 6 |
+| FinanceUiRegressionTest | 4 |
+| ProformaWorkflowTest | 7 |
+| ThemePersistenceTest | 3 |
+| WorkUiRegressionTest | 9 |
 
-- `monthReportsSplitYearBoundariesWithoutChangingBillingYear`: başarılı.
-- `existingDataSurvivesLoadAndSave`: başarılı.
-- `sameProjectWeekIsBlockedButAnotherProjectAndVatRemainAllowed`: başarılı.
-- `estimatesResolveUniqueRenamedProjectsAndExposeMissingMatches`: başarılı.
-- `hoursAndExpensesRetainTheExistingWeekKeys`: başarılı.
-- `customerOrderReferencesAreReadWithoutGeneratingNewNumbers`: başarılı.
+## Denetlenen davranışlar
 
-### DesignRenderTest
-
-- `largerTextInvoices`: başarılı.
-- `summary`: başarılı.
-- `narrowWerkbon`: başarılı.
-- `dashboard`: başarılı.
-- `proforma`: başarılı.
-- `projects`: başarılı.
-- `weekSelectionSheet`: başarılı.
-- `invoices`: başarılı.
-- `workEntryEditor`: başarılı.
-- `monthly`: başarılı.
-- `werkbon`: başarılı.
-- `settings`: başarılı.
-- `customerEditor`: başarılı.
-
-### FinanceUiRegressionTest
-
-- `directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst`: başarılı.
-- `aPreviouslyInvoicedProjectWeekDisablesTheSendAction`: başarılı.
-- `cachedProformaReopensItsOriginalPdfAndOffersAllActions`: başarılı.
-
-### WorkUiRegressionTest
-
-- `receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords`: başarılı.
-- `changingPauseOnlyPersistsAfterSavingTheWorkSheet`: başarılı.
+- Eski veri yapıları ve yeni müşteri/tema alanlarının yükleme-kaydetme uyumu.
+- FVDL ücretleri, yıl sınırları, müşteri/proje eşleşmesi ve mükerrer fatura kontrolü.
+- Proforma istemeyen müşteri akışı; yeni belgenin onay yöntemi ve BTW anlık bilgisinin korunması.
+- Gerçek PDF dosyalarının değişmeyen arşivi, SHA-256 kontrolü ve bozulmuş önbellek yerine doğrulanan aslın açılması.
+- Aynı haftalık toplam kartının normal ve %130 yazı ölçeğinde aynı yükseklik ve konumda olması.
+- Halka saat ve isteğe bağlı klavye; mola hazır süreleri; uygulama, vazgeçme, sistem geri tuşu ve açık Kaydet davranışı.
+- Haftalık varsayılan özet, gün/hafta gruplaması ve çalışan ücretleri.
+- Şehir sırası, eski etiketlerin korunması ve proje belgelerinin açılması.
+- Tema bölümü, başlık rengi değişimi ve seçili firma logosunun küçük görseli.
+- Tam ZIP'ten kayıt, fiş, logo, PDF ve belge geçmişinin kurtarılması.
+- Bozuk içerik, eksik veri kümesi, yanlış yol, büyük dosya ve yarım geri yükleme durumlarında canlı verinin korunması.
+- Eski JSON yedek uyumu; eksik görsellerin açıkça bildirilmesi; erişilemeyen dış sağlayıcıda yerel kopyanın korunması.
+- Dosyaya aktarımın geri okunarak doğrulanması ve geri yükleme onayından önce canlı kayıtların değişmemesi.
 
 ## Görsel denetim
 
-Sekiz ana ekran, 360 dp görünüm, %130 yazı ölçeği, hafta seçimi, çalışma düzenleme, müşteri düzenleme, PDF işlemleri ve gider düzenleme panelleri uygulamanın Compose kodundan oluşturuldu. Görüntülerde örnek veriler kullanıldı. Ana ekranlar ve işlem panelleri görsel olarak incelendi.
+393 dp ana ekranlar, 360 dp dar görünüm ve %130 yazı ölçeği gerçek Compose arayüzünden Android SDK 34 / Robolectric ortamında oluşturuldu. Halka saat, mola, gruplu çalışma, proje geçmişi, tema, logo, müşteri seçeneği ve yedekleme panelleri incelendi. Saat ve mola akışında tek pencere kullanılır; testlerde ana düzenleme taslağının korunduğu da denetlendi. Ekranlardaki kayıtlar örnektir.
 
-PDF ve gider panellerinin son görüntüleri, bütün pencere katmanlarını yakalayan API ile yeniden alındı. Bu iki hedefli test de geçti.
+## Korunan iş akışı
 
-## Veri uyumu
+Önceki 2.0.0 paketine göre `BillitManager.kt`, `Bestelling.kt`, imza anahtarı ve ADM logo kaynağı byte düzeyinde aynıdır. `Store.kt` yeni alanlar ve güvenli yazma için genişletildi; `PdfMaker.kt` çizim düzeni korunarak yeni belgeyi geçici dizinde oluşturup arşivlemeye izin verecek biçimde güncellendi.
 
-Aşağıdaki dosyalar başlangıç projesiyle byte düzeyinde aynıdır:
+Fatura geçmişi silinmedi. Bu testler Billit'e ağ isteği göndermez.
 
-- `app/debug.keystore`
-- `app/src/main/java/com/admtechnics/werkbon/Store.kt`
-- `app/src/main/java/com/admtechnics/werkbon/BillitManager.kt`
-- `app/src/main/java/com/admtechnics/werkbon/Bestelling.kt`
-- `app/src/main/java/com/admtechnics/werkbon/PdfMaker.kt`
-- `app/src/main/res/drawable-nodpi/adm_logo.png`
+## Sınırlar
 
-## Sınır
-
-Native Android PDF üretimi bu JVM ortamında doğrulanamadı. Robolectric 4.13 üzerinde PdfDocument oluşturma denemesi, ilk sayfa açılırken "document is closed" hatası verdi. Bu ortamın desteklemediği yol için üretim kodunda geçici bir çözüm yapılmadı; test kapsamı özgün PDF dosyasının geçmişten yeniden seçilmesi ve PDF işlem paneli ile sınırlıdır. Test PDF dosyası byte düzeyinde korunur.
-
-Fiziksel telefona kurulum, kamera, dış PDF görüntüleyici / paylaşım uygulaması ve Billit uç noktasına gerçek gönderim yapılmadı.
-
-Android PDF API akışı kontrolü için resmi kaynak: https://developer.android.com/reference/android/graphics/pdf/PdfDocument
+Fiziksel telefona kurulum yapılmadı. Kamera, gerçek Android dosya sağlayıcıları, kalıcı klasör izni, sağlayıcının bulut eşitlemesi, Android'in gerçek pil/arka plan zamanlaması ve canlı Billit gönderimi cihaz üzerinde ayrıca gözlenmelidir. Android native `PdfDocument` çizim motoru Robolectric 4.13'te uçtan uca desteklenmediğinden yeni PDF çizimi doğrulanmış sayılmaz; çalışan çizim kodu test ortamı için değiştirilmedi. PDF arşivleme, özgün dosya bütünlüğü ve yeniden açma akışı geçerli örnek PDF'lerle test edildi.
 
 ## Yeniden çalıştırma
 
@@ -82,4 +64,109 @@ Java 17 ve Android SDK 34 ile:
 bash gradlew testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Test bağımlılıkları ve Gradle dağıtımı ilk çalıştırmada internetten indirilir. Testler Billit çağrısı yapmaz.
+Test kaynakları tam proje paketinde, GitHub iş akışı `.github/workflows/build.yml` dosyasındadır.
+
+## Test listesi
+
+### BackupRegressionTest
+
+- `missingDatasetAndSyntacticallyValidButInvalidRecordsCannotResetTheApp` — geçti.
+- `committedRestoreJournalKeepsNewDataAndPreservesOldBytesForRecovery` — geçti.
+- `backgroundPeriodicAndChangeJobsArePersistedWithUniqueWorkNames` — geçti.
+- `invalidInputAndPartialLegacyCannotDiscardAnUnreadableExistingJournal` — geçti.
+- `OversizedEntryIsRejectedWithoutAllocatingItsDeclaredSize` — geçti.
+- `changedPayloadChecksumIsRejectedBeforeTouchingLiveData` — geçti.
+- `legacyJsonRestoresItsRecordsAndPreservesCurrentFiles` — geçti.
+- `exportedArchiveIsReadBackAndVerifiedThroughContentResolver` — geçti.
+- `commitBeforeRevisionMarkerIsStillDetectedOnNextAutomaticBackup` — geçti.
+- `failedAtomicWritePreservesOldRecordAndInterruptedReadRecoversBackup` — geçti.
+- `missingOldAssetIsVisibleAsAWarningAndDoesNotInventAReplacement` — geçti.
+- `interruptedRestoreJournalRollsBackBeforeDataIsReadAndIsRepeatable` — geçti.
+- `unchangedAutomaticBackupReusesVerifiedArchiveButNewDataCreatesAnother` — geçti.
+- `unavailableExternalProviderKeepsLocalBackupAndReportsNoExternalSuccess` — geçti.
+- `pathTraversalIsRejectedBeforeAnyFileEscapesStaging` — geçti.
+- `explicitGoodBackupCanRecoverFromCorruptOldJournalWithoutDeletingItsEvidence` — geçti.
+- `fullArchiveRestoresRecordsReceiptsLogoPdfAndHistoryAfterLoss` — geçti.
+
+### BackupUiRegressionTest
+
+- `verifiedLocalBackupNeedsExplicitConfirmationBeforeReplacingLiveRecords` — geçti.
+
+### BusinessRegressionTest
+
+- `monthReportsSplitYearBoundariesWithoutChangingBillingYear` — geçti.
+- `existingDataSurvivesLoadAndSave` — geçti.
+- `sameProjectWeekIsBlockedButAnotherProjectAndVatRemainAllowed` — geçti.
+- `estimatesResolveUniqueRenamedProjectsAndExposeMissingMatches` — geçti.
+- `hoursAndExpensesRetainTheExistingWeekKeys` — geçti.
+- `customerOrderReferencesAreReadWithoutGeneratingNewNumbers` — geçti.
+
+### CustomerWorkflowPersistenceTest
+
+- `customerPreferenceAndNewDocumentCreationModeSurviveSaveAndReload` — geçti.
+- `olderCustomerWithoutPreferenceDefaultsToApprovalAndOlderRecordHasNoInventedSnapshot` — geçti.
+
+### DesignRenderTest
+
+- `largerTextInvoices` — geçti.
+- `summary` — geçti.
+- `companyLogoHasAnActualThumbnail` — geçti.
+- `summaryAlignmentAlsoHoldsWithLargeText` — geçti.
+- `narrowWerkbon` — geçti.
+- `dashboard` — geçti.
+- `proforma` — geçti.
+- `projects` — geçti.
+- `existingCustomerCanOptOutOfApproval` — geçti.
+- `weekSelectionSheet` — geçti.
+- `invoices` — geçti.
+- `workEntryEditor` — geçti.
+- `dashboardAndWerkbonSummaryHaveEqualBounds` — geçti.
+- `monthly` — geçti.
+- `werkbon` — geçti.
+- `themeControlsAreInsideTheirSectionAndChromeCanBeChanged` — geçti.
+- `settings` — geçti.
+- `customerEditor` — geçti.
+
+### DocumentStoreTest
+
+- `missingOriginalDoesNotBecomeARecreatedOrDeliveredDocument` — geçti.
+- `originalLookupPrefersVerifiedSnapshotAndChecksLegacyFallbackBytes` — geçti.
+- `generatedOriginalRemainsIntactWhenSourceIsRegenerated` — geçti.
+- `documentPathsCannotEscapeThePrivateDocumentDirectory` — geçti.
+- `optedOutCustomerStatementPreservesItsDocumentTypeAndOriginalLink` — geçti.
+- `aCorruptIndexIsNotOverwrittenByANewGeneration` — geçti.
+
+### FinanceUiRegressionTest
+
+- `directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst` — geçti.
+- `aPreviouslyInvoicedProjectWeekDisablesTheSendAction` — geçti.
+- `anOptedOutCustomerShowsWorkStatementAndNoPendingApproval` — geçti.
+- `cachedProformaReopensItsOriginalPdfAndOffersAllActions` — geçti.
+
+### ProformaWorkflowTest
+
+- `directInvoiceLinksOneMatchingRecordWithoutInventingAnApprovalReference` — geçti.
+- `changingProjectCustomerVatCannotReuseOrInvoiceAnotherVatSnapshot` — geçti.
+- `existingInvoiceLinksAndReferenceConflictsAreNotOverwritten` — geçti.
+- `linkingRequiresConfirmedInvoiceUniqueMatchAndSameVat` — geçti.
+- `duplicateProjectCodesAndMissingCustomerLinksDoNotAutoAssociateInvoices` — geçti.
+- `directInvoiceCustomersHaveNoPendingApprovalAndExistingInvoiceStatusWins` — geçti.
+- `newStatementKeepsItsCreationModeWhenCustomerPreferenceChanges` — geçti.
+
+### ThemePersistenceTest
+
+- `oldPaletteAndInvalidCustomColorFallbackRemainReadable` — geçti.
+- `corruptStoredDataNeverSilentlyBecomesDefaults` — geçti.
+- `allCustomPalettePartsSurviveAppReload` — geçti.
+
+### WorkUiRegressionTest
+
+- `projectFiguresDoNotSubtractReimbursedExpensesTwiceAndInvoiceLinkIsLocalHistory` — geçti.
+- `addingAProjectStoresItsCityAndDisplaysIt` — geçti.
+- `receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords` — geçti.
+- `cityOrderingPreservesHistoricalLabelsAndDoesNotUseCustomerAddress` — geçti.
+- `startTimeOpensAnAnalogClockAndKeyboardIsOptional` — geçti.
+- `summaryStartsWeeklyAndSeparatesEmployeeEarningsFromCompanyRevenue` — geçti.
+- `oldWerkbonPdfLookupReadsRealFilesWithoutInventingGenerationRecords` — geçti.
+- `changingPauseOnlyPersistsAfterSavingTheWorkSheet` — geçti.
+- `missingEmployeeRateStaysUnknownInsteadOfProducingFalseProfit` — geçti.

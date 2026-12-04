@@ -41,27 +41,27 @@ data class Expense(
 object ExpenseStore {
     private const val FILE_NAME = "werkbon_expenses.json"
     fun load(ctx: Context): Map<String, List<Expense>> {
-        val f = File(ctx.filesDir, FILE_NAME); if (!f.exists()) return emptyMap()
-        return try {
-            val o = JSONObject(f.readText()); val out = LinkedHashMap<String, List<Expense>>(); val keys = o.keys()
-            while (keys.hasNext()) {
-                val k = keys.next(); val arr = o.getJSONArray(k); val list = ArrayList<Expense>()
-                for (i in 0 until arr.length()) {
-                    val x = arr.getJSONObject(i)
-                    list.add(Expense(x.getString("id"), x.getInt("day"), x.getString("project"), x.getString("category"), x.optDouble("amount", 0.0), x.optString("image", "")))
-                }
-                out[k] = list
-            }; out
-        } catch (e: Exception) { emptyMap() }
-    }
-    fun save(ctx: Context, m: Map<String, List<Expense>>) {
-        val o = JSONObject()
-        for ((k, list) in m) {
-            val arr = JSONArray()
-            for (e in list) { arr.put(JSONObject().put("id", e.id).put("day", e.day).put("project", e.project).put("category", e.category).put("amount", e.amount).put("image", e.image)) }
-            o.put(k, arr)
+        val raw = DataFiles.readText(ctx, FILE_NAME) ?: return emptyMap()
+        val json = JSONObject(raw)
+        val weeks = LinkedHashMap<String, List<Expense>>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next(); val rows = json.getJSONArray(key)
+            weeks[key] = (0 until rows.length()).map { index ->
+                val item = rows.getJSONObject(index)
+                Expense(item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"), item.optDouble("amount", 0.0), item.optString("image", ""))
+            }
         }
-        File(ctx.filesDir, FILE_NAME).writeText(o.toString())
+        return weeks
+    }
+    fun save(ctx: Context, weeks: Map<String, List<Expense>>) {
+        val json = JSONObject()
+        for ((key, entries) in weeks) {
+            val rows = JSONArray()
+            for (entry in entries) rows.put(JSONObject().put("id", entry.id).put("day", entry.day).put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image))
+            json.put(key, rows)
+        }
+        DataFiles.writeText(ctx, FILE_NAME, json.toString())
     }
 }
 
@@ -143,44 +143,67 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
     var pendingId by rememberSaveable { mutableStateOf("") }
-    val projects = state.projects.sortedByDescending { it.code }.map { "${it.code} - ${it.name}" }
+    val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
     val cats = state.categories
 
-    fun update(list: List<Expense>) {
-        val all = LinkedHashMap(ExpenseStore.load(ctx))
-        all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
-        ExpenseStore.save(ctx, all); items = list; onUpdated()
+    fun update(list: List<Expense>): Boolean {
+        return try {
+            DataFiles.withLock {
+                val all = LinkedHashMap(ExpenseStore.load(ctx))
+                all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
+                ExpenseStore.save(ctx, all)
+                items = list
+            }
+            onUpdated(); true
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "Gider kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+        }
     }
     fun attachImage(name: String) {
         if (draft?.id == pendingId) draft = draft?.copy(image = name)
         else if (items.any { it.id == pendingId }) update(items.map { if (it.id == pendingId) it.copy(image = name) else it })
         pendingId = ""
     }
+    fun pendingImage(name: String): File = File(File(ctx.cacheDir, "pending_receipts").apply { mkdirs() }, name)
+    fun finishImage(name: String, pending: File) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(pending.path, bounds)
+        check(bounds.outWidth > 0) { "Lütfen bir fotoğraf veya görsel dosyası seçin." }
+        downscaleReceipt(pending)
+        DataFiles.write(ctx, "receipts/$name") { output -> pending.inputStream().use { it.copyTo(output) } }
+        pending.delete()
+        attachImage(name)
+    }
     fun importImage(uri: android.net.Uri) {
         val name = "r_${UUID.randomUUID()}.jpg"
-        val file = File(receiptsDir(ctx), name)
+        val pending = pendingImage(name)
         try {
             val input = ctx.contentResolver.openInputStream(uri) ?: error("Dosya okunamadı")
-            input.use { source -> file.outputStream().use { source.copyTo(it) } }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            if (bounds.outWidth <= 0) { file.delete(); error("Lütfen bir fotoğraf veya görsel dosyası seçin.") }
-            downscaleReceipt(file); attachImage(name)
-        } catch (e: Exception) { Toast.makeText(ctx, e.message ?: "Görsel alınamadı.", Toast.LENGTH_LONG).show() }
+            input.use { source -> pending.outputStream().use { source.copyTo(it) } }
+            finishImage(name, pending)
+        } catch (e: Exception) {
+            pending.delete()
+            Toast.makeText(ctx, e.message ?: "Görsel alınamadı.", Toast.LENGTH_LONG).show()
+        }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val name = pendingFile
-        if (ok && name.isNotEmpty()) { downscaleReceipt(File(receiptsDir(ctx), name)); attachImage(name) }
-        else if (name.isNotEmpty()) File(receiptsDir(ctx), name).delete()
+        if (name.isNotEmpty()) {
+            val pending = pendingImage(name)
+            if (ok) {
+                try { finishImage(name, pending) }
+                catch (e: Exception) { pending.delete(); Toast.makeText(ctx, "Fotoğraf kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show() }
+            } else pending.delete()
+        }
         pendingFile = ""
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
     fun takePhoto() {
         try {
-            val name = "r_${UUID.randomUUID()}.jpg"; val file = File(receiptsDir(ctx), name); file.createNewFile()
+            val name = "r_${UUID.randomUUID()}.jpg"; val pending = pendingImage(name); pending.createNewFile()
             pendingId = draft?.id.orEmpty(); pendingFile = name
-            camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file))
+            camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", pending))
         } catch (e: Exception) { Toast.makeText(ctx, "Kamera açılamadı: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
@@ -210,8 +233,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense })
             AdmAction("Kaydet", {
-                update(if (exists) items.map { if (it.id == expense.id) expense else it } else items + expense)
-                draft = null
+                if (update(if (exists) items.map { if (it.id == expense.id) expense else it } else items + expense)) draft = null
             }, icon = Icons.Default.Check, enabled = expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite())
             if (exists) TextButton(onClick = { confirmDelete = expense }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
@@ -221,9 +243,13 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     }
     confirmDelete?.let { expense ->
         AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri ve bağlı fotoğrafı silinecek.", "Sil", {
-            update(items.filterNot { it.id == expense.id })
-            if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
-            draft = null; confirmDelete = null
+            DataFiles.withLock {
+                if (update(items.filterNot { it.id == expense.id })) {
+                    if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
+                    BackupManager.dataChanged(ctx)
+                    draft = null; confirmDelete = null
+                }
+            }
         }, { confirmDelete = null }, destructive = true)
     }
 }

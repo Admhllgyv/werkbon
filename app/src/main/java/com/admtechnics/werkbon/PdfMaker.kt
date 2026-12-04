@@ -41,7 +41,8 @@ object PdfMaker {
         weekEntries: List<WorkEntry>,
         weekExpenses: List<Expense>,
         year: Int,
-        week: Int
+        week: Int,
+        outputDirectory: File? = null
     ): PdfResult {
         val projEntries = weekEntries.filter { it.project == projectLabel }
         val projExpenses = weekExpenses.filter { it.project == projectLabel }
@@ -91,7 +92,7 @@ object PdfMaker {
             }
         }
 
-        val outDir = File(ctx.filesDir, "pdfs").apply { mkdirs() }
+        val outDir = (outputDirectory ?: File(ctx.filesDir, "pdfs")).apply { mkdirs() }
         val cleanProj = projectLabel.replace(" ", "_").replace("(", "").replace(")", "")
         val fname = "Werkbon_W${week}${year}_${cleanProj}.pdf"
         val out = File(outDir, fname)

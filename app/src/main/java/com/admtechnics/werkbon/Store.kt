@@ -3,7 +3,6 @@ package com.admtechnics.werkbon
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 data class Worker(val name: String, val rate: Double)
 // MÜŞTERİ SINIFI GÜNCELLENDİ (Adres parçaları eklendi)
@@ -15,11 +14,12 @@ data class Customer(
     val city: String = "", 
     val country: String = "BE",
     val btw: String, 
-    val rate: Double = 46.61
+    val rate: Double = 46.61,
+    val proformaRequired: Boolean = true
 )
-data class Project(val code: String, val name: String, val customerName: String = "")
+data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
-data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "")
+data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "")
 
 data class SentInvoice(
     val invoiceNumber: String,
@@ -55,7 +55,14 @@ data class AppState(
     val themeName: String = "blue",
     val billitApiKey: String = "",
     val billitPartyId: String = "",
-    val sentInvoices: List<SentInvoice> = emptyList()
+    val sentInvoices: List<SentInvoice> = emptyList(),
+    val themeAccentHex: String = "",
+    val themeChromeHex: String = "",
+    val themeBackgroundHex: String = "",
+    val themeSurfaceHex: String = "",
+    val themeTextHex: String = "",
+    val themeBorderHex: String = "",
+    val themeChromeTextHex: String = ""
 )
 
 object Store {
@@ -85,18 +92,17 @@ object Store {
             Customer("Kruidvat", "Kerkstraat", "10", "3590", "Diepenbeek", "BE", "BE 0123.456.789", 48.0),
             Customer("ICI Paris XL", "Demerstraat", "25", "3500", "Hasselt", "BE", "BE 987.654.321", 46.61)
         ),
-        themeName = "blue",
+        themeName = "orange",
         sentInvoices = emptyList()
     )
 
     fun load(ctx: Context): AppState {
-        val f = File(ctx.filesDir, FILE_NAME)
-        if (!f.exists()) return defaults()
-        return try { parse(JSONObject(f.readText())) } catch (e: Exception) { defaults() }
+        val text = DataFiles.readText(ctx, FILE_NAME) ?: return defaults()
+        return parse(JSONObject(text))
     }
 
     fun save(ctx: Context, s: AppState) {
-        File(ctx.filesDir, FILE_NAME).writeText(toJson(s).toString())
+        DataFiles.writeText(ctx, FILE_NAME, toJson(s).toString())
     }
 
     private fun toJson(s: AppState): JSONObject {
@@ -114,6 +120,13 @@ object Store {
         o.put("compBic", s.compBic)
         o.put("compLogoPath", s.compLogoPath)
         o.put("themeName", s.themeName)
+        o.put("themeAccentHex", s.themeAccentHex)
+        o.put("themeChromeHex", s.themeChromeHex)
+        o.put("themeBackgroundHex", s.themeBackgroundHex)
+        o.put("themeSurfaceHex", s.themeSurfaceHex)
+        o.put("themeTextHex", s.themeTextHex)
+        o.put("themeBorderHex", s.themeBorderHex)
+        o.put("themeChromeTextHex", s.themeChromeTextHex)
         o.put("billitApiKey", s.billitApiKey)
         o.put("billitPartyId", s.billitPartyId)
         
@@ -122,7 +135,7 @@ object Store {
         o.put("workers", wa)
         
         val pa = JSONArray()
-        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName))
+        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName).put("city", p.city))
         o.put("projects", pa)
         
         val ca = JSONArray()
@@ -140,6 +153,7 @@ object Store {
                 .put("country", c.country)
                 .put("btw", c.btw)
                 .put("rate", c.rate)
+                .put("proformaRequired", c.proformaRequired)
             )
         }
         o.put("customers", cua)
@@ -147,6 +161,8 @@ object Store {
         val pra = JSONArray()
         for (pr in s.proformas) {
             val prObj = JSONObject().put("id", pr.id).put("projectName", pr.projectName).put("date", pr.date).put("note", pr.note).put("year", pr.year).put("week", pr.week).put("subtotal", pr.subtotal).put("reference", pr.reference).put("invoiceNumber", pr.invoiceNumber)
+            pr.approvalRequired?.let { prObj.put("approvalRequired", it) }
+            if (pr.customerVat.isNotBlank()) prObj.put("customerVat", pr.customerVat)
             val ia = JSONArray()
             for (item in pr.items) ia.put(JSONObject().put("description", item.description).put("quantity", item.quantity).put("price", item.price))
             prObj.put("items", ia)
@@ -166,25 +182,25 @@ object Store {
     private fun parse(o: JSONObject): AppState {
         val d = defaults()
         val workers = ArrayList<Worker>()
-        val wa = o.optJSONArray("workers") ?: JSONArray()
+        val wa = o.array("workers", required = true)
         for (i in 0 until wa.length()) {
             val x = wa.getJSONObject(i)
-            workers.add(Worker(x.getString("name"), x.optDouble("rate", 20.0)))
+            workers.add(Worker(x.getString("name"), x.number("rate", 20.0)))
         }
         
         val projects = ArrayList<Project>()
-        val pa = o.optJSONArray("projects") ?: JSONArray()
+        val pa = o.array("projects", required = true)
         for (i in 0 until pa.length()) {
             val x = pa.getJSONObject(i)
-            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", "")))
+            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", ""), x.optString("city", "")))
         }
         
         val cats = ArrayList<String>()
-        val ca = o.optJSONArray("categories") ?: JSONArray()
+        val ca = o.array("categories", required = true)
         for (i in 0 until ca.length()) cats.add(ca.getString(i))
 
         val customers = ArrayList<Customer>()
-        val cua = o.optJSONArray("customers") ?: JSONArray()
+        val cua = o.array("customers")
         for (i in 0 until cua.length()) {
             val x = cua.getJSONObject(i)
             customers.add(Customer(
@@ -195,28 +211,33 @@ object Store {
                 city = x.optString("city", ""),
                 country = if (x.optString("btw").filter { it.isLetterOrDigit() }.uppercase() == "NL857297582B02") "NL" else x.optString("country", "BE"),
                 btw = x.getString("btw"),
-                rate = x.optDouble("rate", 46.61)
+                rate = x.number("rate", 46.61),
+                proformaRequired = if (x.has("proformaRequired")) x.get("proformaRequired").let {
+                    require(it is Boolean) { "Müşterinin proforma ayarı okunamadı." }; it
+                } else true
             ))
         }
 
         val proformas = ArrayList<Proforma>()
-        val pra = o.optJSONArray("proformas") ?: JSONArray()
+        val pra = o.array("proformas")
         for (i in 0 until pra.length()) {
             val pObj = pra.getJSONObject(i)
             val items = ArrayList<ProformaItem>()
-            val ia = pObj.optJSONArray("items") ?: JSONArray()
+            val ia = pObj.array("items", required = true)
             for (j in 0 until ia.length()) {
                 val iObj = ia.getJSONObject(j)
-                items.add(ProformaItem(iObj.getString("description"), iObj.optDouble("quantity", 1.0), iObj.optDouble("price", 0.0)))
+                items.add(ProformaItem(iObj.getString("description"), iObj.number("quantity", 1.0), iObj.number("price", 0.0)))
             }
-            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.optDouble("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber")))
+            val approvalRequired = if (!pObj.has("approvalRequired") || pObj.isNull("approvalRequired")) null
+                else pObj.get("approvalRequired").let { require(it is Boolean) { "Belgenin onay ayarı okunamadı." }; it }
+            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.number("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber"), approvalRequired, pObj.optString("customerVat", "")))
         }
 
         val sentInvoices = ArrayList<SentInvoice>()
-        val sia = o.optJSONArray("sentInvoices") ?: JSONArray()
+        val sia = o.array("sentInvoices")
         for (i in 0 until sia.length()) {
             val x = sia.getJSONObject(i)
-            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.optDouble("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat")))
+            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.number("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat")))
         }
 
         return AppState(
@@ -240,8 +261,26 @@ object Store {
             themeName = o.optString("themeName", "blue"),
             billitApiKey = o.optString("billitApiKey", ""),
             billitPartyId = o.optString("billitPartyId", ""),
-            sentInvoices = sentInvoices
+            sentInvoices = sentInvoices,
+            themeAccentHex = o.optString("themeAccentHex", ""),
+            themeChromeHex = o.optString("themeChromeHex", ""),
+            themeBackgroundHex = o.optString("themeBackgroundHex", ""),
+            themeSurfaceHex = o.optString("themeSurfaceHex", ""),
+            themeTextHex = o.optString("themeTextHex", ""),
+            themeBorderHex = o.optString("themeBorderHex", ""),
+            themeChromeTextHex = o.optString("themeChromeTextHex", "")
         )
+    }
+
+    private fun JSONObject.array(name: String, required: Boolean = false): JSONArray {
+        if (!has(name) && !required) return JSONArray()
+        return getJSONArray(name)
+    }
+
+    private fun JSONObject.number(name: String, fallback: Double): Double {
+        val value = if (has(name)) getDouble(name) else fallback
+        require(value.isFinite()) { "$name alanı geçerli bir sayı değil." }
+        return value
     }
 }
 

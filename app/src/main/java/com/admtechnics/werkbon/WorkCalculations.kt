@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import java.util.Locale
+import java.text.Collator
 
 fun money(value: Double): String = "€" + String.format(Locale.GERMANY, "%,.2f", value)
 fun hoursText(value: Double): String = String.format(Locale.GERMANY, "%.2f", value).trimEnd('0').trimEnd(',')
@@ -18,6 +19,25 @@ fun customerForProject(state: AppState, label: String): Customer? {
     val project = resolveProject(state, label) ?: return null
     if (project.customerName.isBlank()) return null
     return state.customers.singleOrNull { it.name.trim().equals(project.customerName.trim(), ignoreCase = true) }
+}
+
+/** Approval remains required when an old or ambiguous project has no unique customer. */
+fun customerRequiresProforma(state: AppState, label: String): Boolean =
+    customerForProject(state, label)?.proformaRequired ?: true
+
+/** The work site's city is explicit; a customer's registered address is not a work site. */
+fun projectCity(project: Project): String = project.city.trim().ifBlank { project.name.trim() }
+
+fun orderedProjectLabels(state: AppState, labels: List<String>): List<String> {
+    val collator = Collator.getInstance(Locale.forLanguageTag("tr-TR")).apply { strength = Collator.PRIMARY }
+    return labels.sortedWith { left, right ->
+        val a = resolveProject(state, left)
+        val b = resolveProject(state, right)
+        val cityOrder = collator.compare(a?.let(::projectCity) ?: left.substringAfter(" - "), b?.let(::projectCity) ?: right.substringAfter(" - "))
+        if (cityOrder != 0) cityOrder else collator.compare(a?.name ?: left, b?.name ?: right).let {
+            if (it != 0) it else collator.compare(a?.code ?: left, b?.code ?: right)
+        }
+    }
 }
 
 /** Match the established FVDL billing agreement used by invoices and proformas. */

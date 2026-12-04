@@ -15,6 +15,8 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -37,10 +39,12 @@ class DesignRenderTest {
         val customers=listOf(
             Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE","Handelsweg","1","5683 PS","Best","NL","BE1004539918",46.61),
             Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL","Handelsweg","1","5683 PS","Best","NL","NL857297582B02",46.61),
-            Customer("GÖZEN","Voorbeeldstraat","12","3500","Hasselt","BE","BE0123456789",32.0)
+            Customer("GÖZEN","Voorbeeldstraat","12","3500","Hasselt","BE","BE0123456789",32.0,proformaRequired=false)
         )
-        fixture=Store.defaults().copy(themeName="orange",workers=listOf(Worker("Adem",25.0),Worker("Melih",20.0),Worker("Hasan",20.0),Worker("Ahmet",22.0)),
-            customers=customers,projects=listOf(Project("E260315","Kruidvat Groningen",customers[0].name),Project("E260111","ICI Paris XL Nieuwpoort",customers[1].name),Project("E260320","Kruidvat Hasselt",customers[0].name)),
+        fixture=Store.defaults().copy(themeName="orange", compStreet="Voorbeeldstraat", compHouseNumber="12", compZipCode="3500", compCity="Hasselt",
+            compBtw="BE0123456789", compEmail="info@ornek.test", compGsm="", compIban="", compBic="",
+            workers=listOf(Worker("Adem",25.0),Worker("Melih",20.0),Worker("Hasan",20.0),Worker("Ahmet",22.0)),
+            customers=customers,projects=listOf(Project("E260315","Kruidvat Groningen",customers[0].name,"Groningen"),Project("E260111","ICI Paris XL Nieuwpoort",customers[1].name,"Nieuwpoort"),Project("E260320","Kruidvat Hasselt",customers[0].name,"Hasselt")),
             proformas=listOf(Proforma("PF-2026-014",p1,"23/11/2026",listOf(ProformaItem("Werkzaamheden",84.75,46.61)),year=2026,week=48,subtotal=3950.20),
                 Proforma("PF-2026-013",p2,"23/11/2026",listOf(ProformaItem("Werkzaamheden",48.0,46.61)),year=2026,week=48,subtotal=2237.28,reference="BE261824 / E260111")),
             sentInvoices=listOf(SentInvoice("2026W47-01-006","24/11/2026 16:30",customers[0].name,p1,3200.0,"BE261776 / E260315",2026,47,"E260315","BE1004539918")))
@@ -59,7 +63,7 @@ class DesignRenderTest {
             var state by remember { mutableStateOf(fixture) }
             val density=LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density,fontScale)) {
-                WerkbonTheme(getPrimaryColor("orange")) { WerkbonApp(state,initialTab=tab,onChange={state=it}) }
+                WerkbonTheme(state) { WerkbonApp(state,initialTab=tab,onChange={state=it}) }
             }
         }
         compose.waitForIdle()
@@ -106,6 +110,67 @@ class DesignRenderTest {
         compose.onNodeWithText("Müşteri düzenle").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/14-customer-editor.png")
         compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun dashboardAndWerkbonSummaryHaveEqualBounds() {
+        launch(7)
+        val dashboard = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Werkbon").performClick()
+        compose.waitForIdle()
+        val work = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        assertEquals(dashboard.height, work.height, .1f)
+        assertEquals(dashboard.top, work.top, .1f)
+    }
+
+    @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
+    fun summaryAlignmentAlsoHoldsWithLargeText() {
+        launch(7, 1.3f)
+        val dashboard = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Werkbon").performClick()
+        compose.waitForIdle()
+        val work = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        assertEquals(dashboard.height, work.height, .1f)
+        assertEquals(dashboard.top, work.top, .1f)
+        captureScreenRoboImage("build/outputs/design/20-werkbon-large-text.png")
+    }
+
+    @Test fun themeControlsAreInsideTheirSectionAndChromeCanBeChanged() {
+        launch(6)
+        compose.onAllNodesWithContentDescription("Turuncu").assertCountEquals(0)
+        compose.onNodeWithText("Tema ayarları").performClick()
+        compose.onNodeWithContentDescription("Turuncu").assertIsDisplayed()
+        compose.onNodeWithText("Başlık ve alt menü").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("#173D35")
+        compose.onNodeWithText("Rengi uygula").performScrollTo().performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/design/21-theme-controls.png")
+        compose.onNodeWithText("Başlık ve alt menü").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).assertTextEquals("#173D35")
+        captureScreenRoboImage("build/outputs/design/22-color-editor.png")
+    }
+
+    @Test fun companyLogoHasAnActualThumbnail() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val logo = java.io.File(ctx.filesDir, "company_logo.png")
+        ctx.resources.openRawResource(R.drawable.adm_logo).use { input -> logo.outputStream().use { input.copyTo(it) } }
+        fixture = fixture.copy(compLogoPath = logo.absolutePath)
+        launch(6)
+        compose.onNodeWithText("Firma bilgilerim").performClick()
+        compose.onNodeWithContentDescription("Seçili firma logosu").assertIsDisplayed()
+        compose.onNodeWithText("Kayıtlı firma logonuz").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/23-company-logo.png")
+    }
+
+    @Test fun existingCustomerCanOptOutOfApproval() {
+        launch(6)
+        compose.onNodeWithText("Firmalar / Müşteriler").performClick()
+        compose.onNodeWithText(fixture.customers.first().name).performClick()
+        compose.onNodeWithText("Proforma onayı gerekli").performScrollTo().performClick()
+        compose.onNodeWithText("Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.").assertIsDisplayed()
+        compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().performClick()
+        compose.onNodeWithText(fixture.customers.first().name).performClick()
+        compose.onNodeWithText("Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.").performScrollTo().assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/24-customer-no-approval.png")
     }
 
 }

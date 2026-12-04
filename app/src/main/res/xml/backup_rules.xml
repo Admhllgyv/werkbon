@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep Android system backup as a separate fallback. Never recursively back up our snapshots or device-specific SAF grants/status. -->
+<full-backup-content>
+    <exclude domain="file" path="backups" />
+    <exclude domain="file" path="backup_work" />
+    <exclude domain="file" path="backup_inspect" />
+    <exclude domain="file" path="restore_transaction/payload" />
+    <exclude domain="sharedpref" path="werkbon_backup_status_v1.xml" />
+</full-backup-content>

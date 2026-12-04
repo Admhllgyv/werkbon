@@ -1,101 +1,542 @@
 {
-  "apk_sha256": "230cadac847c423eb299d0601a8f685484aad2038f128ac8015cc7295dbc9ec2",
-  "tests": [
+  "command": "gradle testDebugUnitTest assembleDebug --no-daemon",
+  "result": "BUILD SUCCESSFUL",
+  "tests": 73,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "suites": [
+    {
+      "name": "com.admtechnics.werkbon.BackupRegressionTest",
+      "timestamp": "2026-12-04T07:23:12",
+      "tests": "17",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "6.644",
+      "cases": [
+        {
+          "name": "missingDatasetAndSyntacticallyValidButInvalidRecordsCannotResetTheApp",
+          "time": "3.045",
+          "status": "passed"
+        },
+        {
+          "name": "committedRestoreJournalKeepsNewDataAndPreservesOldBytesForRecovery",
+          "time": "0.071",
+          "status": "passed"
+        },
+        {
+          "name": "backgroundPeriodicAndChangeJobsArePersistedWithUniqueWorkNames",
+          "time": "2.271",
+          "status": "passed"
+        },
+        {
+          "name": "invalidInputAndPartialLegacyCannotDiscardAnUnreadableExistingJournal",
+          "time": "0.068",
+          "status": "passed"
+        },
+        {
+          "name": "OversizedEntryIsRejectedWithoutAllocatingItsDeclaredSize",
+          "time": "0.076",
+          "status": "passed"
+        },
+        {
+          "name": "changedPayloadChecksumIsRejectedBeforeTouchingLiveData",
+          "time": "0.073",
+          "status": "passed"
+        },
+        {
+          "name": "legacyJsonRestoresItsRecordsAndPreservesCurrentFiles",
+          "time": "0.085",
+          "status": "passed"
+        },
+        {
+          "name": "exportedArchiveIsReadBackAndVerifiedThroughContentResolver",
+          "time": "0.154",
+          "status": "passed"
+        },
+        {
+          "name": "commitBeforeRevisionMarkerIsStillDetectedOnNextAutomaticBackup",
+          "time": "0.136",
+          "status": "passed"
+        },
+        {
+          "name": "failedAtomicWritePreservesOldRecordAndInterruptedReadRecoversBackup",
+          "time": "0.065",
+          "status": "passed"
+        },
+        {
+          "name": "missingOldAssetIsVisibleAsAWarningAndDoesNotInventAReplacement",
+          "time": "0.092",
+          "status": "passed"
+        },
+        {
+          "name": "interruptedRestoreJournalRollsBackBeforeDataIsReadAndIsRepeatable",
+          "time": "0.06",
+          "status": "passed"
+        },
+        {
+          "name": "unchangedAutomaticBackupReusesVerifiedArchiveButNewDataCreatesAnother",
+          "time": "0.107",
+          "status": "passed"
+        },
+        {
+          "name": "unavailableExternalProviderKeepsLocalBackupAndReportsNoExternalSuccess",
+          "time": "0.071",
+          "status": "passed"
+        },
+        {
+          "name": "pathTraversalIsRejectedBeforeAnyFileEscapesStaging",
+          "time": "0.07",
+          "status": "passed"
+        },
+        {
+          "name": "explicitGoodBackupCanRecoverFromCorruptOldJournalWithoutDeletingItsEvidence",
+          "time": "0.097",
+          "status": "passed"
+        },
+        {
+          "name": "fullArchiveRestoresRecordsReceiptsLogoPdfAndHistoryAfterLoss",
+          "time": "0.103",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.BackupUiRegressionTest",
+      "timestamp": "2026-12-04T07:23:19",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "5.744",
+      "cases": [
+        {
+          "name": "verifiedLocalBackupNeedsExplicitConfirmationBeforeReplacingLiveRecords",
+          "time": "5.744",
+          "status": "passed"
+        }
+      ]
+    },
     {
       "name": "com.admtechnics.werkbon.BusinessRegressionTest",
+      "timestamp": "2026-12-04T07:23:25",
       "tests": "6",
       "failures": "0",
       "errors": "0",
       "skipped": "0",
-      "time": "1.063",
+      "time": "0.147",
       "cases": [
-        "monthReportsSplitYearBoundariesWithoutChangingBillingYear",
-        "existingDataSurvivesLoadAndSave",
-        "sameProjectWeekIsBlockedButAnotherProjectAndVatRemainAllowed",
-        "estimatesResolveUniqueRenamedProjectsAndExposeMissingMatches",
-        "hoursAndExpensesRetainTheExistingWeekKeys",
-        "customerOrderReferencesAreReadWithoutGeneratingNewNumbers"
+        {
+          "name": "monthReportsSplitYearBoundariesWithoutChangingBillingYear",
+          "time": "0.033",
+          "status": "passed"
+        },
+        {
+          "name": "existingDataSurvivesLoadAndSave",
+          "time": "0.023",
+          "status": "passed"
+        },
+        {
+          "name": "sameProjectWeekIsBlockedButAnotherProjectAndVatRemainAllowed",
+          "time": "0.022",
+          "status": "passed"
+        },
+        {
+          "name": "estimatesResolveUniqueRenamedProjectsAndExposeMissingMatches",
+          "time": "0.018",
+          "status": "passed"
+        },
+        {
+          "name": "hoursAndExpensesRetainTheExistingWeekKeys",
+          "time": "0.021",
+          "status": "passed"
+        },
+        {
+          "name": "customerOrderReferencesAreReadWithoutGeneratingNewNumbers",
+          "time": "0.028",
+          "status": "passed"
+        }
       ]
     },
     {
-      "name": "com.admtechnics.werkbon.DesignRenderTest",
-      "tests": "13",
-      "failures": "0",
-      "errors": "0",
-      "skipped": "0",
-      "time": "2.686",
-      "cases": [
-        "largerTextInvoices",
-        "summary",
-        "narrowWerkbon",
-        "dashboard",
-        "proforma",
-        "projects",
-        "weekSelectionSheet",
-        "invoices",
-        "workEntryEditor",
-        "monthly",
-        "werkbon",
-        "settings",
-        "customerEditor"
-      ]
-    },
-    {
-      "name": "com.admtechnics.werkbon.FinanceUiRegressionTest",
-      "tests": "3",
-      "failures": "0",
-      "errors": "0",
-      "skipped": "0",
-      "time": "7.747",
-      "cases": [
-        "directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst",
-        "aPreviouslyInvoicedProjectWeekDisablesTheSendAction",
-        "cachedProformaReopensItsOriginalPdfAndOffersAllActions"
-      ]
-    },
-    {
-      "name": "com.admtechnics.werkbon.WorkUiRegressionTest",
+      "name": "com.admtechnics.werkbon.CustomerWorkflowPersistenceTest",
+      "timestamp": "2026-12-04T07:23:25",
       "tests": "2",
       "failures": "0",
       "errors": "0",
       "skipped": "0",
-      "time": "0.55",
+      "time": "0.05",
       "cases": [
-        "receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords",
-        "changingPauseOnlyPersistsAfterSavingTheWorkSheet"
+        {
+          "name": "customerPreferenceAndNewDocumentCreationModeSurviveSaveAndReload",
+          "time": "0.025",
+          "status": "passed"
+        },
+        {
+          "name": "olderCustomerWithoutPreferenceDefaultsToApprovalAndOlderRecordHasNoInventedSnapshot",
+          "time": "0.025",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.DesignRenderTest",
+      "timestamp": "2026-12-04T07:23:25",
+      "tests": "18",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "4.741",
+      "cases": [
+        {
+          "name": "largerTextInvoices",
+          "time": "0.466",
+          "status": "passed"
+        },
+        {
+          "name": "summary",
+          "time": "0.299",
+          "status": "passed"
+        },
+        {
+          "name": "companyLogoHasAnActualThumbnail",
+          "time": "0.273",
+          "status": "passed"
+        },
+        {
+          "name": "summaryAlignmentAlsoHoldsWithLargeText",
+          "time": "0.354",
+          "status": "passed"
+        },
+        {
+          "name": "narrowWerkbon",
+          "time": "0.161",
+          "status": "passed"
+        },
+        {
+          "name": "dashboard",
+          "time": "0.179",
+          "status": "passed"
+        },
+        {
+          "name": "proforma",
+          "time": "0.298",
+          "status": "passed"
+        },
+        {
+          "name": "projects",
+          "time": "0.207",
+          "status": "passed"
+        },
+        {
+          "name": "existingCustomerCanOptOutOfApproval",
+          "time": "0.416",
+          "status": "passed"
+        },
+        {
+          "name": "weekSelectionSheet",
+          "time": "0.26",
+          "status": "passed"
+        },
+        {
+          "name": "invoices",
+          "time": "0.237",
+          "status": "passed"
+        },
+        {
+          "name": "workEntryEditor",
+          "time": "0.334",
+          "status": "passed"
+        },
+        {
+          "name": "dashboardAndWerkbonSummaryHaveEqualBounds",
+          "time": "0.152",
+          "status": "passed"
+        },
+        {
+          "name": "monthly",
+          "time": "0.189",
+          "status": "passed"
+        },
+        {
+          "name": "werkbon",
+          "time": "0.151",
+          "status": "passed"
+        },
+        {
+          "name": "themeControlsAreInsideTheirSectionAndChromeCanBeChanged",
+          "time": "0.385",
+          "status": "passed"
+        },
+        {
+          "name": "settings",
+          "time": "0.116",
+          "status": "passed"
+        },
+        {
+          "name": "customerEditor",
+          "time": "0.263",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.DocumentStoreTest",
+      "timestamp": "2026-12-04T07:23:29",
+      "tests": "6",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "0.214",
+      "cases": [
+        {
+          "name": "missingOriginalDoesNotBecomeARecreatedOrDeliveredDocument",
+          "time": "0.063",
+          "status": "passed"
+        },
+        {
+          "name": "originalLookupPrefersVerifiedSnapshotAndChecksLegacyFallbackBytes",
+          "time": "0.026",
+          "status": "passed"
+        },
+        {
+          "name": "generatedOriginalRemainsIntactWhenSourceIsRegenerated",
+          "time": "0.028",
+          "status": "passed"
+        },
+        {
+          "name": "documentPathsCannotEscapeThePrivateDocumentDirectory",
+          "time": "0.027",
+          "status": "passed"
+        },
+        {
+          "name": "optedOutCustomerStatementPreservesItsDocumentTypeAndOriginalLink",
+          "time": "0.05",
+          "status": "passed"
+        },
+        {
+          "name": "aCorruptIndexIsNotOverwrittenByANewGeneration",
+          "time": "0.02",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.FinanceUiRegressionTest",
+      "timestamp": "2026-12-04T07:23:30",
+      "tests": "4",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "0.786",
+      "cases": [
+        {
+          "name": "directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst",
+          "time": "0.196",
+          "status": "passed"
+        },
+        {
+          "name": "aPreviouslyInvoicedProjectWeekDisablesTheSendAction",
+          "time": "0.13",
+          "status": "passed"
+        },
+        {
+          "name": "anOptedOutCustomerShowsWorkStatementAndNoPendingApproval",
+          "time": "0.116",
+          "status": "passed"
+        },
+        {
+          "name": "cachedProformaReopensItsOriginalPdfAndOffersAllActions",
+          "time": "0.343",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.ProformaWorkflowTest",
+      "timestamp": "2026-12-04T07:23:30",
+      "tests": "7",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "0.005",
+      "cases": [
+        {
+          "name": "directInvoiceLinksOneMatchingRecordWithoutInventingAnApprovalReference",
+          "time": "0.004",
+          "status": "passed"
+        },
+        {
+          "name": "changingProjectCustomerVatCannotReuseOrInvoiceAnotherVatSnapshot",
+          "time": "0.0",
+          "status": "passed"
+        },
+        {
+          "name": "existingInvoiceLinksAndReferenceConflictsAreNotOverwritten",
+          "time": "0.0",
+          "status": "passed"
+        },
+        {
+          "name": "linkingRequiresConfirmedInvoiceUniqueMatchAndSameVat",
+          "time": "0.0",
+          "status": "passed"
+        },
+        {
+          "name": "duplicateProjectCodesAndMissingCustomerLinksDoNotAutoAssociateInvoices",
+          "time": "0.0",
+          "status": "passed"
+        },
+        {
+          "name": "directInvoiceCustomersHaveNoPendingApprovalAndExistingInvoiceStatusWins",
+          "time": "0.0",
+          "status": "passed"
+        },
+        {
+          "name": "newStatementKeepsItsCreationModeWhenCustomerPreferenceChanges",
+          "time": "0.001",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.ThemePersistenceTest",
+      "timestamp": "2026-12-04T07:23:30",
+      "tests": "3",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "0.099",
+      "cases": [
+        {
+          "name": "oldPaletteAndInvalidCustomColorFallbackRemainReadable",
+          "time": "0.054",
+          "status": "passed"
+        },
+        {
+          "name": "corruptStoredDataNeverSilentlyBecomesDefaults",
+          "time": "0.023",
+          "status": "passed"
+        },
+        {
+          "name": "allCustomPalettePartsSurviveAppReload",
+          "time": "0.021",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "name": "com.admtechnics.werkbon.WorkUiRegressionTest",
+      "timestamp": "2026-12-04T07:23:31",
+      "tests": "9",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "time": "1.943",
+      "cases": [
+        {
+          "name": "projectFiguresDoNotSubtractReimbursedExpensesTwiceAndInvoiceLinkIsLocalHistory",
+          "time": "0.256",
+          "status": "passed"
+        },
+        {
+          "name": "addingAProjectStoresItsCityAndDisplaysIt",
+          "time": "0.169",
+          "status": "passed"
+        },
+        {
+          "name": "receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords",
+          "time": "0.197",
+          "status": "passed"
+        },
+        {
+          "name": "cityOrderingPreservesHistoricalLabelsAndDoesNotUseCustomerAddress",
+          "time": "0.037",
+          "status": "passed"
+        },
+        {
+          "name": "startTimeOpensAnAnalogClockAndKeyboardIsOptional",
+          "time": "0.483",
+          "status": "passed"
+        },
+        {
+          "name": "summaryStartsWeeklyAndSeparatesEmployeeEarningsFromCompanyRevenue",
+          "time": "0.222",
+          "status": "passed"
+        },
+        {
+          "name": "oldWerkbonPdfLookupReadsRealFilesWithoutInventingGenerationRecords",
+          "time": "0.08",
+          "status": "passed"
+        },
+        {
+          "name": "changingPauseOnlyPersistsAfterSavingTheWorkSheet",
+          "time": "0.455",
+          "status": "passed"
+        },
+        {
+          "name": "missingEmployeeRateStaysUnknownInsteadOfProducingFalseProfit",
+          "time": "0.042",
+          "status": "passed"
+        }
       ]
     }
   ],
-  "preserved_files": [
-    {
-      "file": "app/debug.keystore",
-      "sha256": "73c7a8e1f4f147a6cd31e216901cd1666b0036bffad809390fdd0f17384b3dcf",
-      "unchanged": true
-    },
-    {
-      "file": "app/src/main/java/com/admtechnics/werkbon/Store.kt",
-      "sha256": "e7b407e063577201b4ca35d7aa4bf9780b740706d35c135cea03f829f0632066",
-      "unchanged": true
-    },
-    {
-      "file": "app/src/main/java/com/admtechnics/werkbon/BillitManager.kt",
-      "sha256": "2c323188d6410a5ac3995ec4724031f073bc872b69c18b86b3c069a1eb2d52e4",
-      "unchanged": true
-    },
-    {
-      "file": "app/src/main/java/com/admtechnics/werkbon/Bestelling.kt",
-      "sha256": "f9f4845ebf21e58f307956f08114b9c98265e5b0ad66ed4f0c0c9dd8e8c51884",
-      "unchanged": true
-    },
-    {
-      "file": "app/src/main/java/com/admtechnics/werkbon/PdfMaker.kt",
-      "sha256": "9ecfbcd1f282f09a8a22ce826e9984d05f253c0cac64c23a99b67b5bf6bc7df5",
-      "unchanged": true
-    },
-    {
-      "file": "app/src/main/res/drawable-nodpi/adm_logo.png",
-      "sha256": "3251adf469225d544f89cbd98f13add5b4b901f14578d82404d3176156759aef",
-      "unchanged": true
-    }
-  ]
+  "apk": {
+    "path": "/workspace/scratch/5f38e697e0aa/werkbon-redesign/app/build/outputs/apk/debug/app-debug.apk",
+    "bytes": 25568061,
+    "sha256": "81e1b3db6ec5fd20e029d1e265922c9f6f8f481c7057a191b2d25bd8a867da63",
+    "applicationId": "com.admtechnics.werkbon",
+    "versionCode": 21,
+    "versionName": "2.1.0",
+    "minSdk": 26,
+    "targetSdk": 34,
+    "signatureVerified": true,
+    "signatureScheme": "v2",
+    "certificateSha256": "4703889f46ae1e54a61e435c4cf20a53b04e72707fe9530213c4ded1cadcdd69",
+    "originalSigningKeyPreserved": true
+  },
+  "screenshots": [
+    "01-dashboard.png",
+    "02-werkbon.png",
+    "03-projects.png",
+    "04-invoices.png",
+    "05-summary.png",
+    "06-monthly.png",
+    "07-proforma.png",
+    "08-settings.png",
+    "09-werkbon-360.png",
+    "10-invoices-360-large-text.png",
+    "11-week-sheet.png",
+    "12-work-editor.png",
+    "13-pdf-actions.png",
+    "14-customer-editor.png",
+    "15-receipt-editor.png",
+    "16-time-picker.png",
+    "17-pause-picker.png",
+    "18-weekly-details.png",
+    "19-project-details.png",
+    "20-werkbon-large-text.png",
+    "21-theme-controls.png",
+    "22-color-editor.png",
+    "23-company-logo.png",
+    "24-customer-no-approval.png",
+    "25-backup-status.png",
+    "26-backup-restore-preview.png"
+  ],
+  "scope": {
+    "runtime": "Robolectric Android API 34 with native graphics",
+    "screenshots": 26,
+    "widthsDp": [
+      393,
+      360
+    ],
+    "largestFontScale": 1.3,
+    "actualBillitRequests": 0,
+    "physicalDeviceOrEmulatorTested": false,
+    "realCloudFolderProviderTested": false,
+    "contentResolverExportReadBackTested": true,
+    "workManagerUniqueJobsPersistedTested": true,
+    "nativeAndroidPdfDocumentCreationTested": false
+  }
 }

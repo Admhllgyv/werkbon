@@ -27,7 +27,7 @@ private fun invoiceDate(invoice: SentInvoice): LocalDate? {
 @Composable
 fun OzetScreen(state: AppState, title: String) {
     val ctx = LocalContext.current
-    var monthly by rememberSaveable { mutableStateOf(true) }
+    var monthly by rememberSaveable { mutableStateOf(false) }
     var month by rememberSaveable(stateSaver = ReportMonthSaver) { mutableStateOf(YearMonth.from(mondayOf(WeekNav.year, WeekNav.week))) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
@@ -50,8 +50,8 @@ fun OzetScreen(state: AppState, title: String) {
         if (monthly) ReportMonthPicker(month) { month = it }
         else AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmAction("Aylık", { monthly = true }, Modifier.weight(1f), Icons.Default.CalendarMonth, primary = monthly)
             AdmAction("Haftalık", { monthly = false }, Modifier.weight(1f), Icons.Default.DateRange, primary = !monthly)
+            AdmAction("Aylık", { monthly = true }, Modifier.weight(1f), Icons.Default.CalendarMonth, primary = monthly)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f))
@@ -70,7 +70,7 @@ fun OzetScreen(state: AppState, title: String) {
         else {
             AdmAction("Çalışma kayıtlarını göster", { details = true }, icon = Icons.Default.FormatListBulleted, primary = false, enabled = work.isNotEmpty())
             if (work.isNotEmpty()) {
-                ReportTotalsList("Çalışan bazında çalışma", work.groupBy { it.entry.worker }.mapValues { it.value.sumOf { row -> row.entry.hours() } }, Icons.Default.Groups)
+                WorkerEarningsSummary(state, work.map { it.entry }, if (monthly) "Çalışanların aylık ücretleri" else "Çalışanların haftalık ücretleri")
                 ReportTotalsList("Proje bazında çalışma", work.groupBy { it.entry.project }.mapValues { it.value.sumOf { row -> row.entry.hours() } }, Icons.Default.FolderOpen)
             }
             AdmSection("Fiş ve giderler", Icons.Default.ReceiptLong)
@@ -92,10 +92,58 @@ fun OzetScreen(state: AppState, title: String) {
         Text("İş tutarı çalışma saatleri üzerinden hesaplanır; KDV ve giderler dahil değildir. Fatura sayısı, bu uygulamada kayıtlı faturaların düzenlenme tarihine göredir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (details) AdmSheet("Çalışma kayıtları", { details = false }, if (monthly) "${reportMonths[month.monthValue - 1]} ${month.year}" else "$year · Hafta $week") {
-        work.sortedWith(compareBy<ReportWork> { it.date }.thenBy { it.entry.project }.thenBy { it.entry.worker }).forEach { row ->
-            AdmListRow(row.entry.worker, "${row.date.format(dateFormat)} · ${row.entry.project}\n${hm(row.entry.start)} – ${hm(row.entry.end)} · Mola ${hm(row.entry.pause)}", Icons.Default.PersonOutline,
-                trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+        val groupedWeeks = work.groupBy { it.year to it.week }.entries.sortedBy { mondayOf(it.key.first, it.key.second) }
+        groupedWeeks.forEach { (period, weekRows) ->
+            if (monthly) {
+                AdmSection("${period.first} · Hafta ${period.second}", Icons.Default.DateRange)
+                Text("Hafta toplamı · ${hoursText(weekRows.sumOf { it.entry.hours() })} saat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            GroupedWorkDays(weekRows)
+        }
+    }
+}
+
+internal data class WorkerCostLine(val name: String, val hours: Double, val rate: Double?, val amount: Double?)
+internal data class WorkforceCosts(val total: Double, val lines: List<WorkerCostLine>, val missingWorkers: List<String>)
+
+internal fun workforceCosts(state: AppState, entries: List<WorkEntry>): WorkforceCosts {
+    val lines = entries.groupBy { it.worker }.map { (name, rows) ->
+        val hours = r2(rows.sumOf { it.hours() })
+        val rate = state.workers.singleOrNull { it.name.trim().equals(name.trim(), true) }?.rate?.takeIf { it.isFinite() && it >= 0.0 }
+        WorkerCostLine(name, hours, rate, rate?.let { r2(hours * it) })
+    }
+    return WorkforceCosts(r2(lines.sumOf { it.amount ?: 0.0 }), lines, lines.filter { it.rate == null }.map { it.name })
+}
+
+@Composable
+private fun WorkerEarningsSummary(state: AppState, entries: List<WorkEntry>, heading: String) {
+    val costs = workforceCosts(state, entries)
+    AdmSection(heading, Icons.Default.Groups)
+    AdmCard(padding = 0.dp) {
+        costs.lines.forEachIndexed { index, worker ->
+            AdmListRow(worker.name, "${hoursText(worker.hours)} sa · ${worker.rate?.let { money(it) + " / saat" } ?: "Çalışan ücreti bulunamadı"}", Icons.Default.PersonOutline,
+                trailing = { Text(worker.amount?.let(::money) ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+            if (index < costs.lines.lastIndex) AdmDivider()
+        }
+    }
+    AdmStat(if (costs.missingWorkers.isEmpty()) "Toplam çalışan ücreti" else "Bilinen çalışan ücretleri", money(costs.total), Icons.Default.Payments)
+    Text("Çalışanların ücretleri, Ayarlar’daki güncel saatlik ücretlerinden hesaplanır; firmanın müşteriye kestiği işçilik tutarından ayrıdır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (costs.missingWorkers.isNotEmpty()) Text("Ücreti bulunmayan çalışanlar: ${costs.missingWorkers.joinToString()}. Toplama dahil edilmediler.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+internal fun GroupedWorkDays(rows: List<ReportWork>) {
+    val dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy · EEEE", Locale("tr", "TR"))
+    rows.groupBy { it.date }.toSortedMap().forEach { (date, dayRows) ->
+        AdmCard(padding = 0.dp) {
+            AdmListRow(date.format(dateFormat), "Gün toplamı", Icons.Default.CalendarToday,
+                trailing = { Text("${hoursText(dayRows.sumOf { it.entry.hours() })} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
             AdmDivider()
+            dayRows.sortedWith(compareBy<ReportWork> { it.entry.project }.thenBy { it.entry.worker }).forEachIndexed { index, row ->
+                AdmListRow(row.entry.worker, "${row.entry.project}\n${hm(row.entry.start)} – ${hm(row.entry.end)} · Mola ${hm(row.entry.pause)}", Icons.Default.PersonOutline,
+                    trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+                if (index < dayRows.lastIndex) AdmDivider()
+            }
         }
     }
 }

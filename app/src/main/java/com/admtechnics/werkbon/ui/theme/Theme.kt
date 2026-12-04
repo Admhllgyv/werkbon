@@ -10,6 +10,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
+import com.admtechnics.werkbon.AppState
 
 val AppTypography = Typography(
     headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-.7).sp),
@@ -24,21 +26,62 @@ val AppTypography = Typography(
     labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 13.sp)
 )
 
+data class ThemePalette(
+    val accent: Color,
+    val chrome: Color,
+    val background: Color,
+    val surface: Color,
+    val text: Color,
+    val border: Color,
+    val chromeText: Color
+)
+
+fun themePalette(state: AppState): ThemePalette {
+    val surface = parseThemeColor(state.themeSurfaceHex, SurfaceWhite)
+    val chrome = parseThemeColor(state.themeChromeHex, BrandNavy)
+    val text = parseThemeColor(state.themeTextHex, if (surface.luminance() < .25f) Color(0xFFE9EFF5) else TextDark)
+    return ThemePalette(
+        parseThemeColor(state.themeAccentHex, getPrimaryColor(state.themeName)), chrome,
+        parseThemeColor(state.themeBackgroundHex, BackgroundGray), surface, text,
+        parseThemeColor(state.themeBorderHex, if (surface.luminance() < .25f) lerp(surface, text, .24f) else BorderGray),
+        parseThemeColor(state.themeChromeTextHex, readableOn(chrome))
+    )
+}
+
 @Composable
-fun WerkbonTheme(primaryColor: Color = ThemeOrange, content: @Composable () -> Unit) {
+fun WerkbonTheme(state: AppState, content: @Composable () -> Unit) {
+    val palette = themePalette(state)
+    WerkbonTheme(palette.accent, palette.chrome, palette.background, palette.surface,
+        palette.text, palette.border, palette.chromeText, content)
+}
+
+@Composable
+fun WerkbonTheme(
+    primaryColor: Color = ThemeOrange,
+    chromeColor: Color = BrandNavy,
+    backgroundColor: Color = BackgroundGray,
+    surfaceColor: Color = SurfaceWhite,
+    textColor: Color = TextDark,
+    borderColor: Color = BorderGray,
+    chromeTextColor: Color = readableOn(chromeColor),
+    content: @Composable () -> Unit
+) {
+    val accentOnChrome = if (contrastRatio(primaryColor, chromeColor) >= 3f) primaryColor
+        else lerp(primaryColor, readableOn(chromeColor), .65f)
+    val mutedText = lerp(textColor, surfaceColor, .32f)
     MaterialTheme(
         colorScheme = lightColorScheme(
-            primary = primaryColor, onPrimary = Color.White,
-            primaryContainer = lerp(Color.White, primaryColor, .10f), onPrimaryContainer = TextDark,
-            secondary = primaryColor, onSecondary = Color.White,
-            secondaryContainer = lerp(Color.White, primaryColor, .07f), onSecondaryContainer = TextDark,
-            tertiary = BrandNavyLight, onTertiary = Color.White,
-            background = BackgroundGray, onBackground = TextDark,
-            surface = SurfaceWhite, onSurface = TextDark,
-            surfaceVariant = Color(0xFFEFF3F8), onSurfaceVariant = TextMuted,
-            outline = Color(0xFF9BAEBE), outlineVariant = BorderGray,
-            inverseSurface = BrandNavy, inverseOnSurface = Color.White,
-            inversePrimary = lerp(primaryColor, Color(0xFFFFC348), .20f),
+            primary = primaryColor, onPrimary = readableOn(primaryColor),
+            primaryContainer = lerp(surfaceColor, primaryColor, .12f), onPrimaryContainer = textColor,
+            secondary = primaryColor, onSecondary = readableOn(primaryColor),
+            secondaryContainer = lerp(surfaceColor, primaryColor, .07f), onSecondaryContainer = textColor,
+            tertiary = chromeColor, onTertiary = chromeTextColor,
+            background = backgroundColor, onBackground = textColor,
+            surface = surfaceColor, onSurface = textColor,
+            surfaceVariant = lerp(surfaceColor, textColor, .045f), onSurfaceVariant = mutedText,
+            outline = lerp(surfaceColor, textColor, .45f), outlineVariant = borderColor,
+            inverseSurface = chromeColor, inverseOnSurface = chromeTextColor,
+            inversePrimary = accentOnChrome,
             error = Color(0xFFBA3945), errorContainer = Color(0xFFFFECEE), onErrorContainer = Color(0xFF76212A),
             surfaceTint = Color.Transparent
         ),
