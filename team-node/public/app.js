@@ -654,11 +654,11 @@ function renderWorkerProjects(main) {
     const q=search.input.value.toLocaleLowerCase('tr').trim();
     const matches=sortedProjects(state.projects).filter(p=>
       [p.code,p.name,p.city].some(x=>String(x||'').toLocaleLowerCase('tr').includes(q)));
-    result.replaceChildren(...(matches.length?matches.map(p=>
-      el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-      el('span',{class:'entry-icon'},icon('folder')),
-      el('div',{},el('h3',{},p.city||p.name),el('p',{},p.code+' · '+p.name)))))):
-      [empty('Proje bulunamadı','Arama kelimesini kontrol et.','folder')]));
+    const nodes=matches.map(p=>el('article',{class:'entry'},
+      el('div',{class:'entry-head'},el('div',{class:'entry-title'},
+        el('span',{class:'entry-icon'},icon('folder')),
+        el('div',{},el('h3',{},p.city||p.name),el('p',{},p.code+' · '+p.name))))));
+    result.replaceChildren(...(nodes.length?nodes:[empty('Proje bulunamadı','Arama kelimesini kontrol et.','folder')]));
   };
   search.input.addEventListener('input',show);
   main.append(search.wrap,result);show();
