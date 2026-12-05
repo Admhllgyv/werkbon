@@ -421,21 +421,43 @@ function snoozeDialog(phase) {
 }
 
 function renderHistory(main) {
-  main.append(pageHeading('Kayıtlarım','Gönderdiğin saatler ve onay durumları.'));
+  main.append(pageHeading('Saatlerim','APK ile eşitlenen bütün çalışmaların ve site üzerinden gönderdiğin saatlerin.'));
   const start=field('İlk gün','rangeStart','date',state.rangeStart);
   const end=field('Son gün','rangeEnd','date',state.rangeEnd);
   start.input.addEventListener('change',()=>{state.rangeStart=start.input.value;render();});
   end.input.addEventListener('change',()=>{state.rangeEnd=end.input.value;render();});
-  main.append(el('div',{class:'filter-row'},start.wrap,end.wrap,button('Bu hafta',()=>{state.rangeStart=mondayOf(todayISO());state.rangeEnd=todayISO();render();},'small','calendar')));
-  const rows=ownEntries().filter(e=>(!state.rangeStart||e.workDate>=state.rangeStart)&&(!state.rangeEnd||e.workDate<=state.rangeEnd));
-  const total=rows.reduce((s,e)=>s+workMinutes(e),0),pending=rows.filter(e=>e.status==='submitted').length,approved=rows.filter(e=>['approved','imported'].includes(e.status)).length;
-  main.append(el('div',{class:'stats-strip'},stat('Toplam süre',duration(total)),stat('Onay bekleyen',pending),stat('Onaylanan',approved)));
-  if(!rows.length){main.append(el('section',{class:'card mt-18'},empty('Bu aralıkta kayıt yok','Çalışma eklediğinde gün gün burada görünecek.','calendar')));return;}
-  const dates=[...new Set(rows.map(e=>e.workDate))].sort().reverse();
-  for(const date of dates) {
-    const dayRows=rows.filter(e=>e.workDate===date).sort((a,b)=>a.start.localeCompare(b.start));
-    main.append(el('div',{class:'section-label'},dateLabel(date),el('small',{},duration(dayRows.reduce((s,e)=>s+workMinutes(e),0)))));
-    main.append(el('section',{class:'card'},dayRows.map(e=>entryCard(e))));
+  main.append(el('div',{class:'filter-row'},start.wrap,end.wrap,
+    button('Bu hafta',()=>{state.rangeStart=mondayOf(todayISO());state.rangeEnd=addDays(state.rangeStart,6);render();},'small','calendar'),
+    button('Tümü',()=>{state.rangeStart='';state.rangeEnd='';render();},'small','list')));
+  const rows=(state.report?.records||[]).filter(e=>
+    (!state.rangeStart||e.workDate>=state.rangeStart)&&(!state.rangeEnd||e.workDate<=state.rangeEnd));
+  const pending=rows.filter(e=>e.status==='submitted').length;
+  const approved=rows.filter(e=>['approved','imported'].includes(e.status)).length;
+  main.append(el('div',{class:'stats-strip'},
+    stat('Toplam süre',duration(rows.reduce((sum,e)=>sum+workMinutes(e),0))),
+    stat('Kontrol bekleyen',pending),stat('Onaylı/İşlenmiş',approved)));
+  if(!rows.length){
+    main.append(el('section',{class:'card mt-18'},
+      empty('Bu aralıkta kayıt yok','Başka bir tarih aralığı seçebilir veya yeni çalışma ekleyebilirsin.','calendar')));
+    return;
+  }
+  for(const date of [...new Set(rows.map(e=>e.workDate))].sort().reverse()){
+    const items=rows.filter(e=>e.workDate===date).sort((a,b)=>a.start.localeCompare(b.start));
+    main.append(el('div',{class:'section-label'},dateLabel(date),
+      el('small',{},duration(items.reduce((sum,e)=>sum+workMinutes(e),0)))));
+    const box=el('section',{class:'card'});
+    for(const entry of items){
+      const item=el('article',{class:'entry'});
+      item.append(el('div',{class:'entry-head'},el('div',{class:'entry-title'},
+        el('span',{class:'entry-icon'},icon('folder')),
+        el('div',{},el('h3',{},(entry.projectCity||entry.projectName)+' · '+entry.projectName),
+          el('p',{},entry.projectCode+' · '+entry.start+'–'+entry.end+
+            ' · '+entry.breakMinutes+' dk mola'))),badge(entry.status)));
+      item.append(el('div',{class:'entry-actions'},
+        el('strong',{},duration(workMinutes(entry)))));
+      box.append(item);
+    }
+    main.append(box);
   }
 }
 function stat(label,value) { return el('div',{class:'stat'},el('p',{},label),el('strong',{},value)); }
