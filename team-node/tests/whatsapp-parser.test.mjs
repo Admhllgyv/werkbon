@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {intentOf,parseTime,leaveDates,breakFrom,workDay} from '../src/whatsapp-parser.mjs';
+test('Turkish, Dutch and Romanian employee statements',()=>{
+  assert.equal(intentOf('Bugun saat 7 de ise basladim'),'start');
+  assert.equal(parseTime('Bugun saat 7 de ise basladim'),'07:00');
+  assert.equal(intentOf('Astăzi am început la 7'),'start');
+  assert.equal(parseTime('Astăzi am început la 7'),'07:00');
+  assert.equal(intentOf('Vandaag om 7 begonnen'),'start');
+  assert.equal(parseTime('Vandaag om 7 begonnen'),'07:00');
+  assert.equal(intentOf('15:45 bitirdim'),'end');
+  assert.equal(breakFrom('bitirdim 15:45 mola 45'),45);
+});
+test('leave date ranges require valid calendar days',()=>{
+  const expected={startDate:'2027-07-15',endDate:'2027-08-01'};
+  for(const sentence of ['ben temmuz 15 ağustos 1 arası yokum tatile gidicem','15 juli tot 1 augustus verlof','concediu 15 iulie până la 1 august','izin 2027-07-15 2027-08-01'])
+    assert.deepEqual(leaveDates(sentence,'2026-12-05'),expected,sentence);
+  assert.equal(leaveDates('2027-02-31 2027-03-05','2026-12-05'),null);
+  assert.equal(leaveDates('2027-07-15 2027-08-32','2026-12-05'),null);
+  assert.equal(leaveDates('2027-07-15 arası','2026-12-05'),null);
+});
+test('ambiguous, negated or malformed statements never imply a write',()=>{
+  assert.equal(intentOf('Bugün işe başlamadım'),null);
+  assert.equal(intentOf('İzin alabilir miyim?'),null);
+  assert.equal(parseTime('25:00'),null);
+  assert.equal(parseTime('7 pm'),null);
+  assert.equal(parseTime('07:00 15:45'),null);
+  assert.equal(workDay('dün 7 de başladım','2026-12-05'),'2026-12-04');
+  assert.equal(workDay('2026-12-01 7 de başladım','2026-12-05'),null);
+});
