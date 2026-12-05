@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const staff=await readFile(new URL('../public/staff-ui.js',import.meta.url),'utf8');
+const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+function context(language='ro'){
+  const ctx=vm.createContext({state:{user:{preferredLanguage:language}},navigator:{language},Intl,Date,money:n=>String(n),workMinutes:r=>r.minutes});
+  vm.runInContext(staff,ctx);return ctx;
+}
+test('all seven employee languages include receipt and start-only controls',()=>{
+  const ctx=context();
+  const result=vm.runInContext('Object.entries(STAFF_COPY).map(([lang,copy])=>({lang,missing:STAFF_EXTRA_KEYS.filter(key=>!copy[key])}))',ctx);
+  for(const item of result)assert.equal(item.missing.length,0,item.lang);
+  assert.equal(vm.runInContext("st('receipts')",ctx),'Bonurile mele');
+  assert.equal(vm.runInContext("st('saveStart')",ctx),'Salvează doar începutul');
+});
+test('rejected and unfinished work cannot inflate employee earnings',()=>{
+  const ctx=context('en');
+  assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:2000,status:'approved'},{end:'16:00',minutes:500,rateCents:2000,status:'rejected'},{end:null,minutes:0,rateCents:null,status:'draft'}])",ctx),'160');
+  assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:null,status:'approved'}])",ctx),'—');
+});
+test('four-tab navigation preserves access to worker receipts and start-only saving',()=>{
+  assert.match(app,/api\('\/api\/receipts'\)/);
+  assert.match(app,/state\.receipts=values\[6\]/);
+  assert.match(app,/if\(state\.page==='receipts'\)/);
+  assert.match(staff,/state\.page='receipts'/);
+  assert.match(app,/end:startOnly\?null:end\.input\.value\|\|null/);
+  assert.match(app,/dataset\.action='start-only'/);
+});

@@ -60,12 +60,13 @@ function workMinutes(entry) {
 function duration(value) {
   const rounded = Math.round(Math.max(0, Number(value) || 0));
   const h = Math.floor(rounded / 60), m = rounded % 60;
-  return h + ' sa' + (m ? ' ' + m + ' dk' : '');
+  const [hour,min]=({tr:['sa','dk'],nl:['u','min'],ro:['h','min'],en:['h','min'],fr:['h','min'],de:['Std.','Min.'],bg:['ч','мин']})[staffLocale()]||['h','min'];
+  return h+' '+hour+(m?' '+m+' '+min:'');
 }
 function money(value) {
   if (value === null || value === undefined || value === '') return 'Tutar okunamadı';
   const amount = Number(value);
-  return Number.isFinite(amount) ? new Intl.NumberFormat('tr-TR', {style:'currency', currency:'EUR'}).format(amount) : 'Tutar okunamadı';
+  return Number.isFinite(amount) ? new Intl.NumberFormat(staffLocale(), {style:'currency', currency:'EUR'}).format(amount) : 'Tutar okunamadı';
 }
 function parseAmount(value) {
   const raw = String(value).trim();
@@ -189,7 +190,8 @@ function iconButton(name,label,fn) {
 }
 function badge(status, custom) {
   const spec=STATUS[status] || [String(status||'Taslak'),'neutral'];
-  return el('span',{class:'status '+spec[1]},custom || spec[0]);
+  const key=['draft','submitted','rejected','approved','imported'].includes(status)?status:null;
+  return el('span',{class:'status '+spec[1]},custom || (key?st(key):spec[0]));
 }
 function notice(text,kind='') { return el('div',{class:'notice '+kind},icon(kind==='danger'||kind==='amber'?'warning':'info'),el('span',{},text)); }
 function empty(title,description,symbol='list') {
@@ -214,7 +216,7 @@ function checkbox(label,checked,description='') {
   return {input,wrap};
 }
 function projectOptions() {
-  return [{value:'',label:'Proje seç'},...sortedProjects(state.projects).map(p=>({value:p.id,label:projectLabel(p)}))];
+  return [{value:'',label:st('chooseProject')},...sortedProjects(state.projects).map(p=>({value:p.id,label:projectLabel(p)}))];
 }
 function findProject(id) { return state.projects.find(p=>p.id===id); }
 function projectForEntry(e) { return findProject(e.projectId) || {name:e.projectName,code:e.projectCode,city:e.projectCity}; }
@@ -228,7 +230,7 @@ function showModal(title,build,large=false) {
   const backdrop=el('div',{class:'modal-backdrop'});
   const id='dialog-'+(++fieldNumber);
   const modal=el('section',{class:'modal'+(large?' large':''),role:'dialog','aria-modal':'true','aria-labelledby':id,tabindex:'-1'},
-    el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close','Kapat',()=>closeModal())),body);
+    el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close',st('close'),()=>closeModal())),body);
   backdrop.append(modal); modalRoot.append(backdrop); document.body.style.overflow='hidden';
   const keyHandler=e=>{
     if(e.key==='Escape'){e.preventDefault();closeModal();}
@@ -283,10 +285,11 @@ async function refresh(renderAfter=true) {
   const calls=[
     api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date)),
     api('/api/calendar?start='+state.date.slice(0,4)+'-01-01&end='+state.date.slice(0,4)+'-12-31'),
-    api('/api/signatures?from='+state.date.slice(0,4)+'-01-01&to='+state.date.slice(0,4)+'-12-31')
+    api('/api/signatures?from='+mondayOf(state.date.slice(0,4)+'-01-01')+'&to='+state.date.slice(0,4)+'-12-31'),
+    api('/api/receipts')
   ];
   const values=await Promise.all(calls); if(revision!==refreshNumber)return;
-  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];
+  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];state.receipts=values[6]?.receipts||[];
   if(renderAfter)render();
 }
 function render() {
@@ -294,18 +297,22 @@ function render() {
   const user=state.user;
   document.documentElement.lang=staffLocale();
   const header=el('header',{class:'app-header'},el('div',{class:'header-inner'},
-    el('div',{class:'brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS'}),el('span',{class:'brand-divider'}),el('div',{},el('p',{class:'brand-title'},'Ekip'),el('p',{class:'brand-note'},'Çalışma alanı'))),
+    el('div',{class:'brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS'}),el('span',{class:'brand-divider'}),el('div',{},el('p',{class:'brand-title'},st('team')),el('p',{class:'brand-note'},st('workspace')))),
     el('div',{class:'header-actions'},
-      el('button',{class:'profile-button',type:'button','aria-label':'Hesabım',onClick:profileDialog},el('span',{class:'avatar'},initials(user.name)),el('span',{class:'profile-name'},user.name)),
-      iconButton('refresh','Kayıtları yenile',()=>refresh()),
-      iconButton('logout','Çıkış yap',async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
+      el('button',{class:'profile-button',type:'button','aria-label':st('profile'),onClick:profileDialog},el('span',{class:'avatar'},initials(user.name)),el('span',{class:'profile-name'},user.name)),
+      iconButton('refresh',st('refresh'),()=>refresh()),
+      iconButton('logout',st('logout'),async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
   const main=el('main',{id:'main',class:'page-shell',tabindex:'-1'});
   const pages={calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly};
-  (pages[state.page]||staffCalendar)(main);
+  if(state.page==='receipts'){
+    main.append(button(st('hours'),()=>{state.page='hours';render();},'small','back'));
+    renderReceipts(main);
+  }else (pages[state.page]||staffCalendar)(main);
   const tabs=[['calendar',st('calendar'),'calendar'],['hours',st('hours'),'clock'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
   const nav=el('nav',{class:'bottom-nav','aria-label':'Ana menü'},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
     const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
-    return el('button',{type:'button',class:'nav-item'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,onClick:()=>{state.page=id;render();window.scrollTo({top:0});}},
+    const active=state.page===id||(state.page==='receipts'&&id==='hours');
+    return el('button',{type:'button',class:'nav-item'+(active?' active':''),'aria-current':active?'page':null,onClick:()=>{state.page=id;render();window.scrollTo({top:0});}},
       icon(symbol),el('span',{},label,count?el('b',{class:'nav-count'},count>99?'99+':count):null));
   })));
   app.replaceChildren(header,main,nav);
@@ -368,11 +375,11 @@ function entryCard(e,admin=false) {
 }
 
 function entryDialog(entry=null,date=state.date,admin=false) {
-  if(!state.projects.length){toast('APK üzerinden henüz proje eşitlenmedi.',true);return;}
-  showModal(entry?(entry.end?'Çalışmayı düzenle':'Çalışmayı tamamla'):'Yeni çalışma',(body)=>{
+  if(!state.projects.length){toast(st('noProject'),true);return;}
+  showModal(entry?(entry.end?st('editWork'):st('finishWork')):st('newWork'),(body)=>{
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const clientId=entry?.clientId||newClientId();
-    const workDate=field('Çalışma günü','workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
+    const workDate=field(st('workDay'),'workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
     const latest=[...(state.report?.records||[])].sort((a,b)=>b.workDate.localeCompare(a.workDate));
     const defaultProject=entry?.projectId || latest.find(r=>r.projectId)?.projectId || '';
     const options=projectOptions();
@@ -381,38 +388,39 @@ function entryDialog(entry=null,date=state.date,admin=false) {
     const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:ordered});
     project.input.value=defaultProject;
     const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
-    const end=field(st('end'),'end','time',entry?.end||'15:45',{attrs:{step:60}});
+    const end=field(st('end'),'end','time',entry?entry.end||'':'15:45',{attrs:{step:60}});
     const pause=field(st('break')+' (min)','breakMinutes','number',entry?.breakMinutes??45,{required:true,attrs:{min:0,max:600,step:5}});
     const total=el('strong',{},'—');
-    const totalBox=el('div',{class:'computed-total'},el('span',{},'Net çalışma'),total);
-    const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},'Toplam'),totalBox);
-    const note=field('Not (isteğe bağlı)','note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000,placeholder:'Gerekirse kısa bir açıklama ekle.'}});
+    const totalBox=el('div',{class:'computed-total'},el('span',{},st('netWork')),total);
+    const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},st('total')),totalBox);
+    const note=field(st('optionalNote'),'note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000}});
     const calculate=()=>{
       const a=minutes(start.input.value),b=minutes(end.input.value);
-      total.textContent=a!==null&&b!==null?duration(b-a-Number(pause.input.value)):'Bitiş bekleniyor';
+      total.textContent=a!==null&&b!==null?duration(b-a-Number(pause.input.value)):st('open');
     };
     [start.input,end.input,pause.input].forEach(n=>n.addEventListener('input',calculate));calculate();
     grid.append(workDate.wrap,project.wrap,start.wrap,end.wrap,pause.wrap,totalWrap,note.wrap);
     form.append(grid);
     if(entry?.receiptIds?.length) form.append(el('p',{class:'inline-meta'},entry.receiptIds.length+' bağlı fiş korunacak.'));
-    const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),'Başlangıcı kaydet');
-    const submit=el('button',{class:'button primary',type:'submit','data-action':'submitted'},icon('check'),admin?'Düzeltmeyi kaydet':'Kontrole gönder');
-    if(entry?.end)save.textContent='Taslak kaydet';
-    end.input.addEventListener('input',()=>save.replaceChildren(icon('clock'),end.input.value?'Taslak kaydet':'Başlangıcı kaydet'));
+    const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),entry?.end?st('saveDraft'):st('saveStart'));
+    const submit=el('button',{class:'button primary',type:'submit','data-action':'submitted'},icon('check'),admin?st('save'):st('send'));
+    // New/open shifts have an explicit start-only action; the visible suggested end is never persisted by it.
+    if(!entry?.end)save.dataset.action='start-only';
     const actions=el('div',{class:'modal-actions'},admin?null:save,submit);
-    form.append(el('p',{class:'inline-meta'},admin?'Kayıt düzeltildikten sonra ayrıca onaylanır.':'Başlangıcı kaydetmek sabah hatırlatmasını durdurur. Bitişi girdikten sonra kontrole gönderebilirsin.'),error,actions);
+    form.append(el('p',{class:'inline-meta'},admin?st('editWork'):st('saveStart')+' / '+st('send')),error,actions);
     form.addEventListener('submit',async evt=>{
       evt.preventDefault();if(!form.reportValidity())return;
-      const status=admin?'submitted':(evt.submitter?.dataset.action||'submitted');
-      const a=minutes(start.input.value),b=minutes(end.input.value),breakMinutes=Number(pause.input.value);
-      if(status==='submitted'&&b===null){formError(error,'Kontrole göndermeden önce bitiş saatini gir.');end.input.focus();return;}
-      if(b!==null&&(a===null||b<=a||breakMinutes>=b-a)){formError(error,'Bitiş başlangıçtan sonra, mola ise çalışma süresinden kısa olmalı. Geceyi aşan çalışmayı ayrı günlere böl.');return;}
-      const payload={clientId,workDate:workDate.input.value,projectId:project.input.value,start:start.input.value,end:end.input.value||null,breakMinutes,note:note.input.value.trim(),receiptIds:entry?.receiptIds||[],status};
+      const startOnly=!admin&&evt.submitter?.dataset.action==='start-only';
+      const status=admin?'submitted':startOnly?'draft':(evt.submitter?.dataset.action||'submitted');
+      const a=minutes(start.input.value),b=startOnly?null:minutes(end.input.value),breakMinutes=Number(pause.input.value);
+      if(status==='submitted'&&b===null){formError(error,st('missingEnd'));end.input.focus();return;}
+      if(b!==null&&(a===null||b<=a||breakMinutes>=b-a)){formError(error,st('badWork'));return;}
+      const payload={clientId,workDate:workDate.input.value,projectId:project.input.value,start:start.input.value,end:startOnly?null:end.input.value||null,breakMinutes,note:note.input.value.trim(),receiptIds:entry?.receiptIds||[],status};
       if(entry)payload.revision=entry.revision;
       save.disabled=true;submit.disabled=true;
       try {
         await api('/api/entries'+(entry?'/'+encodeURIComponent(entry.id):''),entry?'PUT':'POST',payload);
-        closeModal();await refresh();toast(status==='submitted'?'Çalışma kontrol için gönderildi.':'Başlangıç kaydedildi. Bu gün için sabah hatırlatması gelmez.');
+        closeModal();await refresh();toast(status==='submitted'?st('workSent'):st('workSaved'));
       } catch(e){formError(error,e);}finally{save.disabled=false;submit.disabled=false;}
     });body.append(form);
   });
@@ -471,14 +479,15 @@ function renderHistory(main) {
 function stat(label,value) { return el('div',{class:'stat'},el('p',{},label),el('strong',{},value)); }
 
 function renderReceipts(main) {
-  main.append(pageHeading('Fişlerim','Fotoğrafını ekle, okunan tutar ve tarihi kontrol et.'));
-  if(state.settings.ocrAvailable===false)main.append(el('div',{class:'mb-20'},notice('Bu sunucuda fotoğraftan okuma henüz hazır değil. Fotoğrafı yükleyip tutar ve tarihi kendin tamamlayabilirsin.','amber')));
+  main.append(pageHeading(st('receipts'),st('receiptIntro')));
+  if(state.settings.ocrAvailable===false)main.append(el('div',{class:'mb-20'},notice(st('receiptNoOcr'),'amber')));
   main.append(el('section',{class:'card'},el('div',{class:'upload-area'},el('div',{class:'upload-icon'},icon('camera')),
-    el('div',{},el('h2',{},'Fişin hazır mı?'),el('p',{},'Net bir fotoğraf yeterli. Tutar ve tarih okunur; onayından önce masraf kaydı oluşmaz.'))),
-    el('div',{class:'upload-actions button-row'},button('Fotoğraf çek',()=>chooseReceipt(true),'primary','camera'),button('Fotoğraf seç',()=>chooseReceipt(false),'','photo'))));
+    el('div',{},el('h2',{},st('receipts')),el('p',{},st('receiptHint')))),
+    el('div',{class:'upload-actions button-row'},button(st('cameraPhoto'),()=>chooseReceipt(true),'primary','camera'),button(st('choosePhoto'),()=>chooseReceipt(false),'','photo'))));
   const receipts=ownReceipts().slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
-  main.append(el('div',{class:'section-label'},'Gönderdiğin fişler',el('small',{},receipts.length+' belge')));
-  if(!receipts.length){main.append(el('section',{class:'card'},empty('Henüz fiş eklemedin','Fişin tamamını, özellikle tarihi ve toplam tutarı kadraja al.','receipt')));return;}
+  main.append(el('div',{class:'stats-strip'},stat(st('receiptTotal'),money(receipts.filter(r=>['approved','imported'].includes(r.status)&&r.confirmed&&Number.isFinite(r.amount)).reduce((n,r)=>n+r.amount,0)))));
+  main.append(el('div',{class:'section-label'},st('receipts'),el('small',{},receipts.length)));
+  if(!receipts.length){main.append(el('section',{class:'card'},empty(st('receiptEmpty'),st('receiptHint'),'receipt')));return;}
   main.append(el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r))));
 }
 function receiptTile(r,admin=false) {
@@ -486,12 +495,12 @@ function receiptTile(r,admin=false) {
   const imageButton=el('button',{type:'button',class:'receipt-image-button','aria-label':'Fişi görüntüle',onClick:()=>receiptDialog(r,admin)},image);
   const p=findProject(r.projectId);
   const card=el('article',{class:'receipt-tile'},imageButton,el('div',{class:'receipt-tile-body'},el('strong',{},money(r.amount)),
-    el('p',{},r.receiptDate?dateLabel(r.receiptDate,{day:'numeric',month:'long'}):'Tarih kontrol edilmeli'),
+    el('p',{},r.receiptDate?staffDate(r.receiptDate,{day:'numeric',month:'long'}):st('date')),
     r.bankTransaction?el('p',{},r.bankPending?'Banka işlemi · görüntüde beklemede':'Banka işlem görüntüsü'):null,
     admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
     p?el('p',{},p.city || p.name):null,
     badge(r.status || (r.confirmed?'submitted':'draft')),
-    button(['approved','imported'].includes(r.status)?'Görüntüle':'Kontrol et',()=>receiptDialog(r,admin),'small', 'receipt')));
+    button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin),'small', 'receipt')));
   return card;
 }
 function chooseReceipt(camera=false) {
@@ -501,7 +510,7 @@ function chooseReceipt(camera=false) {
     const file=input.files?.[0];input.remove();if(!file)return;
     if(file.size>8*1024*1024){toast('Fotoğraf 8 MB’dan küçük olmalı. Daha küçük bir fotoğraf seç.',true);return;}
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)){toast('JPG, PNG veya WebP biçiminde fotoğraf seç.',true);return;}
-    showModal('Fiş okunuyor',body=>body.append(el('div',{class:'empty'},el('span',{class:'spinner'}),el('h3',{},'Tutar ve tarih aranıyor'),el('p',{},'Fotoğrafın okunaklılığına göre birkaç saniye sürebilir.'))));
+    showModal(st('receiptReading'),body=>body.append(el('div',{class:'empty'},el('span',{class:'spinner'}),el('h3',{},st('amountDate')),el('p',{},st('readingHint')))));
     try {
       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
       const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
@@ -512,37 +521,37 @@ function chooseReceipt(camera=false) {
 }
 function receiptDialog(receipt,admin=false) {
   const locked=['approved','imported'].includes(receipt.status);
-  showModal(locked?(receipt.bankTransaction?'Banka işlemi ayrıntısı':'Fiş ayrıntısı'):'Okunan bilgileri kontrol et',(body)=>{
+  showModal(locked?st('receiptDetail'):st('checkReceipt'),(body)=>{
     body.append(el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:'Yüklenen fişin tamamı'}));
     const hasProposal=Number.isFinite(receipt.amount)&&receipt.amount>0&&Boolean(receipt.receiptDate);
-    if(!locked)body.append(notice(hasProposal?'Tutar ve tarih önerildi. Görüntüyle karşılaştırıp doğrula.':'Bazı alanlar net okunamadı. Görüntüyle karşılaştırıp bilgileri tamamla.',hasProposal?'':'amber'));
+    if(!locked)body.append(notice(hasProposal?st('receiptOcrHint'):st('receiptNoOcr'),hasProposal?'':'amber'));
     for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
-    const amount=field(receipt.bankTransaction?'Gider tutarı (€)':'Toplam tutar (€)','amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
-    const date=field(receipt.bankTransaction?'İşlem tarihi':'Fişteki tarih','receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
-    const project=field('Ait olduğu proje','projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(),attrs:{disabled:locked}});
-    const category=field('Gider türü','category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:({Parking:'Park / ulaşım',Eten:'Yemek',Hotel:'Konaklama'})[v]||v})),attrs:{disabled:locked}});
+    const amount=field(st('amount'),'amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
+    const date=field(st('date'),'receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
+    const project=field(st('project'),'projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(),attrs:{disabled:locked}});
+    const category=field(st('category'),'category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:st(({Malzeme:'material',Parking:'parking',Eten:'food',Hotel:'hotel','Diğer':'other'})[v])})),attrs:{disabled:locked}});
     if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}
     grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);form.append(grid);
-    if(receipt.ocrText)form.append(el('details',{},el('summary',{},'Fotoğraftan okunan metin'),el('pre',{class:'ocr-text'},receipt.ocrText)));
+    if(receipt.ocrText)form.append(el('details',{},el('summary',{},st('photoText')),el('pre',{class:'ocr-text'},receipt.ocrText)));
     if(!locked){
-      const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?'Doğrula ve onayla':'Doğrula ve gönder');
-      form.append(error,el('div',{class:'modal-actions'},button('Sonra tamamla',()=>closeModal()),submit));
+      const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?st('confirm'):st('confirmSend'));
+      form.append(error,el('div',{class:'modal-actions'},button(st('later'),()=>closeModal()),submit));
       form.addEventListener('submit',async evt=>{
         evt.preventDefault();if(!form.reportValidity())return;
         const value=parseAmount(amount.input.value);
-        if(value===null){formError(error,'Toplam tutarı 42,80 gibi pozitif bir değer olarak gir.');return;}
+        if(value===null){formError(error,st('noAmount'));return;}
         submit.disabled=true;
         try {
           const updated=await api('/api/receipts/'+encodeURIComponent(receipt.id),'PUT',{revision:receipt.revision,amount:value,receiptDate:date.input.value,projectId:project.input.value,category:category.input.value});
           if(admin)await api('/api/admin/receipts/'+encodeURIComponent(receipt.id)+'/approve','POST',{revision:updated.receipt.revision});
-          closeModal();await refresh();toast(admin?'Fiş onaylandı. Werkbon aktarımı bekleniyor.':'Fiş kontrol için gönderildi.');
+          closeModal();await refresh();toast(admin?'Fiş onaylandı. Werkbon aktarımı bekleniyor.':st('uploaded'));
         }catch(e){
           if(e.status===409){closeModal();await refresh();toast(e.message,true);}
           else formError(error,e);
         }finally{submit.disabled=false;}
       });
-    } else form.append(el('div',{class:'modal-actions'},button('Kapat',()=>closeModal(),'primary')));
+    } else form.append(el('div',{class:'modal-actions'},button(st('close'),()=>closeModal(),'primary')));
     body.append(form);
   });
 }
@@ -673,12 +682,12 @@ function profileDialog() {
   showModal(st('lang'),body=>{
     body.append(el('div',{class:'entry-title mb-20'},el('span',{class:'user-avatar'},initials(state.user.name)),
       el('div',{},el('h3',{},state.user.name),el('p',{class:'small muted'},state.user.username))),
-      notice('Hesap, projeler ve ücret ayarları yalnızca ADM TECHNICS Werkbon uygulamasından yönetilir.'));
+      notice(st('accountInfo')));
     const language=field(st('lang'),'preferredLanguage','select',staffLocale(),{options:Object.entries(STAFF_LANGS).map(([value,label])=>({value,label}))});
     body.append(language.wrap,button(st('switchLanguage'),async()=>{
       const response=await api('/api/profile','PUT',{preferredLanguage:language.input.value});state.user=response.user;closeModal();render();
     },'primary full','check'));
-    const consent=checkbox('WhatsApp reminders',!!state.user.whatsappOptIn,st('languageInfo'));
+    const consent=checkbox(st('consent'),!!state.user.whatsappOptIn,st('consentHint'));
     body.append(consent.wrap,button(st('save'),async()=>{
       const result=await api('/api/profile','PUT',{whatsappOptIn:consent.input.checked});state.user=result.user;closeModal();render();
     },'full','check'));

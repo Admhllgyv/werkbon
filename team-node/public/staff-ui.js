@@ -9,7 +9,415 @@ const STAFF_COPY = {
  de:{calendar:'Kalender',hours:'Stunden',weekly:'Wöchentlich',monthly:'Monatlich',today:'Heute',prev:'Vorheriger Monat',next:'Nächster Monat',worked:'Gearbeitet',off:'Frei',leave:'Urlaub',pending:'Urlaub beantragt',holiday:'Feiertag',weekend:'Wochenende',free:'Kein Eintrag',report:'Status melden',addHours:'Stunden hinzufügen',requestLeave:'Urlaub beantragen',markOff:'Nicht gearbeitet',undoOff:'Abbrechen',project:'Projekt',start:'Beginn',end:'Ende',break:'Pause',save:'Speichern',send:'Zur Prüfung',edit:'Bearbeiten',delete:'Löschen',confirm:'Bestätigen',cancel:'Abbrechen',week:'Woche',month:'Monat',earnings:'Geschätzter Verdienst',total:'Arbeitsstunden',signed:'Unterschrieben',sign:'Wochenformular unterschreiben',signature:'Unterschrift',signer:'Name des Unterzeichners',clear:'Löschen',noHours:'Keine Stunden.',country:'Land',be:'Belgien',nl:'Niederlande',both:'Beide',leaveType:'Urlaubstyp',leaveStart:'Von',leaveEnd:'Bis',annual:'Jahresurlaub',sick:'Krank',personal:'Frei',other:'Andere',notes:'Notiz',leaveWait:'Genehmigung ausstehend.',approved:'Genehmigt',lang:'Sprache',languageInfo:'Website- und WhatsApp-Sprache',switchLanguage:'Sprache speichern',pendingSignature:'Stunden zuerst genehmigen.',signatureHelp:'Unterschrift gilt für genehmigte Stunden.',deleteConfirm:'Eintrag löschen?',signatureInvalid:'Stunden geändert: neu unterschreiben.',view:'Anzeigen',selectDay:'Datum wählen',leaveTitle:'Urlaub',days:'Tage',substitute:'Ersatztage legt der Betrieb fest.'},
  bg:{calendar:'Календар',hours:'Часове',weekly:'Седмично',monthly:'Месечно',today:'Днес',prev:'Предишен месец',next:'Следващ месец',worked:'Работено',off:'Почивен ден',leave:'Отпуск',pending:'Заявена отпуска',holiday:'Празник',weekend:'Уикенд',free:'Няма запис',report:'Докладвай',addHours:'Добави часове',requestLeave:'Заяви отпуска',markOff:'Не работя',undoOff:'Отказ',project:'Проект',start:'Начало',end:'Край',break:'Пауза',save:'Запази',send:'Изпрати за одобрение',edit:'Редактирай',delete:'Изтрий',confirm:'Потвърди',cancel:'Отказ',week:'Седмица',month:'Месец',earnings:'Очакван доход',total:'Отработени часове',signed:'Подписано',sign:'Подпиши седмицата',signature:'Подпис',signer:'Име на подписващия',clear:'Изчисти',noHours:'Няма часове.',country:'Държава',be:'Белгия',nl:'Нидерландия',both:'И двете',leaveType:'Вид отпуск',leaveStart:'От',leaveEnd:'До',annual:'Годишен отпуск',sick:'Болничен',personal:'Почивка',other:'Друго',notes:'Бележка',leaveWait:'Очаква одобрение.',approved:'Одобрено',lang:'Език',languageInfo:'Език на сайта и WhatsApp',switchLanguage:'Запази езика',pendingSignature:'Часовете трябва да бъдат одобрени.',signatureHelp:'Подписът важи за одобрени часове.',deleteConfirm:'Изтрий записа?',signatureInvalid:'Променени часове: подпиши отново.',view:'Преглед',selectDay:'Избери ден',leaveTitle:'Отпуск',days:'Дни',substitute:'Заместващите дни се определят от фирмата.'}
 };
-function staffLocale(){return (state.user?.preferredLanguage || (navigator.language||'tr').slice(0,2)).toLowerCase();}
+
+// Shared employee forms and receipt workflow translations. Values sent to the API stay canonical.
+const STAFF_EXTRA_KEYS = ["receipts","receiptIntro","cameraPhoto","choosePhoto","receiptEmpty","receiptHint","receiptReading","amountDate","receiptDetail","checkReceipt","receiptCheck","amount","date","category","chooseProject","confirmSend","later","uploaded","open","draft","submitted","rejected","imported","close","refresh","logout","profile","workspace","team","consent","consentHint","newWork","editWork","finishWork","workDay","netWork","optionalNote","saveStart","saveDraft","workSent","workSaved","noProject","badWork","missingEnd","receiptOcrHint","receiptNoOcr","receiptTotal","material","parking","food","hotel","accountInfo","photoText","noAmount","readingHint"];
+const STAFF_EXTRA_ROWS = {
+  "tr": [
+    "Fişlerim",
+    "Fotoğrafı ekle, tutar ve tarihi kontrol et.",
+    "Fotoğraf çek",
+    "Fotoğraf seç",
+    "Henüz fiş eklemedin",
+    "Fişin tamamını, tarih ve toplam tutarı gösteren net bir fotoğraf çek.",
+    "Fiş okunuyor",
+    "Tutar ve tarih aranıyor",
+    "Fiş ayrıntısı",
+    "Bilgileri kontrol et",
+    "Görüntüyle karşılaştırıp doğrula.",
+    "Toplam tutar (€)",
+    "Fişteki tarih",
+    "Gider türü",
+    "Proje seç",
+    "Doğrula ve gönder",
+    "Sonra tamamla",
+    "Fiş kontrol için gönderildi.",
+    "Açık",
+    "Taslak",
+    "Onay bekliyor",
+    "Düzeltme istendi",
+    "Werkbon’a aktarıldı",
+    "Kapat",
+    "Yenile",
+    "Çıkış yap",
+    "Hesabım",
+    "Çalışma alanı",
+    "Ekip",
+    "WhatsApp bildirimi ve kayıtları",
+    "Telefonun üzerinden saat ve izin mesajları almak için izin ver.",
+    "Yeni çalışma",
+    "Çalışmayı düzenle",
+    "Çalışmayı tamamla",
+    "Çalışma günü",
+    "Net çalışma",
+    "Not (isteğe bağlı)",
+    "Yalnız başlangıcı kaydet",
+    "Taslak kaydet",
+    "Çalışma kontrol için gönderildi.",
+    "Başlangıç kaydedildi.",
+    "APK üzerinden henüz proje eşitlenmedi.",
+    "Bitiş başlangıçtan sonra, mola süreden kısa olmalı. Geceyi aşan çalışmayı ayrı günlere böl.",
+    "Göndermeden önce bitiş saatini gir.",
+    "Tutar ve tarih önerildi; görüntüyle karşılaştır.",
+    "Bazı alanlar okunamadı; bilgileri elle tamamla.",
+    "Onaylı fiş toplamı",
+    "Malzeme",
+    "Park / ulaşım",
+    "Yemek",
+    "Konaklama",
+    "Hesap, proje ve ücretler Werkbon uygulamasından yönetilir.",
+    "Fotoğraftan okunan metin",
+    "Tutar kontrol edilmeli",
+    "Fotoğrafın okunaklılığına göre birkaç saniye sürebilir."
+  ],
+  "en": [
+    "My receipts",
+    "Add a photo and check the amount and date.",
+    "Take photo",
+    "Choose photo",
+    "No receipts yet",
+    "Take a clear picture of the entire receipt, including date and total.",
+    "Reading receipt",
+    "Finding amount and date",
+    "Receipt details",
+    "Check information",
+    "Compare with the image and confirm.",
+    "Total amount (€)",
+    "Receipt date",
+    "Expense category",
+    "Select project",
+    "Confirm and submit",
+    "Finish later",
+    "Receipt submitted for approval.",
+    "Open",
+    "Draft",
+    "Awaiting approval",
+    "Correction requested",
+    "Imported into Werkbon",
+    "Close",
+    "Refresh",
+    "Sign out",
+    "My account",
+    "Workspace",
+    "Team",
+    "WhatsApp notifications and records",
+    "Allow work and leave messages to your phone.",
+    "New work entry",
+    "Edit work entry",
+    "Complete work entry",
+    "Work date",
+    "Net working time",
+    "Optional note",
+    "Save start only",
+    "Save draft",
+    "Hours submitted for approval.",
+    "Start saved.",
+    "Projects have not been synced from the APK yet.",
+    "End must be after start and break shorter than work. Split overnight work across days.",
+    "Enter the end time before submitting.",
+    "Amount and date are suggestions; compare with the image.",
+    "Some fields could not be read; enter them manually.",
+    "Approved receipt total",
+    "Materials",
+    "Parking / transport",
+    "Food",
+    "Accommodation",
+    "Accounts, projects and rates are managed in Werkbon.",
+    "Text read from photo",
+    "Check amount",
+    "This can take a few seconds depending on image clarity."
+  ],
+  "nl": [
+    "Mijn bonnetjes",
+    "Voeg een foto toe en controleer bedrag en datum.",
+    "Foto maken",
+    "Foto kiezen",
+    "Nog geen bonnetjes",
+    "Maak een duidelijke foto van de hele bon, met datum en totaal.",
+    "Bon wordt gelezen",
+    "Bedrag en datum zoeken",
+    "Bondetails",
+    "Gegevens controleren",
+    "Vergelijk met de afbeelding en bevestig.",
+    "Totaalbedrag (€)",
+    "Datum op de bon",
+    "Kostensoort",
+    "Kies project",
+    "Bevestigen en indienen",
+    "Later afmaken",
+    "Bon ter goedkeuring ingediend.",
+    "Open",
+    "Concept",
+    "Wacht op goedkeuring",
+    "Correctie gevraagd",
+    "Geïmporteerd in Werkbon",
+    "Sluiten",
+    "Vernieuwen",
+    "Uitloggen",
+    "Mijn account",
+    "Werkruimte",
+    "Team",
+    "WhatsApp-meldingen en registraties",
+    "Sta berichten over werktijden en verlof op je telefoon toe.",
+    "Nieuwe werkregistratie",
+    "Werkregistratie wijzigen",
+    "Werkregistratie afronden",
+    "Werkdatum",
+    "Netto werktijd",
+    "Opmerking (optioneel)",
+    "Alleen begintijd opslaan",
+    "Concept opslaan",
+    "Uren ter goedkeuring ingediend.",
+    "Begintijd opgeslagen.",
+    "Projecten zijn nog niet gesynchroniseerd vanuit de APK.",
+    "Einde moet na begin liggen en pauze korter zijn dan de werktijd. Splits nachtdiensten per dag.",
+    "Vul de eindtijd in vóór het indienen.",
+    "Bedrag en datum zijn voorstellen; vergelijk met de foto.",
+    "Sommige velden zijn niet gelezen; vul ze handmatig in.",
+    "Totaal goedgekeurde bonnen",
+    "Materiaal",
+    "Parkeren / vervoer",
+    "Eten",
+    "Verblijf",
+    "Accounts, projecten en tarieven worden beheerd in Werkbon.",
+    "Tekst uit foto",
+    "Controleer bedrag",
+    "Dit kan enkele seconden duren, afhankelijk van de foto."
+  ],
+  "ro": [
+    "Bonurile mele",
+    "Adaugă o fotografie și verifică suma și data.",
+    "Fă o fotografie",
+    "Alege fotografia",
+    "Nu ai adăugat bonuri",
+    "Fotografiază clar bonul întreg, inclusiv data și totalul.",
+    "Se citește bonul",
+    "Se caută suma și data",
+    "Detalii bon",
+    "Verifică informațiile",
+    "Compară cu fotografia și confirmă.",
+    "Suma totală (€)",
+    "Data bonului",
+    "Tipul cheltuielii",
+    "Alege proiectul",
+    "Confirmă și trimite",
+    "Completează mai târziu",
+    "Bon trimis spre aprobare.",
+    "Deschis",
+    "Ciornă",
+    "Așteaptă aprobarea",
+    "Corectare solicitată",
+    "Importat în Werkbon",
+    "Închide",
+    "Actualizează",
+    "Ieșire",
+    "Contul meu",
+    "Spațiu de lucru",
+    "Echipă",
+    "Notificări și înregistrări WhatsApp",
+    "Permite mesaje despre ore și concedii pe telefon.",
+    "Înregistrare nouă",
+    "Modifică înregistrarea",
+    "Finalizează înregistrarea",
+    "Zi de lucru",
+    "Timp net de lucru",
+    "Notă (opțional)",
+    "Salvează doar începutul",
+    "Salvează ciorna",
+    "Ore trimise spre aprobare.",
+    "Ora de început a fost salvată.",
+    "Proiectele nu au fost încă sincronizate din APK.",
+    "Sfârșitul trebuie să fie după început, iar pauza mai scurtă decât munca. Împarte turele de noapte pe zile.",
+    "Introdu ora de sfârșit înainte de trimitere.",
+    "Suma și data sunt propuneri; compară cu fotografia.",
+    "Unele câmpuri nu au putut fi citite; completează-le manual.",
+    "Total bonuri aprobate",
+    "Materiale",
+    "Parcare / transport",
+    "Mâncare",
+    "Cazare",
+    "Conturile, proiectele și tarifele sunt gestionate în Werkbon.",
+    "Text citit din fotografie",
+    "Verifică suma",
+    "Poate dura câteva secunde, în funcție de claritatea fotografiei."
+  ],
+  "fr": [
+    "Mes justificatifs",
+    "Ajoutez une photo et vérifiez le montant et la date.",
+    "Prendre une photo",
+    "Choisir une photo",
+    "Aucun justificatif",
+    "Photographiez le justificatif entier, date et total compris.",
+    "Lecture du justificatif",
+    "Recherche du montant et de la date",
+    "Détails du justificatif",
+    "Vérifier les informations",
+    "Comparez avec la photo et confirmez.",
+    "Montant total (€)",
+    "Date du justificatif",
+    "Catégorie de dépense",
+    "Choisir le projet",
+    "Confirmer et envoyer",
+    "Terminer plus tard",
+    "Justificatif soumis pour approbation.",
+    "Ouvert",
+    "Brouillon",
+    "En attente d’approbation",
+    "Correction demandée",
+    "Importé dans Werkbon",
+    "Fermer",
+    "Actualiser",
+    "Déconnexion",
+    "Mon compte",
+    "Espace de travail",
+    "Équipe",
+    "Notifications et saisies WhatsApp",
+    "Autorisez les messages d’horaires et de congés sur votre téléphone.",
+    "Nouvelle saisie",
+    "Modifier la saisie",
+    "Terminer la saisie",
+    "Jour de travail",
+    "Temps de travail net",
+    "Note facultative",
+    "Enregistrer le début seul",
+    "Enregistrer le brouillon",
+    "Heures soumises pour approbation.",
+    "Début enregistré.",
+    "Les projets ne sont pas encore synchronisés.",
+    "La fin doit suivre le début et la pause être plus courte que le travail. Répartissez les horaires de nuit sur deux jours.",
+    "Indiquez l’heure de fin avant l’envoi.",
+    "Montant et date proposés ; comparez avec la photo.",
+    "Certains champs sont illisibles ; complétez-les.",
+    "Total des justificatifs approuvés",
+    "Matériel",
+    "Stationnement / transport",
+    "Repas",
+    "Hébergement",
+    "Comptes, projets et tarifs sont gérés dans Werkbon.",
+    "Texte lu sur la photo",
+    "Vérifier le montant",
+    "Cela peut prendre quelques secondes selon la netteté de la photo."
+  ],
+  "de": [
+    "Meine Belege",
+    "Foto hinzufügen und Betrag und Datum prüfen.",
+    "Foto aufnehmen",
+    "Foto auswählen",
+    "Noch keine Belege",
+    "Fotografiere den gesamten Beleg mit Datum und Gesamtbetrag.",
+    "Beleg wird gelesen",
+    "Betrag und Datum werden gesucht",
+    "Belegdetails",
+    "Angaben prüfen",
+    "Mit dem Foto vergleichen und bestätigen.",
+    "Gesamtbetrag (€)",
+    "Belegdatum",
+    "Ausgabenkategorie",
+    "Projekt wählen",
+    "Bestätigen und senden",
+    "Später fertigstellen",
+    "Beleg zur Genehmigung eingereicht.",
+    "Offen",
+    "Entwurf",
+    "Genehmigung ausstehend",
+    "Korrektur angefordert",
+    "In Werkbon importiert",
+    "Schließen",
+    "Aktualisieren",
+    "Abmelden",
+    "Mein Konto",
+    "Arbeitsbereich",
+    "Team",
+    "WhatsApp-Nachrichten und Einträge",
+    "Erlaube Nachrichten zu Arbeitszeiten und Urlaub auf deinem Telefon.",
+    "Neue Arbeitszeit",
+    "Arbeitszeit bearbeiten",
+    "Arbeitszeit abschließen",
+    "Arbeitstag",
+    "Nettoarbeitszeit",
+    "Notiz (optional)",
+    "Nur Beginn speichern",
+    "Entwurf speichern",
+    "Stunden zur Genehmigung eingereicht.",
+    "Beginn gespeichert.",
+    "Projekte wurden noch nicht synchronisiert.",
+    "Ende muss nach Beginn liegen und Pause kürzer als Arbeitszeit sein. Nachtschichten auf Tage aufteilen.",
+    "Endzeit vor dem Senden eingeben.",
+    "Betrag und Datum sind Vorschläge; mit dem Foto vergleichen.",
+    "Einige Felder waren nicht lesbar; manuell ergänzen.",
+    "Summe genehmigter Belege",
+    "Material",
+    "Parken / Transport",
+    "Essen",
+    "Unterkunft",
+    "Konten, Projekte und Tarife werden in Werkbon verwaltet.",
+    "Text aus Foto",
+    "Betrag prüfen",
+    "Je nach Bildqualität kann dies einige Sekunden dauern."
+  ],
+  "bg": [
+    "Моите разписки",
+    "Добавете снимка и проверете сумата и датата.",
+    "Направи снимка",
+    "Избери снимка",
+    "Няма разписки",
+    "Снимайте цялата разписка, включително датата и общата сума.",
+    "Разписката се чете",
+    "Търсят се сума и дата",
+    "Детайли на разписката",
+    "Провери данните",
+    "Сравнете със снимката и потвърдете.",
+    "Обща сума (€)",
+    "Дата на разписката",
+    "Вид разход",
+    "Избери проект",
+    "Потвърди и изпрати",
+    "Завърши по-късно",
+    "Разписката е изпратена за одобрение.",
+    "Отворен",
+    "Чернова",
+    "Очаква одобрение",
+    "Поискана корекция",
+    "Импортиран в Werkbon",
+    "Затвори",
+    "Обнови",
+    "Изход",
+    "Моят профил",
+    "Работно пространство",
+    "Екип",
+    "WhatsApp известия и записи",
+    "Разрешете съобщения за работно време и отпуск на телефона.",
+    "Нов работен запис",
+    "Редактирай записа",
+    "Завърши записа",
+    "Работен ден",
+    "Нетно работно време",
+    "Бележка (по избор)",
+    "Запази само началото",
+    "Запази чернова",
+    "Часовете са изпратени за одобрение.",
+    "Началото е запазено.",
+    "Проектите още не са синхронизирани.",
+    "Краят трябва да е след началото, а почивката по-кратка от работата. Разделете нощната смяна по дни.",
+    "Въведете крайния час преди изпращане.",
+    "Сумата и датата са предложения; сравнете със снимката.",
+    "Някои полета не са прочетени; попълнете ги ръчно.",
+    "Обща сума на одобрените разписки",
+    "Материали",
+    "Паркинг / транспорт",
+    "Храна",
+    "Настаняване",
+    "Профилите, проектите и ставките се управляват в Werkbon.",
+    "Текст от снимката",
+    "Проверете сумата",
+    "Може да отнеме няколко секунди според качеството на снимката."
+  ]
+};
+for(const [language,values] of Object.entries(STAFF_EXTRA_ROWS)){
+  if(values.length!==STAFF_EXTRA_KEYS.length)throw new Error('Missing employee translations: '+language);
+  Object.assign(STAFF_COPY[language],Object.fromEntries(STAFF_EXTRA_KEYS.map((key,i)=>[key,values[i]])));
+}
+function staffLocale(){const lang=(state.user?.preferredLanguage || (navigator.language||'tr').slice(0,2)).toLowerCase();return Object.hasOwn(STAFF_COPY,lang)?lang:'en';}
 function st(key){return (STAFF_COPY[staffLocale()]||STAFF_COPY.en)[key]||STAFF_COPY.en[key]||key;}
 function staffDate(iso,opts={day:'numeric',month:'short'}) {
   const language=staffLocale()==='tr'?'tr-TR':staffLocale();
@@ -102,10 +510,11 @@ function staffCalendar(main){
   main.append(el('section',{class:'card card-pad'},heading(st('total'),null,'clock'),
     el('div',{class:'stats-strip'},stat(st('month'),duration(minutesTotal)),
       stat(st('earnings'),staffEarnings(monthRows)))));
-  const requests=(state.calendar?.leaves||[]).filter(l=>l.startDate.slice(0,7)===month||l.endDate.slice(0,7)===month);
+  const last=month+'-'+String(daysInMonth).padStart(2,'0');
+  const requests=(state.calendar?.leaves||[]).filter(l=>l.startDate<=last&&l.endDate>=first&&l.status!=='cancelled');
   for(const leave of requests){
     const line=el('div',{class:'entry'},el('strong',{},st(leave.kind==='leave'?'annual':leave.kind==='off'?'personal':leave.kind)),
-      el('p',{class:'muted'},staffDate(leave.startDate)+' – '+staffDate(leave.endDate)+' · '+st(leave.status==='approved'?'approved':'pending')));
+      el('p',{class:'muted'},staffDate(leave.startDate)+' – '+staffDate(leave.endDate)+' · '+st(leave.status==='approved'?'approved':leave.status==='rejected'?'rejected':'pending')));
     if(leave.status==='submitted')line.append(button(st('edit'),()=>staffLeaveDialog(leave),'small','edit'));
     main.append(el('section',{class:'card'},line));
   }
@@ -120,16 +529,16 @@ function staffDayDialog(day,holidays=[]){
     for(const r of rows)body.append(el('article',{class:'entry'},el('strong',{},r.projectCity+' · '+r.projectName),
       el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r))),
       badge(r.status)));
-    const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&l.status!=='cancelled');
+    const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&['submitted','approved'].includes(l.status));
     if(leave){body.append(notice(st(leave.status==='approved'?'leave':'pending')));if(leave.status==='submitted')body.append(button(st('edit'),()=>staffLeaveDialog(leave),'full','edit'));}
     const off=(state.calendar?.absences||[]).includes(day);
     const actions=el('div',{class:'stack mt-18'});
-    if(!leave)actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
-    if(!rows.length&&!leave)actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
+    if(!leave&&!off&&day<=todayISO())actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
+    if(!rows.length&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
-    actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
+    actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'),button(st('receipts'),()=>{closeModal();state.page='receipts';render();},'full','receipt'));
     body.append(actions);
   });
 }
@@ -161,19 +570,20 @@ function staffLeaveDialog(leave=null,day=state.date){
   });
 }
 function staffEarnings(rows){
+  rows=rows.filter(r=>r.end&&r.status!=='rejected');
   if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
   return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
 }
 function staffHours(main){
   main.append(pageHeading(st('hours'),st('addHours')));
-  main.append(button(st('addHours'),()=>entryDialog(null,state.date),'primary full','plus'));
-  const rows=(state.report?.records||[]).filter(r=>r.workDate>=state.rangeStart&&r.workDate<=state.rangeEnd);
+  main.append(el('div',{class:'button-row'},button(st('addHours'),()=>entryDialog(null,state.date),'primary','plus'),button(st('receipts'),()=>{state.page='receipts';render();window.scrollTo({top:0});},'','receipt')));
+  const rows=(state.report?.records||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
   const filter=el('div',{class:'filter-row'});
   const start=field(st('leaveStart'),'start','date',state.rangeStart);
   const end=field(st('leaveEnd'),'end','date',state.rangeEnd);
   for(const [f,v] of [[start,'rangeStart'],[end,'rangeEnd']])f.input.addEventListener('change',()=>{state[v]=f.input.value;render();});
   filter.append(start.wrap,end.wrap);
-  main.append(filter,el('div',{class:'stats-strip'},stat(st('total'),duration(rows.reduce((n,r)=>n+workMinutes(r),0))),
+  main.append(filter,el('div',{class:'stats-strip'},stat(st('total'),duration(rows.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
     stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
   const groups=[...new Set(rows.map(r=>r.workDate))].sort().reverse();
   if(!groups.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
@@ -204,7 +614,7 @@ function staffWeekly(main){
   main.append(pageHeading(st('weekly'),staffDate(week)+' – '+staffDate(end)));
   main.append(el('div',{class:'calendar-top'},iconButton('back','-',()=>{state.date=addDays(state.date,-7);refresh();}),
     el('strong',{},staffDate(week)+' – '+staffDate(end)),iconButton('chevron','+',()=>{state.date=addDays(state.date,7);refresh();})));
-  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(records.reduce((n,r)=>n+workMinutes(r),0))),
+  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(records.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
     stat(st('earnings'),staffEarnings(records.filter(r=>r.end)))));
   const groups=new Map();
   for(const r of records){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
@@ -213,7 +623,7 @@ function staffWeekly(main){
     const box=el('section',{class:'card card-pad'});
     const title=items[0].projectCity+' · '+items[0].projectName;
     box.append(heading(title,items[0].projectCode,'folder'),
-      el('div',{class:'stats-strip'},stat(st('total'),duration(items.reduce((n,r)=>n+workMinutes(r),0))),
+      el('div',{class:'stats-strip'},stat(st('total'),duration(items.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
         stat(st('earnings'),staffEarnings(items.filter(r=>r.end)))));
     for(const r of items)box.append(el('article',{class:'entry'},el('strong',{},staffDate(r.workDate)),
       el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r)))));
@@ -230,7 +640,7 @@ function staffWeekly(main){
 function staffSignDialog(projectId,week,previous,title){
   showModal(st('signature')+' · '+title,(body)=>{
     body.append(notice(st('signatureHelp')));
-    const signer=field(st('signer'),'signer','text',previous?.signerName||state.user?.name||'',{required:true,attrs:{maxlength:100}});
+    const signer=field(st('signer'),'signer','text',previous?.signerName||'',{required:true,attrs:{maxlength:100}});
     const canvas=el('canvas',{class:'signature-pad',width:800,height:300,'aria-label':st('signature')});
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);
@@ -263,7 +673,7 @@ function staffMonthly(main){
   main.append(el('div',{class:'calendar-top'},iconButton('back',st('prev'),()=>{state.date=staffMonthShift(state.date,-1);refresh();}),
     el('strong',{},staffDate(month+'-01',{month:'long',year:'numeric'})),
     iconButton('chevron',st('next'),()=>{state.date=staffMonthShift(state.date,1);refresh();})));
-  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(rows.reduce((n,r)=>n+workMinutes(r),0))),
+  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(rows.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
     stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
   const groups=new Map();
   for(const r of rows){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
@@ -271,6 +681,6 @@ function staffMonthly(main){
   for(const [project,items] of groups){
     const r=items[0];
     main.append(el('section',{class:'card card-pad'},heading(r.projectCity+' · '+r.projectName,r.projectCode,'folder'),
-      el('div',{class:'stats-strip'},stat(st('total'),duration(items.reduce((n,x)=>n+workMinutes(x),0))),stat(st('earnings'),staffEarnings(items.filter(x=>x.end))))));
+      el('div',{class:'stats-strip'},stat(st('total'),duration(items.filter(r=>r.status!=='rejected').reduce((n,x)=>n+workMinutes(x),0))),stat(st('earnings'),staffEarnings(items.filter(x=>x.end))))));
   }
 }
