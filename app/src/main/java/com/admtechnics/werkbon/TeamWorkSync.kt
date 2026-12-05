@@ -23,6 +23,14 @@ internal object TeamWorkSync {
             val linked = state.workers.singleOrNull { it.name == saved }
             if (linked != null) return linked
         }
+        val accountId = row.optString("workerId")
+        if (accountId.isNotBlank()) {
+            val linkedNames = state.workers.filter {
+                ctx.getSharedPreferences("team_apk_worker_links", Context.MODE_PRIVATE)
+                    .getString(session.url + "|" + it.name, "") == accountId
+            }
+            if (linkedNames.size == 1) return linkedNames.first()
+        }
         return state.workers.singleOrNull { it.name.trim().equals(row.optString("workerName").trim(), true) }
     }
 
@@ -32,6 +40,12 @@ internal object TeamWorkSync {
         if (!saved.isNullOrBlank()) {
             val linked = state.projects.singleOrNull { projectId(it) == saved }
             if (linked != null) return linked
+        }
+        if (remote.isNotBlank()) {
+            val matches = state.projects.filter {
+                prefs(ctx).getString(projectKey(session, remote), "") == TeamCatalogSync.projectKey(it)
+            }
+            if (matches.size == 1) return matches.first()
         }
         val code = row.optString("projectCode").trim()
         return if (code.isBlank()) null else state.projects.singleOrNull { it.code.trim().equals(code, true) }
@@ -46,6 +60,10 @@ internal object TeamWorkSync {
             edit.putString(projectKey(session, id), projectId(project))
         }
         edit.apply()
+    }
+
+    fun linkRemoteProject(ctx: Context, session: TeamConnection, remoteId: String, localKey: String) {
+        prefs(ctx).edit().putString(projectKey(session, remoteId), localKey).apply()
     }
 
     data class Summary(val added: Int, val alreadyStored: Int, val unmatched: Int, val warnings: List<String>)
