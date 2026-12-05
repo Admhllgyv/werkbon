@@ -1,0 +1,563 @@
+import express from 'express';
+import { createHash, randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
+import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
+import { cancelObsolete, listReminders } from './reminders.mjs';
+import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
+import { registerPeopleApis } from './people.mjs';
+import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
+
+const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const DUMMY_HASH = 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
+function sessionCookie(req) {
+  const cookies = String(req.headers.cookie || '').split(';');
+  for (const raw of cookies) {
+    const pair = raw.trim();
+    if (pair.startsWith('adm_session=')) {
+      try { return decodeURIComponent(pair.slice(12)); } catch { return ''; }
+    }
+  }
+  return '';
+}
+function sessionToken(req) {
+  const header = req.headers.authorization;
+  if (header !== undefined) {
+    if (typeof header !== 'string' || !/^Bearer [A-Za-z0-9_-]+$/.test(header)) fail(401, 'Lütfen giriş yapın.');
+    return header.slice(7);
+  }
+  return sessionCookie(req);
+}
+
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender }) {
+  const app = express();
+  app.disable('x-powered-by');
+  // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
+  if (config.trustProxy !== undefined && config.trustProxy !== false) app.set('trust proxy', config.trustProxy);
+  app.locals.db = db; app.locals.config = config;
+
+  const whatsappReady = () => typeof config.whatsappReady === 'function' ? config.whatsappReady() : !!config.whatsappReady;
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" });
+    if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) res.set('Cache-Control', 'no-store');
+    if (MUTATIONS.has(req.method)) {
+      const origin = req.headers.origin;
+      if (origin) {
+        try {
+          const expected = new URL(config.publicUrl || `${req.protocol}://${req.get('host')}`).origin;
+          if (new URL(origin).origin !== expected || origin === 'null') fail(403, 'Bu kaynaktan işlem kabul edilmiyor.');
+        } catch { return next(Object.assign(new Error('Bu kaynaktan işlem kabul edilmiyor.'), { status: 403 })); }
+      }
+      if (sessionCookie(req) && !/^Bearer [A-Za-z0-9_-]+$/.test(req.headers.authorization || '') && req.headers['x-requested-with'] !== 'XMLHttpRequest') return next(Object.assign(new Error('İstek doğrulanamadı. Sayfayı yenileyin.'), { status: 403 }));
+    }
+    next();
+  });
+  app.use(express.json({ limit: 12000000, strict: true, inflate: false, verify(req, _res, buffer) { if (req.path === '/webhooks/whatsapp') req.rawBody = Buffer.from(buffer); } }));
+
+  async function getUser(req, c = db, adminOnly = false) {
+    const token = sessionToken(req);
+    if (!token || token.length > 256) fail(401, 'Lütfen giriş yapın.');
+    const user = await c.one('SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.hash=? AND s.expires_at>? AND u.active=1', [tokenHash(token), nowIso()]);
+    if (!user) fail(401, 'Oturum süresi doldu. Yeniden giriş yapın.');
+    if (adminOnly && user.role !== 'admin') fail(403, 'Bu işlem yöneticiye ait.');
+    // Administrative actions may only be performed by the authenticated Android APK
+    // using a Bearer session, never through an employee's browser cookie.
+    if (adminOnly && !/^Bearer [A-Za-z0-9_-]+$/.test(req.headers.authorization || '')) fail(403, 'Yönetim işlemleri yalnızca Werkbon uygulamasından yapılır.');
+    return user;
+  }
+  async function mutate(req, adminOnly, operation) {
+    // Serialized domain writes cover overlap detection, approval revisions, last-admin
+    // protection and attachment ownership across multiple Node workers/cron processes.
+    return db.transaction(async c => {
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      const user = await getUser(req, c, adminOnly);
+      return operation(c, user);
+    });
+  }
+  function read(method, url, adminOnly, operation) {
+    app[method](url, async (req, res) => {
+      const user = await getUser(req, db, adminOnly);
+      res.json(await operation(req, user));
+    });
+  }
+  function write(method, url, schema, adminOnly, operation) {
+    app[method](url, async (req, res) => {
+      await getUser(req, db, adminOnly);
+      const payload = body(req.body ?? {}, schema);
+      res.json(await mutate(req, adminOnly, (c, user) => operation(req, payload, c, user)));
+    });
+  }
+
+  app.get('/health', async (_req, res) => {
+    await db.one('SELECT 1 AS available');
+    res.json({ status: 'ok', service: 'adm-team', version: '1.0.0', runtime: 'node-mysql', ocrAvailable: await ocrAvailable(config), whatsappConfigured: whatsappReady() });
+  });
+
+  app.post('/api/login', async (req, res) => {
+    const payload = body(req.body, schemas.login);
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const cutoff = new Date(Date.now() - 15 * 60000).toISOString();
+    const precheck = await db.one('SELECT COUNT(*) AS count FROM login_attempts WHERE ip=? AND created_at>=?', [ip, cutoff]);
+    if (Number(precheck.count) >= 10) fail(429, 'Çok sayıda giriş denemesi. 15 dakika sonra tekrar deneyin.');
+    const observed = await db.one('SELECT * FROM users WHERE username=?', [payload.username.trim().toLowerCase()]);
+    const valid = await passwordValid(payload.password, observed?.password_hash || DUMMY_HASH);
+    const result = await db.transaction(async c => {
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      await c.execute('DELETE FROM login_attempts WHERE created_at<?', [cutoff]);
+      const attempts = await c.one('SELECT COUNT(*) AS count FROM login_attempts WHERE ip=?', [ip]);
+      if (Number(attempts.count) >= 10) fail(429, 'Çok sayıda giriş denemesi. 15 dakika sonra tekrar deneyin.');
+      const row = observed && await c.one('SELECT * FROM users WHERE id=?', [observed.id]);
+      if (!valid || !row?.active || row.password_hash !== observed.password_hash) {
+        await c.execute('INSERT INTO login_attempts(ip,created_at) VALUES(?,?)', [ip, nowIso()]);
+        return null; // Commit the failed attempt before raising an authentication error.
+      }
+      await c.execute('DELETE FROM login_attempts WHERE ip=?', [ip]);
+      const token = randomBytes(48).toString('base64url');
+      const expires = new Date(Date.now() + config.sessionDays * 86400000).toISOString();
+      await c.execute('DELETE FROM sessions WHERE expires_at<?', [nowIso()]);
+      await c.execute('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)', [tokenHash(token), row.id, expires]);
+      return { token, user: await userJson(c, row) };
+    });
+    if (!result) fail(401, 'Kullanıcı adı veya şifre yanlış.');
+    res.cookie('adm_session', result.token, { httpOnly: true, secure: config.secureCookies, sameSite: 'strict', maxAge: config.sessionDays * 86400000, path: '/' });
+    res.json(result);
+  });
+
+  app.post('/api/logout', async (req, res) => {
+    await mutate(req, false, c => c.execute('DELETE FROM sessions WHERE hash=?', [tokenHash(sessionToken(req))]));
+    res.clearCookie('adm_session', { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' }).json({ ok: true });
+  });
+  read('get', '/api/me', false, async (_req, user) => ({ user: await userJson(db, user), settings: { whatsappConfigured: whatsappReady(), timezone: 'Europe/Amsterdam', workdays: typeof user.work_days === 'string' ? JSON.parse(user.work_days) : user.work_days, startReminder: '07:00', endReminder: '17:00', retryMinutes: 30, automaticCalling: false, ocrAvailable: await ocrAvailable(config) } }));
+  write('put', '/api/profile', schemas.profile, false, async (_req, payload, c, user) => {
+    const language = payload.preferredLanguage ?? user.preferred_language ?? 'tr';
+    if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422, 'Dil seçimi geçersiz.');
+    const optIn = payload.whatsappOptIn ?? !!user.whatsapp_opt_in;
+    if (optIn && !user.phone) fail(422, 'Yöneticiniz önce telefon numaranızı tanımlamalı.');
+    await c.execute('UPDATE users SET whatsapp_opt_in=?,preferred_language=? WHERE id=?',
+      [Number(optIn),language,user.id]);
+    if (!optIn || language !== user.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[user.id]);
+    await db.audit(c, user.id, 'profile_updated', user.id, {language, consent:optIn});
+    return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
+  });
+  read('get', '/api/projects', false, async () => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1 ORDER BY p.city,p.name,p.id') }));
+  read('get', '/api/entries', false, async (_req, user) => ({ entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? ORDER BY work_date DESC,`start` DESC LIMIT 1000', [user.id], entryJson) }));
+
+  async function saveEntry(req, payload, c, user) {
+    validDate(payload.workDate);
+    const begin = minute(payload.start), finish = payload.end ? minute(payload.end) : null;
+    if (!['draft', 'submitted'].includes(payload.status)) fail(422, 'Kayıt durumu geçersiz.');
+    if (finish !== null && (finish <= begin || finish - begin <= payload.breakMinutes)) fail(422, 'Bitiş başlangıçtan sonra olmalı; mola çalışma süresinden az olmalı. Geceyi aşan çalışmayı günlere ayırın.');
+    if (payload.status === 'submitted' && finish === null) fail(422, 'Göndermek için bitiş saati gerekli.');
+    payload.end = payload.end || null;
+    const old = req.params.id ? await owned(c, 'entries', req.params.id, user) : null;
+    const workerId = old ? old.user_id : user.id;
+    if (old && ['approved', 'imported'].includes(old.status)) fail(409, 'Onaylanmış veya aktarılmış kayıt değiştirilemez.');
+    if (old && old.revision !== payload.revision) fail(409, 'Kayıt değişti. Güncel kaydı yeniden açın.');
+    if (old && old.client_id !== payload.clientId) fail(409, 'Kayıt kimliği değiştirilemez.');
+    await allowedProject(c, user, payload.projectId, workerId);
+    if (await c.one('SELECT 1 FROM absences WHERE user_id=? AND work_date=?', [workerId, payload.workDate])) fail(409, 'Bu gün çalışılmıyor olarak işaretli. Önce bu işareti kaldırın.');
+    if (await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status='approved' AND start_date<=? AND end_date>=? LIMIT 1", [workerId,payload.workDate,payload.workDate])) fail(409, 'Onaylı izin gününe saat girilemez. Yöneticinizle görüşün.');
+    if (!old) {
+      const duplicate = await c.one('SELECT * FROM entries WHERE user_id=? AND client_id=?', [workerId, payload.clientId]);
+      if (duplicate) {
+        const left = [duplicate.work_date, duplicate.project_id, duplicate.start, duplicate.end, duplicate.break_minutes, duplicate.note];
+        const right = [payload.workDate, payload.projectId, payload.start, payload.end, payload.breakMinutes, payload.note];
+        const previousReceipts = (await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=? ORDER BY receipt_id', [duplicate.id])).map(r => r.receipt_id);
+        if (JSON.stringify(left) !== JSON.stringify(right) || JSON.stringify(previousReceipts) !== JSON.stringify([...new Set(payload.receiptIds)].sort())) fail(409, 'Aynı gönderim kimliği farklı bilgilerle kullanıldı.');
+        return { entry: await entryJson(c, duplicate) };
+      }
+    }
+    const others = await c.query('SELECT * FROM entries WHERE user_id=? AND work_date=? AND id!=?', [workerId, payload.workDate, req.params.id || '']);
+    for (const other of others) {
+      const otherEnd = other.end ? minute(other.end) : 1440;
+      if (begin < otherEnd && minute(other.start) < (finish ?? 1440)) fail(409, 'Bu çalışanın aynı gün çakışan çalışma kaydı var.');
+    }
+    const receiptIds = [...new Set(payload.receiptIds)];
+    for (const rid of receiptIds) {
+      const receipt = await c.one('SELECT * FROM receipts WHERE id=? AND user_id=?', [rid, workerId]);
+      if (!receipt) fail(422, 'Fiş bu çalışana ait değil.');
+      if (payload.status === 'submitted' && !receipt.confirmed) fail(422, 'Göndermeden önce fiş tutarı ve tarihi doğrulanmalı.');
+      const linked = await c.one('SELECT entry_id FROM entry_receipts WHERE receipt_id=?', [rid]);
+      if (linked && linked.entry_id !== req.params.id) fail(409, 'Fiş başka bir kayda bağlı.');
+    }
+    const eid = req.params.id || newId(), stamp = nowIso();
+    if (old) {
+      await c.execute('UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,note=?,status=?,revision=revision+1,rejection_reason=?,updated_at=? WHERE id=?', [payload.workDate, payload.projectId, payload.start, payload.end, payload.breakMinutes, payload.note, payload.status, '', stamp, eid]);
+      await c.execute('DELETE FROM entry_receipts WHERE entry_id=?', [eid]);
+    } else await c.execute('INSERT INTO entries(id,client_id,user_id,work_date,project_id,`start`,`end`,break_minutes,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [eid, payload.clientId, workerId, payload.workDate, payload.projectId, payload.start, payload.end, payload.breakMinutes, payload.note, payload.status, stamp, stamp]);
+    for (const rid of receiptIds) await c.execute('INSERT INTO entry_receipts(entry_id,receipt_id) VALUES(?,?)', [eid, rid]);
+    await cancelObsolete(c, workerId, payload.workDate);
+    if (old && old.work_date !== payload.workDate) await cancelObsolete(c, workerId, old.work_date);
+    await db.audit(c, user.id, 'entry_saved', eid, { status: payload.status });
+    return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [eid])) };
+  }
+  write('post', '/api/entries', schemas.entry, false, saveEntry);
+  write('delete', '/api/entries/:id', schemas.revision, false, async (req,p,c,user)=>{
+    const old = await owned(c,'entries',req.params.id,user);
+    if(old.revision!==p.revision || !['draft','rejected'].includes(old.status)) fail(409,'Gönderilmiş veya onaylanmış saat silinemez; yöneticiden düzeltme isteyin.');
+    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[old.id]);
+    await c.execute('DELETE FROM entries WHERE id=?',[old.id]);
+    await db.audit(c,user.id,'entry_deleted',old.id);
+    return {ok:true};
+  });
+  write('put', '/api/entries/:id', schemas.entry, false, saveEntry);
+  write('post', '/api/absence', schemas.day, false, async (_req, p, c, u) => {
+    validDate(p.workDate);
+    if (await c.one('SELECT 1 FROM entries WHERE user_id=? AND work_date=?', [u.id, p.workDate])) fail(409, 'Çalışma kaydı olan gün çalışılmıyor olarak işaretlenemez.');
+    await c.execute('INSERT IGNORE INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [u.id, p.workDate, nowIso()]);
+    await cancelObsolete(c, u.id, p.workDate); await db.audit(c, u.id, 'day_off', p.workDate);
+    return { ok: true };
+  });
+  write('delete', '/api/absence/:workDate', schemas.empty, false, async (req, _p, c, u) => {
+    validDate(req.params.workDate);
+    await c.execute('DELETE FROM absences WHERE user_id=? AND work_date=?', [u.id, req.params.workDate]);
+    await db.audit(c, u.id, 'day_off_cleared', req.params.workDate);
+    return { ok: true };
+  });
+  write('post', '/api/snooze', schemas.snooze, false, async (_req, p, c, u) => {
+    validDate(p.workDate);
+    if (p.workDate !== todayAmsterdam()) fail(422, 'Erteleme yalnızca bugün için kullanılabilir.');
+    if (!['start', 'end'].includes(p.phase) || ![30, 60, 120].includes(p.minutes)) fail(422, 'Erteleme süresi veya türü geçersiz.');
+    const until = new Date(Date.now() + p.minutes * 60000).toISOString();
+    await c.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE until_at=VALUES(until_at)', [u.id, p.workDate, p.phase, until]);
+    await cancelObsolete(c, u.id, p.workDate);
+    return { ok: true, until };
+  });
+  read('get', '/api/day-status', false, async (req, user) => {
+    const date = validDate(req.query.date);
+    return { date, off: !!await db.one('SELECT 1 FROM absences WHERE user_id=? AND work_date=?', [user.id, date]), snoozes: (await db.query('SELECT * FROM snoozes WHERE user_id=? AND work_date=?', [user.id, date])).map(r => ({ phase: r.phase, until: r.until_at })), entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? AND work_date=? ORDER BY `start`', [user.id, date], entryJson) };
+  });
+
+  read('get', '/api/receipts', false, async (_req, user) => ({ receipts: await mapRows(db, 'SELECT * FROM receipts WHERE user_id=? ORDER BY created_at DESC LIMIT 500', [user.id], receiptJson) }));
+  app.post('/api/receipts', async (req, res) => {
+    await getUser(req);
+    const p = body(req.body, schemas.upload);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(p.mimeType)) fail(422, 'JPEG, PNG veya WEBP fotoğraf gönderin.');
+    if (p.imageBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(p.imageBase64)) fail(422, 'Fotoğraf verisi okunamadı.');
+    const raw = Buffer.from(p.imageBase64, 'base64');
+    if (raw.toString('base64') !== p.imageBase64) fail(422, 'Fotoğraf verisi okunamadı.');
+    if (!raw.length || raw.length > 8000000) fail(413, 'Fotoğraf en fazla 8 MB olmalı.');
+    let result;
+    try { result = await recognize(raw, config); }
+    catch (error) { if (error.status || error.statusCode) throw error; fail(422, 'Fotoğraf okunamadı. JPEG, PNG veya WEBP fotoğraf gönderin.'); }
+    if (!Buffer.isBuffer(result.normalized) || !result.normalized.length || result.normalized.length > 8000000) fail(422, 'Fiş görüntüsü hazırlanamadı.');
+    const item = await mutate(req, false, async (c, user) => {
+      const rid = newId(), stamp = nowIso();
+      const cents = result.amount !== null && result.amount !== undefined ? amountCents(result.amount) : null;
+      const date = result.receiptDate ? validDate(result.receiptDate) : null;
+      await c.execute('INSERT INTO receipts(id,user_id,amount_cents,receipt_date,ocr_text,filename,mime_type,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', [rid, user.id, cents, date, String(result.ocrText || '').slice(0, 100000), rid + '.jpg', 'image/jpeg', stamp, stamp]);
+      for (const [kind, data, mime] of [['original', raw, result.originalMimeType], ['normalized', result.normalized, 'image/jpeg']]) {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) fail(422, 'Fotoğraf biçimi geçersiz.');
+        await c.execute('INSERT INTO receipt_files(receipt_id,kind,mime_type,data,sha256) VALUES(?,?,?,?,?)', [rid, kind, mime, data, createHash('sha256').update(data).digest('hex')]);
+      }
+      const receipt = await receiptJson(c, await c.one('SELECT * FROM receipts WHERE id=?', [rid]));
+      receipt.warnings = result.warnings || [];
+      await db.audit(c, user.id, 'receipt_uploaded', rid);
+      return receipt;
+    });
+    res.json({ receipt: item });
+  });
+  write('put', '/api/receipts/:id', schemas.receipt, false, async (req, p, c, user) => {
+    validDate(p.receiptDate); const cents = amountCents(p.amount), category = nonBlank(p.category);
+    const old = await owned(c, 'receipts', req.params.id, user);
+    if (['approved', 'imported'].includes(old.status)) fail(409, 'Onaylanmış fiş değiştirilemez.');
+    if (old.revision !== p.revision) fail(409, 'Fiş değişti. Güncel fişi yeniden açın.');
+    await allowedProject(c, user, p.projectId, old.user_id);
+    await c.execute("UPDATE receipts SET amount_cents=?,receipt_date=?,project_id=?,category=?,confirmed=1,needs_review=0,status='submitted',revision=revision+1,updated_at=? WHERE id=?", [cents, p.receiptDate, p.projectId, category, nowIso(), old.id]);
+    await db.audit(c, user.id, 'receipt_confirmed', old.id);
+    return { receipt: await receiptJson(c, await c.one('SELECT * FROM receipts WHERE id=?', [old.id])) };
+  });
+  app.get('/api/receipts/:id/image', async (req, res) => {
+    const user = await getUser(req); await owned(db, 'receipts', req.params.id, user);
+    const kind = boolQuery(req.query.original) ? 'original' : 'normalized';
+    const file = await db.one('SELECT mime_type,data,sha256 FROM receipt_files WHERE receipt_id=? AND kind=?', [req.params.id, kind]);
+    if (!file) fail(404, 'Fiş fotoğrafı bulunamadı.');
+    if (!Buffer.isBuffer(file.data) || createHash('sha256').update(file.data).digest('hex') !== file.sha256) fail(503, 'Fiş fotoğrafı doğrulanamadı. Yöneticinize bildirin.');
+    res.type(file.mime_type).set('Cache-Control', 'no-store').send(file.data);
+  });
+
+  read('get', '/api/admin/users', true, async () => ({ users: await mapRows(db, 'SELECT * FROM users ORDER BY name,id', [], userJson) }));
+  app.post('/api/admin/users', async (req, res) => {
+    await getUser(req, db, true);
+    const p = body(req.body, schemas.user);
+    if (!['admin', 'employee'].includes(p.role)) fail(422, 'Rol geçersiz.');
+    if (!/^[A-Za-z0-9._-]{2,64}$/.test(p.username)) fail(422, 'Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli.');
+    const name = nonBlank(p.name), phone = requirePhone(p.phone), days = requireDays(p.workDays), hash = await passwordHash(p.password);
+    const result = await mutate(req, true, async (c, admin) => {
+      const uid = newId();
+      await c.execute('INSERT INTO users(id,username,name,password_hash,role,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)', [uid, p.username.toLowerCase(), name, hash, p.role, phone, days, nowIso()]);
+      await assign(c, uid, p.projectIds); await db.audit(c, admin.id, 'user_created', uid);
+      return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [uid])) };
+    });
+    res.json(result);
+  });
+  app.put('/api/admin/users/:id', async (req, res) => {
+    await getUser(req, db, true);
+    const p = body(req.body, schemas.userUpdate);
+    const preparedHash = p.password ? await passwordHash(p.password) : null;
+    res.json(await mutate(req, true, async (c, admin) => {
+      const old = await c.one('SELECT * FROM users WHERE id=?', [req.params.id]);
+      if (!old) fail(404, 'Çalışan bulunamadı.');
+      const role = p.role ?? old.role, active = p.active ?? !!old.active;
+      if (!['admin', 'employee'].includes(role)) fail(422, 'Rol geçersiz.');
+      if (old.role === 'admin' && old.active && (role !== 'admin' || !active)) {
+        if (Number((await c.one("SELECT COUNT(*) AS count FROM users WHERE role='admin' AND active=1")).count) <= 1) fail(409, 'Son etkin yönetici kaldırılamaz.');
+      }
+      if (p.whatsappOptIn === true && old.id !== admin.id) fail(403, 'Çalışan kendi bildirim tercihini hesabından açmalı.');
+      const phone = requirePhone(p.phone ?? old.phone);
+      let consent = p.whatsappOptIn ?? !!old.whatsapp_opt_in;
+      if (phone !== old.phone || !phone) consent = false;
+      await c.execute('UPDATE users SET name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,password_hash=? WHERE id=?', [nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), preparedHash || old.password_hash, old.id]);
+      if (!consent || !active || phone !== old.phone || role !== old.role) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
+      if (p.projectIds) await assign(c, old.id, p.projectIds);
+      if (preparedHash || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
+      await db.audit(c, admin.id, 'user_updated', old.id);
+      return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [old.id])) };
+    }));
+  });
+  write('post', '/api/admin/assignments', schemas.assignments, true, async (_req, p, c, admin) => {
+    if (!await c.one('SELECT 1 FROM users WHERE id=?', [p.workerId])) fail(404, 'Çalışan bulunamadı.');
+    await assign(c, p.workerId, p.projectIds); await db.audit(c, admin.id, 'assignments_updated', p.workerId);
+    return { ok: true };
+  });
+  write('post', '/api/admin/projects', schemas.project, true, async (_req, p, c, admin) => {
+    const id = newId();
+    await c.execute('INSERT INTO projects(id,code,name,city) VALUES(?,?,?,?)', [id, nonBlank(p.code), nonBlank(p.name), p.city.trim()]);
+    await db.audit(c, admin.id, 'project_created', id);
+    return { project: await c.one('SELECT * FROM projects WHERE id=?', [id]) };
+  });
+  write('put', '/api/admin/projects/:id', schemas.project, true, async (req, p, c, admin) => {
+    if (!await c.one('SELECT 1 FROM projects WHERE id=?', [req.params.id])) fail(404, 'Proje bulunamadı.');
+    await c.execute('UPDATE projects SET code=?,name=?,city=? WHERE id=?', [nonBlank(p.code), nonBlank(p.name), p.city.trim(), req.params.id]);
+    await db.audit(c, admin.id, 'project_updated', req.params.id);
+    return { project: await c.one('SELECT * FROM projects WHERE id=?', [req.params.id]) };
+  });
+  // Only the manager's authenticated APK writes company-owned catalog and payroll data.
+  // Never accept a rate or a claimed worker identity from a public employee session.
+  app.put('/api/admin/apk-sync', async (req, res) => {
+    await getUser(req, db, true);
+    const input = req.body;
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        !Array.isArray(input.workers) || !Array.isArray(input.projects) || !Array.isArray(input.work) ||
+        input.workers.length > 100 || input.projects.length > 1000 || input.work.length > 10000) {
+      fail(422, 'APK senkronizasyon listeleri geçersiz veya çok büyük.');
+    }
+    const label = (v, max) => {
+      if (typeof v !== 'string' || !v.trim() || v.length > max) fail(422, 'Senkronizasyon metni geçersiz.');
+      return v.trim();
+    };
+    const nullable = (v, max) => {
+      if (v === undefined || v === null || v === '') return '';
+      return label(v, max);
+    };
+    const unique = (values, message) => {
+      if (values.length !== new Set(values).size) fail(422, message);
+    };
+    const workers = input.workers.map(w => {
+      if (!w || !Number.isInteger(w.rateCents) || w.rateCents < 0 || w.rateCents > 10000000) fail(422, 'Çalışan ücreti geçersiz.');
+      return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents };
+    });
+    const projects = input.projects.map(p => {
+      if (!p) fail(422, 'Proje bilgisi geçersiz.');
+      return { sourceKey:label(p.sourceKey, 128), code:label(p.code, 80),
+        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200) };
+    });
+    const work = input.work.map(w => {
+      if (!w || !Number.isInteger(w.breakMinutes) || w.breakMinutes < 0 || w.breakMinutes > 720) fail(422, 'Mola geçersiz.');
+      const result = { sourceId:label(w.sourceId, 128), workerName:label(w.workerName, 100),
+        projectKey:label(w.projectKey, 128), workDate:validDate(w.workDate),
+        start:label(w.start, 5), end:label(w.end, 5), breakMinutes:w.breakMinutes };
+      if (minute(result.end) <= minute(result.start) ||
+          minute(result.end) - minute(result.start) <= result.breakMinutes) fail(422, 'Çalışma saati geçersiz.');
+      return result;
+    });
+    unique(workers.map(w => w.name), 'Aynı çalışan birden fazla gönderilemez.');
+    unique(workers.map(w => w.userId), 'Bir kullanıcıya iki farklı çalışan bağlanamaz.');
+    unique(projects.map(p => p.sourceKey), 'Aynı proje iki kez gönderilemez.');
+    unique(work.map(w => w.sourceId), 'Aynı çalışma kaynağı iki kez gönderilemez.');
+    const projectKeys = new Set(projects.map(p => p.sourceKey));
+    const workerNames = new Set(workers.map(w => w.name));
+    for (const w of work) if (!projectKeys.has(w.projectKey) || !workerNames.has(w.workerName)) fail(422, 'Çalışmanın çalışanı veya projesi listede yok.');
+    const outcome = await mutate(req, true, async (c, admin) => {
+      const stamp = nowIso();
+      for (const w of workers) {
+        const user = await c.one('SELECT id FROM users WHERE id=? AND active=1', [w.userId]);
+        if (!user) fail(422, 'Bir çalışan hesabı bulunamadı. Önce ekip hesabı tanımlayın.');
+        const old = await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?', [w.userId]);
+        if (old && old.source_worker !== w.name) fail(409, 'Kullanıcı başka bir Werkbon çalışanına bağlı. Eşleştirmeyi kontrol edin.');
+        const other = await c.one('SELECT user_id FROM apk_worker_links WHERE source_worker=?', [w.name]);
+        if (other && other.user_id !== w.userId) fail(409, 'Werkbon çalışanı başka bir hesaba bağlı. Eşleştirmeyi kontrol edin.');
+        await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',
+          [w.userId,w.name,w.rateCents,stamp]);
+      }
+      const projectIds = new Map();
+      for (const p of projects) {
+        const old = await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?', [p.sourceKey]);
+        let id = old?.project_id;
+        if (!id) {
+          const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
+          const reusable = existing.length === 1 &&
+            !await c.one('SELECT source_key FROM apk_project_links WHERE project_id=?', [existing[0].id]);
+          id = reusable ? existing[0].id : newId();
+          if (!reusable) {
+            await c.execute('INSERT INTO projects(id,code,name,city,active) VALUES(?,?,?,?,1)', [id,p.code,p.name,p.city]);
+          }
+          await c.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',
+            [p.sourceKey,id,p.customerName,stamp]);
+        } else {
+          await c.execute('UPDATE apk_project_links SET customer_name=?,updated_at=? WHERE source_key=?', [p.customerName,stamp,p.sourceKey]);
+        }
+        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
+        projectIds.set(p.sourceKey,id);
+      }
+      // Preserve submitted/unapproved web work. APK snapshots are replaceable,
+      // and the transaction rolls back on ANY error.
+      // Keep original wage snapshots for existing source IDs when hourly rates change.
+      const previous = await c.query('SELECT source_id,rate_cents FROM apk_work');
+      const historicalRates = new Map(previous.map(r => [r.source_id,r.rate_cents]));
+      await c.execute('DELETE FROM apk_work');
+      const userIds = new Map(workers.map(w => [w.name,w.userId]));
+      const rates = new Map(workers.map(w => [w.name,w.rateCents]));
+      for (const w of work) {
+        await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,historicalRates.get(w.sourceId) ?? rates.get(w.workerName),stamp]);
+      }
+      await db.audit(c, admin.id, 'apk_catalog_synced', admin.id, { workers: workers.length, projects: projects.length, work: work.length });
+      return { ok:true, workers:workers.length, projects:projects.length, work:work.length, projectLinks: [...projectIds].map(([sourceKey, id]) => ({sourceKey, id})) };
+    });
+    res.json(outcome);
+  });
+
+  // Logged-in employees can read only their own rate, hours and earnings.
+  read('get', '/api/worker-report', false, async (_req, user) => {
+    const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
+    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
+    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
+    const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
+    const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')));
+    const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
+      breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
+      projectCity:r.project_city,projectId:r.project_id,status:'imported',kind:'werkbon' }));
+    for (const r of site) if (!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|'))) records.push({
+      sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,
+      rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
+      projectCity:r.project_city,projectId:r.project_id,status:r.status,kind:'site'
+    });
+    records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
+    return { rateCents:link ? link.rate_cents : null, records };
+  });
+
+  read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts }));
+  write('post', '/api/admin/entries/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
+    const row = await owned(c, 'entries', req.params.id, admin);
+    if (row.revision !== p.revision) fail(409, 'Kayıt değişti. Yeniden kontrol edin.');
+    if (['approved', 'imported'].includes(row.status)) return { entry: await entryJson(c, row) };
+    if (row.status !== 'submitted' || !row.end) fail(409, 'Yalnızca tamamlanıp gönderilmiş kayıt onaylanabilir.');
+    await c.execute("UPDATE entries SET status='approved',approved_by=?,approved_at=?,updated_at=? WHERE id=?", [admin.id, nowIso(), nowIso(), row.id]);
+    await db.audit(c, admin.id, 'entry_approved', row.id, { revision: p.revision });
+    return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [row.id])) };
+  });
+  write('post', '/api/admin/entries/:id/reject', schemas.rejection, true, async (req, p, c, admin) => {
+    const row = await owned(c, 'entries', req.params.id, admin);
+    if (row.revision !== p.revision || row.status !== 'submitted') fail(409, 'Kayıt değişti veya aktarım sürecine girdi.');
+    const reason = nonBlank(p.reason);
+    await c.execute("UPDATE entries SET status='rejected',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?", [reason, nowIso(), row.id]);
+    await db.audit(c, admin.id, 'entry_rejected', row.id, { reason });
+    return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [row.id])) };
+  });
+  write('post', '/api/admin/receipts/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
+    const row = await owned(c, 'receipts', req.params.id, admin);
+    if (row.revision !== p.revision) fail(409, 'Fiş değişti. Yeniden kontrol edin.');
+    if (['approved', 'imported'].includes(row.status)) return { receipt: await receiptJson(c, row) };
+    if (!row.confirmed || row.amount_cents === null || !row.receipt_date || !row.project_id || row.status !== 'submitted') fail(409, 'Fiş tutarı, tarihi ve projesi doğrulanmalı.');
+    await c.execute("UPDATE receipts SET status='approved',approved_by=?,updated_at=? WHERE id=?", [admin.id, nowIso(), row.id]);
+    await db.audit(c, admin.id, 'receipt_approved', row.id);
+    return { receipt: await receiptJson(c, await c.one('SELECT * FROM receipts WHERE id=?', [row.id])) };
+  });
+  read('get', '/api/admin/export', true, async req => {
+    const statuses = boolQuery(req.query.includeImported) ? "('approved','imported')" : "('approved')";
+    return { entries: await mapRows(db, 'SELECT * FROM entries WHERE status IN ' + statuses + ' ORDER BY work_date,`start`', [], entryJson), receipts: await mapRows(db, 'SELECT * FROM receipts WHERE status IN ' + statuses + ' ORDER BY receipt_date', [], receiptJson) };
+  });
+  write('post', '/api/admin/import-ack', schemas.ack, true, async (_req, p, c, admin) => {
+    for (const [table, ids] of [['entries', p.entryIds], ['receipts', p.receiptIds]]) for (const id of new Set(ids)) {
+      const row = await owned(c, table, id, admin);
+      if (!['approved', 'imported'].includes(row.status)) fail(409, 'Onaylanmamış kayıt aktarılmış işaretlenemez.');
+      await c.execute(`UPDATE ${table} SET status='imported',imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?`, [nowIso(), nowIso(), id]);
+      await db.audit(c, admin.id, 'import_ack', id);
+    }
+    return { ok: true };
+  });
+  // Read-only readiness and actual pilot processing counts. Never return tokens,
+  // phone numbers, confirmation codes, raw messages or reply bodies.
+  read('get','/api/admin/whatsapp-status',true,async()=>{
+    const checks={
+      publicHttps:config.publicUrl.startsWith('https://'),
+      tokenPresent:Boolean(config.whatsappToken),
+      senderIdValid:/^\d{1,40}$/.test(config.whatsappPhoneId),
+      graphVersionValid:/^v\d+\.\d+$/.test(config.whatsappGraphVersion),
+      secretPresent:Boolean(config.whatsappAppSecret),
+      verifyTokenPresent:Boolean(config.whatsappVerifyToken),
+      pilotPhoneValid:/^\+[1-9]\d{7,14}$/.test(config.whatsappPilotPhone),
+    };
+    const owners=checks.pilotPhoneValid?await db.query('SELECT role,active,whatsapp_opt_in,preferred_language FROM users WHERE phone=? LIMIT 2',[config.whatsappPilotPhone]):[];
+    const pilotEmployee=owners.length===1&&owners[0].role==='employee'&&!!owners[0].active;
+    const cutoff=new Date(Date.now()-86400000).toISOString();
+    const counts=await db.query('SELECT state,COUNT(*) AS n,MAX(created_at) AS latest FROM whatsapp_incoming WHERE created_at>=? GROUP BY state',[cutoff]);
+    const workers=await db.query("SELECT preferred_language,COUNT(*) AS n FROM users WHERE active=1 AND role='employee' AND whatsapp_opt_in=1 GROUP BY preferred_language");
+    return {checks,assistantEnabled:!!config.whatsappAssistantEnabled,assistantConfigured:!!config.whatsappAssistantReady,
+      pilotEmployee,pilotConsent:pilotEmployee&&!!owners[0].whatsapp_opt_in,
+      pilotLanguage:pilotEmployee?owners[0].preferred_language:null,
+      remindersEnabled:!!config.outboundEnabled,remindersConfigured:whatsappReady(),
+      languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),
+        consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
+      last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
+  });
+  read('get', '/api/admin/reminders', true, async () => listReminders(db));
+  write('post', '/api/admin/reminders/:id/resolve', schemas.empty, true, async (req, _p, c, admin) => {
+    if (!await c.one('SELECT 1 FROM reminders WHERE id=?', [req.params.id])) fail(404, 'Uyarı bulunamadı.');
+    await c.execute('UPDATE reminders SET resolved=1,updated_at=? WHERE id=?', [nowIso(), req.params.id]);
+    await db.audit(c, admin.id, 'reminder_resolved', req.params.id);
+    return { ok: true };
+  });
+
+  registerPeopleApis({app,db,read,write,getUser,mutate});
+  registerWhatsAppWebhooks(app, db, config, {saveEntry, assistantSender});
+  if (config.staticDir) {
+    const staticDir = path.resolve(config.staticDir);
+    app.get('/', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(staticDir, 'index.html')));
+    // Deliberately publish only product assets, never a deployment env/config/test file.
+    for (const asset of ['app.js', 'staff-ui.js', 'runtime-check.js', 'format.mjs', 'styles.css', 'adm-logo.png', 'favicon.ico', 'manifest.webmanifest']) {
+      app.get('/' + asset, async (_req, res, next) => {
+        try {
+          if (asset.endsWith('.mjs')) {
+            // Some production MIME mappings send .mjs as text/plain. sendFile can
+            // override a preceding res.type(), so serve this module as text/javascript.
+            const source = await readFile(path.join(staticDir, asset), 'utf8');
+            res.set('Cache-Control', 'no-store').type('text/javascript').send(source);
+            return;
+          }
+          res.sendFile(path.join(staticDir, asset));
+        } catch (error) { next(error); }
+      });
+    }
+  }
+  app.use((_req, res) => res.status(404).json({ detail: 'Sayfa bulunamadı.' }));
+  app.use((error, _req, res, _next) => {
+    if (res.headersSent) return;
+    // sendFile errors can contain the hosting account's absolute filesystem path.
+    // A public missing asset should disclose only that the page is unavailable.
+    if (['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) return res.status(404).json({ detail: 'Sayfa bulunamadı.' });
+    if (error.type === 'entity.too.large') return res.status(413).json({ detail: 'Dosya en fazla 8 MB olmalı.' });
+    if (error.type === 'entity.parse.failed') return res.status(422).json({ detail: 'JSON okunamadı.' });
+    if (error.code === 'ER_DUP_ENTRY' || error.code === 'ER_NO_REFERENCED_ROW_2') return res.status(409).json({ detail: 'Kayıt zaten var veya ilişkili bilgi eksik.' });
+    if (error.code === 'ER_LOCK_DEADLOCK' || error.code === 'ER_LOCK_WAIT_TIMEOUT') return res.status(409).json({ detail: 'Kayıt başka bir işlemde güncelleniyor. Yenileyip tekrar deneyin.' });
+    const status = error.status || error.statusCode;
+    if (status >= 400 && status < 500) return res.status(status).json({ detail: error.message || 'İstek tamamlanamadı.' });
+    // No bodies, tokens, OCR text, SQL parameters or credential-bearing URLs enter logs.
+    console.error('ADM API request failed:', error.code || error.name || 'Error');
+    return res.status(503).json({ detail: 'İşlem tamamlanamadı. Kaydı yenileyip tekrar deneyin.' });
+  });
+  return app;
+}

@@ -1,6 +1,10 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
+import java.io.File
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -53,9 +57,13 @@ class WorkUiRegressionTest {
         showMonday()
         compose.onNodeWithText("Adem").performClick()
         compose.onNodeWithText("Mola").performClick()
-        // The time sheet contains two numeric fields, hour then minute.
-        compose.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("30")
-        compose.onNodeWithText("Saati uygula").performClick()
+        compose.onNodeWithText("Mola süresi").assertIsDisplayed()
+        compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNodeWithText("30 dk").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/design/17-pause-picker.png")
+        compose.onNodeWithText("Molayı uygula").performClick()
         compose.waitForIdle()
         assertEquals("Changing the draft must not rewrite the saved record", original,
             WeekStore.load(context).getValue("2026-W48").single())
@@ -71,7 +79,7 @@ class WorkUiRegressionTest {
     @Test fun receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords() {
         showMonday()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("12,34")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performTextReplacement("12,34")
         compose.waitForIdle()
         assertTrue("An unfinished receipt draft must not be stored", ExpenseStore.load(context).isEmpty())
         captureScreenRoboImage("build/outputs/design/15-receipt-editor.png")
@@ -85,4 +93,132 @@ class WorkUiRegressionTest {
         assertTrue(expense.id.isNotBlank())
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
     }
+
+    @Test fun startTimeOpensAnAnalogClockAndKeyboardIsOptional() {
+        showMonday()
+        compose.onNodeWithText("Adem").performClick()
+        compose.onNodeWithText("Başlangıç").performClick()
+        compose.onNodeWithText("Klavyeyle gir").assertIsDisplayed()
+        compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        captureScreenRoboImage("build/outputs/design/16-time-picker.png")
+        compose.onNodeWithText("Klavyeyle gir").performClick()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        compose.onNodeWithText("Saat kadranına dön").performClick()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNodeWithText("Saati uygula").performScrollTo().performClick()
+        compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
+        compose.onNodeWithText("Mola").performClick()
+        compose.onNodeWithText("30 dk").performClick()
+        compose.onNode(hasContentDescription("Kapat") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button
+        )).performClick()
+        compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
+        compose.onNodeWithText("00:45").assertIsDisplayed()
+        compose.onNodeWithText("Bitiş").performClick()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
+        assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
+    }
+
+    @Test fun summaryStartsWeeklyAndSeparatesEmployeeEarningsFromCompanyRevenue() {
+        val tuesday = original.copy(day = 1, pause = 0, end = 660)
+        WeekStore.save(context, mapOf("2026-W48" to listOf(original, tuesday), "2026-W47" to listOf(original.copy(pause = 0, end = 480))))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { OzetScreen(fixture, "Özet") } }
+        compose.onNodeWithText("Günlük çalışma").assertExists()
+        compose.onNodeWithText("€384,00").assertExists()
+        compose.onNodeWithText("Çalışanların haftalık ücretleri").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12 sa · €25,00 / saat").assertExists()
+        compose.onAllNodesWithText("€300,00").onFirst().assertExists()
+        compose.onNodeWithText("Çalışma kayıtlarını göster").performScrollTo().performClick()
+        compose.onNode(hasText("23 Kasım 2026", substring = true)).assertExists()
+        compose.onNode(hasText("24 Kasım 2026", substring = true)).assertExists()
+        compose.onAllNodesWithText("Gün toplamı").assertCountEquals(2)
+        captureScreenRoboImage("build/outputs/design/18-weekly-details.png")
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithText("Aylık").performScrollTo().performClick()
+        compose.onNodeWithText("Çalışma kayıtlarını göster").performScrollTo().performClick()
+        compose.onNodeWithText("2026 · Hafta 47").assertExists()
+        compose.onNodeWithText("2026 · Hafta 48").assertExists()
+    }
+
+    @Test fun cityOrderingPreservesHistoricalLabelsAndDoesNotUseCustomerAddress() {
+        val state = fixture.copy(projects = listOf(
+            Project("Z999", "ICI Paris XL", "GÖZEN", "Antwerpen"),
+            Project("A111", "Kruidvat new", "GÖZEN", "Groningen"),
+            Project("M222", "Hubo", "GÖZEN", "Best")
+        ), customers = fixture.customers.map { it.copy(city = "Wrong customer city") })
+        val oldLabel = "A111 - Kruidvat old"
+        assertEquals(listOf("Z999 - ICI Paris XL", "M222 - Hubo", oldLabel),
+            orderedProjectLabels(state, listOf(oldLabel, "M222 - Hubo", "Z999 - ICI Paris XL")))
+        assertEquals("Legacy Amsterdam", projectCity(Project("OLD", "Legacy Amsterdam", "GÖZEN")))
+    }
+
+    @Test fun addingAProjectStoresItsCityAndDisplaysIt() {
+        compose.setContent {
+            var current by remember { mutableStateOf(fixture) }
+            WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(current) { current = it; Store.save(context, it) } }
+        }
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Kruidvat")
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("Z999")
+        compose.onAllNodes(hasSetTextAction())[2].performTextReplacement("Best")
+        compose.onNodeWithText("Müşteri seçin").performClick()
+        compose.onAllNodesWithText("GÖZEN").onLast().performClick()
+        compose.onNodeWithText("Projeyi kaydet").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("Best", Store.load(context).projects.single { it.code == "Z999" }.city)
+        compose.onNodeWithText("Best · GÖZEN").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun projectFiguresDoNotSubtractReimbursedExpensesTwiceAndInvoiceLinkIsLocalHistory() {
+        val invoice = SentInvoice("2026W47-01-001", "24/11/2026", "GÖZEN", projectLabel, 276.0,
+            workYear = 2026, workWeek = 47, workProjectCode = "G26001", workCustomerVat = "BE0123456789")
+        val state = fixture.copy(sentInvoices = listOf(invoice))
+        ExpenseStore.save(context, mapOf("2026-W48" to listOf(Expense("parking", 0, projectLabel, "Parking", 20.0, ""))))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(state) {} } }
+        compose.onNodeWithText("G26001 · Antwerpen").performScrollTo().performClick()
+        compose.onNodeWithText("€256,00").assertExists()
+        compose.onNodeWithText("€200,00").assertExists()
+        compose.onNodeWithText("€276,00").assertExists()
+        compose.onNodeWithText("€56,00").assertExists()
+        captureScreenRoboImage("build/outputs/design/19-project-details.png")
+        compose.onNodeWithText("Projeyi sil").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Faturalar").performScrollTo().performClick()
+        compose.onNodeWithText(invoice.invoiceNumber).performClick()
+        compose.onNodeWithText("Fatura aktarım kaydı").assertIsDisplayed()
+        compose.onNodeWithText("Faturanın PDF’si ve gönderim/ödeme durumu Billit’ten takip edilir.").assertExists()
+    }
+
+
+    @Test fun oldWerkbonPdfLookupReadsRealFilesWithoutInventingGenerationRecords() {
+        val directory = File(context.filesDir, "pdfs").apply { mkdirs() }
+        val originalFile = File(directory, "Werkbon_W482026_G26001_-_Antwerpen.pdf")
+        PDDocument().use { document -> document.addPage(PDPage()); document.save(originalFile) }
+        val originalBytes = originalFile.readBytes()
+        val before = DocumentStore.load(context)
+        val legacy = existingLegacyWerkbonPdfs(context, listOf(projectLabel), { it == projectLabel }, emptyList())
+        assertEquals(1, legacy.size)
+        assertEquals(2026, legacy.single().year)
+        assertEquals(48, legacy.single().week)
+        assertEquals(originalFile.canonicalFile, legacy.single().file)
+        assertArrayEquals(originalBytes, originalFile.readBytes())
+        assertEquals(before, DocumentStore.load(context))
+
+        val ambiguous = File(directory, "Werkbon_W482026_G26001_-_Antwerpen_West.pdf")
+        originalFile.copyTo(ambiguous, overwrite = true)
+        val first = "G26001 - Antwerpen (West)"
+        val second = "G26001 - Antwerpen West"
+        assertTrue(existingLegacyWerkbonPdfs(context, listOf(first, second), { it == first }, emptyList()).isEmpty())
+    }
+
+
+    @Test fun missingEmployeeRateStaysUnknownInsteadOfProducingFalseProfit() {
+        val costs = workforceCosts(fixture.copy(workers = emptyList()), listOf(original))
+        assertEquals(listOf("Adem"), costs.missingWorkers)
+        assertNull(costs.lines.single().amount)
+        assertNull(costs.lines.single().rate)
+        assertEquals(8.0, costs.lines.single().hours, .001)
+    }
+
 }

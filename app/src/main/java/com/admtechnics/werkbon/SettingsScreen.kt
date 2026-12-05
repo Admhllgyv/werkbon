@@ -3,15 +3,19 @@ package com.admtechnics.werkbon
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -20,6 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,10 +34,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.admtechnics.werkbon.ui.theme.*
 import java.io.File
+import java.util.UUID
 
 @Composable
-fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
+fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null) {
     val ctx = LocalContext.current
+    val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
     var section by remember { mutableStateOf(-1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
     var editingWorker by remember { mutableStateOf<Int?>(null) }
@@ -38,24 +47,17 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var deletingCustomer by remember { mutableStateOf<Int?>(null) }
     var deletingWorker by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
-    var restoreUri by remember { mutableStateOf<Uri?>(null) }
     var customerSearch by remember { mutableStateOf("") }
-    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { restoreUri = it }
     BackHandler(enabled = section != -1) { section = -1 }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Ücret ayarları", "Uygulama bilgisi")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Ekip kayıtları")
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
                 AdmListRow("Firmalar / Müşteriler", "Müşteri bilgilerini yönetin", Icons.Default.Business, onClick = { section = 4 })
                 AdmDivider()
-                AdmListRow("Çalışanlar", "Çalışan ekleyin ve düzenleyin", Icons.Default.Groups, onClick = { section = 5 })
-                AdmDivider()
-                AdmListRow("Ücret ayarları", "Saatlik ücretler ve maliyetler", Icons.Default.Payments, onClick = { section = 7 })
+                AdmListRow("Müşteri ücretleri", "Müşterilere uygulanan saatlik ücretler", Icons.Default.Payments, onClick = { section = 7 })
                 AdmDivider()
                 AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
-                Box(Modifier.padding(start = 43.dp, end = 5.dp, bottom = 5.dp)) {
-                    ThemeColors(state.themeName) { onChange(state.copy(themeName = it)) }
-                }
             }
             AdmCard(padding = 0.dp) {
                 AdmListRow("Firma bilgilerim", "Adres, iletişim, banka ve logo", Icons.Default.Badge, onClick = { section = 3 })
@@ -63,11 +65,17 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 AdmListRow("Gider kategorileri", "Malzeme, ulaşım ve diğer giderler", Icons.Default.Category, onClick = { section = 6 })
             }
             AdmCard(padding = 0.dp) {
-                AdmListRow("Yedekleme", "Verileri yedekle / geri yükle", Icons.Default.Backup, onClick = { section = 2 })
+                AdmListRow("Yedekleme", when {
+                    backupStatus.localError.isNotBlank() || backupStatus.externalError.isNotBlank() -> "Yedekleme durumunu kontrol edin"
+                    backupStatus.running -> "Yedek hazırlanıyor…"
+                    backupStatus.lastLocalAt == 0L -> "Otomatik yedek ve ikinci kopyayı ayarlayın"
+                    backupStatus.externalConfigured -> "Otomatik yedek ve seçili klasöre ikinci kopya"
+                    else -> "Yerel yedek hazır · ikinci kopya klasörü seçin"
+                }, Icons.Default.Backup, onClick = { section = 2 })
                 AdmDivider()
                 AdmListRow("Billit entegrasyonu", "Bağlantı ve fatura ayarları", Icons.Default.ReceiptLong, onClick = { section = 1 })
                 AdmDivider()
-                AdmListRow("Uygulama bilgisi", "Sürüm 2.0.0", Icons.Default.Info, onClick = { section = 8 })
+                AdmListRow("Uygulama bilgisi", "Sürüm ${BuildConfig.VERSION_NAME}", Icons.Default.Info, onClick = { section = 8 })
             }
             Text("ADM TECHNICS · Çalışma alanınız", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
@@ -77,37 +85,10 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
-                0 -> {
-                    AdmCard {
-                        AdmSection("Vurgu renginiz", Icons.Default.Palette)
-                        Text("Düğmeler, simgeler, grafikler ve seçimler aynı renk ailesini kullanır.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ThemeColors(state.themeName) { onChange(state.copy(themeName = it)) }
-                    }
-                    AdmHero("Tasarım önizlemesi", "ADM TECHNICS", "Seçtiğiniz renk tüm ekranlara uygulanır", Icons.Default.Palette)
-                    AdmCard {
-                        AdmSection("Ortak görünüm", Icons.Default.CheckCircle)
-                        AdmAction("Seçili tema", {}, Modifier.fillMaxWidth(), Icons.Default.Check)
-                    }
-                }
+                9 -> TeamSettings(state)
+                0 -> ThemeSettings(state, onChange)
                 1 -> BillitSettings(state, onChange)
-                2 -> {
-                    AdmCard {
-                        AdmSection("Kayıtlarınızı saklayın", Icons.Default.Backup)
-                        Text("Firma ve müşteri bilgileri, haftalık çalışmalar, proformalar, fatura geçmişi ve gider kayıtları yedeklenir.", style = MaterialTheme.typography.bodyMedium)
-                        Text("Bu JSON yedeği fiş görsellerini ve oluşturulmuş PDF dosyalarını içermez.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        AdmAction("Yedek dosyası oluştur", {
-                            runCatching {
-                                val file = BackupManager.createBackup(ctx)
-                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                ctx.startActivity(Intent.createChooser(intent, "Yedeği kaydet / paylaş"))
-                            }.onFailure { toast(ctx, "Yedek oluşturulamadı: ${it.message}") }
-                        }, Modifier.fillMaxWidth(), Icons.Default.FileDownload)
-                        AdmAction("Yedekten geri yükle", { backupPicker.launch("*/*") }, Modifier.fillMaxWidth(), Icons.Default.Restore, primary = false)
-                    }
-                }
+                2 -> BackupScreen { if (onRestored != null) onRestored() else onChange(Store.load(ctx)) }
                 3 -> CompanySettings(state, onChange)
                 4 -> {
                     AdmAction("Yeni müşteri ekle", { editingCustomer = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
@@ -151,17 +132,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     }
                     Text("FVDL için mevcut yıl anlaşması kullanılır: 2026'da €46,61; 2027'de €48,00.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AdmSection("Çalışan ücretleri", Icons.Default.Groups)
-                    AdmCard(padding = 0.dp) {
-                        state.workers.forEachIndexed { index, worker ->
-                            if (index > 0) AdmDivider()
-                            AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
-                        }
-                    }
+                    Text("Çalışan ücretleri ve çalışan hesapları artık Ekip sekmesinden yönetilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 8 -> AdmCard {
                     Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.align(Alignment.CenterHorizontally).width(160.dp).height(90.dp))
-                    Text("Werkbon · 2.0.0", style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Text("Werkbon · ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.align(Alignment.CenterHorizontally))
                     Text("Haftalık çalışmalar, projeler, proformalar ve faturalar tek çalışma alanında.", style = MaterialTheme.typography.bodyMedium)
                     AdmDivider()
                     AdmListRow("Ortak tasarım sistemi", "Sabit başlık, ortak bileşenler ve sekiz doğrudan sekme", Icons.Default.Dashboard)
@@ -226,31 +201,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             onChange(state.copy(categories = state.categories.filterIndexed { i, _ -> i != index })); deletingCategory = null
         }, { deletingCategory = null }, true)
     }
-    restoreUri?.let { uri ->
-        AdmConfirm("Yedeği geri yükle", "Mevcut kayıtlar seçtiğiniz yedekle değiştirilecek. Devam etmeden önce güncel yedeğinizi kaydettiğinizden emin olun.", "Geri yükle", {
-            runCatching {
-                val file = File(ctx.cacheDir, "restore_preview.json")
-                ctx.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("Dosya okunamadı")
-                BackupManager.restoreData(ctx, file)
-                onChange(Store.load(ctx)); toast(ctx, "Yedek geri yüklendi.")
-            }.onFailure { toast(ctx, "Geri yükleme başarısız: ${it.message}") }
-            restoreUri = null
-        }, { restoreUri = null })
-    }
-}
-
-@Composable
-private fun ThemeColors(selected: String, onSelect: (String) -> Unit) {
-    val colors = listOf("orange" to ThemeOrange, "blue" to ThemeBlue, "green" to ThemeGreen, "red" to ThemeRed, "purple" to ThemePurple, "dark" to ThemeDarkGray)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        colors.forEach { (name, color) ->
-            Box(Modifier.size(42.dp).clickable { onSelect(name) }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(25.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-                    if (selected == name) Icon(Icons.Default.Check, "Seçili renk", Modifier.size(17.dp), tint = Color.White)
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -272,15 +222,22 @@ private fun BillitSettings(state: AppState, onChange: (AppState) -> Unit) {
 private fun CompanySettings(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
     var draft by remember { mutableStateOf(state) }
+    var pendingLogo by remember { mutableStateOf<File?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
-            val logoFile = File(ctx.filesDir, "company_logo.jpg")
+            val logoFile = File(ctx.cacheDir, "logo_selection_${UUID.randomUUID()}.img")
             ctx.contentResolver.openInputStream(uri)?.use { input -> logoFile.outputStream().use { input.copyTo(it) } } ?: error("Görsel okunamadı")
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(logoFile.absolutePath, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Desteklenen bir PNG veya JPG görseli seçin." }
+            pendingLogo?.delete()
+            pendingLogo = logoFile
             draft = draft.copy(compLogoPath = logoFile.absolutePath)
         }.onFailure { toast(ctx, "Logo eklenemedi: ${it.message}") }
     }
     AdmCard {
         AdmSection("Firma kimliği", Icons.Default.Business)
+        CompanyLogoPreview(draft.compLogoPath, pendingLogo != null)
         AdmAction(if (draft.compLogoPath.isBlank()) "Firma logosu ekle" else "Firma logosunu değiştir", { picker.launch("image/*") },
             Modifier.fillMaxWidth(), Icons.Default.AddPhotoAlternate, primary = false)
         AdmField("Firma adı", draft.compName, { draft = draft.copy(compName = it) }, icon = Icons.Default.Business)
@@ -303,12 +260,49 @@ private fun CompanySettings(state: AppState, onChange: (AppState) -> Unit) {
         AdmField("BIC", draft.compBic, { draft = draft.copy(compBic = it) }, icon = Icons.Default.Tag)
     }
     AdmAction("Firma bilgilerini kaydet", {
-        onChange(state.copy(compName = draft.compName.trim(), compStreet = draft.compStreet.trim(), compHouseNumber = draft.compHouseNumber.trim(),
-            compZipCode = draft.compZipCode.trim(), compCity = draft.compCity.trim(), compCountry = draft.compCountry,
-            compBtw = draft.compBtw.trim(), compEmail = draft.compEmail.trim(), compGsm = draft.compGsm.trim(),
-            compIban = draft.compIban.trim(), compBic = draft.compBic.trim(), compLogoPath = draft.compLogoPath))
-        toast(ctx, "Firma bilgileri kaydedildi.")
+        runCatching {
+            DataFiles.withLock {
+                val source = pendingLogo
+                val path = if (source != null) {
+                    val relative = "logos/${UUID.randomUUID()}.img"
+                    DataFiles.write(ctx, relative) { output -> source.inputStream().use { it.copyTo(output) } }
+                    DataFiles.resolve(ctx, relative).absolutePath
+                } else draft.compLogoPath
+                onChange(state.copy(compName = draft.compName.trim(), compStreet = draft.compStreet.trim(), compHouseNumber = draft.compHouseNumber.trim(),
+                    compZipCode = draft.compZipCode.trim(), compCity = draft.compCity.trim(), compCountry = draft.compCountry,
+                    compBtw = draft.compBtw.trim(), compEmail = draft.compEmail.trim(), compGsm = draft.compGsm.trim(),
+                    compIban = draft.compIban.trim(), compBic = draft.compBic.trim(), compLogoPath = path))
+                draft = draft.copy(compLogoPath = path)
+                pendingLogo?.delete(); pendingLogo = null
+            }
+            toast(ctx, "Firma bilgileri kaydedildi.")
+        }.onFailure { toast(ctx, "Firma bilgileri kaydedilemedi: ${it.message}") }
     }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = draft.compName.isNotBlank())
+}
+
+@Composable
+private fun CompanyLogoPreview(path: String, pending: Boolean) {
+    val bitmap = remember(path) {
+        if (path.isBlank()) null else runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 600) sample *= 2
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }.getOrNull()
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(Modifier.size(100.dp, 72.dp), shape = RoundedCornerShape(12.dp), color = Color.White,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            if (bitmap != null) Image(bitmap, "Seçili firma logosu", Modifier.padding(8.dp), contentScale = ContentScale.Fit)
+            else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Image, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(if (pending) "Yeni logo seçildi" else if (bitmap != null) "Kayıtlı firma logonuz" else "Firma logosu", style = MaterialTheme.typography.titleSmall)
+            Text(if (pending) "Uygulamak için firma bilgilerini kaydedin." else if (bitmap != null) "PDF belgelerinde kullanılan görsel." else if (path.isNotBlank()) "Dosya bulunamadı. Logonuzu yeniden seçebilirsiniz." else "PDF belgeleri için bir logo seçin.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
@@ -334,6 +328,18 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
             AdmField("BTW numarası", draft.btw, { draft = draft.copy(btw = it) }, icon = Icons.Default.Numbers)
             AdmField("Saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
         }
+        AdmCard {
+            Row(Modifier.fillMaxWidth().toggleable(value = draft.proformaRequired, role = Role.Checkbox,
+                onValueChange = { draft = draft.copy(proformaRequired = it) }),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Checkbox(checked = draft.proformaRequired, onCheckedChange = null)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Proforma onayı gerekli", style = MaterialTheme.typography.titleSmall)
+                    Text(if (draft.proformaRequired) "Bu müşterinin proformaları onay bekler." else "Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         AdmAction("Müşteriyi kaydet", {
             val parsed = rate.trim().replace(',', '.').toDoubleOrNull()
@@ -351,7 +357,7 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
 }
 
 @Composable
-private fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
+internal fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var rate by remember { mutableStateOf(original?.rate?.let { fmt(it) } ?: "20") }
     var error by remember { mutableStateOf("") }

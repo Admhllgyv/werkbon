@@ -2,7 +2,6 @@ package com.admtechnics.werkbon
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -16,11 +15,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.temporal.IsoFields
@@ -55,6 +52,9 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         selectedCustomer == "Tüm müşteriler" || customerForProject(state, it)?.name == selectedCustomer
     }
     val customer = customerForProject(state, selectedProject)
+    val selectedCustomerRecord = state.customers.singleOrNull { it.name == selectedCustomer }
+    val needsApproval = customer?.proformaRequired ?: selectedCustomerRecord?.proformaRequired ?: true
+    val documentLabel = if (needsApproval) "Proforma" else "Çalışma dökümü"
     val rate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
     val hours = r2(weekData.filter { it.project == selectedProject }.sumOf { it.hours() })
     val expenses = r2(ExpenseStore.load(ctx)[weekKey].orEmpty().filter { it.project == selectedProject }.sumOf { it.amount })
@@ -62,19 +62,22 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val subtotal = r2(labor + expenses)
     val vat = r2(subtotal * btwRate / 100.0)
     val total = r2(subtotal + vat)
-    val existing = state.proformas.firstOrNull { it.projectName == selectedProject && it.year == selectedYear && it.week == selectedWeek && abs(it.subtotal - subtotal) < .005 }
+    val selectedProjectInfo = resolveProject(state, selectedProject)
+    val existingRecords = state.proformas.filter { selectedProjectInfo != null && resolveProject(state, it.projectName) == selectedProjectInfo && proformaMatchesCustomer(it, customer) && requiresProforma(state, it) == needsApproval && it.year == selectedYear && it.week == selectedWeek && abs(it.subtotal - subtotal) < .005 }
+    val existing = existingRecords.singleOrNull()
     val maxWeek = LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val years = (minOf(2024, selectedYear - 2)..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
-    val canCreate = !creating && selectedProject.isNotBlank() && selectedProject in availableProjects && customer != null && subtotal > 0 && subtotal.isFinite()
+    val canCreate = !creating && selectedProject.isNotBlank() && selectedProject in availableProjects && customer != null && subtotal > 0 && subtotal.isFinite() && existingRecords.size <= 1
 
     fun makeProforma() {
         if (!canCreate) return
         creating = true
         try {
-            val cached = existing?.let { cachedProformaPdf(ctx, it.id) }?.takeIf { it.isFile && it.length() > 0 }
+            DataFiles.withLock {
+            val cached = existing?.let { originalProformaPdf(ctx, it) }
             if (cached != null) {
                 activePdf = cached
-                message = "Bu döneme ait kayıtlı proforma açıldı."
+                message = "Bu döneme ait kayıtlı belge açıldı."
             } else {
                 val pdf = createProformaPdfFile(ctx, state, selectedProject, selectedYear, selectedWeek, hours, rate, labor, expenses, subtotal, btwRate, vat, total, note)
                 if (existing == null) {
@@ -82,30 +85,37 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                         UUID.randomUUID().toString(), selectedProject,
                         SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date()),
                         listOf(ProformaItem("Uren", hours, rate), ProformaItem("Kosten", 1.0, expenses)),
-                        note = note.trim(), year = selectedYear, week = selectedWeek, subtotal = subtotal
+                        note = note.trim(), year = selectedYear, week = selectedWeek, subtotal = subtotal, approvalRequired = needsApproval, customerVat = customer?.btw.orEmpty().filter { it.isLetterOrDigit() }.uppercase()
                     )
                     val savedPdf = cachedProformaPdf(ctx, record.id)
-                    check(savedPdf.parentFile?.mkdirs() == true || savedPdf.parentFile?.isDirectory == true) { "PDF klasörü oluşturulamadı" }
-                    pdf.copyTo(savedPdf, overwrite = false)
+                    val relativeCache = "proforma_pdfs/${savedPdf.name}"
+                    DataFiles.write(ctx, relativeCache) { output -> pdf.inputStream().use { it.copyTo(output) } }
+                    DocumentStore.record(ctx, if (needsApproval) DocumentType.PROFORMA else DocumentType.WORK_STATEMENT,
+                        resolveProject(state, selectedProject)?.code ?: error("Proje bulunamadı"), selectedProject,
+                        selectedYear, selectedWeek, savedPdf, record.id)
                     onChange(state.copy(proformas = state.proformas + record))
                     activePdf = savedPdf
-                    message = "Proforma ve PDF dosyası kaydedildi."
+                    message = "$documentLabel ve PDF dosyası kaydedildi."
                 } else {
                     // Older backups contain line items but no VAT snapshot or original PDF.
                     // This is a new preview from the form; never label it the original document.
-                    activePdf = pdf
+                    val generated = DocumentStore.record(ctx, if (needsApproval) DocumentType.PROFORMA else DocumentType.WORK_STATEMENT,
+                        resolveProject(state, selectedProject)?.code ?: error("Proje bulunamadı"), selectedProject,
+                        selectedYear, selectedWeek, pdf)
+                    activePdf = DocumentStore.file(ctx, generated) ?: pdf
                     message = "Kayıt geçmişte mevcut. PDF, formdaki güncel bilgiler ve BTW oranıyla yeniden oluşturuldu."
                 }
             }
+            }
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Proforma oluşturulamadı: ${e.message.orEmpty()}", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "$documentLabel oluşturulamadı: ${e.message.orEmpty()}", Toast.LENGTH_LONG).show()
         } finally { creating = false }
     }
 
     key(formPosition) {
         AdmScreen {
             AdmCard {
-                AdmSection("Yeni proforma", Icons.Default.Description)
+                AdmSection(if (needsApproval) "Yeni proforma" else "Yeni çalışma dökümü", Icons.Default.Description)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Picker("Yıl", selectedYear.toString(), years, { selectedYear = it.toInt(); selectedWeek = selectedWeek.coerceAtMost(LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)); selectedProject = "" }, Modifier.weight(1f))
                     Picker("Hafta", selectedWeek.toString(), (1..maxWeek).map { it.toString() }, { selectedWeek = it.toInt(); selectedProject = "" }, Modifier.weight(1f))
@@ -113,27 +123,34 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 Picker("Müşteri", selectedCustomer, customerOptions, { selectedCustomer = it; selectedProject = "" }, Modifier.fillMaxWidth())
                 Picker("Proje", selectedProject.ifBlank { "Proje seçin" }, availableProjects, { selectedProject = it }, Modifier.fillMaxWidth())
                 AdmField("", note, { note = it.take(140) }, icon = Icons.Default.Notes, placeholder = "Açıklama (isteğe bağlı)")
+                if (!needsApproval) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FinanceStatus("Onay gerekmiyor")
+                        Text("İsteğe bağlı çalışma dökümü", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (selectedProject.isNotBlank()) {
                     AdmListRow("Toplam · ${money(total)}", "${hoursText(hours)} saat · BTW %${btwRate.toInt()} · Hesabı görüntüle", Icons.Default.Calculate, onClick = { showCalculation = true })
                 }
                 if (selectedProject.isNotBlank() && customer == null) FinanceNotice("Projeye bağlı müşteri bulunamadı. Projeler ekranındaki müşteri seçimini kontrol edin.", true)
+                if (existingRecords.size > 1) FinanceNotice("Bu dönem ve tutar için birden fazla kayıt var. Belge listesinden istediğiniz kaydı açın.", true)
                 if (availableProjects.isEmpty()) Text("Seçilen hafta ve müşteri için çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AdmAction(if (creating) "PDF hazırlanıyor…" else if (existing != null && cachedProformaPdf(ctx, existing.id).isFile) "Kayıtlı proformayı aç" else "Proforma oluştur", { makeProforma() }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, enabled = canCreate)
+                AdmAction(if (creating) "PDF hazırlanıyor…" else if (existing != null && originalProformaPdf(ctx, existing) != null) (if (needsApproval) "Kayıtlı proformayı aç" else "Kayıtlı dökümü aç") else (if (needsApproval) "Proforma oluştur" else "Çalışma dökümü oluştur"), { makeProforma() }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, enabled = canCreate)
             }
             if (message.isNotBlank()) FinanceNotice(message)
-            AdmSection("Proforma listesi", Icons.Default.History, if (state.proformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
-            if (state.proformas.isEmpty()) AdmEmpty("İlk proformanız burada görünecek", "Bir hafta ve proje seçerek proforma hazırlayın.", Icons.Default.Description)
+            AdmSection("Belge listesi", Icons.Default.History, if (state.proformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
+            if (state.proformas.isEmpty()) AdmEmpty("Henüz belge yok", "Bir hafta ve proje seçerek proforma veya çalışma dökümü hazırlayın.", Icons.Default.Description)
             else {
                 if (state.proformas.size > 6) AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Proje veya referans ara")
                 val records = state.proformas.asReversed().filter {
                     ("${it.projectName} ${it.reference} ${it.year} ${it.week}".contains(query, true)) &&
-                        (historyFilter == "Tümü" || proformaStatus(it) == historyFilter)
+                        (historyFilter == "Tümü" || proformaStatusLabel(state, it) == historyFilter)
                 }
                 if (records.isEmpty()) AdmEmpty("Sonuç bulunamadı", "Aramayı veya durum filtresini değiştirin.", Icons.Default.SearchOff)
                 else AdmCard(padding = 0.dp) {
                     records.forEachIndexed { index, record ->
                         if (index > 0) AdmDivider()
-                        AdmListRow(record.projectName, "${record.year} · Hafta ${record.week} · ${proformaStatus(record)}", Icons.Default.PictureAsPdf, trailing = {
+                        AdmListRow(record.projectName, "${record.year} · Hafta ${record.week} · ${proformaStatusLabel(state, record)}", Icons.Default.PictureAsPdf, trailing = {
                             FinanceTrailing(record.subtotal)
                         }, onClick = { detail = record })
                     }
@@ -142,16 +159,16 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         }
     }
 
-    if (historyFilterSheet) AdmSheet("Proforma durumu", { historyFilterSheet = false }) {
+    if (historyFilterSheet) AdmSheet("Belge durumu", { historyFilterSheet = false }) {
         AdmCard(padding = 0.dp) {
-            listOf("Tümü", "Onay bekliyor", "Onaylandı", "Faturalandı").forEachIndexed { index, status ->
+            listOf("Tümü", "Onay bekliyor", "Onaylandı", "Onay gerekmiyor", "Faturalandı").forEachIndexed { index, status ->
                 if (index > 0) AdmDivider()
                 AdmListRow(status, icon = if (status == historyFilter) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                     onClick = { historyFilter = status; historyFilterSheet = false })
             }
         }
     }
-    if (showCalculation) AdmSheet("Proforma hesabı", { showCalculation = false }, "$selectedYear · Hafta $selectedWeek") {
+    if (showCalculation) AdmSheet("$documentLabel hesabı", { showCalculation = false }, "$selectedYear · Hafta $selectedWeek") {
         FinanceSummary(hours, rate, expenses)
         Picker("BTW", "%${btwRate.toInt()}", listOf("%0", "%9", "%21"), { btwRate = it.removePrefix("%").toDouble() }, Modifier.fillMaxWidth())
         AdmCard {
@@ -162,14 +179,14 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             FinanceAmountRow("BTW · %${btwRate.toInt()}", vat)
             FinanceAmountRow("Toplam", total, strong = true)
         }
-        if (existing != null && cachedProformaPdf(ctx, existing.id).isFile) FinanceNotice("Bu dönem ve tutar için kayıtlı PDF var. Oluştur düğmesi kayıtlı dosyayı açar.")
+        if (existing != null && originalProformaPdf(ctx, existing) != null) FinanceNotice("Bu dönem ve tutar için kayıtlı PDF var. Oluştur düğmesi kayıtlı dosyayı açar.")
         AdmAction("Tamam", { showCalculation = false }, Modifier.fillMaxWidth(), Icons.Default.Check)
     }
 
     detail?.let { record ->
-        val pdf = cachedProformaPdf(ctx, record.id).takeIf { it.isFile && it.length() > 0 }
-        AdmSheet("Proforma ayrıntıları", { detail = null }, "${record.year} · Hafta ${record.week}") {
-            FinanceStatus(proformaStatus(record), record.invoiceNumber.isNotBlank())
+        val pdf = originalProformaPdf(ctx, record)
+        AdmSheet("${proformaDocumentLabel(state, record)} ayrıntıları", { detail = null }, "${record.year} · Hafta ${record.week}") {
+            FinanceStatus(proformaStatusLabel(state, record), record.invoiceNumber.isNotBlank())
             Text(record.projectName, style = MaterialTheme.typography.titleMedium)
             Text(record.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (record.note.isNotBlank()) Text(record.note, style = MaterialTheme.typography.bodyMedium)
@@ -195,12 +212,6 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         }
     }
     activePdf?.let { file -> PdfActionDialog(file) { activePdf = null } }
-}
-
-private fun proformaStatus(record: Proforma): String = when {
-    record.invoiceNumber.isNotBlank() -> "Faturalandı"
-    record.reference.isNotBlank() -> "Onaylandı"
-    else -> "Onay bekliyor"
 }
 
 private fun cachedProformaPdf(ctx: Context, id: String): File {
@@ -323,7 +334,7 @@ fun createProformaPdfFile(
     val safeName = projectFullName.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(90)
     val file = File(ctx.filesDir, "Proforma_${safeName}_${year}_W$week.pdf")
     try {
-        FileOutputStream(file).use { doc.writeTo(it) }
+        DataFiles.write(ctx, file.name) { output -> doc.writeTo(output) }
     } finally { doc.close() }
     return file
 }

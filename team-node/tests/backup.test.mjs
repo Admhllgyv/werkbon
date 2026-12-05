@@ -1,0 +1,248 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { backupDatabase, verifyBackup, restoreBackup, pruneBackups } from '../src/backup.mjs';
+import { passwordValid, newId, nowIso } from '../src/auth.mjs';
+import { TABLES } from '../src/schema.mjs';
+import { tick } from '../src/reminders.mjs';
+import { main as manage } from '../manage.mjs';
+import { hasTestDb, testDatabase } from './helpers.mjs';
+
+const SECRET = 'Synthetic-backup-passphrase-2026!';
+const PASSWORD = 'Test-only-password-123!';
+const PHOTO = Buffer.from('synthetic-original-photo-bytes-1001');
+const NORMALIZED = Buffer.from('synthetic-normalized-photo-bytes-1001');
+const HASH = value => createHash('sha256').update(value).digest('hex');
+const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
+
+async function seed(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'adm-backup-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const { db, config } = await testDatabase(t, { backupDir: path.join(dir, 'private'), backupPassphrase: SECRET, backupKeep: 2 });
+  const uid = await db.createAdmin('owner', 'Synthetic Owner', PASSWORD), pid = newId(), eid = newId(), rid = newId(), stamp = nowIso();
+  await db.transaction(async c => {
+    await c.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?', ['+32470000001', uid]);
+    await c.execute('INSERT INTO projects(id,code,name,city) VALUES(?,?,?,?)', [pid, 'TEST', 'Synthetic Project', 'Test City']);
+    await c.execute('INSERT INTO assignments(user_id,project_id) VALUES(?,?)', [uid, pid]);
+    await c.execute('INSERT INTO entries(id,client_id,user_id,work_date,project_id,`start`,`end`,break_minutes,note,status,created_at,updated_at,approved_by,approved_at,imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [eid, 'synthetic-client-001', uid, '2026-12-06', pid, '07:00', '17:00', 30, 'Synthetic work note', 'imported', stamp, stamp, uid, stamp, stamp]);
+    await c.execute('INSERT INTO receipts(id,user_id,project_id,amount_cents,receipt_date,category,ocr_text,needs_review,confirmed,status,filename,mime_type,created_at,updated_at,approved_by,imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [rid, uid, pid, 1617, '2026-12-03', 'Diğer', 'Synthetic saved OCR evidence', 0, 1, 'imported', rid + '.jpg', 'image/jpeg', stamp, stamp, uid, stamp]);
+    for (const [kind, data] of [['original', PHOTO], ['normalized', NORMALIZED]]) await c.execute('INSERT INTO receipt_files(receipt_id,kind,mime_type,data,sha256) VALUES(?,?,?,?,?)', [rid, kind, 'image/jpeg', data, HASH(data)]);
+    await c.execute('INSERT INTO entry_receipts(entry_id,receipt_id) VALUES(?,?)', [eid, rid]);
+    await c.execute('INSERT INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [uid, '2026-12-05', stamp]);
+    await c.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [uid, '2026-12-06', 'start', '2026-12-06T08:00:00.000Z']);
+    for (const [stage, status] of [[1, 'dispatching'], [2, 'accepted']]) await c.execute('INSERT INTO reminders(id,user_id,work_date,phase,stage,due_at,status,message_id,detail,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [newId(), uid, '2026-12-07', 'start', stage, '2026-12-07T06:00:00.000Z', status, status === 'accepted' ? 'synthetic-message-1' : null, 'Synthetic reminder', stamp, stamp]);
+    await c.execute('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)', [HASH('synthetic-session'), uid, '2030-01-01T00:00:00.000Z']);
+    await c.execute('INSERT INTO login_attempts(ip,created_at) VALUES(?,?)', ['127.0.0.1', stamp]);
+    await c.execute('INSERT INTO webhook_events(event_id,message_id,state,provider_timestamp,received_at) VALUES(?,?,?,?,?)', ['synthetic-event', 'synthetic-message-1', 'sent', '123', stamp]);
+    await db.audit(c, uid, 'synthetic_seed', eid, { safe: true });
+  });
+  return { db, config, dir, uid, pid, eid, rid };
+}
+
+function readSyntheticRecords(bytes) {
+  const magic = Buffer.from('ADMTEAM-BACKUP-1\n'), newline = bytes.indexOf(10, magic.length);
+  const header = JSON.parse(bytes.subarray(magic.length, newline).toString());
+  const key = scryptSync(SECRET, Buffer.from(header.salt, 'base64'), 32, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header.iv, 'base64'));
+  decipher.setAAD(bytes.subarray(0, newline + 1)); decipher.setAuthTag(bytes.subarray(-16));
+  const compressed = Buffer.concat([decipher.update(bytes.subarray(newline + 1, -16)), decipher.final()]);
+  return gunzipSync(compressed).toString('utf8').trimEnd().split('\n').map(s => JSON.parse(s));
+}
+function encryptSyntheticRecords(records) {
+  const content = records.filter(r => r.type !== 'manifest');
+  const counts = Object.fromEntries(TABLES.map(t => [t, 0]));
+  const digest = createHash('sha256');
+  for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
+  content.push({ type: 'manifest', counts, rowsSha256: digest.digest('hex') });
+  const salt = randomBytes(16), iv = randomBytes(12);
+  const header = Buffer.from('ADMTEAM-BACKUP-1\n' + JSON.stringify({ format: 'adm-team-encrypted-1', cipher: 'aes-256-gcm', kdf: 'scrypt-32768-8-1', salt: salt.toString('base64'), iv: iv.toString('base64') }) + '\n');
+  const key = scryptSync(SECRET, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
+  const cipher = createCipheriv('aes-256-gcm', key, iv); cipher.setAAD(header);
+  const compressed = gzipSync(content.map(r => JSON.stringify(r) + '\n').join(''));
+  return Buffer.concat([header, cipher.update(compressed), cipher.final(), cipher.getAuthTag()]);
+}
+
+integration('encrypted archive verifies and restores IDs, money, manual evidence and exact photo bytes', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db);
+  assert.equal(report.images, 2); assert.equal(report.counts.receipts, 1); assert.equal(report.counts.entries, 1);
+  assert.equal((await fs.stat(report.path)).mode & 0o777, 0o600);
+  const archive = await fs.readFile(report.path);
+  assert.equal(archive.includes(Buffer.from('Synthetic saved OCR evidence')), false);
+  assert.equal(archive.includes(PHOTO), false);
+  const verified = await verifyBackup(report.path, SECRET); assert.equal(verified.rowsSha256, report.rowsSha256);
+  const target = await testDatabase(t, { backupPassphrase: SECRET });
+  const restored = await restoreBackup(target.db, report.path);
+  assert.equal(restored.restored, true); assert.equal(restored.rowsSha256, report.rowsSha256);
+  const entry = await target.db.one('SELECT * FROM entries WHERE id=?', [f.eid]);
+  assert.equal(entry.client_id, 'synthetic-client-001'); assert.equal(entry.status, 'imported'); assert.ok(entry.imported_at);
+  const receipt = await target.db.one('SELECT * FROM receipts WHERE id=?', [f.rid]);
+  assert.equal(receipt.amount_cents, 1617); assert.equal(receipt.receipt_date, '2026-12-03'); assert.equal(receipt.ocr_text, 'Synthetic saved OCR evidence'); assert.equal(receipt.confirmed, 1);
+  const images = await target.db.query('SELECT * FROM receipt_files WHERE receipt_id=? ORDER BY kind', [f.rid]);
+  assert.deepEqual(images.find(i => i.kind === 'original').data, PHOTO); assert.deepEqual(images.find(i => i.kind === 'normalized').data, NORMALIZED);
+  const restoredUser = await target.db.one('SELECT * FROM users WHERE id=?', [f.uid]);
+  assert.equal(await passwordValid(PASSWORD, restoredUser.password_hash), true);
+  for (const table of ['sessions','login_attempts','webhook_events']) assert.equal(Number((await target.db.one(`SELECT COUNT(*) AS count FROM ${table}`)).count), 0);
+});
+
+integration('wrong password, ciphertext/header modification and truncation fail verification before restore writes', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db), bytes = await fs.readFile(report.path);
+  await assert.rejects(verifyBackup(report.path, 'Definitely-wrong-passphrase-123!'));
+  const target = await testDatabase(t, { backupPassphrase: SECRET });
+  const variants = [Buffer.from(bytes), bytes.subarray(0, bytes.length - 1), bytes.subarray(0, 40)];
+  variants[0][variants[0].length - 35] ^= 0x40;
+  for (let i = 0; i < variants.length; i++) {
+    const file = path.join(f.dir, `bad-${i}.admbak`); await fs.writeFile(file, variants[i]);
+    await assert.rejects(verifyBackup(file, SECRET)); await assert.rejects(restoreBackup(target.db, file));
+    assert.equal(Number((await target.db.one('SELECT COUNT(*) AS count FROM users')).count), 0);
+  }
+});
+
+integration('nonempty restore target and existing output file are never overwritten', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db);
+  const before = await fs.readFile(report.path);
+  await assert.rejects(backupDatabase(f.db, { outputPath: report.path }), /zaten var/);
+  assert.deepEqual(await fs.readFile(report.path), before);
+  await assert.rejects(restoreBackup(f.db, report.path), /boş bir veritabanına/);
+  assert.equal((await f.db.one('SELECT amount_cents FROM receipts WHERE id=?', [f.rid])).amount_cents, 1617);
+  const files = await fs.readdir(f.config.backupDir);
+  assert.equal(files.some(file => file.endsWith('.tmp')), false);
+});
+
+integration('all restored active reminder states become uncertain and cannot resend the same stage', async t => {
+  const f = await seed(t);
+  for (const status of ['pending','waiting_setup','no_consent','dispatching']) {
+    await f.db.execute('UPDATE reminders SET status=? WHERE stage=1', [status]);
+    const report = await backupDatabase(f.db);
+    const target = await testDatabase(t, { backupPassphrase: SECRET });
+    const restored = await restoreBackup(target.db, report.path);
+    assert.equal(restored.remindersMarkedUncertain, 1);
+    const reminder = await target.db.one('SELECT * FROM reminders WHERE stage=1');
+    assert.equal(reminder.status, 'uncertain'); assert.match(reminder.detail, /Otomatik tekrar gönderilmez/);
+    const accepted = await target.db.one('SELECT * FROM reminders WHERE stage=2');
+    assert.equal(accepted.status, 'accepted'); assert.equal(accepted.message_id, 'synthetic-message-1');
+    let sends = 0;
+    await tick(target.db, { instant: new Date('2026-12-07T06:01:00.000Z'), sender: async () => { sends++; return 'should-not-send'; } });
+    assert.equal(sends, 0, status);
+  }
+});
+
+integration('restore refuses active outbound configuration even when provider credentials are absent', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db);
+  const target = await testDatabase(t, { backupPassphrase: SECRET, outboundEnabled: true });
+  await assert.rejects(restoreBackup(target.db, report.path), /ADM_OUTBOUND_ENABLED=0/);
+  assert.equal(Number((await target.db.one('SELECT COUNT(*) AS count FROM users')).count), 0);
+});
+
+integration('verified but relationally invalid archive rolls back all restored rows', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db);
+  const records = readSyntheticRecords(await fs.readFile(report.path));
+  records.find(r => r.type === 'row' && r.table === 'entries').values[4] = 'missing-project';
+  const file = path.join(f.dir, 'invalid-fk.admbak'); await fs.writeFile(file, encryptSyntheticRecords(records));
+  await verifyBackup(file, SECRET); // Structurally authentic; InnoDB enforces references during restoration.
+  const target = await testDatabase(t, { backupPassphrase: SECRET });
+  await assert.rejects(restoreBackup(target.db, file));
+  for (const table of TABLES) assert.equal(Number((await target.db.one(`SELECT COUNT(*) AS count FROM \`${table}\``)).count), 0, table);
+});
+
+integration('table whitelist, duplicate keys, missing originals and incorrect image hashes are rejected', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db), original = readSyntheticRecords(await fs.readFile(report.path));
+  const variants = [];
+  let records = structuredClone(original); records.find(r => r.type === 'row').table = 'users; DROP TABLE users'; variants.push(records);
+  records = structuredClone(original); records.splice(2, 0, structuredClone(records[1])); variants.push(records);
+  records = structuredClone(original).filter(r => !(r.type === 'row' && r.table === 'receipt_files' && r.values[1] === 'original')); variants.push(records);
+  records = structuredClone(original); records.find(r => r.type === 'row' && r.table === 'receipt_files').values[4] = '0'.repeat(64); variants.push(records);
+  const target = await testDatabase(t, { backupPassphrase: SECRET });
+  for (let i = 0; i < variants.length; i++) {
+    const file = path.join(f.dir, `unsafe-${i}.admbak`); await fs.writeFile(file, encryptSyntheticRecords(variants[i]));
+    await assert.rejects(verifyBackup(file, SECRET)); await assert.rejects(restoreBackup(target.db, file));
+  }
+  assert.equal(Number((await target.db.one('SELECT COUNT(*) AS count FROM users')).count), 0);
+});
+
+integration('source image corruption prevents publishing a supposedly healthy archive', async t => {
+  const f = await seed(t);
+  await f.db.execute("UPDATE receipt_files SET data=? WHERE kind='original'", [Buffer.from('corrupt')]);
+  await assert.rejects(backupDatabase(f.db), /özeti uyuşmuyor/);
+  assert.deepEqual(await fs.readdir(f.config.backupDir), []);
+});
+
+integration('retention keeps latest verified backups and never removes unrelated or damaged files', async t => {
+  const f = await seed(t), first = await backupDatabase(f.db), second = await backupDatabase(f.db);
+  const unrelated = path.join(f.config.backupDir, 'important-document.txt'); await fs.writeFile(unrelated, 'keep');
+  const damaged = path.join(f.config.backupDir, 'adm-team-20000101T010000000Z-000000000000.admbak'); await fs.writeFile(damaged, 'corrupt');
+  const third = await backupDatabase(f.db);
+  assert.equal(third.removed, 1); await assert.rejects(fs.stat(first.path), { code: 'ENOENT' });
+  assert.ok(await fs.stat(second.path)); assert.ok(await fs.stat(third.path));
+  assert.equal(await fs.readFile(unrelated, 'utf8'), 'keep'); assert.equal(await fs.readFile(damaged, 'utf8'), 'corrupt');
+  assert.equal(await pruneBackups(f.db), 0);
+});
+
+integration('backup passphrase placeholders and public/deployment directories are rejected', async t => {
+  const f = await seed(t);
+  await assert.rejects(backupDatabase(f.db, { passphrase: 'short' }), /şifresi/);
+  await assert.rejects(backupDatabase(f.db, { passphrase: 'REPLACE_WITH_A_RANDOM_PRIVATE_BACKUP_SECRET' }), /örnek şifre/);
+  for (const dir of ['public_html','htdocs','wwwroot','hbuilds']) await assert.rejects(backupDatabase(f.db, { outputPath: path.join(f.dir, dir, 'backup.admbak') }), /dışında/);
+  await assert.rejects(backupDatabase(f.db, { outputPath: path.join(f.config.staticDir, 'backup.admbak') }), /dışında/);
+  await assert.rejects(backupDatabase(f.db, { outputPath: path.join(f.config.root, 'backups', 'backup.admbak') }), /dışında/);
+});
+
+integration('InnoDB snapshot captures one consistent state while employees keep writing', async t => {
+  const f = await seed(t), getConnection = f.db.pool.getConnection.bind(f.db.pool);
+  let wrapped = false, changed = false;
+  f.db.pool.getConnection = async () => {
+    const conn = await getConnection();
+    if (wrapped) return conn; wrapped = true;
+    const execute = conn.execute.bind(conn), release = conn.release.bind(conn);
+    conn.execute = async (sql, args) => {
+      const result = await execute(sql, args);
+      if (!changed && sql.includes('FROM `users`') && sql.includes('LIMIT 1')) {
+        changed = true;
+        await f.db.execute('UPDATE projects SET name=? WHERE id=?', ['Updated after snapshot', f.pid]);
+      }
+      return result;
+    };
+    conn.release = () => { conn.execute = execute; conn.release = release; release(); };
+    return conn;
+  };
+  const report = await backupDatabase(f.db); assert.equal(changed, true);
+  assert.equal((await f.db.one('SELECT name FROM projects WHERE id=?', [f.pid])).name, 'Updated after snapshot');
+  const target = await testDatabase(t, { backupPassphrase: SECRET }); await restoreBackup(target.db, report.path);
+  assert.equal((await target.db.one('SELECT name FROM projects WHERE id=?', [f.pid])).name, 'Synthetic Project');
+});
+
+integration('verify CLI works without a database connection and exposes only safe metadata', async t => {
+  const f = await seed(t), report = await backupDatabase(f.db);
+  const checked = await manage(['verify', report.path], { ADM_BACKUP_PASSPHRASE: SECRET });
+  assert.equal(checked.action, 'verify'); assert.equal(checked.images, 2);
+  const serialized = JSON.stringify(checked);
+  assert.equal(serialized.includes(SECRET), false); assert.equal(serialized.includes(PASSWORD), false); assert.equal(serialized.includes('Synthetic Owner'), false);
+});
+
+integration('new unrecognized database columns cannot silently disappear from a backup', async t => {
+  const f = await seed(t);
+  await f.db.execute("ALTER TABLE projects ADD COLUMN future_field VARCHAR(100) NOT NULL DEFAULT ''");
+  await f.db.execute('UPDATE projects SET future_field=? WHERE id=?', ['Must not be lost', f.pid]);
+  await assert.rejects(backupDatabase(f.db), /Veritabanı alanları/);
+  assert.deepEqual(await fs.readdir(f.config.backupDir), []);
+});
+
+
+integration('restore clears pending WhatsApp confirmations and never resends restored replies', async t => {
+  const f=await seed(t), stamp=nowIso();
+  await f.db.execute('INSERT INTO whatsapp_sessions(user_id,pending_kind,pending_json,expires_at) VALUES(?,?,?,?)',
+    [f.uid,'leave','{"code":"123456"}','2030-01-01T00:00:00.000Z']);
+  await f.db.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
+    ['synthetic-inbound',f.uid,'pending','{"text":"old reply"}',stamp]);
+  const report=await backupDatabase(f.db);
+  const blocked=await testDatabase(t,{backupPassphrase:SECRET,whatsappAssistantEnabled:true});
+  await assert.rejects(restoreBackup(blocked.db,report.path),/ADM_WHATSAPP_ASSISTANT_ENABLED=0/);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal(Number((await target.db.one('SELECT COUNT(*) AS n FROM whatsapp_sessions')).n),0);
+  const row=await target.db.one('SELECT * FROM whatsapp_incoming WHERE message_id=?',['synthetic-inbound']);
+  assert.equal(row.state,'uncertain');assert.equal(row.reply_text,'');
+});

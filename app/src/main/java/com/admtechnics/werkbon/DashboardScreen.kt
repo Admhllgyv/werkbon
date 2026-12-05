@@ -16,12 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.admtechnics.werkbon.ui.theme.BrandNavy
-import com.admtechnics.werkbon.ui.theme.BrandNavyLight
 
 @Composable
 fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
     val ctx = LocalContext.current
+    val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
     var year by remember { mutableStateOf(WeekNav.year) }
     var week by remember { mutableStateOf(WeekNav.week) }
     val entries = remember(year, week) { WeekStore.load(ctx)["$year-W$week"].orEmpty() }
@@ -30,15 +29,21 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
     var showMissing by remember { mutableStateOf(false) }
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
-            .background(Brush.linearGradient(listOf(BrandNavyLight, BrandNavy)))) {
+        AdmSummaryBand {
             Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 DashboardMetric("Toplam çalışma", "${hoursText(estimate.hours)} saat", Icons.Default.Schedule, Modifier.weight(1f), false)
-                Box(Modifier.width(1.dp).height(36.dp).background(Color.White.copy(alpha = .14f)))
+                Box(Modifier.width(1.dp).height(36.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .14f)))
                 Spacer(Modifier.width(13.dp))
                 DashboardMetric(if (estimate.missingLabels.isEmpty()) "Tahmini iş tutarı" else "Kısmi iş tutarı",
                     if (estimate.missingLabels.size == groups.size && groups.isNotEmpty()) "Hesaplanamadı" else money(estimate.amount),
                     Icons.Default.Payments, Modifier.weight(1f), true)
+            }
+        }
+        if (backupStatus.localError.isNotBlank() || backupStatus.externalError.isNotBlank()) {
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Yedeklemeyi kontrol edin", "Ayarlar → Yedekleme bölümünde işlem sonucu var", Icons.Default.Backup,
+                    trailing = { Icon(Icons.Default.ErrorOutline, "Yedekleme uyarısı", tint = MaterialTheme.colorScheme.error) },
+                    onClick = { navigate(6) })
             }
         }
         if (estimate.missingLabels.isNotEmpty()) {
@@ -57,7 +62,8 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
         }
         AdmCard {
             AdmSection("Haftalık çalışma dağılımı", Icons.Default.BarChart)
-            AdmBarChart(listOf("Pzt", "Sal", "Çar", "Per", "Cum"), (0..4).map { day -> entries.filter { it.day == day }.sumOf { it.hours() } })
+            val dailyLabels = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").take(if (entries.any { it.day == 6 }) 7 else 6)
+            AdmBarChart(dailyLabels, dailyLabels.indices.map { day -> entries.filter { it.day == day }.sumOf { it.hours() } })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AdmAction("Saat ekle", { navigate(0) }, Modifier.weight(1f), Icons.Default.AddCircleOutline)
@@ -80,11 +86,13 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
             AdmCard {
                 AdmSection("Proforma takibi", Icons.Default.Description, "Tümü") { navigate(4) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    ProformaCount("Bekleyen", state.proformas.count { it.reference.isBlank() && it.invoiceNumber.isBlank() })
-                    ProformaCount("Onaylanan", state.proformas.count { it.reference.isNotBlank() && it.invoiceNumber.isBlank() })
+                    ProformaCount("Bekleyen", state.proformas.count { requiresProforma(state, it) && it.reference.isBlank() && it.invoiceNumber.isBlank() })
+                    ProformaCount("Onaylanan", state.proformas.count { requiresProforma(state, it) && it.reference.isNotBlank() && it.invoiceNumber.isBlank() })
                     ProformaCount("Faturalanan", state.proformas.count { it.invoiceNumber.isNotBlank() })
                 }
                 Text("Tüm dönemlerdeki kayıtlar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val withoutApproval = state.proformas.count { !requiresProforma(state, it) && it.invoiceNumber.isBlank() }
+                if (withoutApproval > 0) Text("$withoutApproval çalışma dökümü için onay gerekmiyor", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text("Tahmini iş tutarı, kayıtlı saatler ve müşteri ücretleriyle hesaplanır. Gider ve KDV hariçtir.",
@@ -107,9 +115,9 @@ private fun DashboardMetric(label: String, value: String, icon: androidx.compose
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(23.dp), tint = MaterialTheme.colorScheme.inversePrimary)
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = Color(0xFFC9D8E4))
+            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f))
             Text(value, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
-                color = if (accent) MaterialTheme.colorScheme.inversePrimary else Color.White, maxLines = 2)
+                color = if (accent) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.inverseOnSurface, maxLines = 2)
         }
     }
 }

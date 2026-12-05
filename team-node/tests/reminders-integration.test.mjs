@@ -1,0 +1,272 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newId, nowIso } from '../src/auth.mjs';
+import { testDatabase, hasTestDb } from './helpers.mjs';
+import { tick, plan, deliver, cancelObsolete, listReminders, localTime } from '../src/reminders.mjs';
+import { applyStatuses } from '../src/whatsapp.mjs';
+
+const options = { skip: !hasTestDb };
+const DAY = '2026-12-07';
+const when = (hour, minute = 0, day = DAY) => localTime(day, hour, minute);
+
+async function fixture(t) {
+  const { db, config } = await testDatabase(t);
+  const uid = await db.createAdmin('owner', 'Test Yönetici', 'Long-Test-Password-Only!');
+  const pid = newId();
+  await db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?', ['+32470000001', uid]);
+  await db.execute('INSERT INTO projects(id,code,name,city) VALUES(?,?,?,?)', [pid, 'TEST', 'Test Proje', 'Test Şehir']);
+  const sent = [];
+  const sender = async (user, phase) => { sent.push({ user: user.id, phase }); return `test-message-${sent.length}`; };
+  const work = async (end = null, day = DAY) => {
+    const id = newId();
+    await db.execute('INSERT INTO entries(id,client_id,user_id,work_date,project_id,`start`,`end`,break_minutes,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [id, id, uid, day, pid, '06:45', end, 0, '', 'draft', nowIso(), nowIso()]);
+    return id;
+  };
+  const rows = () => db.query('SELECT * FROM reminders ORDER BY work_date,due_at,id');
+  return { db, config, uid, pid, sent, sender, work, rows };
+}
+
+test('scheduled questions and escalation remain idempotent on repeated cron runs', options, async t => {
+  const f = await fixture(t);
+  for (const [hour, minute] of [[7, 0], [7, 0], [7, 30], [8, 0]]) await tick(f.db, { instant: when(hour, minute), sender: f.sender });
+  assert.equal(f.sent.length, 2);
+  const rows = await f.rows();
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map(row => row.status), ['accepted', 'accepted', 'alert']);
+});
+
+test('concurrent cron jobs atomically claim each reminder once', options, async t => {
+  const f = await fixture(t);
+  await Promise.all(Array.from({ length: 5 }, () => tick(f.db, { instant: when(7), sender: f.sender })));
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.rows()).length, 1);
+  assert.equal((await f.rows())[0].status, 'accepted');
+});
+
+test('complete manually entered shifts suppress morning and evening questions', options, async t => {
+  const f = await fixture(t);
+  await f.work('16:30');
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(17), sender: f.sender });
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(await f.rows(), []);
+});
+
+test('a saved answer between planning and delivery cancels the queued question', options, async t => {
+  const f = await fixture(t);
+  await plan(f.db, when(7));
+  await f.work();
+  await deliver(f.db, { instant: when(7), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  assert.equal((await f.rows())[0].status, 'cancelled');
+});
+
+test('cancelObsolete cancels a visible missing-hours alert after an answer', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(8), sender: f.sender });
+  await f.work();
+  await f.db.transaction(async c => {
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    await cancelObsolete(c, f.uid, DAY, when(8, 1));
+  });
+  assert.equal((await f.rows())[0].status, 'cancelled');
+  assert.equal((await listReminders(f.db)).alerts.length, 0);
+});
+
+test('a day off and inactive user suppress both phases', options, async t => {
+  const f = await fixture(t);
+  await f.db.execute('INSERT INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [f.uid, DAY, nowIso()]);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(18), sender: f.sender });
+  assert.equal((await f.rows()).length, 0);
+  await f.db.execute('DELETE FROM absences WHERE user_id=?', [f.uid]);
+  await f.db.execute('UPDATE users SET active=0 WHERE id=?', [f.uid]);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+});
+
+test('restart skips stale stages and never backfills a burst of questions', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7, 45), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.rows())[0].stage, 2);
+  await tick(f.db, { instant: when(18, 10), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+  assert.equal((await listReminders(f.db)).alerts.length, 2);
+});
+
+test('snooze resets the questions and owner escalation to the requested baseline', options, async t => {
+  const f = await fixture(t);
+  await f.db.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [f.uid, DAY, 'start', when(9).toISOString()]);
+  await tick(f.db, { instant: when(8, 50), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  for (const [hour, minute] of [[9, 0], [9, 30], [10, 0]]) await tick(f.db, { instant: when(hour, minute), sender: f.sender });
+  assert.equal(f.sent.length, 2);
+  assert.deepEqual((await f.rows()).map(row => row.stage), [1, 2, 3]);
+});
+
+test('early evening snooze cannot trigger an end question before seventeen', options, async t => {
+  const f = await fixture(t);
+  await f.work();
+  await f.db.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [f.uid, DAY, 'end', when(9, 30).toISOString()]);
+  await tick(f.db, { instant: when(9, 30), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  await tick(f.db, { instant: when(17), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].phase, 'end');
+});
+
+test('a new snooze cycle after the first question produces a new idempotent question', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  await f.db.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [f.uid, DAY, 'start', when(8).toISOString()]);
+  await tick(f.db, { instant: when(8), sender: f.sender });
+  await tick(f.db, { instant: when(8), sender: f.sender });
+  assert.equal(f.sent.length, 2);
+  assert.equal(new Set((await f.rows()).map(row => row.cycle)).size, 2);
+});
+
+test('quiet hours and unscheduled weekends do not send, scheduled Sundays do', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7, 0, '2026-12-06'), sender: f.sender });
+  await tick(f.db, { instant: when(22), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  await f.db.execute('UPDATE users SET work_days=? WHERE id=?', ['[6]', f.uid]);
+  await tick(f.db, { instant: when(7, 0, '2026-12-06'), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+});
+
+test('summer clock schedules seven locally at five UTC', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: new Date('2026-07-06T04:59:00Z'), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  await tick(f.db, { instant: new Date('2026-07-06T05:00:00Z'), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.rows())[0].due_at, '2026-07-06T05:00:00.000Z');
+});
+
+test('unconfigured WhatsApp is reported waiting_setup without a claimed delivery', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7) });
+  assert.equal((await f.rows())[0].status, 'waiting_setup');
+  assert.equal((await f.rows())[0].message_id, null);
+});
+
+test('employee opt-out prevents calls and uncertain send is never retried automatically', options, async t => {
+  const f = await fixture(t);
+  await f.db.execute('UPDATE users SET whatsapp_opt_in=0 WHERE id=?', [f.uid]);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  assert.equal(f.sent.length, 0);
+  assert.equal((await f.rows())[0].status, 'no_consent');
+  await f.db.execute('UPDATE users SET whatsapp_opt_in=1 WHERE id=?', [f.uid]);
+  let attempts = 0;
+  const fail = async () => { attempts++; throw new Error('test-only timeout'); };
+  await tick(f.db, { instant: when(7, 1), sender: fail });
+  await tick(f.db, { instant: when(7, 2), sender: fail });
+  assert.equal(attempts, 1);
+  assert.equal((await f.rows())[0].status, 'uncertain');
+  const alerts = (await listReminders(f.db)).alerts;
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].message, /WhatsApp/);
+});
+
+test('abandoned in-flight claims require review, including outside sending hours', options, async t => {
+  const f = await fixture(t);
+  await plan(f.db, when(7));
+  await f.db.execute("UPDATE reminders SET status='dispatching',updated_at=?", [when(7).toISOString()]);
+  await tick(f.db, { instant: when(22), sender: f.sender });
+  assert.equal((await f.rows())[0].status, 'uncertain');
+  assert.equal(f.sent.length, 0);
+});
+
+test('yesterday unsent questions are cancelled instead of sent at startup', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7) });
+  await tick(f.db, { instant: when(7, 0, '2026-12-08'), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+  const rows = await f.rows();
+  assert.equal(rows.find(row => row.work_date === DAY).status, 'cancelled');
+});
+
+test('bounded cron batch leaves remaining pending work for the next run', options, async t => {
+  const f = await fixture(t);
+  const old = await f.db.one('SELECT * FROM users WHERE id=?', [f.uid]);
+  for (const name of ['test2', 'test3']) await f.db.execute('INSERT INTO users(id,username,name,password_hash,role,phone,whatsapp_opt_in,work_days,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [newId(), name, name, old.password_hash, 'employee', '+32470000002', 1, '[0,1,2,3,4]', nowIso()]);
+  await tick(f.db, { instant: when(7), sender: f.sender, maxDeliveries: 1 });
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.rows()).filter(row => row.status === 'pending').length, 2);
+  await tick(f.db, { instant: when(7), sender: f.sender, maxDeliveries: 1 });
+  assert.equal(f.sent.length, 2);
+});
+
+test('soft runtime budget finishes an in-flight call and leaves the next question pending', options, async t => {
+  const f = await fixture(t);
+  const old = await f.db.one('SELECT * FROM users WHERE id=?', [f.uid]);
+  await f.db.execute('INSERT INTO users(id,username,name,password_hash,role,phone,whatsapp_opt_in,work_days,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [newId(), 'test2', 'Test İki', old.password_hash, 'employee', '+32470000002', 1, '[0,1,2,3,4]', nowIso()]);
+  let calls = 0;
+  const sender = async () => {
+    calls++;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return `budget-test-${calls}`;
+  };
+  const result = await tick(f.db, { instant: when(7), sender, maxDurationMs: 200 });
+  assert.equal(result.budgetExceeded, true);
+  assert.equal(calls, 1);
+  assert.equal((await f.rows()).filter(row => row.status === 'accepted').length, 1);
+  assert.equal((await f.rows()).filter(row => row.status === 'pending').length, 1);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  assert.equal(f.sent.length, 1);
+});
+
+test('webhook delivery events are idempotent and cannot regress read to sent or failed', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  const message = (await f.rows())[0].message_id;
+  const statuses = [
+    { id: message, state: 'read', timestamp: '123' },
+    { id: message, state: 'read', timestamp: '123' },
+    { id: message, state: 'sent', timestamp: '124' },
+    { id: message, state: 'failed', timestamp: '125' },
+  ];
+  await applyStatuses(f.db, statuses);
+  assert.equal((await f.rows())[0].status, 'read');
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM webhook_events')).count), 3);
+});
+
+test('a webhook arriving before the provider response survives message-id binding', options, async t => {
+  const f = await fixture(t);
+  let calls = 0;
+  const sender = async () => {
+    calls++;
+    await applyStatuses(f.db, [{ id: 'early-message', state: 'delivered', timestamp: '123' }]);
+    return 'early-message';
+  };
+  await tick(f.db, { instant: when(7), sender });
+  assert.equal(calls, 1);
+  assert.equal((await f.rows())[0].status, 'delivered');
+  await tick(f.db, { instant: when(7, 1), sender });
+  assert.equal(calls, 1);
+});
+
+test('late sent event cannot erase a delivery failure but delivered evidence can resolve it', options, async t => {
+  const f = await fixture(t);
+  await tick(f.db, { instant: when(7), sender: f.sender });
+  const id = (await f.rows())[0].message_id;
+  await applyStatuses(f.db, [{ id, state: 'failed', timestamp: '123' }]);
+  await applyStatuses(f.db, [{ id, state: 'sent', timestamp: '122' }]);
+  assert.equal((await f.rows())[0].status, 'failed');
+  await applyStatuses(f.db, [{ id, state: 'delivered', timestamp: '124' }]);
+  assert.equal((await f.rows())[0].status, 'delivered');
+});
+
+
+test('unapproved employee-language reminder waits for setup without a provider call',options,async t=>{
+  const f=await fixture(t);
+  Object.assign(f.config,{outboundEnabled:true,whatsappToken:'fake',whatsappPhoneId:'123456789',whatsappGraphVersion:'v27.0',
+    whatsappTemplate:'adm_test',whatsappLanguage:'tr',publicUrl:'https://example.test'});
+  await f.db.execute("UPDATE users SET preferred_language='ro' WHERE id=?",[f.uid]);
+  const result=await tick(f.db,{instant:when(7)});
+  assert.equal(result.accepted,0);assert.equal(result.uncertain,0);
+  assert.equal((await f.rows())[0].status,'waiting_setup');
+  assert.equal((await f.rows())[0].message_id,null);
+});

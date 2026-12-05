@@ -1,10 +1,7 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -25,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -32,55 +31,61 @@ import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class Expense(
-    val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String
+    val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String,
+    val receiptDate: String = "", val ocrText: String = ""
+)
+
+private fun expenseJson(entry: Expense): JSONObject = JSONObject().put("id", entry.id).put("day", entry.day)
+    .put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image)
+    .put("receiptDate", entry.receiptDate).put("ocrText", entry.ocrText)
+
+private fun expenseFromJson(item: JSONObject): Expense = Expense(
+    item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"),
+    item.optDouble("amount", 0.0), item.optString("image", ""), item.optString("receiptDate", ""), item.optString("ocrText", "")
+)
+
+/** Called only by the explicit proposal-apply button, never by OCR completion. */
+internal fun expenseWithReceiptProposal(expense: Expense, fields: ReceiptFields): Expense = expense.copy(
+    amount = fields.amount ?: expense.amount,
+    receiptDate = fields.receiptDate?.toString() ?: expense.receiptDate,
+    ocrText = fields.rawText
 )
 
 object ExpenseStore {
     private const val FILE_NAME = "werkbon_expenses.json"
     fun load(ctx: Context): Map<String, List<Expense>> {
-        val f = File(ctx.filesDir, FILE_NAME); if (!f.exists()) return emptyMap()
-        return try {
-            val o = JSONObject(f.readText()); val out = LinkedHashMap<String, List<Expense>>(); val keys = o.keys()
-            while (keys.hasNext()) {
-                val k = keys.next(); val arr = o.getJSONArray(k); val list = ArrayList<Expense>()
-                for (i in 0 until arr.length()) {
-                    val x = arr.getJSONObject(i)
-                    list.add(Expense(x.getString("id"), x.getInt("day"), x.getString("project"), x.getString("category"), x.optDouble("amount", 0.0), x.optString("image", "")))
-                }
-                out[k] = list
-            }; out
-        } catch (e: Exception) { emptyMap() }
-    }
-    fun save(ctx: Context, m: Map<String, List<Expense>>) {
-        val o = JSONObject()
-        for ((k, list) in m) {
-            val arr = JSONArray()
-            for (e in list) { arr.put(JSONObject().put("id", e.id).put("day", e.day).put("project", e.project).put("category", e.category).put("amount", e.amount).put("image", e.image)) }
-            o.put(k, arr)
+        val raw = DataFiles.readText(ctx, FILE_NAME) ?: return emptyMap()
+        val json = JSONObject(raw)
+        val weeks = LinkedHashMap<String, List<Expense>>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next(); val rows = json.getJSONArray(key)
+            weeks[key] = (0 until rows.length()).map { index ->
+                expenseFromJson(rows.getJSONObject(index))
+            }
         }
-        File(ctx.filesDir, FILE_NAME).writeText(o.toString())
+        return weeks
+    }
+    fun save(ctx: Context, weeks: Map<String, List<Expense>>) {
+        val json = JSONObject()
+        for ((key, entries) in weeks) {
+            val rows = JSONArray()
+            for (entry in entries) rows.put(expenseJson(entry))
+            json.put(key, rows)
+        }
+        DataFiles.writeText(ctx, FILE_NAME, json.toString())
     }
 }
 
 fun receiptsDir(ctx: Context): File { val d = File(ctx.filesDir, "receipts"); d.mkdirs(); return d }
-
-fun downscaleReceipt(file: File) {
-    try {
-        val bounds = BitmapFactory.Options(); bounds.inJustDecodeBounds = true; BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sample = 1; while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) sample *= 2
-        val opts = BitmapFactory.Options(); opts.inSampleSize = sample
-        var bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return
-        val orientation = ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        val deg = when (orientation) { ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f; ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f }
-        if (deg != 0f) { val m = Matrix(); m.postRotate(deg); bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true) }
-        val scale = 1600f / maxOf(bmp.width, bmp.height)
-        if (scale < 1f) { bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) }
-        file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 80, out) }
-    } catch (e: Exception) {}
-}
 
 fun decodeSampled(file: File, sample: Int): ImageBitmap? {
     val o = BitmapFactory.Options(); o.inSampleSize = sample
@@ -88,8 +93,14 @@ fun decodeSampled(file: File, sample: Int): ImageBitmap? {
 }
 
 private val ExpenseDraftSaver = Saver<Expense?, String>(
-    save = { entry -> entry?.let { JSONObject().put("id", it.id).put("day", it.day).put("project", it.project).put("category", it.category).put("amount", it.amount).put("image", it.image).toString() }.orEmpty() },
-    restore = { value -> runCatching { val item = JSONObject(value); Expense(item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"), item.getDouble("amount"), item.getString("image")) }.getOrNull() }
+    save = { entry -> entry?.let { expenseJson(it).toString() }.orEmpty() },
+    restore = { value -> runCatching { expenseFromJson(JSONObject(value)) }.getOrNull() }
+)
+
+private data class ReceiptImport(val name: String, val expenseId: String, val sourceUri: String)
+private val ReceiptImportSaver = Saver<ReceiptImport?, String>(
+    save = { job -> job?.let { JSONObject().put("name", it.name).put("expenseId", it.expenseId).put("sourceUri", it.sourceUri).toString() }.orEmpty() },
+    restore = { value -> runCatching { JSONObject(value).let { ReceiptImport(it.getString("name"), it.getString("expenseId"), it.getString("sourceUri")) } }.getOrNull() }
 )
 
 @Composable
@@ -107,9 +118,18 @@ fun Thumb(file: File) {
 }
 
 @Composable
-fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit) {
+fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit,
+    workDate: LocalDate? = null, scanState: ReceiptScanState = ReceiptScanState.Idle, onReadAgain: () -> Unit = {}, imageBusy: Boolean = false) {
     val ctx = LocalContext.current
     var amountText by rememberSaveable(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
+    var lastEmittedAmount by rememberSaveable(e.id) { mutableStateOf(e.amount) }
+    LaunchedEffect(e.amount) {
+        // A proposal can change the amount externally; normal typing must retain "12," etc.
+        if (e.amount != lastEmittedAmount) { amountText = fmt(e.amount); lastEmittedAmount = e.amount }
+    }
+    val receiptDate = ReceiptFieldsParser.parseDateInput(e.receiptDate)
+    val dateText = receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: e.receiptDate
+    val bankEvidence = (scanState as? ReceiptScanState.Ready)?.fields?.bankTransaction == true
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth())
         Picker("Kategori", e.category, (cats + e.category).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(category = it)) }, Modifier.fillMaxWidth())
@@ -117,19 +137,78 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
             val clean = value.replace(',', '.')
             if (clean.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
                 amountText = value
-                onChange(e.copy(amount = clean.toDoubleOrNull() ?: 0.0))
+                lastEmittedAmount = clean.toDoubleOrNull() ?: 0.0
+                onChange(e.copy(amount = lastEmittedAmount))
             }
-        }, icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
+        }, modifier = Modifier.testTag("receipt-amount"), icon = Icons.Default.Euro, keyboardType = KeyboardType.Decimal, placeholder = "0,00")
+        AdmField(if (bankEvidence) "İşlem tarihi (isteğe bağlı)" else "Fiş tarihi (isteğe bağlı)", dateText, { onChange(e.copy(receiptDate = it)) },
+            modifier = Modifier.testTag("receipt-date"), icon = Icons.Default.CalendarToday, placeholder = "GG.AA.YYYY")
+        if (e.receiptDate.isNotBlank() && receiptDate == null) {
+            Text("Geçerli bir tarih girin: ör. 04.12.2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        receiptDateMismatchMessage(receiptDate, workDate)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         AdmSection("Fiş fotoğrafı", Icons.Default.AddPhotoAlternate)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdmAction("Çek", onCamera, Modifier.weight(1f), Icons.Default.PhotoCamera, primary = false)
-            AdmAction("Galeri", onGallery, Modifier.weight(1f), Icons.Default.PhotoLibrary, primary = false)
-            AdmAction("Dosya", onFiles, Modifier.weight(1f), Icons.Default.FolderOpen, primary = false)
+            AdmAction("Çek", onCamera, Modifier.weight(1f), Icons.Default.PhotoCamera, primary = false, enabled = !imageBusy)
+            AdmAction("Galeri", onGallery, Modifier.weight(1f), Icons.Default.PhotoLibrary, primary = false, enabled = !imageBusy)
+            AdmAction("Dosya", onFiles, Modifier.weight(1f), Icons.Default.FolderOpen, primary = false, enabled = !imageBusy)
+        }
+        if (imageBusy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            Text("Fotoğraf hazırlanıyor…", style = MaterialTheme.typography.bodyMedium)
         }
         if (e.image.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Thumb(File(receiptsDir(ctx), e.image))
                 Text("Görüntüyü büyütmek için dokun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ReceiptReadingPreview(scanState, workDate, { fields -> onChange(expenseWithReceiptProposal(e, fields)) }, onReadAgain)
+        }
+    }
+}
+
+@Composable
+internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?, onApply: (ReceiptFields) -> Unit, onReadAgain: () -> Unit) {
+    when (state) {
+        ReceiptScanState.Idle -> Unit
+        ReceiptScanState.Reading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            Text("Fiş telefonda okunuyor…", style = MaterialTheme.typography.bodyMedium)
+        }
+        ReceiptScanState.Failed -> AdmCard {
+            Text("Fiş otomatik okunamadı. Fotoğraf korunuyor; tutar ve tarihi elle girebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+            AdmAction("Yeniden oku", onReadAgain, icon = Icons.Default.DocumentScanner, primary = false)
+        }
+        is ReceiptScanState.Ready -> {
+            val fields = state.fields
+            var showReadText by remember(fields.rawText) { mutableStateOf(false) }
+            AdmCard {
+                AdmSection(if (fields.bankTransaction) "Banka işleminden okunanlar" else "Fotoğraftan okunanlar",
+                    if (fields.bankTransaction) Icons.Default.AccountBalance else Icons.Default.DocumentScanner)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdmStat(if (fields.bankTransaction) "Gider önerisi" else "Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
+                    AdmStat(if (fields.bankTransaction) "İşlem tarihi" else "Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
+                }
+                fields.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                receiptDateMismatchMessage(fields.receiptDate, workDate)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Kontrol edip uygulayın. Tutar ve tarih alanlarını daha sonra düzenleyebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+                AdmAction("Okunan bilgileri kullan", { onApply(fields) }, icon = Icons.Default.Check,
+                    enabled = fields.amount != null || fields.receiptDate != null)
+                TextButton(onClick = onReadAgain, modifier = Modifier.fillMaxWidth()) { Text("Yeniden oku") }
+                if (fields.rawText.isNotBlank()) {
+                    TextButton(onClick = { showReadText = !showReadText }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(if (showReadText) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (showReadText) "Okunan metni gizle" else "Okunan metni göster")
+                    }
+                    if (showReadText) SelectionContainer {
+                        Text(fields.rawText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("receipt-raw-text"))
+                    }
+                }
             }
         }
     }
@@ -143,44 +222,100 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
     var pendingId by rememberSaveable { mutableStateOf("") }
-    val projects = state.projects.sortedByDescending { it.code }.map { "${it.code} - ${it.name}" }
+    var imageImport by rememberSaveable(key, day, stateSaver = ReceiptImportSaver) { mutableStateOf<ReceiptImport?>(null) }
+    val imageBusy = imageImport != null
+    var scanState by remember(key, day) { mutableStateOf<ReceiptScanState>(ReceiptScanState.Idle) }
+    var scanAttempt by remember(key, day) { mutableIntStateOf(0) }
+    val workDate = remember(key, day) { runCatching {
+        mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
+    }.getOrNull() }
+    val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
     val cats = state.categories
 
-    fun update(list: List<Expense>) {
-        val all = LinkedHashMap(ExpenseStore.load(ctx))
-        all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
-        ExpenseStore.save(ctx, all); items = list; onUpdated()
+    fun pendingImage(name: String): File = File(File(ctx.cacheDir, "pending_receipts").apply { mkdirs() }, name)
+
+    LaunchedEffect(imageImport?.name) {
+        val job = imageImport ?: return@LaunchedEffect
+        try {
+            withContext(Dispatchers.IO) {
+                ReceiptPhoto.store(ctx.applicationContext, job.name, pendingImage(job.name),
+                    job.sourceUri.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse))
+            }
+            // Read the latest draft so edits made while preparing the image survive.
+            if (draft?.id == job.expenseId) draft = draft?.copy(image = job.name, ocrText = "")
+            imageImport = null
+        } catch (cancelled: CancellationException) {
+            // Saved job identity survives recreation. store() serializes any finishing old task
+            // and reuses its completed file, so a resumed task cannot compress it twice.
+            throw cancelled
+        } catch (e: Exception) {
+            imageImport = null
+            Toast.makeText(ctx, e.message ?: "Fotoğraf hazırlanamadı.", Toast.LENGTH_LONG).show()
+        }
     }
-    fun attachImage(name: String) {
-        if (draft?.id == pendingId) draft = draft?.copy(image = name)
-        else if (items.any { it.id == pendingId }) update(items.map { if (it.id == pendingId) it.copy(image = name) else it })
+
+    LaunchedEffect(draft?.id, draft?.image, scanAttempt) {
+        val target = draft
+        when {
+            target == null || target.image.isBlank() -> scanState = ReceiptScanState.Idle
+            target.ocrText.isNotBlank() -> scanState = ReceiptScanState.Ready(ReceiptFieldsParser.parse(target.ocrText))
+            else -> {
+                scanState = ReceiptScanState.Reading
+                try {
+                    val photo = DataFiles.resolve(ctx, "receipts/${target.image}")
+                    val fields = ReceiptOcr.read(ctx, photo)
+                    val current = draft
+                    if (current?.id == target.id && current.image == target.image) {
+                        // Retain manual edits made while recognition was running.
+                        draft = current.copy(ocrText = fields.rawText)
+                        scanState = ReceiptScanState.Ready(fields)
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    if (draft?.id == target.id && draft?.image == target.image) scanState = ReceiptScanState.Failed
+                }
+            }
+        }
+    }
+
+    fun update(list: List<Expense>): Boolean {
+        return try {
+            DataFiles.withLock {
+                val all = LinkedHashMap(ExpenseStore.load(ctx))
+                all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
+                ExpenseStore.save(ctx, all)
+                items = list
+            }
+            onUpdated(); true
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "Gider kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+        }
+    }
+    fun finishImage(name: String, pending: File, sourceUri: android.net.Uri? = null) {
+        val targetId = pendingId
+        if (targetId.isBlank() || imageBusy) { pending.delete(); return }
+        imageImport = ReceiptImport(name, targetId, sourceUri?.toString().orEmpty())
         pendingId = ""
     }
     fun importImage(uri: android.net.Uri) {
         val name = "r_${UUID.randomUUID()}.jpg"
-        val file = File(receiptsDir(ctx), name)
-        try {
-            val input = ctx.contentResolver.openInputStream(uri) ?: error("Dosya okunamadı")
-            input.use { source -> file.outputStream().use { source.copyTo(it) } }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            if (bounds.outWidth <= 0) { file.delete(); error("Lütfen bir fotoğraf veya görsel dosyası seçin.") }
-            downscaleReceipt(file); attachImage(name)
-        } catch (e: Exception) { Toast.makeText(ctx, e.message ?: "Görsel alınamadı.", Toast.LENGTH_LONG).show() }
+        finishImage(name, pendingImage(name), uri)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val name = pendingFile
-        if (ok && name.isNotEmpty()) { downscaleReceipt(File(receiptsDir(ctx), name)); attachImage(name) }
-        else if (name.isNotEmpty()) File(receiptsDir(ctx), name).delete()
+        if (name.isNotEmpty()) {
+            val pending = pendingImage(name)
+            if (ok) finishImage(name, pending) else pending.delete()
+        }
         pendingFile = ""
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) importImage(it) }
     fun takePhoto() {
         try {
-            val name = "r_${UUID.randomUUID()}.jpg"; val file = File(receiptsDir(ctx), name); file.createNewFile()
+            val name = "r_${UUID.randomUUID()}.jpg"; val pending = pendingImage(name); pending.createNewFile()
             pendingId = draft?.id.orEmpty(); pendingFile = name
-            camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file))
+            camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", pending))
         } catch (e: Exception) { Toast.makeText(ctx, "Kamera açılamadı: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
@@ -208,11 +343,14 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
         AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { draft = null }, dayTr.getOrElse(day) { "Gider" }) {
             ExpenseCard(expense, projects, cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
-                { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense })
+                { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
+                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy)
+            val parsedReceiptDate = ReceiptFieldsParser.parseDateInput(expense.receiptDate)
             AdmAction("Kaydet", {
-                update(if (exists) items.map { if (it.id == expense.id) expense else it } else items + expense)
-                draft = null
-            }, icon = Icons.Default.Check, enabled = expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite())
+                val saved = expense.copy(receiptDate = parsedReceiptDate?.toString().orEmpty())
+                if (update(if (exists) items.map { if (it.id == expense.id) saved else it } else items + saved)) draft = null
+            }, icon = Icons.Default.Check, enabled = !imageBusy && expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite() &&
+                (expense.receiptDate.isBlank() || parsedReceiptDate != null))
             if (exists) TextButton(onClick = { confirmDelete = expense }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp)); Text("Fişi sil", color = MaterialTheme.colorScheme.error)
@@ -221,9 +359,13 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     }
     confirmDelete?.let { expense ->
         AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri ve bağlı fotoğrafı silinecek.", "Sil", {
-            update(items.filterNot { it.id == expense.id })
-            if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
-            draft = null; confirmDelete = null
+            DataFiles.withLock {
+                if (update(items.filterNot { it.id == expense.id })) {
+                    if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
+                    BackupManager.dataChanged(ctx)
+                    draft = null; confirmDelete = null
+                }
+            }
         }, { confirmDelete = null }, destructive = true)
     }
 }

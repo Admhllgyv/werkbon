@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -36,8 +37,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.admtechnics.werkbon.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var startupComplete = false
+
+    override fun onStart() {
+        super.onStart()
+        if (startupComplete) BackupManager.onAppOpened(applicationContext)
+    }
+
+    override fun onStop() {
+        if (startupComplete) BackupManager.onAppBackgrounded(applicationContext)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -49,18 +66,108 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val ctx = applicationContext
-            var state by remember {
-                val loaded = Store.load(ctx)
-                // The approved redesign opens in its orange palette once; subsequent choices persist.
-                val preferences = ctx.getSharedPreferences("adm_visual_preferences", MODE_PRIVATE)
-                val refreshed = if (!preferences.getBoolean("design_v2_applied", false)) {
-                    preferences.edit().putBoolean("design_v2_applied", true).apply()
-                    loaded.copy(themeName = "orange").also { Store.save(ctx, it) }
-                } else loaded
-                mutableStateOf(refreshed)
+            var state by remember { mutableStateOf<AppState?>(null) }
+            var startupError by remember { mutableStateOf<String?>(null) }
+            var saveError by remember { mutableStateOf<String?>(null) }
+            var pendingSave by remember { mutableStateOf<AppState?>(null) }
+            var reload by remember { mutableStateOf(0) }
+            LaunchedEffect(reload) {
+                startupComplete = false
+                state = null
+                startupError = null
+                try {
+                    state = withContext(Dispatchers.IO) {
+                        // Snapshot existing files before new fields are serialized or any defaults are written.
+                        BackupManager.initialize(ctx)
+                        DataFiles.withLock {
+                            val exists = DataFiles.readText(ctx, "werkbon_data.json") != null
+                            if (!exists) {
+                                check(listOf("werkbon_weeks.json", "werkbon_expenses.json", DocumentStore.FILE_NAME)
+                                    .none { File(ctx.filesDir, it).exists() }) {
+                                    "Firma kayıt dosyası eksik; mevcut çalışma kayıtları korunuyor. Tam yedekten geri yükleyin."
+                                }
+                            }
+                            val loaded = Store.load(ctx)
+                            WeekStore.load(ctx)
+                            ExpenseStore.load(ctx)
+                            DocumentStore.load(ctx)
+                            if (!exists) Store.save(ctx, loaded)
+                            loaded
+                        }.also { BackupManager.onAppOpened(ctx) }
+                    }
+                    startupComplete = true
+                    // The APK remains the source of truth. A failed network sync never
+                    // blocks local startup or overwrites local company data.
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { state?.let { TeamCatalogSync.synchronize(ctx, it) } }
+                            .onFailure { android.util.Log.w("ADM-TeamSync", "Automatic startup synchronization deferred") }
+                    }
+                } catch (e: Exception) {
+                    startupError = e.message ?: "Kayıtlar güvenli biçimde açılamadı."
+                }
             }
-            WerkbonTheme(primaryColor = getPrimaryColor(state.themeName)) {
-                WerkbonApp(state) { updated -> state = updated; Store.save(ctx, updated) }
+            val current = state
+            WerkbonTheme(current ?: Store.defaults()) {
+                val chrome = MaterialTheme.colorScheme.inverseSurface
+                SideEffect {
+                    window.statusBarColor = chrome.toArgb()
+                    window.navigationBarColor = chrome.toArgb()
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = chrome.luminance() > .5f
+                        isAppearanceLightNavigationBars = chrome.luminance() > .5f
+                    }
+                }
+                when {
+                    startupError != null -> Scaffold(topBar = { AdmAppHeader("Kayıt kurtarma") }) { padding ->
+                        AdmScreen(Modifier.padding(padding)) {
+                            AdmCard {
+                                AdmSection("Kayıtlarınızı kontrol edelim", Icons.Default.Restore)
+                                Text(startupError.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                                Text("Mevcut dosyalar yeni kayıtlarla değiştirilmedi. Bir yedek seçerek geri yükleyebilir veya açılışı yeniden deneyebilirsiniz.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                AdmAction("Yeniden dene", { reload++ }, icon = Icons.Default.Refresh, primary = false)
+                            }
+                            BackupScreen { reload++ }
+                        }
+                    }
+                    current != null -> key(reload) {
+                        WerkbonApp(current, onRestored = { reload++ }) { updated ->
+                            try {
+                                Store.save(ctx, updated)
+                                state = updated
+                                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                    runCatching { TeamCatalogSync.synchronize(ctx, updated) }
+                                        .onFailure { android.util.Log.w("ADM-TeamSync", "Automatic change synchronization deferred") }
+                                }
+                            } catch (e: Exception) {
+                                pendingSave = updated
+                                saveError = e.message ?: "Değişiklikler kaydedilemedi."
+                            }
+                        }
+                    }
+                    else -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.size(150.dp, 90.dp))
+                            Spacer(Modifier.height(20.dp))
+                            CircularProgressIndicator(Modifier.size(28.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("Kayıtlar ve yedekler kontrol ediliyor…", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                val pendingInvoice = pendingSave?.sentInvoices?.any { candidate ->
+                    state?.sentInvoices.orEmpty().none { it.invoiceNumber == candidate.invoiceNumber }
+                } == true
+                if (saveError != null) AlertDialog(onDismissRequest = {}, title = { Text("Değişiklik kaydedilemedi") },
+                    text = { Text("${saveError.orEmpty()}\n\nDeğişikliğiniz bellekte bekliyor. Cihazın depolama alanını kontrol edip yeniden deneyin.") },
+                    confirmButton = { TextButton(onClick = {
+                        try {
+                            pendingSave?.let { Store.save(ctx, it); state = it }
+                            pendingSave = null; saveError = null
+                        } catch (e: Exception) { saveError = e.message ?: "Kaydetme başarısız." }
+                    }) { Text("Yeniden kaydet") } },
+                    dismissButton = { if (!pendingInvoice) TextButton(onClick = { pendingSave = null; saveError = null }) { Text("Bu değişiklikten vazgeç") } })
             }
         }
     }
@@ -71,7 +178,7 @@ private val appTabs = listOf(
     AppTab(7, "Ana sayfa", "İş Yönetimi", Icons.Default.Home),
     AppTab(0, "Werkbon", "Werkbon", Icons.Default.Assignment),
     AppTab(1, "Özet", "Özet", Icons.Default.BarChart),
-    AppTab(2, "Aylık", "Aylık", Icons.Default.CalendarMonth),
+    AppTab(2, "Ekip", "Ekip", Icons.Default.Groups),
     AppTab(3, "Projeler", "Projeler", Icons.Default.Folder),
     AppTab(4, "Proforma", "Proforma", Icons.Default.Description),
     AppTab(5, "Faturalar", "Faturalar", Icons.Default.ReceiptLong),
@@ -79,11 +186,10 @@ private val appTabs = listOf(
 )
 
 @Composable
-fun WerkbonApp(state: AppState, initialTab: Int = 7, onChange: (AppState) -> Unit) {
+fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}, onChange: (AppState) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { BackupManager.autoBackupIfNeeded(ctx) }
     BackHandler(enabled = tab != 7) { focus.clearFocus(); tab = 7 }
     val heading = appTabs.firstOrNull { it.id == tab }?.heading ?: "İş Yönetimi"
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
@@ -95,11 +201,11 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onChange: (AppState) -> Uni
             when (visibleTab) {
                 0 -> WerkbonScreen(state, "Werkbon")
                 1 -> OzetScreen(state, "Özet")
-                2 -> AylikRaporScreen(state, "Aylık")
+                2 -> TeamHubScreen(state, onChange)
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, "Proforma")
                 5 -> InvoicesScreen(state, onChange, "Faturalar")
-                6 -> SettingsScreen(state, onChange, "Ayarlar")
+                6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored)
                 else -> DashboardScreen(state) { focus.clearFocus(); tab = it }
             }
         }
@@ -108,16 +214,16 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onChange: (AppState) -> Uni
 
 @Composable
 fun AdmAppHeader(title: String) {
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(BrandNavyLight, BrandNavy))).statusBarsPadding()) {
+    Column(Modifier.fillMaxWidth().background(admChromeBrush()).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("ADM TECHNICS", color = MaterialTheme.colorScheme.inversePrimary,
                     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
-                Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.inverseOnSurface)
             }
             Image(painterResource(R.drawable.adm_logo), "ADM Technics logosu", Modifier.width(78.dp).height(46.dp))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .08f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .08f)))
     }
 }
 
@@ -125,7 +231,7 @@ fun AdmAppHeader(title: String) {
 private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    Surface(color = BrandNavy, shadowElevation = 12.dp) {
+    Surface(color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 12.dp) {
         BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()) {
             val minimumWidth = 48.dp * density.fontScale.coerceAtLeast(1f)
             val itemWidth = (maxWidth / appTabs.size).coerceIn(minimumWidth, 86.dp.coerceAtLeast(minimumWidth))
@@ -141,7 +247,7 @@ private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
                 appTabs.forEach { item ->
                     val isSelected = selectedTab == item.id
                     val accent = MaterialTheme.colorScheme.inversePrimary
-                    val tint = if (isSelected) accent else Color(0xFFCED9E1)
+                    val tint = if (isSelected) accent else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f)
                     Column(Modifier.width(itemWidth).heightIn(min = 54.dp).semantics { selected = isSelected }
                         .clickable(role = Role.Tab) { onTab(item.id) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {

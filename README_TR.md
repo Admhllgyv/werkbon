@@ -1,91 +1,136 @@
-# ADM TECHNICS · Werkbon 2.0.0
+# ADM TECHNICS · Werkbon 2.1.0
 
-Bu sürümde sekiz Android ekranının yerleşimi yeniden kuruldu. Referans, gönderdiğiniz lacivert başlıklı ve turuncu vurgulu sekiz ekranlı tasarımdır. Ekran görüntüleri gerçek Jetpack Compose arayüzünden, Android / Robolectric test ortamında örnek kayıtlarla alınmıştır.
+Bu sürüm, 2.0 tasarımı üzerine günlük kullanım ve veri koruma iyileştirmeleri ekler. Uygulama kimliği `com.admtechnics.werkbon`, sürüm kodu `21`, sürüm adı `2.1.0`'dır. Tam kaynak paketi bütün Kotlin dosyalarını, kaynakları, Gradle ayarlarını, imza anahtarını ve testleri içerir; parça kod arayıp yapıştırmanız gerekmez.
 
-## Telefona kurulum
+## GitHub üzerinden kurulum
 
-1. `Werkbon_V2.0.0.apk` dosyasını telefona indirin.
-2. Mevcut Werkbon uygulaması kurulu kalırken APK'yı açın ve **Güncelle** seçeneğini kullanın.
-3. Açılışta **Ayarlar → Uygulama bilgisi** bölümünde **2.0.0** yazdığını kontrol edin.
+1. `Werkbon_V2.1.0_Tam_Proje.zip` dosyasını bilgisayarda açın.
+2. İçindeki `app`, `.github`, `gradle` klasörlerini ve ana dizindeki dosyaları mevcut deponuzun **ana dizinine** yerleştirin. ZIP dosyasını tek dosya olarak depoya yüklemek kaynak kodu güncellemez; `app` klasörü başka bir `app` klasörünün içine girmemelidir.
+3. Değişikliği kaydedin. **Actions → Build APK** işlemi otomatik testleri ve APK derlemesini çalıştırır.
+4. Başarılı işlemde `werkbon-apk` çıktısını indirin; içindeki `app-debug.apk` dosyasını telefonda açın.
+5. Mevcut uygulama kurulu kalırken **Güncelle** ile devam edin. **Ayarlar → Uygulama bilgisi** bölümünde `2.1.0` görmelisiniz.
 
-Yeni APK, gönderdiğiniz son kaynak projenin aynı uygulama kimliğini (`com.admtechnics.werkbon`) ve aynı imza anahtarını kullanır. Sürüm kodu 18'den 20'ye yükseltilmiştir. Telefondaki kurulumun imzası ayrıca okunamadı; Android imza uyuşmazlığı bildirirse mevcut uygulamayı silmeden hata mesajını paylaşın.
+Bu paket, önceki 2.0 paketinin uygulama kimliğini ve imza anahtarını kullanır. Android yine de imza uyuşmazlığı bildirirse mevcut uygulamayı silmeden hata mesajını paylaşın. Telefondaki kurulumun gerçek imzasına bu çalışma sırasında erişilmedi.
 
-Uygulama güncellemesinde çalışma kayıtları ve ayarlar için aynı dosya adları ve veri yapıları kullanılır. Kurulumdan önce güncel yedeğinizi saklayın. Mevcut JSON yedekleme yöntemi, fiş fotoğraflarını ve PDF dosyalarını içermez.
+## İlk açılışta üç ayar
 
-## GitHub'a tam kaynak yükleme
+### Gözen için proforma gerekmemesi
 
-`Werkbon_V2.0.0_Tam_Proje.zip` bir kaynak proje paketidir; ZIP dosyasını tek dosya olarak depoya yüklemek derleme kodunu değiştirmez.
+**Ayarlar → Firmalar / Müşteriler → Gözen** kaydını açın. **Proforma onayı gerekli** kutusunu kaldırıp kaydedin.
 
-1. ZIP'i bilgisayarda açın. En üst düzeyde `app`, `.github`, `gradle`, `build.gradle.kts` ve `settings.gradle.kts` bulunur.
-2. Bu içeriği deponun ana dizinine, aynı adlardaki dosyaların yerine yükleyin. `app` klasörünü mevcut `app` klasörünün içine koymayın. Doğru kaynak yolu `app/src/main/java/com/admtechnics/werkbon/` olmalıdır.
-3. Değişikliği kaydedin. GitHub Actions içindeki **Build APK** işlemi testleri çalıştırır ve APK oluşturur.
-4. Başarılı işlemde `werkbon-apk` çıktısını indirin; içindeki `app-debug.apk` telefona kurulabilir.
+- Bu müşteriye doğrudan haftalık fatura hazırlanmaya devam edilir.
+- Eski, onay yöntemi ayrıca kaydedilmemiş Gözen belgeleri artık bekleyen onay sayısına dahil edilmez; **Onay gerekmiyor** görünür.
+- İsterseniz aynı bölümden isteğe bağlı bir **çalışma dökümü** PDF'si oluşturabilirsiniz.
+- Yeni belgeler, oluşturuldukları andaki onay yöntemini ve müşteri BTW bilgisini saklar. Daha sonra müşteri ayarını değiştirmeniz, yeni sürümde oluşturulmuş belgenin geçmişini yeniden yazmaz.
+- Eski müşteri kayıtlarında kutu ilk yüklemede seçili kalır. FVDL gibi onay isteyen müşteriler otomatik olarak değiştirilmez.
 
-Bu pakette bütün kaynak dosyaları vardır; parça kod bulup yapıştırmak gerekmez. Eski kaynak ZIP'inde ana dizinde duran kullanılmayan `ProjectsScreen.kt` ve `res/xml` altındaki yanlışlıkla tekrarlanmış kaynak klasörleri yeni tam projeye alınmadı. Asıl `ProjectsScreen.kt` dosyası uygulamanın Java/Kotlin kaynak dizinindedir.
+### Projeleri şehirden bulmak
 
-## Yeni arayüz
+**Projeler → ilgili proje → Projeyi düzenle → Proje şehri** alanını doldurun.
 
-| Ekran | Yerleşim |
+Proje listeleri ve Werkbon seçimleri şehir adına göre alfabetik sıralanır. Şehir alanı boş olan eski projelerde proje adı kullanılır. Müşterinin kayıtlı adresi, işin yapıldığı şehir olarak kabul edilmez. Eski çalışma kayıtlarının etiketleri ve proje kodları korunur.
+
+### Otomatik ikinci yedek kopyası
+
+**Ayarlar → Yedekleme** ekranında önce doğrulanan yerel yedeği kontrol edin. Ardından **Otomatik kopya için klasör seç** ile Android'in erişim verdiği bir klasör seçin. Uygulama bu klasörün içinde `ADM_Technics_Yedekler` bölümünü kullanır.
+
+Seçilen klasör telefonun içindeyse, bu kopya telefon kaybına karşı koruma sağlamaz. Telefon dışında koruma için klasörü desteklenen bir bulut sağlayıcısıyla eşitleyin veya **Tam yedeği dosyaya kaydet** ile bilgisayarınızda / cihaz dışında da saklayın. Her bulut sağlayıcısı Android klasör seçimini desteklemez; buluta eşitlemenin tamamlandığını uygulama bağımsız olarak doğrulayamaz. Ekrandaki durum, dosyanın seçtiğiniz sağlayıcıya yazılıp geri okunarak doğrulanmasını bildirir.
+
+## Kullanım değişiklikleri
+
+| Bölüm | 2.1.0 davranışı |
 | --- | --- |
-| İş Yönetimi | Haftalık gezinme, koyu toplam bandı, proje/çalışan sayıları, günlük grafik ve hızlı işlemler |
-| Werkbon | Beş kısa gün satırı, düzenleme paneli, haftalık toplam ve proje PDF listesi |
-| Projeler | Kompakt ekleme formu, arama ve müşteri bilgili proje listesi |
-| Faturalar | Bestelling PDF, yıl/hafta/proje, saat ve gider özeti, vergi, toplam, gönderim kontrolü ve geçmiş |
-| Özet | Aylık/haftalık seçim, metrikler, grafik, çalışma ve gider ayrıntıları |
-| Aylık | Hafta listesi, yatay aylık toplam, çalışan ücretleri ve giderler |
-| Proforma | Yeni proforma formu, hesap ayrıntıları, durum filtreleri ve kayıt geçmişi |
-| Ayarlar | Müşteri, çalışan, ücret, tema, firma, kategori, yedek ve Billit ayarları |
+| Ana sayfa / Werkbon | Haftalık toplam kartları aynı yüksekliği kullanır. Büyük yazı boyutlarında da birlikte büyür. |
+| Saat girişi | Başlangıç ve bitiş için 24 saatlik halka saat; isteyen için klavye seçeneği. |
+| Mola | Saat biçiminde yazmak yerine hazır süreler ve süre artırma/azaltma. |
+| Özet | İlk açılış haftalık. Aylık seçenek aynı yerde bulunur. |
+| Çalışma ayrıntıları | Haftalık kayıtlar günlere; aylık kayıtlar haftalara ve günlere ayrılır. Gün toplamları görünür. |
+| Çalışan ücretleri | Haftalık saat, saatlik ücret ve haftalık kazanç birlikte gösterilir. |
+| Aylık | Ana yerleşim korunur; hafta ayrıntısında gün grupları kullanılır. |
+| Projeler | Şehir alanı, şehir sıralaması, işçilik tutarı, çalışan maliyeti ve belge geçmişi. |
+| Proforma | Müşteri bazında onay gerekli / gereksiz akışı. Onaysız belgeler bekleyenler arasında sayılmaz. |
+| Firma bilgileri | Seçili logo gerçek küçük görseliyle gösterilir. Yeni logo, firma bilgileri kaydedilene kadar taslakta kalır. |
+| Tema | Renk seçenekleri yalnızca tema bölümündedir. Vurgu, başlık/menü, zemin, kart, yazı ve çizgi renkleri ayrı değişebilir. |
+| Yedekleme | Dosyaları da içeren doğrulanmış ZIP yedeği, otomatik görevler, ikinci kopya ve kontrollü geri yükleme. |
 
-Başlık ve alt menü bütün sayfalarda ortaktır. Telefon dar olduğunda veya yazı büyütüldüğünde alt menü yatay kaydırılabilir; sekiz bölüm doğrudan erişilebilir. Seçim, düzenleme ve PDF işlemleri yuvarlatılmış alt panellerde açılır.
+## Proje tutarları ve geçmiş
 
-İlk açılışta referans tasarımın turuncu teması uygulanır. Sonraki tema seçiminiz saklanır. Tema rengi düğmelere, seçimlere, simgelere ve grafiklere uygulanır. Firma logosunun kendi turuncu rengi korunur. Android uygulama simgesi aynı orijinal logo ile uyarlanabilir biçimde tanımlandı.
+Proje ayrıntısında aşağıdaki tutarlar birbirinden ayrıdır:
 
-## İşleyiş ve veri uyumu
+- **İşçilik geliri:** kayıtlı çalışma saatleri × ilgili müşteri ücreti.
+- **Çalışan ücretleri:** kayıtlı çalışma saatleri × Ayarlar'daki güncel çalışan ücreti.
+- **Tahmini fatura · KDV hariç:** işçilik ve müşteriye aynı tutarla yansıtılan fiş/giderler.
+- **İşçilikten kalan:** işçilik geliri − çalışan ücretleri. Bu değer tahsil edilmiş net kâr değildir; diğer işletme giderleri ve KDV bu hesapta bulunmaz.
 
-- `Store.kt`, `BillitManager.kt`, `Bestelling.kt` ve `PdfMaker.kt` gönderdiğiniz son sürümle aynıdır. Mevcut veri dosyalarının yapısı değiştirilmedi.
-- Billit bağlantısı mevcut **sandbox** adresini kullanır. Bu çalışma sırasında harici bir fatura gönderilmedi.
-- FVDL BE ve NL müşteri kayıtları ayrı kalır. Sipariş referansı müşterinin PDF'inden alınır; yeni bir BE referansı üretilmez.
-- Mevcut fatura numaralandırması, aynı sipariş / aynı müşteri-proje-hafta tekrarını engelleyen kontrol ve doğrudan haftalık fatura akışı korunur.
-- FVDL için 2026'da €46,61 ve 2027'de €48,00 kuralı, ana sayfa ve rapor tahminlerine de uygulanır. Diğer müşteriler kendi kayıtlı ücretlerini kullanır.
-- Ana sayfada eşleşmeyen müşteri/proje varsa kısmi toplam açıkça belirtilir ve eksik projeler görülebilir. Yanlış bir müşteri tahmin edilerek tutar tamamlanmaz.
-- Çalışma ve gider düzenleme panelleri **Kaydet** ile kaydeder. Vazgeçmek mevcut kaydı değiştirmez.
-- Daha önce kullanılmış proje kodu, eski kayıtların bağlantısını korumak için düzenleme ekranında sabittir; proje adı düzenlenebilir.
-- Yeni proformaların oluşturulan PDF dosyası uygulama içinde ayrıca saklanır. Geçmişten açılan bu dosya, kaydedilen özgün PDF'dir. Eski kayıtta PDF dosyası yoksa bu durum açıkça belirtilir; dönemin formundan güncel bilgilerle yeniden PDF hazırlanabilir.
-- Fatura geçmişindeki düzenleme yalnızca uygulamadaki yerel kayıt içindir; Billit'teki faturayı değiştirmez.
+Ücreti veya müşteri bağlantısı bulunmayan kayıtlar sıfır ücretmiş gibi kabul edilmez. Kısmi tutar belirtilir; tam bir kalan tutar hesaplanamıyorsa `—` gösterilir. Çalışan ücretleri tarihsel bordro kayıtları değil, mevcut ücretlerle hesaplanan tahminlerdir.
 
-## Doğrulama
+Proje altında Billit aktarım geçmişi, proformalar / çalışma dökümleri ve Werkbon PDF arşivi açılabilir. Yeni oluşturulan PDF'ler ayrı ve değiştirilmeyen kopyalar halinde saklanır. Aynı haftayı yeniden oluşturmak önceki özgün PDF'yi silmez. Eski sürümden gerçekten mevcut olan ve güvenle eşleştirilen Werkbon PDF'leri de gösterilir; bulunmayan dosya için hayali tarih veya gönderim kaydı üretilmez.
 
-Gerçek Android derlemesi: `assembleDebug` **başarılı**.
+PDF oluşturulması, belgenin yazdırıldığı veya müşteriye teslim edildiği anlamına gelmez. Billit'e aktarım da müşteriye gönderim / tahsilat anlamına gelmez. Projeye bağlı geçmişi korumak için kayıtları bulunan projeler silinmez; boş projeler kaldırılabilir.
 
-Otomatik testler: **24 test, 0 hata, 0 atlanan test**.
+## Yedekleme nasıl çalışır?
 
-- 6 veri uyumu / hesap / referans / tekrar engeli kontrolü.
-- 13 gerçek Compose ekranı ve panel yerleşimi kontrolü.
-- 3 finans arayüzü kontrolü: doğrudan fatura kontrol adımı, aynı işin tekrar engellenmesi ve saklanan PDF'nin yeniden açılması.
-- 2 çalışma / gider kontrolü: açık kaydetme davranışı ve virgüllü tutarın doğru saklanması.
+### Kapsam
 
-393 dp ekranlar, 360 dp dar ekran ve %130 yazı ölçeği incelendi. İmza sertifikası gönderdiğiniz kaynak projedeki anahtarla karşılaştırıldı; eşleşiyor.
+Tam ZIP yedeği şu dosyaları birlikte taşır:
 
-### Doğrulamanın sınırı
+- Firma, müşteriler, çalışanlar, projeler, tema ve Billit bağlantı bilgileri.
+- Haftalık çalışma ve gider kayıtları.
+- Proformalar, yerel fatura geçmişi ve oluşturulan belge geçmişi.
+- Telefonda mevcut fiş fotoğrafları, logolar ve PDF dosyaları.
 
-Bu çalışma fiziksel telefona kurulum içermez. Kamera, Android paylaşım / indirme pencereleri, yerel Android PDF üretimi ve Billit'e canlı ağ isteği cihaz üzerinde doğrulanmadı. Kullanılan Robolectric 4.13 ortamında Android `PdfDocument` motoru çalışmadığı için yeni PDF üretimi uçtan uca doğrulanmış sayılmaz; çalışan PDF üreticisi test aracını memnun etmek için başka bir üreticiyle değiştirilmedi. PDF geçmişini açma testi, geçerli bir örnek PDF'nin byte içeriklerini koruyarak çalıştırılmıştır.
+Eski sürümden kalma bir görsel zaten eksikse bu durum yedekleme ekranında uyarı olarak gösterilir. Yedekleme eksik bir dosyayı geri yaratamaz. ZIP, Billit bağlantı bilgilerini de içerdiği için seçtiğiniz yedek klasörünün erişimi size ait olmalıdır.
 
-Telefonda ilk kontrol için: mevcut bir haftayı açın, bir çalışma kaydını düzenleyip kaydedin; sonra Werkbon PDF'sini ve bir proformayı oluşturup **Görüntüle** ile açın. Gönderim yapmadan önce Billit ekranındaki yıl, hafta, müşteri ve toplamı kontrol edin.
+### Zamanlama
+
+- 2.1.0 ilk açılışında mevcut kayıtlar yeni alanlarla kaydedilmeden önce tam yedek alınır.
+- Kayıt değişiklikleri kısa gecikmeyle otomatik yedek kuyruğuna alınır.
+- Uygulama açıldığında ve arka plana geçtiğinde ayrıca kontrol edilir.
+- Android WorkManager ile 15 dakikalık asgari aralıklı ek görev bulunur. Bu kesin bir saat garantisi değildir: Android pil, yük ve arka plan koşulları nedeniyle çalıştırmayı geciktirebilir. Zorla durdurulan uygulamanın arka planda kesintisiz çalışması garanti edilmez.
+- Veri değişmediyse doğrulanmış son arşiv yeniden kullanılır. Son işlem sırasında uygulama kapanıp değişiklik işareti kaydedilememiş olsa bile içerik karşılaştırması değişikliği yakalar.
+- **Şimdi yedekle**, kullanıcının başlattığı açık bir işlemdir ve sonucu ekranda görünür.
+
+Telefonda en yeni 20 yedeğe kadar, toplam yaklaşık 750 MB sınırıyla saklama yapılır; son iki doğrulanmış yedek korunur. İkinci klasörde en yeni 30 kopya tutulur. Tek arşiv ve toplam açılmış veri için 1 GB sınırı bulunur. Sınır veya depolama/erişim sorunu varsa dosyalar sessizce atlanmaz; işlem başarısız olarak bildirilir ve önceki doğrulanmış yedek korunur.
+
+### Doğrulama ve geri yükleme
+
+Dosyalar liste, boyut ve SHA-256 özetleriyle doğrulanır. Geri yükleme önce ayrı bir çalışma alanında denetlenir. Tam ve geçerli yedek onaylandıktan sonra mevcut dosyalar kurtarma kopyasına alınır. İşlem yarıda kalırsa açılışta işlem günlüğü üzerinden önceki duruma dönülür. Bozuk kayıt dosyası, varsayılan boş verilerle sessizce değiştirilmez; kurtarma ekranı açılır.
+
+Eski JSON yedekleri içe aktarılabilir. Bunlar görsel ve PDF içermez; telefonda zaten var olan dosyalar korunur. Kayıtları gerçekten içermeyen bir dosya, geçerli tam yedekmiş gibi kabul edilmez.
+
+Android'in kendi sistem yedeklemesi kapatılmadı. Uygulamanın ZIP arşivleri ve geçici yedek çalışma dosyaları bu yedekten hariç tutulur; yarıda kalmış geri yüklemeyi onarmak için gereken günlük ve eski dosyalar korunur. Sistem yedeği cihaz ayarlarına, kotaya ve Android koşullarına bağlı ek bir imkândır; uygulama içindeki doğrulanmış tam ZIP ve cihaz dışındaki ikinci kopyanın yerini tutmaz.
+
+## Fatura akışı
+
+Mevcut Billit uç noktası **sandbox** olarak kalır. Fatura numaraları, müşteri sipariş referansları, BE/NL ayrımı ve aynı işin tekrar gönderilmesini engelleyen kontrol korunur. Bu geliştirme sırasında Billit'e gerçek fatura gönderilmedi ve fatura geçmişi temizlenmedi.
+
+FVDL'nin mevcut ücret kuralı 2026 için €46,61 ve 2027 için €48,00'dır. Diğer müşteriler kendi kayıtlı ücretlerini kullanır. Yeni proforma kayıtlarının BTW anlık bilgisi, proje sonradan farklı müşteri kimliğine bağlanırsa yanlış belgenin yeniden kullanılmasını veya yanlış faturayla ilişkilendirilmesini önlemeye yardımcı olur. Birden çok olası eşleşmede otomatik ilişkilendirme yapılmaz.
+
+## Doğrulama ve sınırlar
+
+Son derleme, test sayıları, dosya özetleri ve doğrulama sınırları `docs/DOGRULAMA.md` içindedir. Testler izole örnek veriler kullanır. Ekran görüntüleri gerçek Compose arayüzünden Android / Robolectric ortamında alınır; görsel taslak değildir.
+
+Bu ortamda fiziksel telefona kurulum, Android kamera / dosya sağlayıcısı izin pencereleri, canlı bulut eşitlemesi ve Billit'e gönderim doğrulanamaz. Android'in native PDF çizim motoru Robolectric 4.13 üzerinde uçtan uca çalışmadığı için yeni PDF üretimi cihaz testi gerektirir; özgün PDF dosyalarının byte bütünlüğü ve açılma akışı otomatik olarak kontrol edilir.
 
 ## Geliştirici için
 
-- Android Gradle Plugin 8.5.2, Gradle 8.7, Kotlin 1.9.24.
-- Java 17 hedefi, Android SDK 34, minimum Android API 26.
-- Compose BOM 2024.06.00, Kotlin Compose compiler 1.5.14.
-
-```bash
-gradle testDebugUnitTest assembleDebug --no-daemon
-```
-
-Gradle Wrapper ile eşdeğer komut:
+- Android Gradle Plugin 8.5.2; Gradle 8.7; Kotlin 1.9.24.
+- Java 17 hedefi; compile / target SDK 34; minimum API 26.
+- Compose BOM 2024.06.00; Compose compiler 1.5.14.
+- WorkManager 2.9.1; DocumentFile 1.0.1.
 
 ```bash
 bash gradlew testDebugUnitTest assembleDebug --no-daemon
 ```
 
-Testler yalnızca izole örnek kayıt kullanır; Billit'e istek atmaz. Ekranlar `app/build/outputs/design/`, test raporu `app/build/reports/tests/testDebugUnitTest/`, APK `app/build/outputs/apk/debug/app-debug.apk` konumuna yazılır. Yerel SDK yolunuzu Android Studio veya `local.properties` ile belirtin; bu dosya pakete dahil edilmez.
+GitHub iş akışı aynı test ve derleme görevlerini çalıştırır. İlk derlemede Gradle ve bağımlılıkların indirilmesi için internet gerekir. Yerel SDK yolunuzu Android Studio veya `local.properties` ile belirtin; kişisel SDK yolları kaynak paketine dahil edilmez.
+
+- APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Test raporu: `app/build/reports/tests/testDebugUnitTest/`
+- Gerçek arayüz görüntüleri: `app/build/outputs/design/`
+
+### Resmî teknik kaynaklar
+
+- [WorkManager: tekrarlayan işler ve sistem kısıtları](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
+- [Android Auto Backup: kapsam, kota ve yedekleme kuralları](https://developer.android.com/identity/data/autobackup)
+- [Android dosya / klasör seçimi ve kalıcı erişim](https://developer.android.com/training/data-storage/shared/documents-files)

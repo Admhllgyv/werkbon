@@ -1,0 +1,8 @@
+data
+.env
+backups
+__pycache__
+*.pyc
+*.sqlite3*
+tests/__pycache__
+.preview-data

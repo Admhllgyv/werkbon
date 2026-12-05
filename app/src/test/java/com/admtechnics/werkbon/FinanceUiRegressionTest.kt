@@ -59,7 +59,8 @@ class FinanceUiRegressionTest {
     }
 
     @Test fun directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst() {
-        showInvoices()
+        showInvoices(fixture.copy(customers = fixture.customers.map { it.copy(proformaRequired = false) }))
+        compose.onNodeWithText("Proformasız").assertExists()
         compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Faturayı kontrol edin").assertIsDisplayed()
         compose.onNodeWithText("Billit sandbox'a aktarılacak").assertIsDisplayed()
@@ -113,4 +114,19 @@ class FinanceUiRegressionTest {
         assertArrayEquals("Reopening must preserve the exact original PDF", originalBytes, file.readBytes())
         assertEquals(listOf(record), Store.load(context).proformas)
     }
+    @Test fun anOptedOutCustomerShowsWorkStatementAndNoPendingApproval() {
+        fixture = fixture.copy(customers = fixture.customers.map { it.copy(proformaRequired = false) },
+            proformas = listOf(Proforma("legacy-gozen", projectLabel, "03/12/2026", emptyList(), year = 2026, week = 48, subtotal = 256.0)))
+        Store.save(context, fixture)
+        compose.setContent {
+            WerkbonTheme(getPrimaryColor("orange")) { ProformaScreen(fixture, {}, "Proforma") }
+        }
+        compose.onNodeWithText("Onay bekliyor", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Proje seçin").performClick()
+        compose.onAllNodesWithText(projectLabel).onLast().performClick()
+        compose.onNodeWithText("Yeni çalışma dökümü").assertExists()
+        compose.onNodeWithText("Çalışma dökümü oluştur").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("Onay bekliyor", substring = true).assertDoesNotExist()
+    }
+
 }

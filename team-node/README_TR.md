@@ -1,0 +1,236 @@
+# ADM TECHNICS Ekip — Hostinger kurulumu
+
+Bu paket, çalışanların saat ve fişlerini göndereceği mobil portalın Hostinger sürümüdür.
+Node.js 24 + Express + MySQL/MariaDB kullanır. Werkbon 2.4 ile eşleşen çalışan portalıdır. Eski API'leri korur; yeni Ekip takvimi, çalışan geçmişi ve imza özelliklerini test etmek için 2.4 APK kullanın.
+
+**Durum:** Kod ve yerel test paketi hazırdır. Bu belge, Hostinger'da canlı yayın veya
+WhatsApp hesabı bağlantısının tamamlandığını ifade etmez. Gerçek çalışan hesapları,
+proje atamaları, alan adı ve servis sırları kurulumda tanımlanır.
+
+## 1. Hostinger'da seçilecek yer
+
+Kullanıcının paylaştığı panelde:
+
+**Web siteleri → Unlimited → Site oluştur → Node.js Web Uygulaması**
+
+Portal için ayrı bir site adresi kullanın: öneri `ekip.admtechnics.be`.
+Alan adı adımında alt alan adı seçeneği sunulmuyorsa önce geçici `hostingersite.com`
+adresiyle kurulabilir; panelin alan adı bağlama adımından alt alan adı eklenir.
+`ADM_PUBLIC_URL` her zaman o anda kullanılan tam HTTPS adresiyle aynı olmalıdır.
+ADM TECHNICS'in tanıtım sitesi ayrı kalır; mevcut sitenin dosyalarına bu paket yüklenmez.
+
+### GitHub ile kurulum (telefonda ZIP indirmeye gerek yok)
+
+| Alan | Değer |
+| --- | --- |
+| Kaynak | Mevcut Git deposunu içe aktar / GitHub |
+| Depo | `Admhllgyv/werkbon` |
+| Dal (Branch) | `werkbon-2.4-calendar-weekly-signatures` |
+| Kök dizin (Root directory) | `team-node` |
+| Framework | `Express` |
+| Runtime | `Node.js` |
+| Node sürümü | `24.x` |
+| Paket yöneticisi | `npm` |
+| Build command | `npm run build` |
+| Entry file | `server.mjs` |
+| Start command sorulursa | `npm start` |
+| Output directory sorulursa | `.` |
+
+Paneldeki alanlar framework seçimine göre değişebilir. Giriş dosyası `server.mjs`;
+`public` klasörü tek başına uygulama değildir. `team-service` eski Python alternatifi,
+`app` ise Android uygulamasıdır; Hostinger kök dizini olarak seçilmez.
+
+Bu dal geliştirme dalıdır. İlk deneme için GitHub bağlantısı kullanılabilir; portal
+canlı kullanıma geçerken **otomatik dağıtımı kapatın**, güncellemeleri test ve yedek
+sonrasında panelde Redeploy ile uygulayın. Böylece devam eden kod geliştirmesi
+çalışanların kullandığı sürümü kendiliğinden değiştirmez.
+
+### ZIP ile alternatif kurulum
+
+`ADM_Ekip_Hostinger_2_4.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
+`package.json`, `package-lock.json`, `server.mjs`, `src`, `public` ve `scripts`
+bulunur. Bu yöntemde kök dizin `.` olur. Aynı Express/Node/build/entry ayarları geçerlidir.
+`node_modules` ve kişisel veriler pakete dahil değildir; bağımlılıklar Hostinger'da kurulur.
+
+## 2. Veritabanı ve ilk yönetici
+
+Hostinger site panelinden **Database / Veritabanı → Connect → Hostinger MySQL**
+yoluyla bu portal için ayrı veritabanı oluşturun. Panelin verdiği sunucu, kullanıcı,
+veritabanı adı ve parolayı **Environment variables / Ortam değişkenleri** bölümüne girin.
+Gerçek parolaları GitHub'a, kod dosyalarına veya sohbet mesajına yazmayın.
+
+| Değişken | Girilecek değer |
+| --- | --- |
+| `ADM_PUBLIC_URL` | Portalın tam HTTPS adresi; sonuna `/api` eklenmez |
+| `DB_HOST` | Hostinger'ın gösterdiği veritabanı sunucusu |
+| `DB_PORT` | Genellikle `3306`; panelde farklıysa onu kullanın |
+| `DB_USER` | Hostinger'ın verdiği tam veritabanı kullanıcı adı |
+| `DB_PASSWORD` | O veritabanının parolası |
+| `DB_NAME` | Hostinger'ın verdiği tam veritabanı adı |
+| `ADM_BOOTSTRAP_USERNAME` | İlk yönetici için örneğin `yonetici` |
+| `ADM_BOOTSTRAP_NAME` | Örneğin `ADM Yönetici` |
+| `ADM_BOOTSTRAP_PASSWORD` | Size ait, en az 12 karakterli güçlü ve benzersiz parola |
+| `ADM_OUTBOUND_ENABLED` | İlk kurulumda `0` |
+| `ADM_OCR_ENABLED` | `1` |
+
+`.env.example` yalnızca alan adlarını ve örnekleri gösterir. `REPLACE_...` yazıları
+şifre değildir. Uygulama ilk açılışta bu örnek yönetici parolasını kabul etmez.
+
+İlk açılışta tablolar oluşturulur ve yalnızca hiç yönetici yoksa ilk yönetici eklenir.
+Giriş yaptıktan sonra `ADM_BOOTSTRAP_PASSWORD` ve `ADM_BOOTSTRAP_USERNAME` ortam
+ayarlarını kaldırıp yeniden dağıtın. Sonraki açılışlar mevcut yöneticinin parolasını
+sıfırlamaz. Diğer çalışanları APK'nın Ekip → Hesaplar ve senkronizasyon bölümünden oluşturun.
+
+Veritabanı tabloları InnoDB olmalıdır. Uygulama 8 MB'a kadar fotoğraf aldığı için
+`max_allowed_packet` en az 16 MB olmalıdır; daha düşük sunucu ayarı açık bir başlangıç
+hatası verir. Veritabanı hesapları bu portalın kendi veritabanıyla sınırlanmalıdır.
+
+`ADM_TRUST_PROXY_HOPS` varsayılan `0`'dır. Hostinger'ın tek güvenilir ters proxy
+üzerinden geldiği doğrulanırsa `1` yapılabilir. Doğrulamadan genel `true` kullanmayın.
+Bu ayar giriş denemelerinin IP bazında sınırlanmasını etkiler; hesap/rol kontrolünü
+ve onay mekanizmasını değiştirmez.
+
+## 3. Çalışan akışı ve Werkbon bağlantısı
+
+1. Yönetici giriş yapar; dört hesabı oluşturur, projeleri ekler ve çalışanlara atar.
+2. Çalışan kendi kullanıcı adı ve parolasıyla girer; etkin projelerden seçim yapabilir.
+3. Başlangıç, bitiş ve mola kaydedilir. Önceden manuel giriş yapmak mümkündür.
+4. Fiş fotoğrafı seçildiğinde tutar/tarih önerisi görünür. Çalışan kontrol ederek kaydeder.
+5. Yönetici **Onay bekleyenler** bölümünde kaydı inceler; onaylar veya düzeltme için iade eder.
+6. Werkbon'un ekip bağlantısına portalın HTTPS adresi ve yönetici hesabı girilir.
+7. Yerel çalışan/proje eşleştirmeleri kontrol edilerek onaylı kayıtlar içeri alınır.
+
+Çalışanın gönderdiği satır, yönetici onayı olmadan APK'nın çalışma kayıtlarına veya
+giderlerine eklenmez. Sunucuda sadece onaylanan kayıtlar dışa aktarılır. APK başarıyla
+kaydetmeden aktarım bildirimi göndermez; aynı kaynak kimliği tekrar eklenmez.
+Aynı çalışan için çakışan çalışma aralıkları ve güncel olmayan onaylar engellenir.
+Gün aşan vardiya günlere bölünerek girilir; yanlışlıkla tek güne dönüştürülmez.
+
+WhatsApp 2.4 pilotu, tek bir açıkça seçilmiş ve izin vermiş çalışan numarasından gelen
+imzalı metin mesajlarını saat veya izin önerisine dönüştürür. Çalışan her kaydı tek seferlik
+kodla doğrular; tamamlanan çalışma ve izin yine APK'da yönetici onayı bekler.
+Varsayılan olarak kapalıdır. Test aşamasında ADM_OUTBOUND_ENABLED=0 kalmalıdır.
+WHATSAPP_PILOT_PHONE, test çalışanın ülke kodlu telefonudur; ADM_WHATSAPP_ASSISTANT_ENABLED=1
+yalnızca ayrı test ortamında, güncel Meta tokenı ve doğrulanmış mesaj teslimi sonrasında açılır.
+Fotoğrafla WhatsApp fiş alımı, genel amaçlı AI sohbeti, Checkinatwork ve otomatik arama henüz yoktur.
+Hatırlatmalar için çalışan diline uygun Meta onaylı şablon çevirileri ayrıca tanımlanır.
+
+## 4. Fiş ve banka ekranı okuma
+
+Görüntü işleme ve OCR bu sunucuda yapılır. Paketlenmiş Tesseract.js modeli kullanılır;
+fotoğraflar harici bir yapay zekâ/OCR hizmetine gönderilmez ve çalışma sırasında
+model indirilmez. JPEG, PNG ve WebP kabul edilir; sınır 8 MB / 16 megapikseldir.
+
+Orijinal fotoğraf ile yönü düzeltilmiş görüntü kopyası, kaydıyla birlikte tek veritabanı
+işleminde saklanır. Hostinger'ın sürüm klasörü değiştiğinde fotoğraflar bu klasörle
+silinmez. Dosya bütünlüğü SHA-256 ile kontrol edilir.
+
+Küçük kuruş yazılarını okumak için geçici OCR görüntüsü büyütülür; saklanan fotoğraf
+gereksiz büyütülmez. OCR en çok 45 saniye çalışır, aynı web sürecinde bir görsel işler.
+OCR kapalı, meşgul veya başarısız olduğunda geçerli fotoğraf korunur; alanlar kullanıcı
+kontrolüne bırakılır. Tutar bilinmiyorsa sıfır veya tahmini bir tutar kaydedilmez.
+
+Banka işlem ekranları ayrı tanınır. Açıkça bir kart harcaması olan negatif tutar,
+pozitif gider **önerisi** olur. Gelen para, iade, döviz, banka bakiyesi veya çelişen
+bilgiler otomatik gider önerisine dönüştürülmez. `In behandeling` uyarısı, yüklenen
+resimde işlemin beklemede göründüğünü belirtir; bankanın şu anki durumunu sorgulamaz.
+
+## 5. Saat hatırlatmaları
+
+Web uygulamasının içinde sürekli çalışan bir zamanlayıcı yoktur. Hostinger'ın
+**Advanced → Cron Jobs** bölümü, `cron.mjs` dosyasını **her beş dakikada** çalıştırır.
+
+- Sabah: 07:00 ilk soru, 07:30 tekrar, 08:00 yönetici panelinde eksik kayıt uyarısı.
+- Akşam: 17:00 ilk soru, 17:30 tekrar, 18:00 yönetici panelinde eksik kayıt uyarısı.
+- Saatini önceden giren, çalışmadığını işaretleyen veya erteleyen kişiye gereksiz soru gönderilmez.
+- Saatler `Europe/Amsterdam` diliminde değerlendirilir; yaz/kış saati test edilmiştir.
+- Aynı cron iki kez çalışsa da aynı hatırlatma yeniden gönderilmez.
+- Gönderilip gönderilmediği belirsiz kalan mesaj körlemesine tekrar gönderilmez.
+
+Hostinger cron komutu şablonu:
+
+```sh
+/opt/alt/alt-nodejs24/root/bin/node --env-file=/home/KULLANICI/domains/ALAN/hbuilds/config/.env /home/KULLANICI/domains/ALAN/hbuilds/current/nodejs/cron.mjs
+```
+
+`KULLANICI` ve `ALAN` paneldeki gerçek değerlerle değiştirilir. Zamanlama `*/5 * * * *`
+olur. Hostinger cron zamanlayıcısı UTC kullanır; betik kendi içinde Amsterdam saatine
+çevirir. Site ortam değişkenleri cron'a kendiliğinden geçmediği için `--env-file`
+zorunludur. Komut uzunluğu 255 karakteri geçmemelidir. Paneldeki güncel dosya yolu
+kontrol edilerek komut hazırlanır; Node sürümüyle ikili yolu aynı olmalıdır.
+
+WhatsApp için ayrıca resmi işletme hesabı/numarası, geçerli API bilgileri, onaylı
+Türkçe mesaj şablonu ve çalışanların kendi hesaplarından açtığı bildirim izni gerekir.
+`ADM_OUTBOUND_ENABLED=0` iken hiçbir gerçek mesaj gönderilmez. Henüz bağlı olmayan
+kurulumlar panelde bağlantı bekliyor olarak görünür. Çalışanları bu aşamada gerçek
+mesajla test etmeyin; önce kurulum ve izin tamamlanır.
+
+## 6. Şifreli yedek ve geri yükleme
+
+MySQL verisi uygulamanın dağıtım klasöründen ayrıdır. Bu, uygulama güncellemesi sırasında
+verinin korunmasını sağlar; ayrıca yedek gerekir.
+
+- `ADM_BACKUP_DIR`: `hbuilds`, `public` ve `public_html` dışında, özel ve kalıcı klasör.
+  Örnek: `/home/KULLANICI/domains/ALAN/private/adm-backups`.
+- `ADM_BACKUP_PASSPHRASE`: yönetici parolasından ayrı, güçlü, en az 16 karakterli sır.
+  Bu sır olmadan şifreli yedek açılamaz; ayrı güvenli yerde saklanır.
+- `ADM_BACKUP_KEEP`: saklanacak otomatik arşiv sayısı, varsayılan `30`.
+
+Komutlar (`--env-file` site ortam dosyasıyla çalıştırılır):
+
+```sh
+node --env-file=/TAM/YOL/.env manage.mjs backup
+node --env-file=/TAM/YOL/.env manage.mjs verify /TAM/YOL/arsiv.admbak
+node --env-file=/YENI/BOS/VERITABANI.env manage.mjs restore /TAM/YOL/arsiv.admbak
+```
+
+Yedek, kullanıcı/proje/saat/gider/onay/aktarım kayıtları ve orijinal fotoğrafları içerir.
+Sıkıştırma ve şifreleme akış halinde yapılır; diske şifresiz geçici yedek yazılmaz.
+Dosya tamamlanıp doğrulanmadan eski arşivler temizlenmez. Fotoğraf hash'leri ve arşiv
+bütünlüğü denetlenir. Geri yükleme yalnızca boş hedef veritabanına yapılır; mevcut
+çalışan kayıtlarının üstüne yazmaz. Oturum anahtarları geri yüklenmez, tekrar giriş gerekir.
+
+Geri yüklerken `ADM_OUTBOUND_ENABLED=0` olmalı ve hatırlatma cron'u durdurulmalıdır.
+Yedekte sırada veya gönderim sırasında görünen mesajlar sonradan gönderilmiş olabilir;
+bu nedenle geri yüklenen bu mesajlar `uncertain` (kontrol gerekli) durumuna alınır.
+Veri ve mesaj geçmişi kontrol edilmeden gönderimleri yeniden açmayın. Yedekten sonra
+oluşmuş, yedekte hiç bulunmayan işlemleri arşivden çıkarmak mümkün değildir.
+
+Otomatik yedek için ayrı cron komutunda `cron.mjs` yerine `manage.mjs backup` kullanın;
+örneğin `0 */6 * * *` ile altı saatte bir. İşletme ihtiyacına göre sıklık artırılabilir.
+Sunucudaki arşivleri ayrıca başka bir yerde saklama adımı canlıya geçişte kurulmalıdır.
+Bu paket harici bulut yedekleme hesabı oluşturmaz. Aynı hosting hesabındaki tek kopya,
+hesabın tamamına erişim kaybına karşı bağımsız yedek sayılmaz.
+
+İlk canlı kullanımdan önce bir örnek saat ve fotoğrafla yedek alınıp boş test
+veritabanına geri yüklenmesi denenir. Uygulama başlatma veya kapatma tek başına
+kesintisiz yedek garantisi değildir; sunucu cron'u ve yedek sonuçlarının takibi gerekir.
+
+## 7. Geliştirme ve doğrulama
+
+Node 24 ve test veritabanı oluşturma/silme yetkisi olan **yalnızca deneme** MySQL/MariaDB
+hesabı gerekir. `ADM_TEST_DB_URL` kesinlikle canlı hesap olmamalıdır.
+
+```sh
+npm ci
+npm run build
+npm run check
+ADM_TEST_DB_URL=mysql://TEST_USER:TEST_PASSWORD@127.0.0.1:3306/adm_test npm test
+```
+
+Testler kendilerine ait `adm_test_...` veritabanlarını oluşturup temizler. Test hesabı
+verilmezse veritabanı gerektiren testler açıkça atlanır; bu sonuç tam doğrulama sayılmaz.
+CI'da gerçek MariaDB servisi kurulur ve hiçbir testin atlanmadığı sonuç esas alınır.
+
+Android ve önceki Python sunucu kodu da mevcut GitHub iş akışında doğrulanmaya devam eder.
+Özel banka görüntüleri, gerçek çalışan bilgileri, parolalar ve API sırları test deposuna
+ve kurulum ZIP'ine konmamıştır.
+
+## Resmi kurulum kaynakları
+
+4 Aralık 2026 tarihinde kontrol edilen Hostinger belgeleri:
+
+- [Node.js uygulaması, kök dizin, giriş dosyası ve dağıtım](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)
+- [Hostinger Node.js sınırları](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
+- [Node.js uygulamasına MySQL bağlama](https://www.hostinger.com/support/connecting-a-hostinger-mysql-database-to-a-node-js-application/)
+- [Node.js cron, UTC ve ortam değişkenleri](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/)
