@@ -1,6 +1,6 @@
 /** Finite, idempotent reminder jobs. Nothing schedules a timer in the web process. */
 import { newId, nowIso } from './auth.mjs';
-import { sendWhatsApp, reconcileReceivedStatuses } from './whatsapp.mjs';
+import { sendWhatsApp, reconcileReceivedStatuses, reminderTemplate } from './whatsapp.mjs';
 import { performance } from 'node:perf_hooks';
 
 export const ZONE = 'Europe/Amsterdam';
@@ -193,6 +193,10 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         await c.execute("UPDATE reminders SET status='waiting_setup',detail='WhatsApp bağlı değil; mesaj gönderilmedi.',updated_at=? WHERE id=?", [time.toISOString(), item.id]);
         return null;
       }
+      if (!sender && !reminderTemplate(db.config,user)) {
+        await c.execute("UPDATE reminders SET status='waiting_setup',detail='Çalışanın dilinde onaylı şablon tanımlanmamış; mesaj gönderilmedi.',updated_at=? WHERE id=?",[time.toISOString(),item.id]);
+        return null;
+      }
       const change = await c.execute(`UPDATE reminders SET status='dispatching',detail='',updated_at=? WHERE id=? AND status IN ${ACTIVE}`, [time.toISOString(), item.id]);
       return change.affectedRows ? { row, user } : null;
     });
@@ -208,6 +212,10 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         if (parts.day !== day || parts.hour < 7 || parts.hour >= 21 || !await phaseMissing(c, user, day, claimed.row.phase, timeNow)
           || !user?.phone || !Number(user?.whatsapp_opt_in) || !current || current.stage !== Number(claimed.row.stage) || cycle !== claimed.row.cycle) {
           await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=? AND status='dispatching'", [timeNow.toISOString(), item.id]);
+          return null;
+        }
+        if(!sender && !reminderTemplate(db.config,user)){
+          await c.execute("UPDATE reminders SET status='waiting_setup',detail='Çalışanın dilinde onaylı şablon gerekli.',updated_at=? WHERE id=? AND status='dispatching'",[timeNow.toISOString(),item.id]);
           return null;
         }
         const row = await c.one('SELECT status FROM reminders WHERE id=?', [item.id]);

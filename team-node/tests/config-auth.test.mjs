@@ -42,3 +42,13 @@ test('MySQL connection options reject injected parameters and preserve literal p
   assert.equal(result.password,'p@ss:word');assert.equal(result.multipleStatements,false);
   assert.throws(()=>connectionOptions(configFromEnv({ADM_DB_URL:'mysql://user:pass@localhost/db?multipleStatements=true'})));
 });
+
+
+test('language-specific template settings require both a name and a matching language code',()=>{
+  const vals={ADM_PUBLIC_URL:'https://example.test',ADM_OUTBOUND_ENABLED:'1',WHATSAPP_TOKEN:'fake',WHATSAPP_PHONE_ID:'123456789',WHATSAPP_GRAPH_VERSION:'v27.0'};
+  assert.throws(()=>configFromEnv({...vals,WHATSAPP_REMINDER_TEMPLATE_RO:'adm_ro'}));
+  assert.throws(()=>configFromEnv({...vals,WHATSAPP_REMINDER_TEMPLATE_RO:'adm_ro',WHATSAPP_REMINDER_LANGUAGE_RO:'tr'}));
+  const result=configFromEnv({...vals,WHATSAPP_REMINDER_TEMPLATE_RO:'adm_ro',WHATSAPP_REMINDER_LANGUAGE_RO:'ro'});
+  assert.equal(result.whatsappReady,true);
+  assert.deepEqual(result.whatsappLocaleTemplates.ro,{name:'adm_ro',language:'ro'});
+});

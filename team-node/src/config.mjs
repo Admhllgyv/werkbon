@@ -63,6 +63,16 @@ export function configFromEnv(env = process.env) {
     whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
     whatsappTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
     whatsappLanguage: env.WHATSAPP_LANGUAGE || 'tr',
+    // Explicit, operator-verified template names and exact approved Meta language codes.
+    whatsappLocaleTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale => {
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_REMINDER_TEMPLATE_'+suffix] || '';
+      const language=env['WHATSAPP_REMINDER_LANGUAGE_'+suffix] || '';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp '+suffix+' şablon adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
     // Deliberately require an explicitly configured provider version before enabling sends.
     whatsappGraphVersion: env.WHATSAPP_GRAPH_VERSION || '',
     whatsappAppSecret: env.WHATSAPP_APP_SECRET || '',
@@ -81,7 +91,7 @@ export function configFromEnv(env = process.env) {
     },
     get whatsappReady() {
       return Boolean(this.outboundEnabled && this.whatsappToken && /^\d+$/.test(this.whatsappPhoneId) &&
-        this.whatsappTemplate && /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.publicUrl.startsWith('https://'));
+        (this.whatsappTemplate || Object.keys(this.whatsappLocaleTemplates).length) && /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.publicUrl.startsWith('https://'));
     }
   };
   return config;

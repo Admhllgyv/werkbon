@@ -114,3 +114,17 @@ test('delivery failures are not mislabeled as missing hours in the owner panel',
     assert.doesNotMatch(row.message, /saati eksik/);
   }
 });
+
+
+test('reminders follow the employee language and never use unconfigured translation',()=>{
+  const romanian={...worker,preferred_language:'ro'};
+  assert.throws(()=>buildTemplate(config,romanian,'start'),/onaylı WhatsApp şablonu/);
+  const local={...config,whatsappLocaleTemplates:{ro:{name:'adm_team_ro',language:'ro'},nl:{name:'adm_team_nl',language:'nl'}}};
+  const start=buildTemplate(local,romanian,'start');
+  assert.equal(start.template.name,'adm_team_ro');
+  assert.equal(start.template.language.code,'ro');
+  assert.match(start.template.components[0].parameters[1].text,/La ce oră/);
+  assert.match(buildTemplate(local,{...worker,preferred_language:'nl'},'end').template.components[0].parameters[1].text,/Bent u klaar/);
+  assert.equal(buildTemplate(local,worker,'start').template.language.code,'tr');
+  assert.throws(()=>buildTemplate({...local,whatsappLocaleTemplates:{ro:{name:'adm_team_ro',language:'tr'}}},romanian,'start'));
+});

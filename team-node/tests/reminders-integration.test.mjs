@@ -258,3 +258,15 @@ test('late sent event cannot erase a delivery failure but delivered evidence can
   await applyStatuses(f.db, [{ id, state: 'delivered', timestamp: '124' }]);
   assert.equal((await f.rows())[0].status, 'delivered');
 });
+
+
+test('unapproved employee-language reminder waits for setup without a provider call',options,async t=>{
+  const f=await fixture(t);
+  Object.assign(f.config,{outboundEnabled:true,whatsappToken:'fake',whatsappPhoneId:'123456789',whatsappGraphVersion:'v27.0',
+    whatsappTemplate:'adm_test',whatsappLanguage:'tr',publicUrl:'https://example.test'});
+  await f.db.execute("UPDATE users SET preferred_language='ro' WHERE id=?",[f.uid]);
+  const result=await tick(f.db,{instant:when(7)});
+  assert.equal(result.accepted,0);assert.equal(result.uncertain,0);
+  assert.equal((await f.rows())[0].status,'waiting_setup');
+  assert.equal((await f.rows())[0].message_id,null);
+});

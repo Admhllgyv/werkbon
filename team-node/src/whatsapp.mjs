@@ -16,20 +16,43 @@ function equalSecret(actual, expected) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+const reminderPrompts = {
+  tr: ['İşe kaçta başladınız? Proje ve saatinizi kaydedin.', 'Çalışmanız bitti mi? Bitiş ve mola süresini kaydedin.'],
+  nl: ['Hoe laat bent u begonnen? Geef uw project en begintijd door.', 'Bent u klaar? Geef uw eindtijd en pauze door.'],
+  ro: ['La ce oră ai început? Trimite proiectul și ora de început.', 'Ai terminat? Trimite ora de sfârșit și pauza.'],
+  en: ['What time did you start? Send your project and start time.', 'Have you finished? Send your finish time and break.'],
+  fr: ['À quelle heure avez-vous commencé ? Indiquez le projet et l’heure de début.', 'Avez-vous fini ? Indiquez l’heure de fin et la pause.'],
+  de: ['Wann hast du angefangen? Sende Projekt und Startzeit.', 'Bist du fertig? Sende Endzeit und Pause.'],
+  bg: ['В колко часа започнахте? Изпратете проект и начален час.', 'Приключихте ли? Изпратете краен час и почивка.']
+};
+export function reminderTemplate(config,user) {
+  const locale=user.preferred_language || 'tr';
+  if(!Object.hasOwn(reminderPrompts,locale))return null;
+  let chosen=config.whatsappLocaleTemplates?.[locale];
+  // Preserve the existing single-template configuration only for its own language.
+  if(!chosen&&config.whatsappTemplate&&config.whatsappLanguage?.split('_')[0]===locale)
+    chosen={name:config.whatsappTemplate,language:config.whatsappLanguage};
+  if(!chosen||typeof chosen.name!=='string'||typeof chosen.language!=='string'||
+    !/^[a-z0-9_]{1,512}$/.test(chosen.name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(chosen.language)||
+    chosen.language.split('_')[0]!==locale)return null;
+  return {...chosen,prompts:reminderPrompts[locale]};
+}
 export function buildTemplate(config, user, phase) {
   if (!config.whatsappReady) throw new Error('WhatsApp bağlantısı etkin değil.');
   if (!/^v\d+\.\d+$/.test(config.whatsappGraphVersion) || !/^\d{1,40}$/.test(config.whatsappPhoneId)) throw new Error('WhatsApp bağlantı ayarı geçersiz.');
   if (!['start', 'end'].includes(phase)) throw new Error('Hatırlatma türü geçersiz.');
   if (!/^\+[1-9]\d{7,14}$/.test(user.phone ?? '') || !Number(user.whatsapp_opt_in) || !Number(user.active)) throw new Error('Çalışan bildirim izni veya telefon numarası geçersiz.');
+  const selected=reminderTemplate(config,user);
+  if(!selected)throw new Error('Çalışanın dili için onaylı WhatsApp şablonu tanımlanmamış.');
   const url = new URL(config.publicUrl);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Portalın HTTPS adresi gerekli.');
   return {
     messaging_product: 'whatsapp', to: user.phone.slice(1), type: 'template',
     template: {
-      name: config.whatsappTemplate, language: { code: config.whatsappLanguage },
+      name: selected.name, language: { code: selected.language },
       components: [{ type: 'body', parameters: [
         { type: 'text', text: user.name },
-        { type: 'text', text: phase === 'start' ? 'İşe kaçta başladınız? Proje ve saatinizi kaydedin.' : 'Çalışmanız bitti mi? Bitiş ve mola süresini kaydedin.' },
+        { type: 'text', text: selected.prompts[phase === 'start' ? 0 : 1] },
         { type: 'text', text: config.publicUrl },
       ] }],
     },
