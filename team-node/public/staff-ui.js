@@ -1,0 +1,276 @@
+/* ADM TECHNICS staff calendar and weekly timesheet. Only this site's own APIs. */
+const STAFF_LANGS = Object.freeze({tr:'Türkçe',nl:'Nederlands',ro:'Română',en:'English',fr:'Français',de:'Deutsch',bg:'Български'});
+const STAFF_COPY = {
+ tr:{calendar:'Takvim',hours:'Saatler',weekly:'Haftalık',monthly:'Aylık',today:'Bugün',prev:'Önceki ay',next:'Sonraki ay',worked:'Çalışıldı',off:'Çalışılmadı',leave:'İzinli',pending:'İzin bekliyor',holiday:'Resmî tatil',weekend:'Hafta sonu',free:'Kayıt yok',report:'Durum bildir',addHours:'Saat ekle',requestLeave:'İzin talebi',markOff:'Çalışmadım',undoOff:'İptal et',project:'Proje',start:'Başlangıç',end:'Bitiş',break:'Mola',save:'Kaydet',send:'Kontrole gönder',edit:'Düzenle',delete:'Sil',confirm:'Onayla',cancel:'Vazgeç',week:'Hafta',month:'Ay',earnings:'Tahmini kazanç',total:'Toplam çalışma',signed:'İmzalandı',sign:'Haftalık imza al',signature:'İmza',signer:'İmzalayan kişinin adı',clear:'Temizle',noHours:'Bu dönemde çalışma yok.',country:'Ülke',be:'Belçika',nl:'Hollanda',both:'İkisi',leaveType:'İzin türü',leaveStart:'İlk gün',leaveEnd:'Son gün',annual:'Yıllık izin',sick:'Hastalık',personal:'Çalışılmayan gün',other:'Diğer',notes:'Not',leaveWait:'İzin talebi yönetici onayı bekliyor.',approved:'Onaylandı',lang:'Dil',languageInfo:'Site ve WhatsApp dil tercihin',switchLanguage:'Dili kaydet',pendingSignature:'İmza için önce saatlerin onaylanması gerekiyor.',signatureHelp:'Bu imza yalnızca seçilen proje ve haftanın onaylı saatlerine bağlanır. İmza atan kişinin iznini al.',deleteConfirm:'Bu kaydı silmek istediğine emin misin?',signatureInvalid:'Saatler değişti: imza yeniden alınmalı.',view:'Görüntüle',selectDay:'Bir gün seç',leaveTitle:'İzin isteği',days:'Günler',substitute:'Telafi günleri şirket tarafından belirlenir.'},
+ nl:{calendar:'Kalender',hours:'Uren',weekly:'Week',monthly:'Maand',today:'Vandaag',prev:'Vorige maand',next:'Volgende maand',worked:'Gewerkt',off:'Niet gewerkt',leave:'Verlof',pending:'Verlof aangevraagd',holiday:'Feestdag',weekend:'Weekend',free:'Geen registratie',report:'Status melden',addHours:'Uren toevoegen',requestLeave:'Verlof aanvragen',markOff:'Niet gewerkt',undoOff:'Annuleren',project:'Project',start:'Begin',end:'Einde',break:'Pauze',save:'Opslaan',send:'Ter controle',edit:'Bewerken',delete:'Verwijderen',confirm:'Bevestigen',cancel:'Annuleren',week:'Week',month:'Maand',earnings:'Geschat loon',total:'Gewerkte uren',signed:'Ondertekend',sign:'Week ondertekenen',signature:'Handtekening',signer:'Naam ondertekenaar',clear:'Wissen',noHours:'Geen uren in deze periode.',country:'Land',be:'België',nl:'Nederland',both:'Beide',leaveType:'Soort verlof',leaveStart:'Vanaf',leaveEnd:'Tot',annual:'Jaarlijks verlof',sick:'Ziek',personal:'Niet gewerkt',other:'Overig',notes:'Opmerking',leaveWait:'Wacht op goedkeuring.',approved:'Goedgekeurd',lang:'Taal',languageInfo:'Taal voor website en WhatsApp',switchLanguage:'Taal opslaan',pendingSignature:'Uren moeten eerst zijn goedgekeurd.',signatureHelp:'Deze handtekening hoort alleen bij goedgekeurde uren van deze week en dit project.',deleteConfirm:'Weet je zeker dat je dit wilt verwijderen?',signatureInvalid:'Uren gewijzigd: nieuwe handtekening nodig.',view:'Bekijken',selectDay:'Kies een dag',leaveTitle:'Verlof',days:'Dagen',substitute:'Vervangingsdagen worden door het bedrijf bepaald.'},
+ ro:{calendar:'Calendar',hours:'Ore',weekly:'Săptămânal',monthly:'Lunar',today:'Astăzi',prev:'Luna precedentă',next:'Luna următoare',worked:'Lucrat',off:'Nelucat',leave:'Concediu',pending:'Concediu solicitat',holiday:'Sărbătoare legală',weekend:'Weekend',free:'Fără înregistrări',report:'Anunță statusul',addHours:'Adaugă ore',requestLeave:'Solicită concediu',markOff:'Nu am lucrat',undoOff:'Anulează',project:'Proiect',start:'Început',end:'Sfârșit',break:'Pauză',save:'Salvează',send:'Trimite spre verificare',edit:'Modifică',delete:'Șterge',confirm:'Confirmă',cancel:'Renunță',week:'Săptămâna',month:'Luna',earnings:'Câștig estimat',total:'Ore lucrate',signed:'Semnat',sign:'Semnează săptămâna',signature:'Semnătură',signer:'Numele semnatarului',clear:'Șterge desenul',noHours:'Nu există ore în această perioadă.',country:'Țară',be:'Belgia',nl:'Olanda',both:'Ambele',leaveType:'Tip concediu',leaveStart:'De la',leaveEnd:'Până la',annual:'Concediu anual',sick:'Boală',personal:'Zi nelucrată',other:'Altele',notes:'Notă',leaveWait:'Așteaptă aprobarea.',approved:'Aprobat',lang:'Limba',languageInfo:'Limba site-ului și WhatsApp',switchLanguage:'Salvează limba',pendingSignature:'Orele trebuie aprobate mai întâi.',signatureHelp:'Semnătura este asociată doar orelor aprobate pentru proiect și săptămână.',deleteConfirm:'Sigur ștergi?',signatureInvalid:'Orele s-au schimbat: semnează din nou.',view:'Vizualizează',selectDay:'Alege ziua',leaveTitle:'Concediu',days:'Zile',substitute:'Zilele compensatorii sunt stabilite de firmă.'},
+ en:{calendar:'Calendar',hours:'Hours',weekly:'Weekly',monthly:'Monthly',today:'Today',prev:'Previous month',next:'Next month',worked:'Worked',off:'Not working',leave:'Leave',pending:'Leave requested',holiday:'Public holiday',weekend:'Weekend',free:'No entry',report:'Report status',addHours:'Add hours',requestLeave:'Request leave',markOff:'Not working',undoOff:'Cancel',project:'Project',start:'Start',end:'End',break:'Break',save:'Save',send:'Submit for approval',edit:'Edit',delete:'Delete',confirm:'Confirm',cancel:'Cancel',week:'Week',month:'Month',earnings:'Estimated earnings',total:'Worked hours',signed:'Signed',sign:'Sign weekly form',signature:'Signature',signer:'Signer name',clear:'Clear',noHours:'No hours in this period.',country:'Country',be:'Belgium',nl:'Netherlands',both:'Both',leaveType:'Leave type',leaveStart:'From',leaveEnd:'Until',annual:'Annual leave',sick:'Sick leave',personal:'Not working',other:'Other',notes:'Notes',leaveWait:'Leave request awaiting approval.',approved:'Approved',lang:'Language',languageInfo:'Website and WhatsApp language',switchLanguage:'Save language',pendingSignature:'Hours must be approved before signing.',signatureHelp:'Signature applies only to approved project hours for this week.',deleteConfirm:'Delete this entry?',signatureInvalid:'Hours changed: new signature needed.',view:'View',selectDay:'Select a day',leaveTitle:'Leave',days:'Days',substitute:'Company sets substitute public holidays.'},
+ fr:{calendar:'Calendrier',hours:'Heures',weekly:'Semaine',monthly:'Mois',today:"Aujourd'hui",prev:'Mois précédent',next:'Mois suivant',worked:'Travaillé',off:'Absent',leave:'Congé',pending:'Congé demandé',holiday:'Jour férié',weekend:'Week-end',free:'Aucune donnée',report:'Signaler',addHours:'Ajouter heures',requestLeave:'Demander congé',markOff:'Absent',undoOff:'Annuler',project:'Projet',start:'Début',end:'Fin',break:'Pause',save:'Enregistrer',send:'Soumettre',edit:'Modifier',delete:'Supprimer',confirm:'Confirmer',cancel:'Annuler',week:'Semaine',month:'Mois',earnings:'Gain estimé',total:'Heures travaillées',signed:'Signé',sign:'Signer semaine',signature:'Signature',signer:'Nom du signataire',clear:'Effacer',noHours:'Aucune heure.',country:'Pays',be:'Belgique',nl:'Pays-Bas',both:'Les deux',leaveType:'Type de congé',leaveStart:'Du',leaveEnd:'Au',annual:'Congé annuel',sick:'Maladie',personal:'Absence',other:'Autre',notes:'Note',leaveWait:'En attente d’approbation.',approved:'Approuvé',lang:'Langue',languageInfo:'Langue site et WhatsApp',switchLanguage:'Enregistrer langue',pendingSignature:'Heures à approuver.',signatureHelp:'Signature liée aux heures approuvées.',deleteConfirm:'Supprimer?',signatureInvalid:'Heures modifiées: signer à nouveau.',view:'Voir',selectDay:'Choisir date',leaveTitle:'Congé',days:'Jours',substitute:'Les jours de remplacement dépendent de l’entreprise.'},
+ de:{calendar:'Kalender',hours:'Stunden',weekly:'Wöchentlich',monthly:'Monatlich',today:'Heute',prev:'Vorheriger Monat',next:'Nächster Monat',worked:'Gearbeitet',off:'Frei',leave:'Urlaub',pending:'Urlaub beantragt',holiday:'Feiertag',weekend:'Wochenende',free:'Kein Eintrag',report:'Status melden',addHours:'Stunden hinzufügen',requestLeave:'Urlaub beantragen',markOff:'Nicht gearbeitet',undoOff:'Abbrechen',project:'Projekt',start:'Beginn',end:'Ende',break:'Pause',save:'Speichern',send:'Zur Prüfung',edit:'Bearbeiten',delete:'Löschen',confirm:'Bestätigen',cancel:'Abbrechen',week:'Woche',month:'Monat',earnings:'Geschätzter Verdienst',total:'Arbeitsstunden',signed:'Unterschrieben',sign:'Wochenformular unterschreiben',signature:'Unterschrift',signer:'Name des Unterzeichners',clear:'Löschen',noHours:'Keine Stunden.',country:'Land',be:'Belgien',nl:'Niederlande',both:'Beide',leaveType:'Urlaubstyp',leaveStart:'Von',leaveEnd:'Bis',annual:'Jahresurlaub',sick:'Krank',personal:'Frei',other:'Andere',notes:'Notiz',leaveWait:'Genehmigung ausstehend.',approved:'Genehmigt',lang:'Sprache',languageInfo:'Website- und WhatsApp-Sprache',switchLanguage:'Sprache speichern',pendingSignature:'Stunden zuerst genehmigen.',signatureHelp:'Unterschrift gilt für genehmigte Stunden.',deleteConfirm:'Eintrag löschen?',signatureInvalid:'Stunden geändert: neu unterschreiben.',view:'Anzeigen',selectDay:'Datum wählen',leaveTitle:'Urlaub',days:'Tage',substitute:'Ersatztage legt der Betrieb fest.'},
+ bg:{calendar:'Календар',hours:'Часове',weekly:'Седмично',monthly:'Месечно',today:'Днес',prev:'Предишен месец',next:'Следващ месец',worked:'Работено',off:'Почивен ден',leave:'Отпуск',pending:'Заявена отпуска',holiday:'Празник',weekend:'Уикенд',free:'Няма запис',report:'Докладвай',addHours:'Добави часове',requestLeave:'Заяви отпуска',markOff:'Не работя',undoOff:'Отказ',project:'Проект',start:'Начало',end:'Край',break:'Пауза',save:'Запази',send:'Изпрати за одобрение',edit:'Редактирай',delete:'Изтрий',confirm:'Потвърди',cancel:'Отказ',week:'Седмица',month:'Месец',earnings:'Очакван доход',total:'Отработени часове',signed:'Подписано',sign:'Подпиши седмицата',signature:'Подпис',signer:'Име на подписващия',clear:'Изчисти',noHours:'Няма часове.',country:'Държава',be:'Белгия',nl:'Нидерландия',both:'И двете',leaveType:'Вид отпуск',leaveStart:'От',leaveEnd:'До',annual:'Годишен отпуск',sick:'Болничен',personal:'Почивка',other:'Друго',notes:'Бележка',leaveWait:'Очаква одобрение.',approved:'Одобрено',lang:'Език',languageInfo:'Език на сайта и WhatsApp',switchLanguage:'Запази езика',pendingSignature:'Часовете трябва да бъдат одобрени.',signatureHelp:'Подписът важи за одобрени часове.',deleteConfirm:'Изтрий записа?',signatureInvalid:'Променени часове: подпиши отново.',view:'Преглед',selectDay:'Избери ден',leaveTitle:'Отпуск',days:'Дни',substitute:'Заместващите дни се определят от фирмата.'}
+};
+function staffLocale(){return (state.user?.preferredLanguage || (navigator.language||'tr').slice(0,2)).toLowerCase();}
+function st(key){return (STAFF_COPY[staffLocale()]||STAFF_COPY.en)[key]||STAFF_COPY.en[key]||key;}
+function staffDate(iso,opts={day:'numeric',month:'short'}) {
+  const language=staffLocale()==='tr'?'tr-TR':staffLocale();
+  return new Intl.DateTimeFormat(language,{timeZone:'UTC',...opts}).format(new Date(iso+'T12:00:00Z'));
+}
+function staffMonth(date){return date.slice(0,7);}
+function staffMonthFirst(value){return value.slice(0,7)+'-01';}
+function staffMonthShift(value,delta){
+  const d=new Date(staffMonthFirst(value)+'T12:00:00Z');
+  d.setUTCMonth(d.getUTCMonth()+delta);
+  return d.toISOString().slice(0,10);
+}
+// Gregorian computus; Easter Sunday. BE/NL holiday listings are informative only.
+function staffEaster(year) {
+  const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4;
+  const f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30;
+  const i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k+7)%7,m=Math.floor((a+11*h+22*l)/451);
+  const month=Math.floor((h+l-7*m+114)/31),day=(h+l-7*m+114)%31+1;
+  return String(year)+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function staffHolidays(year){
+  const result=new Map(),add=(iso,code,label)=>{
+    const current=result.get(iso)||[];
+    current.push({code,label});result.set(iso,current);
+  };
+  const date=(m,d)=>String(year)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+  const easter=staffEaster(year);
+  for(const [m,d,name] of [[1,1,'New Year'],[5,1,'Labour Day'],[7,21,'National Day'],[8,15,'Assumption'],[11,1,'All Saints'],[11,11,'Armistice'],[12,25,'Christmas']])add(date(m,d),'BE',name);
+  add(addDays(easter,1),'BE','Easter Monday');add(addDays(easter,39),'BE','Ascension');add(addDays(easter,50),'BE','Whit Monday');
+  for(const [m,d,name] of [[1,1,'New Year'],[4,27,'King\'s Day'],[5,5,'Liberation Day'],[12,25,'Christmas'],[12,26,'Boxing Day']])add(date(m,d),'NL',name);
+  for(const [offset,name] of [[-2,'Good Friday'],[0,'Easter'],[1,'Easter Monday'],[39,'Ascension'],[49,'Whit Sunday'],[50,'Whit Monday']])add(addDays(easter,offset),'NL',name);
+  // King’s Day moves to the preceding Saturday when 27 April falls on Sunday.
+  if(new Date(date(4,27)+'T12:00:00Z').getUTCDay()===0){
+    const sunday=result.get(date(4,27))||[];
+    result.set(date(4,27),sunday.filter(x=>x.code!=='NL'));
+    add(date(4,26),'NL',"King's Day");
+  }
+  return result;
+}
+function staffCalendarStatus(day,holidays){
+  const records=(state.report?.records||[]).filter(r=>r.workDate===day && r.end && r.status!=='rejected');
+  const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='approved');
+  const requested=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='submitted');
+  const off=(state.calendar?.absences||[]).includes(day);
+  const weekend=[0,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
+  if(records.length)return 'worked';
+  if(leave)return 'leave';
+  if(requested)return 'pending';
+  if(off)return 'off';
+  if(holidays.length)return 'holiday';
+  if(weekend)return 'weekend';
+  return 'free';
+}
+function staffCalendar(main){
+  const month=state.date.slice(0,7),first=month+'-01';
+  main.append(pageHeading(st('calendar'),staffDate(first,{month:'long',year:'numeric'})));
+  const nav=el('div',{class:'calendar-top'},
+    iconButton('back',st('prev'),()=>{state.date=staffMonthShift(first,-1);refresh().catch(e=>toast(e.message,true));}),
+    el('strong',{},staffDate(first,{month:'long',year:'numeric'})),
+    iconButton('chevron',st('next'),()=>{state.date=staffMonthShift(first,1);refresh().catch(e=>toast(e.message,true));}));
+  const country=el('select',{class:'calendar-country','aria-label':st('country')});
+  for(const [key,name] of [['both','both'],['BE','be'],['NL','nl']])country.append(el('option',{value:key,selected:key===state.calendarCountry},st(name)));
+  const controls=el('div',{class:'calendar-controls'},country,button(st('requestLeave'),()=>staffLeaveDialog(null),'small primary','plus'));
+  const box=el('section',{class:'card card-pad'});
+  const grid=el('div',{class:'month-grid'});
+  const firstDay=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
+  const daysInMonth=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
+  const labels=[['Mon','Pzt','Ma','Lu','Mo','Lun','Пн'],['Tue','Sal','Di','Ma','Di','Mar','Вт'],['Wed','Çar','Wo','Mi','Me','Mer','Ср'],['Thu','Per','Do','Jo','Do','Jeu','Чт'],['Fri','Cum','Vr','Vi','Fr','Ven','Пт'],['Sat','Cmt','Za','Sâ','Sa','Sam','Сб'],['Sun','Paz','Zo','Du','So','Dim','Нд']];
+  const ix={en:0,tr:1,nl:2,ro:3,de:4,fr:5,bg:6}[staffLocale()]||0;
+  for(const columns of labels)grid.append(el('span',{class:'calendar-weekday'},columns[ix]));
+  for(let i=0;i<firstDay;i++)grid.append(el('span',{class:'calendar-blank'}));
+  const allHolidays=staffHolidays(Number(month.slice(0,4)));
+  for(let day=1;day<=daysInMonth;day++){
+    const iso=first.slice(0,8)+String(day).padStart(2,'0');
+    const holidays=(allHolidays.get(iso)||[]).filter(h=>state.calendarCountry==='both'||h.code===state.calendarCountry);
+    const status=staffCalendarStatus(iso,holidays);
+    const hours=(state.report?.records||[]).filter(x=>x.workDate===iso&&x.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0);
+    const cell=el('button',{type:'button',class:'calendar-day '+status+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
+      'aria-label':iso+' '+st(status),onClick:()=>staffDayDialog(iso,holidays)},el('strong',{},day));
+    if(hours)cell.append(el('small',{},(hours/60).toLocaleString(staffLocale())+'h'));
+    if(holidays.length)cell.append(el('span',{class:'country-marker'},...holidays.map(h=>el('b',{},h.code))));
+    grid.append(cell);
+  }
+  box.append(nav,controls,grid);
+  main.append(box);
+  main.append(el('div',{class:'calendar-legend'},...['worked','off','leave','pending','holiday','weekend'].map(key=>
+    el('span',{},el('i',{class:'legend-'+key}),st(key)))));
+  const monthRows=(state.report?.records||[]).filter(r=>r.workDate.slice(0,7)===month && r.end && r.status!=='rejected');
+  const minutesTotal=monthRows.reduce((n,r)=>n+workMinutes(r),0);
+  main.append(el('section',{class:'card card-pad'},heading(st('total'),null,'clock'),
+    el('div',{class:'stats-strip'},stat(st('month'),duration(minutesTotal)),
+      stat(st('earnings'),staffEarnings(monthRows)))));
+  const requests=(state.calendar?.leaves||[]).filter(l=>l.startDate.slice(0,7)===month||l.endDate.slice(0,7)===month);
+  for(const leave of requests){
+    const line=el('div',{class:'entry'},el('strong',{},st(leave.kind==='leave'?'annual':leave.kind==='off'?'personal':leave.kind)),
+      el('p',{class:'muted'},staffDate(leave.startDate)+' – '+staffDate(leave.endDate)+' · '+st(leave.status==='approved'?'approved':'pending')));
+    if(leave.status==='submitted')line.append(button(st('edit'),()=>staffLeaveDialog(leave),'small','edit'));
+    main.append(el('section',{class:'card'},line));
+  }
+  country.addEventListener('change',()=>{state.calendarCountry=country.value;staffCalendarRefresh();});
+  if(state.calendar?.error)main.append(notice(state.calendar.error,'amber'));
+}
+function staffCalendarRefresh(){render();}
+function staffDayDialog(day,holidays=[]){
+  showModal(staffDate(day,{day:'numeric',month:'long',weekday:'long'}),body=>{
+    for(const holiday of holidays)body.append(notice(holiday.code+' · '+holiday.label));
+    const rows=(state.report?.records||[]).filter(r=>r.workDate===day);
+    for(const r of rows)body.append(el('article',{class:'entry'},el('strong',{},r.projectCity+' · '+r.projectName),
+      el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r))),
+      badge(r.status)));
+    const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&l.status!=='cancelled');
+    if(leave){body.append(notice(st(leave.status==='approved'?'leave':'pending')));if(leave.status==='submitted')body.append(button(st('edit'),()=>staffLeaveDialog(leave),'full','edit'));}
+    const off=(state.calendar?.absences||[]).includes(day);
+    const actions=el('div',{class:'stack mt-18'});
+    if(!leave)actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
+    if(!rows.length&&!leave)actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
+      await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
+      closeModal();await refresh();
+    },'full','calendar'));
+    actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
+    body.append(actions);
+  });
+}
+function staffLeaveDialog(leave=null,day=state.date){
+  showModal(st('leaveTitle'),body=>{
+    const f=el('form',{}),error=el('div',{class:'modal-form-error'});
+    const start=field(st('leaveStart'),'start','date',leave?.startDate||day,{required:true});
+    const end=field(st('leaveEnd'),'end','date',leave?.endDate||day,{required:true});
+    const kind=field(st('leaveType'),'kind','select',leave?.kind||'leave',{options:[['leave','annual'],['sick','sick'],['off','personal'],['other','other']].map(([value,label])=>({value,label:st(label)}))});
+    const note=field(st('notes'),'note','textarea',leave?.note||'');
+    const save=el('button',{class:'button primary',type:'submit'},st('send'));
+    f.append(el('div',{class:'form-grid'},start.wrap,end.wrap,kind.wrap,note.wrap),error,
+      el('div',{class:'modal-actions'},save,leave?button(st('delete'),async()=>{
+        if(!confirm(st('deleteConfirm')))return;
+        await api('/api/leave/'+encodeURIComponent(leave.id),'DELETE',{revision:leave.revision});
+        closeModal();await refresh();
+      },'danger','close'):null));
+    f.addEventListener('submit',async e=>{
+      e.preventDefault();if(!f.reportValidity())return;
+      save.disabled=true;
+      try{
+        const payload={clientId:leave?.clientId||newClientId(),startDate:start.input.value,endDate:end.input.value,
+          kind:kind.input.value,note:note.input.value,revision:leave?.revision||null};
+        await api(leave?'/api/leave/'+encodeURIComponent(leave.id):'/api/leave',leave?'PUT':'POST',payload);
+        closeModal();await refresh();toast(st('leaveWait'));
+      }catch(err){formError(error,err);}finally{save.disabled=false;}
+    });
+    body.append(f);
+  });
+}
+function staffEarnings(rows){
+  if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
+  return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
+}
+function staffHours(main){
+  main.append(pageHeading(st('hours'),st('addHours')));
+  main.append(button(st('addHours'),()=>entryDialog(null,state.date),'primary full','plus'));
+  const rows=(state.report?.records||[]).filter(r=>r.workDate>=state.rangeStart&&r.workDate<=state.rangeEnd);
+  const filter=el('div',{class:'filter-row'});
+  const start=field(st('leaveStart'),'start','date',state.rangeStart);
+  const end=field(st('leaveEnd'),'end','date',state.rangeEnd);
+  for(const [f,v] of [[start,'rangeStart'],[end,'rangeEnd']])f.input.addEventListener('change',()=>{state[v]=f.input.value;render();});
+  filter.append(start.wrap,end.wrap);
+  main.append(filter,el('div',{class:'stats-strip'},stat(st('total'),duration(rows.reduce((n,r)=>n+workMinutes(r),0))),
+    stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
+  const groups=[...new Set(rows.map(r=>r.workDate))].sort().reverse();
+  if(!groups.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
+  for(const day of groups){
+    const box=el('section',{class:'card'});
+    for(const r of rows.filter(x=>x.workDate===day)){
+      const item=el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
+        el('span',{class:'entry-icon'},icon('clock')),el('div',{},el('h3',{},r.projectCity+' · '+r.projectName),
+          el('p',{},r.start+' – '+(r.end||'…')+' · '+r.breakMinutes+' min'))),badge(r.status)));
+      item.append(el('div',{class:'entry-actions'},el('strong',{},duration(workMinutes(r)))));
+      if(r.kind==='site' && ['draft','rejected'].includes(r.status)){
+        const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
+        if(original)item.append(el('div',{class:'entry-actions'},
+          button(st('edit'),()=>entryDialog(original,day),'small','edit'),
+          button(st('delete'),async()=>{
+            if(!confirm(st('deleteConfirm')))return;
+            await api('/api/entries/'+encodeURIComponent(original.id),'DELETE',{revision:original.revision});
+            await refresh();
+          },'small','close')));
+      }
+      box.append(item);
+    }
+    main.append(el('div',{class:'section-label'},staffDate(day,{day:'numeric',month:'long',weekday:'long'})),box);
+  }
+}
+function staffWeekly(main){
+  const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end);
+  main.append(pageHeading(st('weekly'),staffDate(week)+' – '+staffDate(end)));
+  main.append(el('div',{class:'calendar-top'},iconButton('back','-',()=>{state.date=addDays(state.date,-7);refresh();}),
+    el('strong',{},staffDate(week)+' – '+staffDate(end)),iconButton('chevron','+',()=>{state.date=addDays(state.date,7);refresh();})));
+  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(records.reduce((n,r)=>n+workMinutes(r),0))),
+    stat(st('earnings'),staffEarnings(records.filter(r=>r.end)))));
+  const groups=new Map();
+  for(const r of records){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+  if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
+  for(const [key,items] of groups){
+    const box=el('section',{class:'card card-pad'});
+    const title=items[0].projectCity+' · '+items[0].projectName;
+    box.append(heading(title,items[0].projectCode,'folder'),
+      el('div',{class:'stats-strip'},stat(st('total'),duration(items.reduce((n,r)=>n+workMinutes(r),0))),
+        stat(st('earnings'),staffEarnings(items.filter(r=>r.end)))));
+    for(const r of items)box.append(el('article',{class:'entry'},el('strong',{},staffDate(r.workDate)),
+      el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r)))));
+    const signed=(state.signatures||[]).find(s=>s.projectId===key&&s.weekStart===week);
+    if(signed)box.append(notice(signed.valid?st('signed'):st('signatureInvalid'),signed.valid?'green':'amber'));
+    const allApproved=items.every(r=>['approved','imported'].includes(r.status));
+    const sign=button(st('sign'),()=>staffSignDialog(key,week,signed,title),'full','edit');
+    sign.disabled=!allApproved || !items.length;
+    box.append(sign);
+    if(!allApproved)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
+    main.append(box);
+  }
+}
+function staffSignDialog(projectId,week,previous,title){
+  showModal(st('signature')+' · '+title,(body)=>{
+    body.append(notice(st('signatureHelp')));
+    const signer=field(st('signer'),'signer','text',previous?.signerName||state.user?.name||'',{required:true,attrs:{maxlength:100}});
+    const canvas=el('canvas',{class:'signature-pad',width:800,height:300,'aria-label':st('signature')});
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);
+    ctx.strokeStyle='#132b3b';ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';
+    let drawing=false,didDraw=false;
+    const pos=e=>{const rect=canvas.getBoundingClientRect();return {x:(e.clientX-rect.left)*800/rect.width,y:(e.clientY-rect.top)*300/rect.height};};
+    canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);drawing=true;didDraw=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+.1,p.y+.1);ctx.stroke();});
+    canvas.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();});
+    for(const evt of ['pointerup','pointercancel'])canvas.addEventListener(evt,()=>{drawing=false;});
+    const error=el('div',{class:'modal-form-error'});
+    body.append(signer.wrap,canvas,
+      el('div',{class:'modal-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;},'small'),
+        button(st('save'),async()=>{
+          if(!didDraw)throw new Error(st('signature'));
+          if(!signer.input.value.trim())throw new Error(st('signer'));
+          await api('/api/signatures','PUT',{projectId,weekStart:week,signerName:signer.input.value.trim(),
+            imageBase64:canvas.toDataURL('image/png'),revision:previous?.revision||null});
+          closeModal();await refresh();toast(st('signed'));
+        },'primary','check'),
+        previous?button(st('delete'),async()=>{
+          if(!confirm(st('deleteConfirm')))return;
+          await api('/api/signatures/'+encodeURIComponent(previous.id),'DELETE',{revision:previous.revision});
+          closeModal();await refresh();
+        },'small','close'):null),error);
+  },true);
+}
+function staffMonthly(main){
+  const month=state.date.slice(0,7),rows=(state.report?.records||[]).filter(r=>r.workDate.slice(0,7)===month);
+  main.append(pageHeading(st('monthly'),staffDate(month+'-01',{month:'long',year:'numeric'})));
+  main.append(el('div',{class:'calendar-top'},iconButton('back',st('prev'),()=>{state.date=staffMonthShift(state.date,-1);refresh();}),
+    el('strong',{},staffDate(month+'-01',{month:'long',year:'numeric'})),
+    iconButton('chevron',st('next'),()=>{state.date=staffMonthShift(state.date,1);refresh();})));
+  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(rows.reduce((n,r)=>n+workMinutes(r),0))),
+    stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
+  const groups=new Map();
+  for(const r of rows){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+  if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
+  for(const [project,items] of groups){
+    const r=items[0];
+    main.append(el('section',{class:'card card-pad'},heading(r.projectCity+' · '+r.projectName,r.projectCode,'folder'),
+      el('div',{class:'stats-strip'},stat(st('total'),duration(items.reduce((n,x)=>n+workMinutes(x),0))),stat(st('earnings'),staffEarnings(items.filter(x=>x.end))))));
+  }
+}
