@@ -180,6 +180,17 @@ internal fun TeamSettings(state: AppState) {
                         }
                         val answer = TeamApi(active).json("/api/admin/apk-sync", "PUT", payload)
                         if (!answer.optBoolean("ok")) throw IllegalStateException("Sunucu senkronizasyonu onaylamadı.")
+                        val projectLinks = answer.optJSONArray("projectLinks")
+                        if (projectLinks != null) {
+                            for (i in 0 until projectLinks.length()) {
+                                val link = projectLinks.getJSONObject(i)
+                                val remoteId = link.optString("id")
+                                val localKey = link.optString("sourceKey")
+                                if (remoteId.isNotBlank() && localKey.isNotBlank()) {
+                                    TeamWorkSync.linkRemoteProject(ctx, active, remoteId, localKey)
+                                }
+                            }
+                        }
                         withContext(Dispatchers.IO) {
                             val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
                             val editor = preferences.edit()
