@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -66,6 +66,20 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, actor_id VARCHAR(32), action VARCHAR(80) NOT NULL,
     entity_id VARCHAR(128), created_at VARCHAR(32) NOT NULL, details MEDIUMTEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS apk_worker_links (
+    user_id VARCHAR(32) PRIMARY KEY, source_worker VARCHAR(100) NOT NULL UNIQUE,
+    rate_cents INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id), CHECK(rate_cents BETWEEN 0 AND 10000000))`,
+  `CREATE TABLE IF NOT EXISTS apk_project_links (
+    source_key VARCHAR(128) PRIMARY KEY, project_id VARCHAR(32) NOT NULL UNIQUE,
+    customer_name VARCHAR(200) NOT NULL DEFAULT '', updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(project_id) REFERENCES projects(id))`,
+  `CREATE TABLE IF NOT EXISTS apk_work (
+    source_id VARCHAR(128) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32) NOT NULL,
+    work_date CHAR(10) NOT NULL, \`start\` CHAR(5) NOT NULL, \`end\` CHAR(5) NOT NULL,
+    break_minutes INT NOT NULL, rate_cents INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
+    INDEX apk_work_worker_date(user_id,work_date))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);
