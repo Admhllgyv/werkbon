@@ -48,3 +48,5 @@ Read this checkpoint, inspect latest branch head and workflow runs. Record teste
 
 ## 2.4.2 compact portal refinement
 - Previous project identity fix CI run 47558889011: all jobs passed. User requested actual code, not further concept images. Shared staff header, fixed equal-width four-tab navigation, common heading/period/summary slots, compact calendar and work/project cards; scroll confined to content. All existing data flows retained. Short screens may still require scrolling; browser geometry tests required before release. No live deployment.
+
+- Layout run 47560684441 failed before opening a browser: Ubuntu 26.04 is unsupported by pinned Playwright 1.58.2. Browser job now pins Ubuntu 24.04; test uses a six-row month, realistic approved records, seven languages, 320–1280px widths, exact tab/icon/label and action geometry, calendar fit and receipts access. Compact viewport CSS refined; no production DB or environment changes. Do not describe the new design as verified until actual browser job succeeds.

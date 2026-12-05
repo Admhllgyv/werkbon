@@ -51,7 +51,7 @@ jobs:
           path: release/ADM_Ekip_Hostinger_2_4.zip
           if-no-files-found: error
   portal-layout:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

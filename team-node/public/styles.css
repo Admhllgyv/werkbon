@@ -393,3 +393,35 @@ summary { cursor:pointer; min-height:32px; }
   .staff-layout .header-inner { height:72px; }
   .staff-layout .staff-page { max-width:760px; }
 }
+
+
+/* Same touch dimensions and stable columns, including when a language wraps. */
+.staff-layout .staff-page { min-width:0; }
+.staff-layout .nav-item { display:grid; grid-template-rows:21px minmax(0,1fr); justify-items:center; align-items:center; align-content:center; }
+.staff-layout .nav-item span { align-self:center; }
+.staff-layout .staff-period { padding:2px 5px; }
+.staff-layout .staff-date-range .field input { height:44px;min-height:44px; }
+.staff-layout .staff-stat { min-height:var(--staff-stat-height); }
+.staff-layout .staff-actions > .button { overflow-wrap:anywhere; }
+.staff-layout .staff-actions > .calendar-country { font-weight:600; color:var(--text); }
+.staff-layout .staff-work .entry-head > .status { max-width:42%;white-space:normal;overflow-wrap:anywhere;text-align:center; }
+.staff-layout .staff-work-details { flex-wrap:wrap; }
+.staff-layout .calendar-day.selected-day { outline-offset:-2px; }
+.staff-layout .calendar-day:focus-visible { outline-offset:-2px; }
+@media(max-height:700px) and (max-width:700px) {
+  .staff-layout { --staff-gap:6px;--staff-stat-height:60px; }
+  .staff-layout .header-inner { height:58px;min-height:58px; }
+  .staff-layout .staff-page { padding-top:8px;padding-bottom:8px; }
+  .staff-layout .staff-heading { grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:12px 28px;column-gap:6px; }
+  .staff-layout .staff-heading .eyebrow { grid-column:1/-1;line-height:12px; }
+  .staff-layout .staff-heading h1 { font-size:1.35rem;line-height:28px; }
+  .staff-layout .staff-period-label { text-align:right;align-self:center;line-height:1.15; }
+  .staff-layout .staff-calendar-card { padding:6px; }
+  .staff-layout .staff-calendar-card .calendar-day { height:40px;min-height:40px; }
+  .staff-layout .staff-calendar-card .calendar-legend { padding-top:5px;margin-top:5px; }
+}
+@media(max-width:350px) {
+  .staff-layout .staff-stat-icon { display:none; }
+  .staff-layout .staff-stat { padding:6px 9px; }
+  .staff-layout .brand img { width:64px; }
+}
