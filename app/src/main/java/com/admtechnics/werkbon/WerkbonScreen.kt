@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,6 +233,7 @@ fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onCha
 @Composable
 fun WerkbonScreen(state: AppState, title: String) {
     val ctx = LocalContext.current
+    val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
@@ -248,6 +251,12 @@ fun WerkbonScreen(state: AppState, title: String) {
             DataFiles.withLock {
                 val current = LinkedHashMap(WeekStore.load(ctx)); current[weekKey] = list
                 WeekStore.save(ctx, current); weeks = current
+            }
+            // Keep the portal synchronized after every successful Werkbon edit.
+            // Network errors must not roll back locally saved hours.
+            syncScope.launch(Dispatchers.IO) {
+                runCatching { TeamCatalogSync.synchronize(ctx, state) }
+                    .onFailure { android.util.Log.w("ADM-TeamSync", "Work record sync deferred") }
             }
             true
         } catch (e: Exception) {
