@@ -395,30 +395,44 @@ summary { cursor:pointer; min-height:32px; }
 }
 
 
-/* Same touch dimensions and stable columns, including when a language wraps. */
-.staff-layout .staff-page { min-width:0; }
+/* Stable viewport slots: automatic block margins must never center short pages. */
+.staff-layout .staff-page { min-width:0; height:100%; align-self:stretch; margin:0 auto; }
 .staff-layout .nav-item { display:grid; grid-template-rows:21px minmax(0,1fr); justify-items:center; align-items:center; align-content:center; }
 .staff-layout .nav-item span { align-self:center; }
 .staff-layout .staff-period { padding:2px 5px; }
 .staff-layout .staff-date-range .field input { height:44px;min-height:44px; }
-.staff-layout .staff-stat { min-height:var(--staff-stat-height); }
 .staff-layout .staff-actions > .button { overflow-wrap:anywhere; }
 .staff-layout .staff-actions > .calendar-country { font-weight:600; color:var(--text); }
 .staff-layout .staff-work .entry-head > .status { max-width:42%;white-space:normal;overflow-wrap:anywhere;text-align:center; }
 .staff-layout .staff-work-details { flex-wrap:wrap; }
-.staff-layout .calendar-day.selected-day { outline-offset:-2px; }
-.staff-layout .calendar-day:focus-visible { outline-offset:-2px; }
-@media(max-height:700px) and (max-width:700px) {
-  .staff-layout { --staff-gap:6px;--staff-stat-height:60px; }
-  .staff-layout .header-inner { height:58px;min-height:58px; }
+.staff-layout .calendar-day.selected-day,.staff-layout .calendar-day:focus-visible { outline-offset:-2px; }
+/* Compact common heading for all mobile tabs; preserve 44px main touch controls. */
+@media(max-width:700px) {
+  .staff-layout { --staff-gap:7px; --staff-stat-height:56px; }
   .staff-layout .staff-page { padding-top:8px;padding-bottom:8px; }
   .staff-layout .staff-heading { grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:12px 28px;column-gap:6px; }
   .staff-layout .staff-heading .eyebrow { grid-column:1/-1;line-height:12px; }
   .staff-layout .staff-heading h1 { font-size:1.35rem;line-height:28px; }
   .staff-layout .staff-period-label { text-align:right;align-self:center;line-height:1.15; }
-  .staff-layout .staff-calendar-card { padding:6px; }
-  .staff-layout .staff-calendar-card .calendar-day { height:40px;min-height:40px; }
+  .staff-layout .staff-period { height:58px; }
+  .staff-layout .staff-date-range .field input { height:38px;min-height:38px; }
+  .staff-layout .staff-stat { padding:5px 7px; }
+  .staff-layout .staff-calendar-card { padding:7px; }
   .staff-layout .staff-calendar-card .calendar-legend { padding-top:5px;margin-top:5px; }
+}
+@media(max-height:700px) and (max-width:700px) {
+  .staff-layout { --staff-gap:5px;--staff-stat-height:48px; }
+  .staff-layout .header-inner { height:56px;min-height:56px; }
+  .staff-layout .staff-page { padding-top:6px;padding-bottom:6px; }
+  .staff-layout .staff-heading { grid-template-rows:12px 24px; }
+  .staff-layout .staff-heading h1 { font-size:1.25rem;line-height:24px; }
+  .staff-layout .staff-period { height:52px; }
+  .staff-layout .staff-date-range .field input { height:34px;min-height:34px; }
+  .staff-layout .staff-calendar-card { padding:5px; }
+  .staff-layout .staff-calendar-card .calendar-day { height:36px;min-height:36px; }
+  .staff-layout .staff-calendar-card .calendar-weekday { padding:2px 0; }
+  .staff-layout .staff-calendar-card .month-grid { gap:2px; }
+  .staff-layout .staff-calendar-card .calendar-legend { gap:3px 4px; }
 }
 @media(max-width:350px) {
   .staff-layout .staff-stat-icon { display:none; }
