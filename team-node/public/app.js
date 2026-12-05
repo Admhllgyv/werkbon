@@ -664,53 +664,61 @@ function renderWorkerProjects(main) {
   main.append(search.wrap,result);show();
 }
 function renderEarnings(main) {
-  main.append(pageHeading('Saatlerim ve kazancım','Haftalık ve aylık çalışma dökümün. Sadece kendi kayıtlarını görürsün.'));
-  const rows=state.report.records||[];
-  if(state.report.rateCents===null)main.append(notice('Saatlik ücretin henüz APK üzerinden eşitlenmedi. Saatlerin gösterilir; kazanç hesaplanmaz.','amber'));
-  const paid=rows.filter(r=>r.end && r.status!=='rejected');
-  const current=todayISO(),thisMonday=mondayOf(current),thisMonth=current.slice(0,7);
-  const period=(name,list)=>{
-    const total=list.reduce((v,r)=>v+workMinutes(r),0);
-    const ready=list.every(r=>r.rateCents!==null);
-    const earnings=ready?money(list.reduce((v,r)=>v+Math.round(workMinutes(r)*r.rateCents/60)/100,0)):'Ücret bekleniyor';
-    return el('section',{class:'card card-pad'},heading(name,null,'calendar'),el('div',{class:'stats-strip'},
-      stat('Çalışma',duration(total)),stat('Tahmini kazanç',earnings),stat('Kayıt',list.length)));
+  main.append(pageHeading('Saatlerim ve kazancım','Haftalık ve aylık çalışma dökümün. Başka çalışanların ücretleri gösterilmez.'));
+  const records=state.report?.records||[];
+  const valid=records.filter(r=>r.end && r.status!=='rejected');
+  if(state.report?.rateCents==null)main.append(notice('APK saatlik ücretin henüz eşitlenmedi; çalışma saatlerin görünür ama kazanç hesaplanmaz.','amber'));
+  const current=todayISO(),week=mondayOf(current),month=current.slice(0,7);
+  const sumMinutes=items=>items.reduce((total,row)=>total+workMinutes(row),0);
+  const earnings=items=>items.some(row=>row.rateCents==null)?'Ücret bekleniyor':
+    money(items.reduce((total,row)=>total+Math.round(workMinutes(row)*row.rateCents/60)/100,0));
+  const summary=(name,items)=>{
+    const card=el('section',{class:'card card-pad'});
+    card.append(heading(name,null,'calendar'));
+    card.append(el('div',{class:'stats-strip'},stat('Saat',duration(sumMinutes(items))),
+      stat('Tahmini kazanç',earnings(items)),stat('Kayıt',items.length)));
+    return card;
   };
   main.append(el('div',{class:'grid grid-main'},
-    period('Bu hafta',paid.filter(r=>r.workDate>=thisMonday&&r.workDate<=addDays(thisMonday,6))),
-    period('Bu ay',paid.filter(r=>r.workDate.slice(0,7)===thisMonth))));
-  const mode=el('div',{class:'segmented','aria-label':'Dönem'},[['weekly','Haftalık'],['monthly','Aylık']].map(([key,title])=>
-    el('button',{class:key==='weekly'?'active':'',type:'button'},title)));
-  let kind='weekly';
+    summary('Bu hafta',valid.filter(r=>r.workDate>=week && r.workDate<=addDays(week,6))),
+    summary('Bu ay',valid.filter(r=>r.workDate.slice(0,7)===month))));
+  let period='weekly';
+  const selector=el('div',{class:'segmented','aria-label':'Dönem'});
   const output=el('div',{class:'stack'});
   const draw=()=>{
-    for(const [i,control] of [...mode.children].entries())control.className=(i===(kind==='weekly'?0:1)?'active':'');
+    [...selector.children].forEach((btn,i)=>btn.className===(i===(period==='weekly'?0:1)?'active':''));
     const groups=new Map();
-    for(const row of paid){
-      const key=kind==='weekly'?mondayOf(row.workDate):row.workDate.slice(0,7);
+    for(const row of valid){
+      const key=period==='weekly'?mondayOf(row.workDate):row.workDate.slice(0,7);
       if(!groups.has(key))groups.set(key,[]);
       groups.get(key).push(row);
     }
     output.replaceChildren();
-    for(const [key,items] of [...groups].sort(([a],[b])=>b.localeCompare(a))){
-      const total=items.reduce((v,r)=>v+workMinutes(r),0);
-      const payable=items.every(r=>r.rateCents!==null);
-      const sum=payable?money(items.reduce((v,r)=>v+Math.round(workMinutes(r)*r.rateCents/60)/100,0)):'Ücret bekleniyor';
-      const title=kind==='weekly'?dateLabel(key,{day:'numeric',month:'short'})+' haftası':key;
-      const card=el('section',{class:'card card-pad'},heading(title,duration(total)+' · '+sum,'calendar'));
-      for(const row of items)card.append(el('article',{class:'entry'},
-        el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-        el('span',{class:'entry-icon'},icon('clock')),
-        el('div',{},el('h3',{},row.projectCity+' · '+row.projectName),
+    for(const [key,items] of [...groups.entries()].sort(([a],[b])=>b.localeCompare(a))){
+      const title=period==='weekly'?dateLabel(key,{day:'numeric',month:'short'})+' haftası':key;
+      const card=el('section',{class:'card card-pad'});
+      card.append(heading(title,duration(sumMinutes(items))+' · '+earnings(items),'calendar'));
+      for(const row of items){
+        const detail=el('div',{},
+          el('h3',{},(row.projectCity||row.projectName)+' · '+row.projectName),
           el('p',{},row.projectCode+' · '+dateLabel(row.workDate,{day:'numeric',month:'short'})+
-            ' · '+row.start+'–'+row.end+' · '+row.breakMinutes+' dk mola'))),
-        el('div',{class:'entry-actions'},badge(row.status),el('strong',{},duration(workMinutes(row))))));
+            ' · '+row.start+'–'+row.end+' · '+row.breakMinutes+' dk mola'));
+        const titleRow=el('div',{class:'entry-title'},
+          el('span',{class:'entry-icon'},icon('clock')),detail);
+        const item=el('article',{class:'entry'},
+          el('div',{class:'entry-head'},titleRow),
+          el('div',{class:'entry-actions'},badge(row.status),el('strong',{},duration(workMinutes(row)))));
+        card.append(item);
+      }
       output.append(card);
     }
     if(!groups.size)output.append(empty('Henüz kayıt yok','Saatlerin girildikçe burada görünür.','clock'));
   };
-  [...mode.children].forEach((btn,i)=>btn.addEventListener('click',()=>{kind=i?'monthly':'weekly';draw();}));
-  main.append(mode,output);draw();
+  for(const [id,title] of [['weekly','Haftalık'],['monthly','Aylık']]){
+    selector.append(el('button',{type:'button',onClick:()=>{period=id;draw();}},title));
+  }
+  main.append(selector,output);
+  draw();
 }
 
 window.addEventListener('online',()=>{if(state.user&&!closeCurrentModal)refresh().catch(e=>toast(e.message,true));});
