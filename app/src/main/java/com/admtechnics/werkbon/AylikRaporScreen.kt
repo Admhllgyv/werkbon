@@ -104,7 +104,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
     val totalAmount = reportAmount(state, work)
     val missing = reportMissing(state, work)
     val dateFormat = DateTimeFormatter.ofPattern("dd MMM", Locale("tr", "TR"))
-    val weeks = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }.takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(4) >= month.atDay(1) }.toList()
+    val weeks = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }.takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(6) >= month.atDay(1) }.toList()
     val workerHours = work.groupBy { it.entry.worker }.mapValues { r2(it.value.sumOf { row -> row.entry.hours() }) }
 
     AdmScreen {
@@ -114,7 +114,7 @@ fun AylikRaporScreen(state: AppState, title: String) {
             weeks.forEachIndexed { index, monday ->
                 val year = monday.get(IsoFields.WEEK_BASED_YEAR); val week = monday.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
                 val rows = work.filter { it.year == year && it.week == week }
-                val start = maxOf(monday, month.atDay(1)); val end = minOf(monday.plusDays(4), month.atEndOfMonth())
+                val start = maxOf(monday, month.atDay(1)); val end = minOf(monday.plusDays(5), month.atEndOfMonth())
                 val label = if (start > end) "Bu ayda iş günü yok" else "${start.format(dateFormat)} – ${end.format(dateFormat)}"
                 AdmListRow("Hafta $week", label, Icons.Default.CalendarToday,
                     trailing = {
