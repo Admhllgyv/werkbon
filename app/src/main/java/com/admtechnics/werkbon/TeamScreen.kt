@@ -158,6 +158,8 @@ internal fun TeamSettings(state: AppState) {
                                     .put("role", "employee").put("phone", "").put("projectIds", JSONArray())
                                     .put("workDays", JSONArray().apply { for (day in 0..5) put(day) }))
                             val createdId = response.getJSONObject("user").getString("id")
+                            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
+                            preferences.edit().putString(active.url + "|" + worker.name, createdId).apply()
                             workerLinks = workerLinks + (worker.name to createdId)
                             newPassword = ""; newUsername = ""; newWorker = ""; showAccountForm = false
                             notice = "Çalışan hesabı oluşturuldu ve Werkbon çalışanına bağlandı. Senkronizasyon ile projeleri ve ücretleri gönderin."
