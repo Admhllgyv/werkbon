@@ -26,6 +26,41 @@ internal object TeamCatalogSync {
         return Math.round(rate * 100).toInt()
     }
 
+
+    /**
+     * Automatic, best-effort snapshot after startup and local saves. No web record
+     * is approved here: approval remains an explicit APK review action.
+     * A missing one-time worker/account mapping is an explicit setup prerequisite.
+     */
+    suspend fun synchronize(ctx: Context, state: AppState): String? {
+        val session = TeamCredentials.load(ctx) ?: return null
+        val api = TeamApi(session)
+        val usersResponse = api.json("/api/admin/users")
+        val users = usersResponse.optJSONArray("users")?.let { rows ->
+            (0 until rows.length()).map { rows.getJSONObject(it) }
+        }.orEmpty()
+        val preferences = ctx.getSharedPreferences("team_apk_worker_links", Context.MODE_PRIVATE)
+        val links = state.workers.associate { worker ->
+            worker.name to preferences.getString(session.url + "|" + worker.name, "").orEmpty()
+        }
+        // Never send a partial employee/payroll snapshot during one-time setup.
+        if (links.values.any { it.isBlank() }) return null
+        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx, state, users, links))
+        require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
+        val returned = answer.optJSONArray("projectLinks")
+        if (returned != null) {
+            for (i in 0 until returned.length()) {
+                val pair = returned.getJSONObject(i)
+                val remoteId = pair.optString("id")
+                val localKey = pair.optString("sourceKey")
+                if (remoteId.isNotBlank() && localKey.isNotBlank()) {
+                    TeamWorkSync.linkRemoteProject(ctx, session, remoteId, localKey)
+                }
+            }
+        }
+        return "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+    }
+
     fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>): JSONObject {
         val workers = JSONArray()
         val byName = state.workers.associateBy { it.name }
