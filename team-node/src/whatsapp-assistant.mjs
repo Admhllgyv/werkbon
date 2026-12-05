@@ -1,7 +1,7 @@
 /** Bounded employee WhatsApp conversation. No write without explicit confirmation. */
 import {createHash,randomInt} from 'node:crypto';
 import {newId} from './auth.mjs';
-import {minute,todayAmsterdam} from './api-support.mjs';
+import {minute,todayAmsterdam,body,schemas} from './api-support.mjs';
 import {normalLeave,plusDays} from './people.mjs';
 import {normalize,projectCommand,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay} from './whatsapp-parser.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
@@ -119,8 +119,9 @@ async function submit(c,db,u,s,key,saveEntry,instant){
     receiptIds=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[old.id])).map(r=>r.receipt_id);
   }
   if(typeof saveEntry!=='function')throw new Error('Missing shared entry writer');
-  await saveEntry({params:old?{id:old.id}:{}},{clientId:old?.client_id||'wa:'+key,workDate:s.day,projectId:s.projectId,start:s.start,end:s.end||null,
-    breakMinutes:s.breakMinutes,note:old?.note||'',receiptIds,status:s.kind==='end'?'submitted':'draft',revision:old?.revision??null},c,u);
+  const payload=body({clientId:old?.client_id||'wa:'+key,workDate:s.day,projectId:s.projectId,start:s.start,end:s.end||null,
+    breakMinutes:s.breakMinutes,note:old?.note||'',receiptIds,status:s.kind==='end'?'submitted':'draft',revision:old?.revision??null},schemas.entry);
+  await saveEntry({params:old?{id:old.id}:{}},payload,c,u);
 }
 async function converse(c,db,config,u,event,saveEntry,instant){
   const copy=copyFor(u.preferred_language),text=event.text,n=normalize(text),today=todayAmsterdam(new Date(event.time));
@@ -165,7 +166,7 @@ async function converse(c,db,config,u,event,saveEntry,instant){
       if(!p)return copy.noProject+'\n'+await askProject(c,copy,config);
       s.projectId=p.id;
     }else if(s.step==='start'||s.step==='end'){
-      const time=parseTime(text,true);
+      const time=/^\d{1,2}(?::\d{2})?$/.test(n)?parseTime(text,true):null;
       if(!time||(s.day===today&&minute(time)>clock(event.time)))return copy.invalid+'\n'+copy[s.step==='start'?'askStart':'askEnd'];
       s[s.step]=time;
       const pause=breakFrom(text);if(pause!==null)s.breakMinutes=pause;

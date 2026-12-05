@@ -229,3 +229,20 @@ integration('new unrecognized database columns cannot silently disappear from a 
   await assert.rejects(backupDatabase(f.db), /Veritabanı alanları/);
   assert.deepEqual(await fs.readdir(f.config.backupDir), []);
 });
+
+
+integration('restore clears pending WhatsApp confirmations and never resends restored replies', async t => {
+  const f=await seed(t), stamp=nowIso();
+  await f.db.execute('INSERT INTO whatsapp_sessions(user_id,pending_kind,pending_json,expires_at) VALUES(?,?,?,?)',
+    [f.uid,'leave','{"code":"123456"}','2030-01-01T00:00:00.000Z']);
+  await f.db.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
+    ['synthetic-inbound',f.uid,'pending','{"text":"old reply"}',stamp]);
+  const report=await backupDatabase(f.db);
+  const blocked=await testDatabase(t,{backupPassphrase:SECRET,whatsappAssistantEnabled:true});
+  await assert.rejects(restoreBackup(blocked.db,report.path),/ADM_WHATSAPP_ASSISTANT_ENABLED=0/);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal(Number((await target.db.one('SELECT COUNT(*) AS n FROM whatsapp_sessions')).n),0);
+  const row=await target.db.one('SELECT * FROM whatsapp_incoming WHERE message_id=?',['synthetic-inbound']);
+  assert.equal(row.state,'uncertain');assert.equal(row.reply_text,'');
+});

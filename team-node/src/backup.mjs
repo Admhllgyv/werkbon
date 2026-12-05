@@ -316,6 +316,7 @@ export async function pruneBackups(db, { passphrase = db.config.backupPassphrase
 
 export async function restoreBackup(db, archivePath, { passphrase = db.config.backupPassphrase } = {}) {
   if (db.config.outboundEnabled !== false) bad('Geri yüklemeden önce ADM_OUTBOUND_ENABLED=0 yapın ve hatırlatma zamanlamasını durdurun.');
+  if (db.config.whatsappAssistantEnabled) bad('Geri yüklemeden önce ADM_WHATSAPP_ASSISTANT_ENABLED=0 yapın.');
   const archive = path.resolve(archivePath);
   const checked = await verifyBackup(archive, passphrase); // No writes before the complete envelope/tag is verified.
   return db.transaction(async c => {
@@ -330,6 +331,13 @@ export async function restoreBackup(db, archivePath, { passphrase = db.config.ba
         row.status = 'uncertain'; row.detail = 'Yedekten geri yüklendi: önceki gönderimin sonucu belirsiz. Otomatik tekrar gönderilmez.';
         row.updated_at = new Date().toISOString();
         remindersMarkedUncertain++;
+      }
+      // Restored chat confirmations must not authorize old proposals.
+      // Keep message dedupe keys, but never resend an old reply or restore its body.
+      if (table === 'whatsapp_sessions') return;
+      if (table === 'whatsapp_incoming') {
+        if (['pending','sending'].includes(row.state)) row.state = 'uncertain';
+        row.reply_text = '';
       }
       const columns = COLUMNS[table];
       await c.execute(`INSERT INTO ${quote(table)}(${columns.map(quote).join(',')}) VALUES(${columns.map(() => '?').join(',')})`, columns.map(key => row[key]));

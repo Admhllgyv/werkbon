@@ -21,7 +21,7 @@ async function fixture(t, options = {}) {
     if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
     return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
   });
-  const app = createApp({ db, config, recognize: recognized });
+  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -352,4 +352,103 @@ integration('signed WhatsApp webhook stays idempotent and cannot regress deliver
   }
   assert.equal((await f.db.one('SELECT status FROM reminders WHERE message_id=?', ['test-message'])).status, 'read');
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM webhook_events')).count), 2);
+});
+
+integration('WhatsApp pilot: authenticated message, confirmation, approval queues, deduplication and consent', async t => {
+  const secret='synthetic-inbound-secret', phone='+32470000001', phoneId='123456789';
+  const replies=[];
+  const f=await fixture(t,{
+    config:{publicUrl:'https://ekip.example.test',whatsappAssistantEnabled:true,whatsappPilotPhone:phone,
+      whatsappPhoneId:phoneId,whatsappToken:'synthetic-token',whatsappGraphVersion:'v27.0',
+      whatsappAppSecret:secret,whatsappVerifyToken:'synthetic-verification'},
+    assistantSender:async(to,text)=>{assert.equal(to,phone);replies.push(text);}
+  });
+  assert.equal(f.config.whatsappAssistantReady,true);
+  assert.equal(f.config.whatsappReady,false);
+  const yesterday=new Date(todayAmsterdam()+'T12:00:00Z');yesterday.setUTCDate(yesterday.getUTCDate()-1);
+  const day=yesterday.toISOString().slice(0,10);
+  let seq=0;
+  async function send(text,{id='msg-'+(++seq),from=phone,sign=secret,target=phoneId,stamp=String(Math.floor(Date.now()/1000))}={}){
+    const data={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{
+      messaging_product:'whatsapp',metadata:{phone_number_id:target},
+      messages:[{id,from:from.slice(1),timestamp:stamp,type:'text',text:{body:text}}]
+    }}]}]};
+    const signature='sha256='+createHmac('sha256',sign).update(JSON.stringify(data)).digest('hex');
+    return f.request('POST','/webhooks/whatsapp',data,undefined,{'X-Hub-Signature-256':signature});
+  }
+  const count=async table=>Number((await f.db.one('SELECT COUNT(*) AS n FROM '+table)).n);
+  const confirmation=()=>replies.at(-1)?.match(/ONAY \d{6}/)?.[0];
+  const pending=async()=> (await f.request('GET','/api/admin/pending',undefined,f.admin)).data;
+  assert.equal((await send('Dün saat 7 de işe başladım',{sign:'wrong'})).status,403);
+  assert.equal((await send('Dün saat 7 de işe başladım')).status,200);
+  assert.equal(replies.length,0,'no employee opt-in');
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  for(const options of [{from:'+32470000002'},{target:'999'},{stamp:'1504902988'}]){
+    assert.equal((await send('Dün saat 7 de işe başladım',options)).status,200);
+  }
+  assert.equal(replies.length,0,'unknown recipient, wrong phone ID and stale sample ignored');
+  assert.equal((await send('Dün saat 7 de işe başladım')).status,200);
+  assert.match(replies.at(-1),/Proje kodunu/);
+  assert.equal((await send('TEST')).status,200);
+  const startCode=confirmation();assert.ok(startCode);
+  assert.equal(await count('entries'),0);
+  assert.equal((await send('evet')).status,200);
+  assert.equal(await count('entries'),0,'ordinary yes is not the unique confirmation');
+  assert.equal((await send(startCode,{id:'confirmed-start'})).status,200);
+  const afterStart=replies.length;
+  assert.equal((await send(startCode,{id:'confirmed-start'})).status,200);
+  assert.equal(replies.length,afterStart);
+  let row=await f.db.one('SELECT * FROM entries');
+  assert.equal(row.status,'draft');assert.equal(row.work_date,day);assert.equal(row.start,'07:00');
+  assert.equal(row.project_id,f.pid);
+  assert.equal((await pending()).entries.length,0);
+  assert.equal((await send('Dün 15:45 bitirdim mola 45')).status,200);
+  const endCode=confirmation();assert.ok(endCode);
+  assert.equal((await send(endCode)).status,200);
+  row=await f.db.one('SELECT * FROM entries');
+  assert.equal(row.status,'submitted');assert.equal(row.end,'15:45');assert.equal(row.break_minutes,45);
+  assert.equal(await count('entries'),1);
+  assert.equal((await pending()).entries[0].id,row.id);
+  const approved=await f.request('POST','/api/admin/entries/'+row.id+'/approve',{revision:row.revision},f.admin);
+  assert.equal(approved.status,200);
+  assert.equal((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries[0].id,row.id);
+  const next=new Date(todayAmsterdam()+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+30);
+  const from=next.toISOString().slice(0,10);next.setUTCDate(next.getUTCDate()+5);const to=next.toISOString().slice(0,10);
+  const sentence='izin '+from+' '+to;
+  assert.equal((await send(sentence)).status,200);
+  assert.equal(await count('leave_requests'),0);
+  assert.equal((await send('İPTAL')).status,200);
+  assert.equal(await count('leave_requests'),0);
+  assert.equal((await send(sentence)).status,200);
+  const leaveCode=confirmation();assert.ok(leaveCode);
+  assert.equal((await send(leaveCode,{id:'confirmed-leave'})).status,200);
+  assert.equal((await send(leaveCode,{id:'confirmed-leave'})).status,200);
+  const leave=await f.db.one('SELECT * FROM leave_requests');
+  assert.equal(await count('leave_requests'),1);
+  assert.equal(leave.status,'submitted');assert.equal(leave.source,'whatsapp');assert.equal(leave.start_date,from);
+  assert.equal(leave.end_date,to);
+  assert.equal((await f.request('GET','/api/admin/leave',undefined,f.admin)).data.requests[0].id,leave.id);
+  const decision=await f.request('POST','/api/admin/leave/'+leave.id+'/decide',{revision:leave.revision,decision:'approved'},f.admin);
+  assert.equal(decision.status,200);
+  assert.equal((await send(sentence)).status,200);
+  assert.equal((await send(confirmation())).status,200);
+  assert.match(replies.at(-1),/çakışıyor/);assert.equal(await count('leave_requests'),1);
+  assert.equal((await send('Dün saat 8 de işe başladım')).status,200);
+  assert.ok(confirmation());
+  assert.equal((await send(confirmation())).status,200);
+  assert.equal(await count('entries'),1,'overlapping hours must not be added');
+  // Phone ownership is unique; a second profile with the same number is ignored.
+  const second=await f.request('POST','/api/admin/users',{username:'second',name:'Second synthetic worker',password:PASSWORD,phone},f.admin);
+  assert.equal(second.status,200);
+  const before=replies.length;
+  assert.equal((await send('Merhaba')).status,200);
+  assert.equal(replies.length,before);
+  await f.db.execute("UPDATE users SET phone='' WHERE id=?",[second.data.user.id]);
+  assert.equal((await f.request('PUT','/api/profile',{preferredLanguage:'ro'},f.employee)).status,200);
+  assert.equal((await send('Bună')).status,200);
+  assert.match(replies.at(-1),/Bună!/);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.employee)).status,200);
+  const last=replies.length;
+  assert.equal((await send(sentence)).status,200);
+  assert.equal(replies.length,last);
 });
