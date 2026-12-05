@@ -14,8 +14,9 @@ internal object TeamPdfSignatures {
         val project = state.projects.singleOrNull { "${it.code} - ${it.name}" == projectLabel }
             ?: throw IllegalStateException("İmza için proje eşleşmesi bulunamadı.")
         val monday = mondayOf(year, week)
-        val projectKey = TeamCatalogSync.projectKey(project)
-        val response = TeamApi(session).json("/api/admin/signatures/pdf?weekStart=$monday&projectKey=$projectKey")
+        val api = TeamApi(session)
+        val projectKey = TeamProjectKeys.boundKey(project,TeamCatalogSync.projectBindings(api))
+        val response = api.json("/api/admin/signatures/pdf?weekStart=$monday&projectKey=$projectKey")
         val rows = response.getJSONArray("signatures")
         val preferences = ctx.getSharedPreferences("team_apk_worker_links", Context.MODE_PRIVATE)
         val result = mutableListOf<PdfMaker.PdfSignature>()

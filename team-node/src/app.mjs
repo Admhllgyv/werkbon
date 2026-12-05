@@ -336,6 +336,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   // Only the manager's authenticated APK writes company-owned catalog and payroll data.
   // Never accept a rate or a claimed worker identity from a public employee session.
+  // Read authoritative historical identities before constructing the APK snapshot.
+  // This is a read-only admin bearer endpoint; no payroll or worker data is returned.
+  read('get','/api/admin/apk-project-links',true,async()=>{
+    const rows=await db.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name,p.city FROM apk_project_links l JOIN projects p ON p.id=l.project_id ORDER BY l.source_key LIMIT 10001');
+    if(rows.length>10000)fail(422,'Proje bağlantı listesi çok büyük.');
+    return {links:rows.map(r=>({sourceKey:r.source_key,projectId:r.project_id,customerName:r.customer_name,code:r.code,name:r.name,city:r.city}))};
+  });
+
   app.put('/api/admin/apk-sync', async (req, res) => {
     await getUser(req, db, true);
     const input = req.body;
@@ -355,6 +363,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const unique = (values, message) => {
       if (values.length !== new Set(values).size) fail(422, message);
     };
+    const strictProjectIdentity = input.strictProjectIdentity === true;
+    const projectIdentity = (code,customer,name) => JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
     const workers = input.workers.map(w => {
       if (!w || !Number.isInteger(w.rateCents) || w.rateCents < 0 || w.rateCents > 10000000) fail(422, 'Çalışan ücreti geçersiz.');
       return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents };
@@ -376,6 +386,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     unique(workers.map(w => w.name), 'Aynı çalışan birden fazla gönderilemez.');
     unique(workers.map(w => w.userId), 'Bir kullanıcıya iki farklı çalışan bağlanamaz.');
     unique(projects.map(p => p.sourceKey), 'Aynı proje iki kez gönderilemez.');
+    if(strictProjectIdentity){
+      if(projects.some(p=>!/^[a-f0-9]{64}$/.test(p.sourceKey)))fail(422,'Proje kimliği geçersiz.');
+      unique(projects.map(p=>projectIdentity(p.code,p.customerName,p.name)), 'Aynı proje kimliği iki kez gönderilemez.');
+    }
     unique(work.map(w => w.sourceId), 'Aynı çalışma kaynağı iki kez gönderilemez.');
     const projectKeys = new Set(projects.map(p => p.sourceKey));
     const workerNames = new Set(workers.map(w => w.name));
@@ -393,11 +407,27 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
           [w.userId,w.name,w.rateCents,stamp]);
       }
       const projectIds = new Map();
+      const boundProjects = strictProjectIdentity ? await c.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name FROM apk_project_links l JOIN projects p ON p.id=l.project_id') : [];
+      const boundByKey = new Map(boundProjects.map(r=>[r.source_key,r]));
+      const boundByIdentity = new Map();
+      for(const row of boundProjects){
+        const identity=projectIdentity(row.code,row.customer_name,row.name);
+        const keys=boundByIdentity.get(identity)||[];keys.push(row.source_key);boundByIdentity.set(identity,keys);
+      }
       for (const p of projects) {
+        if(strictProjectIdentity){
+          const identity=projectIdentity(p.code,p.customerName,p.name),old=boundByKey.get(p.sourceKey);
+          if(old&&projectIdentity(old.code,old.customer_name,old.name)!==identity)
+            fail(409,'Proje bağlantısı farklı bir projeye ait. Eski kayıtlar korunuyor; yeniden eşitleyin.');
+          const linked=boundByIdentity.get(identity)||[];
+          if(linked.length>1||(linked.length===1&&linked[0]!==p.sourceKey))
+            fail(409,'Proje bağlantısı değişti veya belirsiz. Eski kayıtlar korunuyor; yeniden eşitleyin.');
+        }
         const old = await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?', [p.sourceKey]);
         let id = old?.project_id;
         if (!id) {
           const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
+          if(strictProjectIdentity&&existing.length>1)fail(409,'Sunucuda aynı proje adına ait birden fazla kayıt var. Bağlantıyı kontrol edin.');
           const reusable = existing.length === 1 &&
             !await c.one('SELECT source_key FROM apk_project_links WHERE project_id=?', [existing[0].id]);
           id = reusable ? existing[0].id : newId();

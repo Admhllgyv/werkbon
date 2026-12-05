@@ -12,8 +12,10 @@ internal object TeamCatalogSync {
     private fun stable(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-    fun projectKey(p: Project): String =
-        stable(listOf(p.code.trim().uppercase(), p.customerName.trim().uppercase()).joinToString("|"))
+    fun projectKey(p: Project): String = TeamProjectKeys.legacy(p)
+
+    suspend fun projectBindings(api: TeamApi): List<TeamProjectKeys.Binding> =
+        TeamProjectKeys.parse(api.json("/api/admin/apk-project-links").getJSONArray("links"))
 
     private fun isoDate(weekKey: String, day: Int): String {
         require(day in 0..6) { "Haftalık kayıt günü geçersiz." }
@@ -64,7 +66,9 @@ internal object TeamCatalogSync {
         val users = api.json("/api/admin/users").optJSONArray("users")?.let { rows ->
             (0 until rows.length()).map { rows.getJSONObject(it) }
         }.orEmpty()
-        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx,state,users,links))
+        val bindings = projectBindings(api)
+        val outgoing = payload(ctx,state,users,links,bindings)
+        val answer = api.json("/api/admin/apk-sync", "PUT", outgoing)
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")
         if (returned != null) {
@@ -73,14 +77,21 @@ internal object TeamCatalogSync {
                 val remoteId = pair.optString("id")
                 val localKey = pair.optString("sourceKey")
                 if (remoteId.isNotBlank() && localKey.isNotBlank()) {
-                    TeamWorkSync.linkRemoteProject(ctx, session, remoteId, localKey)
+                    val sent = outgoing.getJSONArray("projects")
+                    val info = (0 until sent.length()).map { sent.getJSONObject(it) }
+                        .singleOrNull { it.getString("sourceKey")==localKey }
+                    val project = info?.let { row -> state.projects.singleOrNull {
+                        it.code==row.getString("code") && it.name==row.getString("name") && it.customerName==row.getString("customerName")
+                    } }
+                    TeamWorkSync.linkRemoteProject(ctx, session, remoteId, localKey, project)
                 }
             }
         }
         return answer
     }
 
-    fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>): JSONObject {
+    fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>,
+                bindings: List<TeamProjectKeys.Binding> = emptyList()): JSONObject {
         val workers = JSONArray()
         val byName = state.workers.associateBy { it.name }
         require(byName.size == state.workers.size) { "Aynı isimde birden fazla Werkbon çalışanı var." }
@@ -95,13 +106,9 @@ internal object TeamCatalogSync {
             workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(worker.rate)))
         }
         val projects = JSONArray()
-        val keyByLabel = LinkedHashMap<String,String>()
+        val keyByLabel = TeamProjectKeys.plan(state.projects,bindings)
         for (p in state.projects) {
-            val sourceKey = projectKey(p)
-            val label = "${p.code} - ${p.name}"
-            require(label !in keyByLabel) { "Aynı kod ve adlı projeler var. Önce isimlerini ayırın: $label" }
-            require(!keyByLabel.values.contains(sourceKey)) { "Proje kodu ve müşteri eşleşmesi tekrarlı: ${p.code} / ${p.customerName}" }
-            keyByLabel[label] = sourceKey
+            val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
             projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
                 .put("name",p.name).put("city",p.city).put("customerName",p.customerName))
         }
@@ -115,6 +122,6 @@ internal object TeamCatalogSync {
                 .put("projectKey",projectKey).put("workDate",isoDate(key,e.day))
                 .put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause))
         }
-        return JSONObject().put("workers",workers).put("projects",projects).put("work",rows)
+        return JSONObject().put("strictProjectIdentity",true).put("workers",workers).put("projects",projects).put("work",rows)
     }
 }

@@ -42,13 +42,24 @@ internal object TeamWorkSync {
             if (linked != null) return linked
         }
         if (remote.isNotBlank()) {
+            val key = prefs(ctx).getString(projectKey(session, remote), "").orEmpty()
             val matches = state.projects.filter {
-                prefs(ctx).getString(projectKey(session, remote), "") == TeamCatalogSync.projectKey(it)
+                key==TeamProjectKeys.legacy(it) || key==TeamProjectKeys.distinct(it)
             }
-            if (matches.size == 1) return matches.first()
+            val exact=matches.singleOrNull {
+                it.code.trim().equals(row.optString("projectCode").trim(),true) &&
+                it.name.trim().equals(row.optString("projectName").trim(),true)
+            }
+            if(exact!=null)return exact
+            if(matches.size==1 && row.optString("projectName").isBlank())return matches.first()
+            if(matches.isNotEmpty())return null
         }
         val code = row.optString("projectCode").trim()
-        return if (code.isBlank()) null else state.projects.singleOrNull { it.code.trim().equals(code, true) }
+        val name = row.optString("projectName").trim()
+        if(code.isBlank())return null
+        val candidates=state.projects.filter { it.code.trim().equals(code,true) }
+        return if(name.isNotBlank())candidates.singleOrNull { it.name.trim().equals(name,true) }
+            else candidates.singleOrNull()
     }
 
     fun remember(ctx: Context, session: TeamConnection, row: JSONObject, worker: Worker?, project: Project) {
@@ -62,8 +73,8 @@ internal object TeamWorkSync {
         edit.apply()
     }
 
-    fun linkRemoteProject(ctx: Context, session: TeamConnection, remoteId: String, localKey: String) {
-        prefs(ctx).edit().putString(projectKey(session, remoteId), localKey).apply()
+    fun linkRemoteProject(ctx: Context, session: TeamConnection, remoteId: String, localKey: String, project: Project? = null) {
+        prefs(ctx).edit().putString(projectKey(session, remoteId), project?.let(::projectId) ?: localKey).apply()
     }
 
     data class Summary(val added: Int, val alreadyStored: Int, val unmatched: Int, val warnings: List<String>)

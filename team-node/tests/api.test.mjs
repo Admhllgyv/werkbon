@@ -526,3 +526,39 @@ integration('WhatsApp full shift resolves explicit project and still requires co
   const entry=await f.db.one('SELECT * FROM entries');
   assert.equal(entry.status,'submitted');assert.equal(entry.start,'07:00');assert.equal(entry.end,'15:45');assert.equal(entry.project_id,f.pid);
 });
+
+
+integration('strict snapshot distinguishes shared references and protects old project bindings',async t=>{
+  const f=await fixture(t);
+  const a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64);
+  const worker={userId:f.uid,name:'Worker A',rateCents:2500};
+  const first={sourceKey:a,code:'TEST',name:'Test Project',city:'Groningen',customerName:'Client'};
+  const second={...first,sourceKey:b,name:'Test Project West',city:'Other city'};
+  const work1={sourceId:'test-work-a',workerName:worker.name,projectKey:a,workDate:'2026-12-03',start:'07:00',end:'16:00',breakMinutes:60};
+  const work2={...work1,sourceId:'test-work-b',projectKey:b,workDate:'2026-12-04'};
+  const snapshot=(projects,work)=>({strictProjectIdentity:true,workers:[worker],projects,work});
+  const list='/api/admin/apk-project-links';
+  assert.equal((await f.request('GET',list,undefined,f.employee)).status,403);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([first],[work1]),f.admin)).status,200);
+  let result=await f.request('GET',list,undefined,f.admin);
+  assert.equal(result.status,200);assert.equal(result.data.links[0].projectId,f.pid);
+  assert.equal(result.data.links[0].sourceKey,a);
+  const both=await f.request('PUT','/api/admin/apk-sync',snapshot([first,second],[work1,work2]),f.admin);
+  assert.equal(both.status,200,JSON.stringify(both.data));
+  result=await f.request('GET',list,undefined,f.admin);
+  const links=result.data.links;
+  assert.equal(links.length,2);
+  assert.equal(links.find(x=>x.sourceKey===a).projectId,f.pid);
+  assert.notEqual(links.find(x=>x.sourceKey===b).projectId,f.pid);
+  const report=await f.request('GET','/api/worker-report',undefined,f.employee);
+  assert.equal(report.data.records.length,2);
+  assert.equal(report.data.records.find(r=>r.sourceId===work1.sourceId).projectName,first.name);
+  assert.equal(report.data.records.find(r=>r.sourceId===work2.sourceId).projectName,second.name);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([{...second,sourceKey:a}],[]),f.admin)).status,409);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([{...second,sourceKey:c}],[]),f.admin)).status,409);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([first,{...first,sourceKey:c}],[]),f.admin)).status,422);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM apk_work')).n),2);
+  assert.equal((await f.request('GET',list,undefined,f.admin)).data.links.find(x=>x.sourceKey===a).projectId,f.pid);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([first,second],[work1,work2]),f.admin)).status,200);
+  assert.equal((await f.request('GET',list,undefined,f.admin)).data.links.length,2);
+});

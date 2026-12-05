@@ -124,6 +124,32 @@ class TeamImportTest {
         }
     }
 
+    @Test fun catalogPayloadKeepsWorkOnDistinctProjectsSharingReference() {
+        val second=project.copy(name="Second site",city="Other city")
+        val current=state.copy(projects=listOf(project,second))
+        Store.save(ctx,current)
+        WeekStore.save(ctx,mapOf("2026-W49" to listOf(
+            WorkEntry(0,TeamProjectKeys.label(project),worker.name,420,45,945,"test-a"),
+            WorkEntry(1,TeamProjectKeys.label(second),worker.name,420,45,945,"test-b")
+        )))
+        val users=listOf(JSONObject().put("id","account-a").put("active",true))
+        val payload=TeamCatalogSync.payload(ctx,current,users,mapOf(worker.name to "account-a"))
+        val projects=payload.getJSONArray("projects")
+        val rows=payload.getJSONArray("work")
+        assertEquals(2,projects.length());assertEquals(2,rows.length())
+        val keyByName=(0 until projects.length()).associate {
+            val p=projects.getJSONObject(it);p.getString("name") to p.getString("sourceKey")
+        }
+        assertNotEquals(keyByName[project.name],keyByName[second.name])
+        assertEquals(keyByName[project.name],rows.getJSONObject(0).getString("projectKey"))
+        assertEquals(keyByName[second.name],rows.getJSONObject(1).getString("projectKey"))
+        assertTrue(payload.getBoolean("strictProjectIdentity"))
+        val connection=TeamConnection("https://team.example.test","fake","test")
+        val remote=JSONObject().put("projectId","remote-second").put("projectCode",second.code).put("projectName",second.name)
+        assertEquals(second,TeamWorkSync.project(ctx,connection,remote,current))
+        assertNull(TeamWorkSync.project(ctx,connection,remote.put("projectName","Unknown"),current))
+    }
+
     @Test fun credentialsCannotBeSentToInsecureOrRedirectStyleInput() {
         listOf("http://example.test", "https://user:pass@example.test", "https://example.test/?token=secret", "https://example.test/#other", "https://example.test/path").forEach {
             assertThrows(IllegalArgumentException::class.java) { TeamApi.normalizeUrl(it) }
