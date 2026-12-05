@@ -1,0 +1,186 @@
+import {createHash} from 'node:crypto';
+import {newId,nowIso} from './auth.mjs';
+import {fail,body,schemas,validDate,nonBlank} from './api-support.mjs';
+
+export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
+const legalKinds = new Set(['leave','sick','off','other']);
+export function monday(iso) {
+  validDate(iso);
+  const day = new Date(iso+'T12:00:00Z').getUTCDay();
+  const d = new Date(iso+'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate()-(day+6)%7);
+  return d.toISOString().slice(0,10);
+}
+export function plusDays(iso,n) {
+  const d=new Date(iso+'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate()+n);
+  return d.toISOString().slice(0,10);
+}
+function reportLeave(r) {
+  return {id:r.id,clientId:r.client_id,userId:r.user_id,startDate:r.start_date,endDate:r.end_date,
+    kind:r.kind,status:r.status,note:r.note,revision:r.revision,source:r.source,
+    decisionNote:r.decision_note,createdAt:r.created_at,updatedAt:r.updated_at};
+}
+export function normalLeave(start,end,kind) {
+  validDate(start);validDate(end);
+  if(start>end) fail(422,'İzin bitiş tarihi başlangıçtan önce olamaz.');
+  const span=Math.round((new Date(end+'T00:00:00Z')-new Date(start+'T00:00:00Z'))/86400000);
+  if(span>365) fail(422,'Bir izin talebi en fazla 366 gün içerebilir.');
+  if(!legalKinds.has(kind)) fail(422,'İzin türü geçersiz.');
+}
+export function workDigest(rows) {
+  // What the signer actually sees. A changed row invalidates the signed snapshot.
+  const snapshot=rows.map(r=>[r.work_date,r.start,r.end,r.break_minutes,r.source_id||r.id||'',r.kind||'']).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+}
+async function projectWeekRows(c,userId,projectId,weekStart) {
+  const end=plusDays(weekStart,6);
+  const fromApk=await c.query('SELECT source_id,work_date,`start`,`end`,break_minutes FROM apk_work WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ?', [userId,projectId,weekStart,end]);
+  const fromSite=await c.query("SELECT id,work_date,`start`,`end`,break_minutes,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status IN ('approved','imported')", [userId,projectId,weekStart,end]);
+  const imported=new Set(fromApk.filter(r=>r.source_id.startsWith('team:')).map(r=>r.source_id.slice(5)));
+  const taken=new Set(fromApk.map(r=>[r.work_date,r.start,r.end,r.break_minutes].join('|')));
+  const filtered=fromSite.filter(r=>!imported.has(r.id)&&!taken.has([r.work_date,r.start,r.end,r.break_minutes].join('|')));
+  return [...fromApk.map(r=>({...r,kind:'apk'})),...filtered.map(r=>({...r,kind:'site'}))];
+}
+async function imageAsPng(base64) {
+  if(typeof base64!=='string'||base64.length>300000||base64.length<100)fail(422,'İmza verisi geçersiz.');
+  if(!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(base64))fail(422,'İmza PNG biçiminde olmalı.');
+  const raw=Buffer.from(base64.slice('data:image/png;base64,'.length),'base64');
+  if(raw.length>150000||raw.length<70||raw.toString('base64')!==base64.slice('data:image/png;base64,'.length)) fail(422,'İmza görüntüsü hatalı.');
+  // Never trust a user-provided image signature merely because it claims PNG.
+  const sharp=(await import('sharp')).default;
+  let metadata;
+  try { metadata=await sharp(raw,{limitInputPixels:1200000}).metadata(); }
+  catch{fail(422,'İmza resmi açılamadı.');}
+  if(metadata.format!=='png'||!metadata.width||!metadata.height||metadata.width>1600||metadata.height>750)fail(422,'İmza boyutu desteklenmiyor.');
+  const normalized=await sharp(raw).resize(800,300,{fit:'inside',withoutEnlargement:true})
+    .flatten({background:'#ffffff'}).png({compressionLevel:9}).toBuffer();
+  return normalized;
+}
+export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
+  read('get','/api/calendar',false,async(req,user)=>{
+    const start=validDate(req.query.start),end=validDate(req.query.end);
+    if(start>end || (new Date(end)-new Date(start))>370*86400000) fail(422,'Takvim aralığı geçersiz.');
+    const leaves=await db.query("SELECT * FROM leave_requests WHERE user_id=? AND end_date>=? AND start_date<=? AND status!='cancelled' ORDER BY start_date", [user.id,start,end]);
+    const absences=await db.query('SELECT work_date FROM absences WHERE user_id=? AND work_date BETWEEN ? AND ?',[user.id,start,end]);
+    return {leaves:leaves.map(reportLeave),absences:absences.map(r=>r.work_date)};
+  });
+  read('get','/api/leave',false,async(_req,user)=>{
+    const rows=await db.query('SELECT * FROM leave_requests WHERE user_id=? ORDER BY start_date DESC LIMIT 200',[user.id]);
+    return {requests:rows.map(reportLeave)};
+  });
+  write('post','/api/leave',schemas.leave,false,async(_req,p,c,user)=>{
+    normalLeave(p.startDate,p.endDate,p.kind);
+    const matching=await c.one('SELECT * FROM leave_requests WHERE user_id=? AND client_id=?',[user.id,p.clientId]);
+    if(matching)return {request:reportLeave(matching)};
+    const overlap=await c.one("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[user.id,p.endDate,p.startDate]);
+    if(overlap)fail(409,'Bu tarihlerde zaten bir izin talebi bulunuyor.');
+    const hasWork=await c.one('SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[user.id,p.startDate,p.endDate]);
+    if(hasWork && p.kind==='off')fail(409,'Bu dönemde çalışma kaydı var. İzin talebi açmadan önce kontrol edin.');
+    const id=newId(),stamp=nowIso();
+    await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      [id,p.clientId,user.id,p.startDate,p.endDate,p.kind,p.note,'submitted',stamp,stamp]);
+    await db.audit(c,user.id,'leave_requested',id,{start:p.startDate,end:p.endDate,kind:p.kind});
+    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[id]))};
+  });
+  write('put','/api/leave/:id',schemas.leave,false,async(req,p,c,user)=>{
+    normalLeave(p.startDate,p.endDate,p.kind);
+    const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);
+    if(!row)fail(404,'İzin bulunamadı.');
+    if(row.status!=='submitted'||row.revision!==p.revision)fail(409,'Yalnızca bekleyen izin düzenlenebilir.');
+    if(row.client_id!==p.clientId)fail(409,'Talep kimliği değiştirilemez.');
+    if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND id!=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[user.id,row.id,p.endDate,p.startDate]))fail(409,'Bu tarihlerde başka izin var.');
+    await c.execute('UPDATE leave_requests SET start_date=?,end_date=?,kind=?,note=?,revision=revision+1,updated_at=? WHERE id=?',[p.startDate,p.endDate,p.kind,p.note,nowIso(),row.id]);
+    await db.audit(c,user.id,'leave_changed',row.id);
+    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
+  });
+  write('delete','/api/leave/:id',schemas.leaveDecision,false,async(req,p,c,user)=>{
+    const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);
+    if(!row)fail(404,'İzin bulunamadı.');
+    if(row.revision!==p.revision||row.status!=='submitted') fail(409,'Yalnızca bekleyen izin iptal edilebilir.');
+    await c.execute("UPDATE leave_requests SET status='cancelled',revision=revision+1,updated_at=? WHERE id=?",[nowIso(),row.id]);
+    await db.audit(c,user.id,'leave_cancelled',row.id);
+    return {ok:true};
+  });
+  read('get','/api/admin/leave',true,async()=>{
+    const rows=await db.query("SELECT l.*,u.name AS worker_name FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.status='submitted' ORDER BY l.start_date LIMIT 500");
+    return {requests:rows.map(r=>({...reportLeave(r),workerName:r.worker_name}))};
+  });
+  write('post','/api/admin/leave/:id/decide',schemas.leaveDecision,true,async(req,p,c,admin)=>{
+    if(!['approved','rejected'].includes(p.decision))fail(422,'Karar geçersiz.');
+    const row=await c.one('SELECT * FROM leave_requests WHERE id=?',[req.params.id]);
+    if(!row)fail(404,'İzin talebi bulunamadı.');
+    if(row.revision!==p.revision || row.status!=='submitted')fail(409,'İzin değişmiş, listeyi yenileyin.');
+    if(p.decision==='approved'){
+      const site=await c.one('SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[row.user_id,row.start_date,row.end_date]);
+      const apk=await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[row.user_id,row.start_date,row.end_date]);
+      if(site||apk)fail(409,'İzin döneminde çalışma var. Çakışmayı önce Werkbon’da çözün.');
+    }
+    await c.execute('UPDATE leave_requests SET status=?,decision_note=?,decided_by=?,decided_at=?,revision=revision+1,updated_at=? WHERE id=?',
+      [p.decision,p.reason,admin.id,nowIso(),nowIso(),row.id]);
+    await db.audit(c,admin.id,'leave_decided',row.id,{decision:p.decision});
+    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
+  });
+  read('get','/api/signatures',false,async(req,user)=>{
+    const from=validDate(req.query.from),to=validDate(req.query.to);
+    if(from>to||(new Date(to)-new Date(from))>370*86400000)fail(422,'İmza dönemi geçersiz.');
+    const rows=await db.query('SELECT s.id,s.user_id,s.project_id,s.week_start,s.signer_name,s.image_sha256,s.work_hash,s.revision,s.signed_at FROM week_signatures s WHERE s.user_id=? AND s.week_start BETWEEN ? AND ?',[user.id,from,to]);
+    const result=[];
+    for(const r of rows){
+      const work=await projectWeekRows(db,user.id,r.project_id,r.week_start);
+      result.push({id:r.id,projectId:r.project_id,weekStart:r.week_start,signerName:r.signer_name,
+        signedAt:r.signed_at,revision:r.revision,valid:work.length>0&&workDigest(work)===r.work_hash});
+    }
+    return {signatures:result};
+  });
+  write('put','/api/signatures',schemas.signature,false,async(_req,p,c,user)=>{
+    validDate(p.weekStart);
+    if(monday(p.weekStart)!==p.weekStart)fail(422,'Hafta pazartesiyle başlamalı.');
+    const proj=await c.one('SELECT id FROM projects WHERE id=? AND active=1',[p.projectId]);
+    if(!proj)fail(422,'Proje bulunamadı.');
+    const work=await projectWeekRows(c,user.id,p.projectId,p.weekStart);
+    if(!work.length)fail(409,'Bu proje ve hafta için onaylanmış saat henüz yok.');
+    const all=await c.query('SELECT id,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ?',[user.id,p.projectId,p.weekStart,plusDays(p.weekStart,6)]);
+    if(all.some(r=>!['approved','imported'].includes(r.status)))fail(409,'İmza için önce o haftanın saatleri onaylanmalı.');
+    const old=await c.one('SELECT * FROM week_signatures WHERE user_id=? AND project_id=? AND week_start=?',[user.id,p.projectId,p.weekStart]);
+    if((old?.revision??null)!==p.revision)fail(409,'İmza değişmiş; yeniden açın.');
+    const png=await imageAsPng(p.imageBase64),sha=createHash('sha256').update(png).digest('hex');
+    const hash=workDigest(work),stamp=nowIso(),id=old?.id||newId(),name=nonBlank(p.signerName);
+    if(old)await c.execute('UPDATE week_signatures SET signer_name=?,signature_png=?,image_sha256=?,work_hash=?,revision=revision+1,signed_at=? WHERE id=?',
+      [name,png,sha,hash,stamp,id]);
+    else await c.execute('INSERT INTO week_signatures(id,user_id,project_id,week_start,signer_name,signature_png,image_sha256,work_hash,signed_at) VALUES(?,?,?,?,?,?,?,?,?)',
+      [id,user.id,p.projectId,p.weekStart,name,png,sha,hash,stamp]);
+    await db.audit(c,user.id,'week_signed',id,{week:p.weekStart,project:p.projectId});
+    return {ok:true,id,revision:old?old.revision+1:1};
+  });
+  write('delete','/api/signatures/:id',schemas.signatureDelete,false,async(req,p,c,user)=>{
+    const row=await c.one('SELECT * FROM week_signatures WHERE id=? AND user_id=?',[req.params.id,user.id]);
+    if(!row)fail(404,'İmza bulunamadı.');
+    if(row.revision!==p.revision)fail(409,'İmza değişmiş, yeniden açın.');
+    await c.execute('DELETE FROM week_signatures WHERE id=?',[row.id]);
+    await db.audit(c,user.id,'week_signature_deleted',row.id);
+    return {ok:true};
+  });
+  read('get','/api/admin/signatures',true,async(req)=>{
+    const from=validDate(req.query.from),to=validDate(req.query.to);
+    if(from>to||(new Date(to)-new Date(from))>370*86400000)fail(422,'İmza dönemi geçersiz.');
+    const rows=await db.query('SELECT s.id,s.user_id,s.project_id,s.week_start,s.signer_name,s.image_sha256,s.work_hash,s.revision,s.signed_at,u.name AS worker_name,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM week_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id WHERE s.week_start BETWEEN ? AND ? ORDER BY s.week_start DESC',[from,to]);
+    const result=[];
+    for(const r of rows){
+      const work=await projectWeekRows(db,r.user_id,r.project_id,r.week_start);
+      result.push({id:r.id,workerId:r.user_id,workerName:r.worker_name,projectId:r.project_id,
+        projectCode:r.project_code,projectName:r.project_name,projectCity:r.project_city,weekStart:r.week_start,
+        signerName:r.signer_name,signedAt:r.signed_at,sha256:r.image_sha256,
+        valid:work.length>0&&workDigest(work)===r.work_hash});
+    }
+    return {signatures:result};
+  });
+  app.get('/api/admin/signatures/:id/image',async(req,res)=>{
+    await getUser(req,db,true);
+    const row=await db.one('SELECT signature_png,image_sha256 FROM week_signatures WHERE id=?',[req.params.id]);
+    if(!row)fail(404,'İmza bulunamadı.');
+    const data=Buffer.isBuffer(row.signature_png)?row.signature_png:Buffer.from(row.signature_png);
+    if(createHash('sha256').update(data).digest('hex')!==row.image_sha256)fail(503,'İmzanın bütünlüğü doğrulanamadı.');
+    res.type('image/png').set('Cache-Control','no-store').send(data);
+  });
+}
