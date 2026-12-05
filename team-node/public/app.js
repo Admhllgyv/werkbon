@@ -273,7 +273,7 @@ function renderLogin(error='') {
       el('div',{class:'login-feature'},icon('check'),'Kayıtlarının durumunu takip et')),
     el('main',{id:'main',class:'login-main',tabindex:'-1'},el('div',{class:'login-card'},el('h2',{},'Çalışma alanına giriş'),
       el('p',{},'Sana verilen kullanıcı adı ve şifreyi kullan.'),form,
-      el('div',{class:'login-help'},'Hesabın yoksa veya şifreni unuttuysan ADM TECHNICS yöneticinle iletişime geç.')))));
+      el('div',{class:'login-help'},'Hesabın yoksa veya şifreni unuttuysan ADM TECHNICS yöneticinle iletişime geç.'),legalLinks()))));
 }
 
 async function boot() {
@@ -684,6 +684,14 @@ function renderReminders(main) {
       el('p',{},(r.workDate||'')+' · '+(r.phase==='start'?'Başlangıç':'Bitiş')+(r.stage?' · '+r.stage:''))),badge(r.status)));
   }):empty('Henüz hatırlatma kaydı yok','Yalnızca eksik saatler için, çalışma günlerinde hatırlatma planlanır.','bell')));
 }
+function legalLinks() {
+  const language=staffLocale();
+  const labels=({tr:['Gizlilik politikası','Veri silme'],nl:['Privacyverklaring','Gegevens verwijderen'],ro:['Politică de confidențialitate','Ștergerea datelor'],en:['Privacy policy','Data deletion'],fr:['Politique de confidentialité','Suppression des données'],de:['Datenschutz','Datenlöschung'],bg:['Политика за поверителност','Изтриване на данни']})[language] || ['Privacy policy','Data deletion'];
+  const anchor=['tr','nl','en'].includes(language)?language:'en';
+  return el('div',{class:'legal-links'},
+    el('a',{href:'/privacy.html#'+anchor,target:'_blank',rel:'noopener'},labels[0]),
+    el('a',{href:'/data-deletion.html#'+anchor,target:'_blank',rel:'noopener'},labels[1]));
+}
 function profileDialog() {
   showModal(st('lang'),body=>{
     body.append(el('div',{class:'entry-title mb-20'},el('span',{class:'user-avatar'},initials(state.user.name)),
@@ -694,7 +702,7 @@ function profileDialog() {
       const response=await api('/api/profile','PUT',{preferredLanguage:language.input.value});state.user=response.user;closeModal();render();
     },'primary full','check'));
     const consent=checkbox(st('consent'),!!state.user.whatsappOptIn,st('consentHint'));
-    body.append(consent.wrap,button(st('save'),async()=>{
+    body.append(legalLinks(),consent.wrap,button(st('save'),async()=>{
       const result=await api('/api/profile','PUT',{whatsappOptIn:consent.input.checked});state.user=result.user;closeModal();render();
     },'full','check'));
 

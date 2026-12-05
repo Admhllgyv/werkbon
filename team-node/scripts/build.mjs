@@ -9,7 +9,7 @@ const target=path.join(root,'public');
 // Node owns its current portal. The Python service is a legacy alternative;
 // copying its app/index/styles here silently removes the 2.4 employee screens.
 // A standalone Hostinger upload and a Git checkout must serve identical assets.
-for (const name of ['index.html','app.js','staff-ui.js','runtime-check.js','styles.css','format.mjs','adm-logo.png']) {
+for (const name of ['index.html','app.js','staff-ui.js','runtime-check.js','styles.css','format.mjs','adm-logo.png','privacy.html','data-deletion.html','legal.css']) {
   await fs.access(path.join(target,name));
 }
 const html=await fs.readFile(path.join(target,'index.html'),'utf8');

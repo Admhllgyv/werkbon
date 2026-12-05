@@ -42,6 +42,21 @@ test('real entrypoint bootstraps once, serves portal, and restart does not reset
     assert.equal(response.status,200,asset);
     assert.match(await response.text(),pattern,asset);
   }
+  for (const [asset,pattern] of [['privacy.html',/Privacy policy/],['data-deletion.html',/Data deletion instructions/],['legal.css',/scroll-margin-top/]]) {
+    const response=await fetch('http://127.0.0.1:'+port+'/'+asset);
+    assert.equal(response.status,200,asset);
+    const content=await response.text();
+    assert.match(content,pattern,asset);
+    if(asset.endsWith('.html')) {
+      assert.match(response.headers.get('content-type'),/text\/html/);
+      assert.match(content,/mailto:info@admtechnics\.be/);
+      for(const lang of ['nl','en','tr'])assert.ok(content.includes('id="'+lang+'" lang="'+lang+'"'));
+      assert.doesNotMatch(content,/ADM_BOOTSTRAP_PASSWORD|WHATSAPP_TOKEN/);
+    }
+  }
+  for(const asset of ['.env','package.json','src/config.mjs']) {
+    assert.equal((await fetch('http://127.0.0.1:'+port+'/'+asset)).status,404,asset);
+  }
   await stop(child);
   child=start(config,port,{ADM_BOOTSTRAP_PASSWORD:'Different-Password-99'});await ready(child);
   const login=await fetch(`http://127.0.0.1:${port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'startup_admin',password:'Startup-Test-Pass-42'})});
