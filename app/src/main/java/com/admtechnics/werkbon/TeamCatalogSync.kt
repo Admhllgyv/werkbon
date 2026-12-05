@@ -40,7 +40,7 @@ internal object TeamCatalogSync {
         // Read a fresh snapshot after taking the mutex: older queued updates
         // must never overwrite a newer completed local edit.
         val latest = DataFiles.withLock { Store.load(ctx) }
-        val session = TeamCredentials.load(ctx) ?: return null
+        val session = TeamCredentials.load(ctx) ?: return@withLock null
         val api = TeamApi(session)
         val usersResponse = api.json("/api/admin/users")
         val users = usersResponse.optJSONArray("users")?.let { rows ->
@@ -51,7 +51,7 @@ internal object TeamCatalogSync {
             worker.name to preferences.getString(session.url + "|" + worker.name, "").orEmpty()
         }
         // Never send a partial employee/payroll snapshot during one-time setup.
-        if (links.values.any { it.isBlank() }) return null
+        if (links.values.any { it.isBlank() }) return@withLock null
         val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx, latest, users, links))
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")
