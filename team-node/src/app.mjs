@@ -393,15 +393,18 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
       }
       // Preserve submitted/unapproved web work. APK snapshots are replaceable,
       // and the transaction rolls back on ANY error.
+      // Keep original wage snapshots for existing source IDs when hourly rates change.
+      const previous = await c.query('SELECT source_id,rate_cents FROM apk_work');
+      const historicalRates = new Map(previous.map(r => [r.source_id,r.rate_cents]));
       await c.execute('DELETE FROM apk_work');
       const userIds = new Map(workers.map(w => [w.name,w.userId]));
       const rates = new Map(workers.map(w => [w.name,w.rateCents]));
       for (const w of work) {
         await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
-          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,rates.get(w.workerName),stamp]);
+          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,historicalRates.get(w.sourceId) ?? rates.get(w.workerName),stamp]);
       }
       await db.audit(c, admin.id, 'apk_catalog_synced', admin.id, { workers: workers.length, projects: projects.length, work: work.length });
-      return { ok:true, workers:workers.length, projects:projects.length, work:work.length };
+      return { ok:true, workers:workers.length, projects:projects.length, work:work.length, projectLinks: [...projectIds].map(([sourceKey, id]) => ({sourceKey, id})) };
     });
     res.json(outcome);
   });
@@ -412,10 +415,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 2000', [user.id]);
     const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
+    const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_code,r.start,r.end,r.break_minutes].join('|')));
     const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
       breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
       projectCity:r.project_city,status:'imported',kind:'werkbon' }));
-    for (const r of site) if (!importedIds.has(r.id)) records.push({
+    for (const r of site) if (!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_code,r.start,r.end,r.break_minutes].join('|'))) records.push({
       sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,
       rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
       projectCity:r.project_city,status:r.status,kind:'site'
