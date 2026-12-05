@@ -94,7 +94,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     await db.audit(c,user.id,'leave_changed',row.id);
     return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
   });
-  write('delete','/api/leave/:id',schemas.leaveDecision,false,async(req,p,c,user)=>{
+  write('delete','/api/leave/:id',schemas.leaveCancel,false,async(req,p,c,user)=>{
     const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);
     if(!row)fail(404,'İzin bulunamadı.');
     if(row.revision!==p.revision||row.status!=='submitted') fail(409,'Yalnızca bekleyen izin iptal edilebilir.');

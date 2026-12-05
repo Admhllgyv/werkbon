@@ -29,6 +29,7 @@ export const schemas = {
   signature: { projectId: id, weekStart: text(10,10), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },
   signatureDelete: {revision},
   leaveDecision: {revision, decision: text(6,10), reason: text(0,500,{default:''})},
+  leaveCancel: {revision},
   revision: { revision },
   rejection: { revision, reason: text(1, 500) },
   ack: { entryIds: array(1000, { default: [], items: id }), receiptIds: array(1000, { default: [], items: id }) },

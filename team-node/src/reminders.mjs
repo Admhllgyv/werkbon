@@ -65,6 +65,7 @@ export async function phaseMissing(c, user, day, phase, instant) {
   const weekday = (validDay(day).getUTCDay() + 6) % 7;
   if (!user || !Number(user.active) || !workDays(user).includes(weekday)) return false;
   if (await c.one('SELECT 1 AS found FROM absences WHERE user_id=? AND work_date=?', [user.id, day])) return false;
+  if (await c.one("SELECT 1 AS found FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1", [user.id,day,day])) return false;
   const snooze = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [user.id, day, phase]);
   if (snooze && instantDate(snooze.until_at) > instantDate(instant)) return false;
   const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=?', [user.id, day]);

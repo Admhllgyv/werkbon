@@ -19,7 +19,7 @@ const MAX_PHOTO_BYTES = 8_000_000;
 const GENERATED_NAME = /^adm-team-\d{8}T\d{9}Z-[a-f0-9]{12}\.admbak$/;
 const FORMAT = 'adm-team-node-backup-1';
 const COLUMNS = Object.freeze({
-  users: ['id','username','name','password_hash','role','active','phone','whatsapp_opt_in','work_days','created_at'],
+  users: ['id','username','name','password_hash','role','active','phone','whatsapp_opt_in','work_days','preferred_language','created_at'],
   projects: ['id','code','name','city','active'],
   assignments: ['user_id','project_id'],
   entries: ['id','client_id','user_id','work_date','project_id','start','end','break_minutes','note','status','revision','rejection_reason','created_at','updated_at','approved_by','approved_at','imported_at'],
@@ -33,11 +33,16 @@ const COLUMNS = Object.freeze({
   apk_worker_links: ['user_id','source_worker','rate_cents','updated_at'],
   apk_project_links: ['source_key','project_id','customer_name','updated_at'],
   apk_work: ['source_id','user_id','project_id','work_date','start','end','break_minutes','rate_cents','updated_at'],
+  leave_requests: ['id','client_id','user_id','start_date','end_date','kind','note','status','revision','source','decision_note','decided_by','decided_at','created_at','updated_at'],
+  week_signatures: ['id','user_id','project_id','week_start','signer_name','signature_png','image_sha256','work_hash','revision','signed_at'],
+  whatsapp_incoming: ['message_id','user_id','state','reply_text','created_at'],
+  whatsapp_sessions: ['user_id','pending_kind','pending_json','expires_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
