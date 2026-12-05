@@ -61,6 +61,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     const user = await c.one('SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.hash=? AND s.expires_at>? AND u.active=1', [tokenHash(token), nowIso()]);
     if (!user) fail(401, 'Oturum süresi doldu. Yeniden giriş yapın.');
     if (adminOnly && user.role !== 'admin') fail(403, 'Bu işlem yöneticiye ait.');
+    // Administrative actions may only be performed by the authenticated Android APK
+    // using a Bearer session, never through an employee's browser cookie.
+    if (adminOnly && !/^Bearer [A-Za-z0-9_-]+$/.test(req.headers.authorization || '')) fail(403, 'Yönetim işlemleri yalnızca Werkbon uygulamasından yapılır.');
     return user;
   }
   async function mutate(req, adminOnly, operation) {
