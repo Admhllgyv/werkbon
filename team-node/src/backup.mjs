@@ -19,7 +19,7 @@ const MAX_PHOTO_BYTES = 8_000_000;
 const GENERATED_NAME = /^adm-team-\d{8}T\d{9}Z-[a-f0-9]{12}\.admbak$/;
 const FORMAT = 'adm-team-node-backup-1';
 const COLUMNS = Object.freeze({
-  users: ['id','username','name','password_hash','role','active','phone','whatsapp_opt_in','work_days','preferred_language','created_at'],
+  users: ['id','username','name','password_hash','role','active','phone','whatsapp_opt_in','preferred_language','work_days','created_at'],
   projects: ['id','code','name','city','active'],
   assignments: ['user_id','project_id'],
   entries: ['id','client_id','user_id','work_date','project_id','start','end','break_minutes','note','status','revision','rejection_reason','created_at','updated_at','approved_by','approved_at','imported_at'],
@@ -93,6 +93,11 @@ function decodeRow(record) {
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
   }
+  if (record.table === 'week_signatures') {
+    if(typeof row.signature_png!=='string'||row.signature_png.length>300000)bad('Yedek imzası geçersiz.');
+    row.signature_png=b64(row.signature_png);
+    if(!row.signature_png.length||row.signature_png.length>150000|| !/^[a-f0-9]{64}$/.test(row.image_sha256)||createHash('sha256').update(row.signature_png).digest('hex')!==row.image_sha256)bad('Yedek imzasının özeti uyuşmuyor.');
+  }
   if (record.table === 'receipt_files') {
     if (!['original','normalized'].includes(row.kind) || !['image/jpeg','image/png','image/webp'].includes(row.mime_type) || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256)) bad('Yedek fiş fotoğrafı bilgisi geçersiz.');
     if (typeof row.data !== 'string' || row.data.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4) bad('Yedek fiş fotoğrafı çok büyük.');
@@ -131,7 +136,7 @@ async function* snapshotRecords(db) {
         if (!rows.length) break;
         const row = rows[0];
         after = primary.map(key => row[key]);
-        const values = columns.map(key => table === 'receipt_files' && key === 'data' ? row.data.toString('base64') : row[key]);
+        const values = columns.map(key => (table === 'receipt_files' && key === 'data') || (table === 'week_signatures' && key === 'signature_png') ? row[key].toString('base64') : row[key]);
         const record = { type: 'row', table, values };
         decodeRow(record); // Refuse to preserve an already-corrupted image as a valid backup.
         const encoded = line(record);
