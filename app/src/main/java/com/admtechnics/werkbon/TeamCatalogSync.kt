@@ -37,22 +37,34 @@ internal object TeamCatalogSync {
 
     suspend fun synchronize(ctx: Context, state: AppState): String? =
         synchronizationLock.withLock {
-        // Read a fresh snapshot after taking the mutex: older queued updates
-        // must never overwrite a newer completed local edit.
-        val latest = DataFiles.withLock { Store.load(ctx) }
-        val session = TeamCredentials.load(ctx) ?: return@withLock null
+            val latest = DataFiles.withLock { Store.load(ctx) }
+            val session = TeamCredentials.load(ctx) ?: return@withLock null
+            // A draft is not permission to change linked workers or publish rates.
+            if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock null
+            val links = TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map { it.name })
+            if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock null
+            val answer = publish(ctx,session,latest,links)
+            "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+        }
+
+    /** Manual and automatic uploads share the same lock; selection is a fixed snapshot. */
+    suspend fun synchronizeSelected(ctx: Context,session: TeamConnection,links: Map<String,String>): JSONObject =
+        synchronizationLock.withLock {
+            val latest = DataFiles.withLock { Store.load(ctx) }
+            require(links.keys == latest.workers.map { it.name }.toSet()) {
+                "Çalışan listesi değişti. Hesap seçimlerini yenileyin."
+            }
+            val answer = publish(ctx,session,latest,links)
+            TeamWorkerLinks.confirm(ctx,session.url,links)
+            answer
+        }
+
+    private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>): JSONObject {
         val api = TeamApi(session)
-        val usersResponse = api.json("/api/admin/users")
-        val users = usersResponse.optJSONArray("users")?.let { rows ->
+        val users = api.json("/api/admin/users").optJSONArray("users")?.let { rows ->
             (0 until rows.length()).map { rows.getJSONObject(it) }
         }.orEmpty()
-        val preferences = ctx.getSharedPreferences("team_apk_worker_links", Context.MODE_PRIVATE)
-        val links = latest.workers.associate { worker ->
-            worker.name to preferences.getString(session.url + "|" + worker.name, "").orEmpty()
-        }
-        // Never send a partial employee/payroll snapshot during one-time setup.
-        if (links.values.any { it.isBlank() }) return@withLock null
-        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx, latest, users, links))
+        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx,state,users,links))
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")
         if (returned != null) {
@@ -65,7 +77,7 @@ internal object TeamCatalogSync {
                 }
             }
         }
-        return@withLock "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+        return answer
     }
 
     fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>): JSONObject {

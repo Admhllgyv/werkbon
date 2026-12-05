@@ -35,3 +35,8 @@ The main branch and current Hostinger deployment have not been released from thi
 
 ## Handoff
 Read this checkpoint, inspect latest branch head and workflow runs. Record tested milestones and unresolved work here. No credentials, real phone numbers, customer information or employee data in source.
+
+## 2.4.1 APK-only hotfix
+- User confirmed 2.4 installed and portal redeployed after SQL backup. Portal displays all four new tabs and preserved prior work. Actual server sync and WhatsApp pilot not yet verified.
+- Observed: existing account choices disappear after leaving Ekip / Hesaplar. Root cause in APK: selections held only in Compose state until entire catalog sync succeeds; errors displayed below a long screen. Actual reason for failed/interrupted upload is still unknown.
+- Fix: separate durable draft and confirmed mappings, only explicit successful sync promotes drafts; auto sync skips pending choices, manual/auto uploads use one mutex, inline error and success message. No server runtime changes. Separate hotfix branch avoids auto redeploying live portal. Version 2.4.1/code 27 with unchanged app ID and signing config. Verify CI before updating APK; preserve backups.

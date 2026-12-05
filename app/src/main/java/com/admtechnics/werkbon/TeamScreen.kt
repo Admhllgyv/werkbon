@@ -54,9 +54,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
         busy = true; error = ""
         try {
             val api = TeamApi(saved)
+            workerLinks = TeamWorkerLinks.selection(ctx,saved.url,state.workers.map { it.name })
             siteUsers = api.json("/api/admin/users").rows("users")
-            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
-            workerLinks = state.workers.associate { it.name to preferences.getString(saved.url + "|" + it.name, "").orEmpty() }.toMap()
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if (!recoverHistory) {
@@ -127,7 +126,13 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                     val linked = choices.firstOrNull { u ->
                         u.optString("name") + " (" + u.optString("username") + ")" == picked
                     }?.optString("id").orEmpty()
-                    workerLinks = workerLinks + (worker.name to linked)
+                    if (!busy) connection?.let { session ->
+                        val next = workerLinks + (worker.name to linked)
+                        try {
+                            TeamWorkerLinks.saveDraft(ctx,session.url,next)
+                            workerLinks = next; error = ""; notice = ""
+                        } catch (e: Exception) { error = e.message ?: "Hesap seçimi kaydedilemedi." }
+                    }
                 })
             }
             TextButton(onClick = { showAccountForm = !showAccountForm }, enabled = !busy) {
@@ -159,9 +164,9 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                                     .put("role", "employee").put("phone", "").put("projectIds", JSONArray())
                                     .put("workDays", JSONArray().apply { for (day in 0..5) put(day) }))
                             val createdId = response.getJSONObject("user").getString("id")
-                            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
-                            preferences.edit().putString(active.url + "|" + worker.name, createdId).apply()
-                            workerLinks = workerLinks + (worker.name to createdId)
+                            val next = workerLinks + (worker.name to createdId)
+                            TeamWorkerLinks.saveDraft(ctx,active.url,next)
+                            workerLinks = next
                             newPassword = ""; newUsername = ""; newWorker = ""; showAccountForm = false
                             notice = "Çalışan hesabı oluşturuldu ve Werkbon çalışanına bağlandı. Senkronizasyon ile projeleri ve ücretleri gönderin."
                             refresh++
@@ -174,29 +179,12 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
             AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
                 val active = connection ?: return@AdmAction
                 scope.launch {
-                    busy = true; error = ""
+                    busy = true; error = ""; notice = ""
                     try {
-                        val payload = withContext(Dispatchers.IO) {
-                            TeamCatalogSync.payload(ctx, state, siteUsers, workerLinks)
-                        }
-                        val answer = TeamApi(active).json("/api/admin/apk-sync", "PUT", payload)
-                        if (!answer.optBoolean("ok")) throw IllegalStateException("Sunucu senkronizasyonu onaylamadı.")
-                        val projectLinks = answer.optJSONArray("projectLinks")
-                        if (projectLinks != null) {
-                            for (i in 0 until projectLinks.length()) {
-                                val link = projectLinks.getJSONObject(i)
-                                val remoteId = link.optString("id")
-                                val localKey = link.optString("sourceKey")
-                                if (remoteId.isNotBlank() && localKey.isNotBlank()) {
-                                    TeamWorkSync.linkRemoteProject(ctx, active, remoteId, localKey)
-                                }
-                            }
-                        }
-                        withContext(Dispatchers.IO) {
-                            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
-                            val editor = preferences.edit()
-                            for ((name, id) in workerLinks) editor.putString(active.url + "|" + name, id)
-                            editor.apply()
+                        val snapshot = state.workers.associate { it.name to workerLinks[it.name].orEmpty() }
+                        val answer = withContext(Dispatchers.IO) {
+                            TeamWorkerLinks.saveDraft(ctx,active.url,snapshot)
+                            TeamCatalogSync.synchronizeSelected(ctx,active,snapshot)
                         }
                         notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
                         refresh++
@@ -204,7 +192,12 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                     finally { busy = false }
                 }
             }, icon = Icons.Default.Sync, enabled = !busy && siteUsers.isNotEmpty())
-            Text("Eşitleme mevcut çalışmaları telefondan silmez. Yanlış hesap seçmemek için çalışanları kontrol et.", style = MaterialTheme.typography.bodySmall)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            if (connection?.let { TeamWorkerLinks.hasDraft(ctx,it.url) } == true)
+                Text("Hesap seçimleri telefonda saklandı. Site eşitlemesi henüz tamamlanmadı; seçimlerinizi tekrar yapmanız gerekmez.", style = MaterialTheme.typography.bodySmall)
+            Text("Eşitleme mevcut çalışmaları telefondan silmez. Başarılı aktarım bildirimini görmeden ekrandan çıkmayın. Yanlış hesap seçmemek için çalışanları kontrol edin.", style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(page == 0, { page = 0 }, label = { Text("Bekleyen") })
@@ -298,8 +291,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
             TeamCredentials.clear(ctx); connection = null; pending = JSONObject(); approved = JSONObject(); notice = ""
         }, enabled = !busy) { Text("Ekip bağlantısından çıkış yap") }
     }
-    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-    if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+    if (connection == null || page != 4) {
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+    }
 
     val record = selected
     val session = connection
