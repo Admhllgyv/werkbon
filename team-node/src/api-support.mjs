@@ -121,7 +121,9 @@ export async function receiptJson(c, row) {
 export async function allowedProject(c, user, projectId, workerId = user.id) {
   const project = await c.one('SELECT * FROM projects WHERE id=? AND active=1', [projectId]);
   if (!project) fail(422, 'Proje bulunamadı.');
-  if (user.role !== 'admin' && !await c.one('SELECT 1 FROM assignments WHERE user_id=? AND project_id=?', [workerId, projectId])) fail(403, 'Bu proje hesabınıza atanmadı.');
+  // APK is the project catalog owner; every active project is selectable by staff.
+  // Ownership of work entries is still enforced separately by `owned()`.
+
   return project;
 }
 export async function owned(c, table, id, user) {
