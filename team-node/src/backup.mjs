@@ -30,11 +30,14 @@ const COLUMNS = Object.freeze({
   snoozes: ['user_id','work_date','phase','until_at'],
   reminders: ['id','user_id','work_date','phase','stage','due_at','cycle','status','message_id','detail','resolved','created_at','updated_at'],
   audit: ['id','actor_id','action','entity_id','created_at','details'],
+  apk_worker_links: ['user_id','source_worker','rate_cents','updated_at'],
+  apk_project_links: ['source_key','project_id','customer_name','updated_at'],
+  apk_work: ['source_id','user_id','project_id','work_date','start','end','break_minutes','rate_cents','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
-  snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'],
+  snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
