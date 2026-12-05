@@ -44,3 +44,14 @@ test('common clock wording and explicit work ranges remain conservative',()=>{
   assert.equal(fullShift('07:00-15:45 çalıştım mı?'),null);
   assert.equal(fullShift('23:00-07:00 çalıştım'),null);
 });
+
+
+test('full clock ranges are not calendar dates, but explicit dates remain guarded',()=>{
+  const today='2026-12-05';
+  for(const sentence of ['Dün 07:00-15:45 çalıştım mola 45','Dün 07:00 – 15:45 çalıştım','Ieri am lucrat 07:00-15:45'])
+    assert.equal(workDay(sentence,today),'2026-12-04',sentence);
+  assert.equal(workDay('Bugün 07:00-15:45 çalıştım',today),today);
+  assert.equal(workDay('03-12 07:00-15:45 çalıştım',today),null);
+  assert.equal(workDay('2026-12-03 07:00-15:45 çalıştım',today),null);
+  assert.equal(workDay('Yarın 07:00-15:45 çalıştım',today),null);
+});

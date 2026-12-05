@@ -84,7 +84,8 @@ export function leaveDates(input,today){
 export function workDay(input,today){
   const s=normalize(input);
   const withoutDottedTime=s.replace(/(?:^|\s)(?:saat|at|om|la|a|um|в)\s+\d{1,2}\.\d{2}(?=\s|$|['’])/gu,' ');
-  if(/\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}\b|\b(?:yarin|tomorrow|morgen|maine|demain)\b|утре/u.test(withoutDottedTime))return null;
+  const withoutClocks=withoutDottedTime.replace(/(?<![\d:])\d{1,2}:\d{2}(?![\d:])/g,' ');
+  if(/\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}\b|\b(?:yarin|tomorrow|morgen|maine|demain)\b|утре/u.test(withoutClocks))return null;
   if(Object.keys(monthMap).some(m=>new RegExp('(?:^|[^\\p{L}])'+m+'(?=$|[^\\p{L}])','u').test(s)))return null;
   if(/\b(?:dun|yesterday|gisteren|ieri|hier|gestern)\b|вчера/u.test(s)){
     const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
