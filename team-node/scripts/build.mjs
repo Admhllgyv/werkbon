@@ -7,7 +7,7 @@ import {ocrAvailable} from '../src/ocr.mjs';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const source=path.resolve(root,'../team-service/static');
 const target=path.join(root,'public');
-const files=['index.html','app.js','styles.css','format.mjs','adm-logo.png'];
+const files=['index.html','app.js','staff-ui.js','styles.css','format.mjs','adm-logo.png'];
 await fs.mkdir(target,{recursive:true});
 let sharedExists=false;
 try { await fs.access(path.join(source,'index.html')); sharedExists=true; } catch { /* standalone archive */ }

@@ -98,7 +98,7 @@ const notices = document.getElementById('notifications');
 const state = {
   user:null, settings:{}, projects:[], entries:[], receipts:[], users:[],
   pending:{entries:[],receipts:[],alerts:[]}, reminders:{reminders:[],alerts:[]},
-  day:{off:false,entries:[],snoozes:[]}, report:{rateCents:null,records:[]}, page:'today', adminView:'pending',
+  day:{off:false,entries:[],snoozes:[]}, report:{rateCents:null,records:[]}, calendar:{leaves:[],absences:[]},signatures:[],calendarCountry:'both', page:'calendar', adminView:'pending',
   date:todayISO(), rangeStart:mondayOf(todayISO()), rangeEnd:todayISO(), loading:false
 };
 let fieldNumber = 0, refreshNumber = 0, closeCurrentModal = null;
@@ -281,15 +281,18 @@ async function boot() {
 async function refresh(renderAfter=true) {
   const revision=++refreshNumber;
   const calls=[
-    api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date))
+    api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date)),
+    api('/api/calendar?start='+state.date.slice(0,4)+'-01-01&end='+state.date.slice(0,4)+'-12-31'),
+    api('/api/signatures?from='+state.date.slice(0,4)+'-01-01&to='+state.date.slice(0,4)+'-12-31')
   ];
   const values=await Promise.all(calls); if(revision!==refreshNumber)return;
-  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];
+  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];
   if(renderAfter)render();
 }
 function render() {
   if(!state.user){renderLogin();return;}
   const user=state.user;
+  document.documentElement.lang=staffLocale();
   const header=el('header',{class:'app-header'},el('div',{class:'header-inner'},
     el('div',{class:'brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS'}),el('span',{class:'brand-divider'}),el('div',{},el('p',{class:'brand-title'},'Ekip'),el('p',{class:'brand-note'},'Çalışma alanı'))),
     el('div',{class:'header-actions'},
@@ -297,9 +300,9 @@ function render() {
       iconButton('refresh','Kayıtları yenile',()=>refresh()),
       iconButton('logout','Çıkış yap',async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
   const main=el('main',{id:'main',class:'page-shell',tabindex:'-1'});
-  const pages={today:renderToday,history:renderHistory,earnings:renderEarnings,projects:renderWorkerProjects};
-  (pages[state.page]||renderToday)(main);
-  const tabs=[['today','Bugün','home'],['history','Saatlerim','calendar'],['earnings','Kazancım','clock'],['projects','Projeler','folder']];
+  const pages={calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly};
+  (pages[state.page]||staffCalendar)(main);
+  const tabs=[['calendar',st('calendar'),'calendar'],['hours',st('hours'),'clock'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
   const nav=el('nav',{class:'bottom-nav','aria-label':'Ana menü'},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
     const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
     return el('button',{type:'button',class:'nav-item'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,onClick:()=>{state.page=id;render();window.scrollTo({top:0});}},
@@ -370,11 +373,13 @@ function entryDialog(entry=null,date=state.date,admin=false) {
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const clientId=entry?.clientId||newClientId();
     const workDate=field('Çalışma günü','workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
-    const project=field('Proje','projectId','select',entry?.projectId||' ',{required:true,wide:true,options:projectOptions()});
-    project.input.value=entry?.projectId || '';
-    const start=field('Başlangıç','start','time',entry?.start||'',{required:true,attrs:{step:60}});
-    const end=field('Bitiş','end','time',entry?.end||'',{attrs:{step:60}});
-    const pause=field('Mola (dakika)','breakMinutes','number',entry?.breakMinutes??30,{required:true,attrs:{min:0,max:600,step:5}});
+    const latest=[...(state.report?.records||[])].sort((a,b)=>b.workDate.localeCompare(a.workDate));
+    const defaultProject=entry?.projectId || latest.find(r=>r.projectId)?.projectId || '';
+    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:projectOptions()});
+    project.input.value=defaultProject;
+    const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
+    const end=field(st('end'),'end','time',entry?.end||'15:45',{attrs:{step:60}});
+    const pause=field(st('break')+' (min)','breakMinutes','number',entry?.breakMinutes??45,{required:true,attrs:{min:0,max:600,step:5}});
     const total=el('strong',{},'—');
     const totalBox=el('div',{class:'computed-total'},el('span',{},'Net çalışma'),total);
     const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},'Toplam'),totalBox);
@@ -662,10 +667,19 @@ function renderReminders(main) {
   }):empty('Henüz hatırlatma kaydı yok','Yalnızca eksik saatler için, çalışma günlerinde hatırlatma planlanır.','bell')));
 }
 function profileDialog() {
-  showModal('Hesabım',body=>{
+  showModal(st('lang'),body=>{
     body.append(el('div',{class:'entry-title mb-20'},el('span',{class:'user-avatar'},initials(state.user.name)),
       el('div',{},el('h3',{},state.user.name),el('p',{class:'small muted'},state.user.username))),
       notice('Hesap, projeler ve ücret ayarları yalnızca ADM TECHNICS Werkbon uygulamasından yönetilir.'));
+    const language=field(st('lang'),'preferredLanguage','select',staffLocale(),{options:Object.entries(STAFF_LANGS).map(([value,label])=>({value,label}))});
+    body.append(language.wrap,button(st('switchLanguage'),async()=>{
+      const response=await api('/api/profile','PUT',{preferredLanguage:language.input.value});state.user=response.user;closeModal();render();
+    },'primary full','check'));
+    const consent=checkbox('WhatsApp reminders',!!state.user.whatsappOptIn,st('languageInfo'));
+    body.append(consent.wrap,button(st('save'),async()=>{
+      const result=await api('/api/profile','PUT',{whatsappOptIn:consent.input.checked});state.user=result.user;closeModal();render();
+    },'full','check'));
+
   });
 }
 function renderWorkerProjects(main) {

@@ -289,3 +289,17 @@ summary { cursor:pointer; min-height:32px; }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; animation-duration:.01ms !important; }
 }
+
+/* Worker calendar: accessible status indicated by color and text. */
+.calendar-top,.calendar-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.calendar-controls{flex-wrap:wrap}.calendar-country{min-height:44px;border:1px solid var(--line);border-radius:12px;background:white;padding:7px}
+.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.calendar-weekday{text-align:center;font-size:.78rem;color:var(--muted);font-weight:750;padding:9px 0}
+.calendar-day{min-width:0;min-height:72px;border:1px solid var(--line);border-radius:13px;background:#fff;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:9px 1px;color:var(--text);position:relative}
+.calendar-day strong{font-size:1.04rem}.calendar-day small{font-size:.72rem}.calendar-day.worked{background:#e5f7ea;border-color:#65b788;color:#116333}.calendar-day.off{background:#fce8e7;border-color:#e8a29e;color:#a52c31}
+.calendar-day.leave{background:#edf0f3;border-color:#adb6c2;color:#435362}.calendar-day.pending{background:#fff4db;border-color:#e6be66;color:#875900}.calendar-day.weekend,.calendar-day.holiday{background:#fff0e3;border-color:#ffbb85;color:#9e3f00}
+.calendar-day.selected-day{outline:2px solid #163b53;outline-offset:1px}.calendar-day.today-mark strong{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.country-marker{display:flex;gap:2px;font-size:.52rem}.country-marker b{border-radius:3px;background:var(--orange);color:white;padding:1px 2px}
+.calendar-legend{display:flex;flex-wrap:wrap;gap:10px 15px;padding:13px 4px 20px;font-size:.8rem;color:var(--muted)}.calendar-legend span{display:flex;gap:6px;align-items:center}.calendar-legend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+.legend-worked{background:#65b788}.legend-off{background:#e8a29e}.legend-leave{background:#adb6c2}.legend-pending{background:#e6be66}.legend-holiday,.legend-weekend{background:#ffbb85}
+.signature-pad{width:100%;height:auto;max-height:210px;border:2px dashed #b6c3ce;border-radius:16px;touch-action:none;background:#fff}
+@media(max-width:390px){.month-grid{gap:4px}.calendar-day{min-height:58px}.calendar-day strong{font-size:.93rem}.calendar-day small{font-size:.65rem}.calendar-controls>.button{font-size:.83rem}}

@@ -501,7 +501,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     const staticDir = path.resolve(config.staticDir);
     app.get('/', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(staticDir, 'index.html')));
     // Deliberately publish only product assets, never a deployment env/config/test file.
-    for (const asset of ['app.js', 'runtime-check.js', 'format.mjs', 'styles.css', 'adm-logo.png', 'favicon.ico', 'manifest.webmanifest']) {
+    for (const asset of ['app.js', 'staff-ui.js', 'runtime-check.js', 'format.mjs', 'styles.css', 'adm-logo.png', 'favicon.ico', 'manifest.webmanifest']) {
       app.get('/' + asset, async (_req, res, next) => {
         try {
           if (asset.endsWith('.mjs')) {
