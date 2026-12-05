@@ -12,7 +12,7 @@ internal object TeamCatalogSync {
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     fun projectKey(p: Project): String =
-        stable(listOf(p.code.trim(), p.name.trim(), p.customerName.trim(), p.city.trim()).joinToString("|"))
+        stable(listOf(p.code.trim().uppercase(), p.customerName.trim().uppercase()).joinToString("|"))
 
     private fun isoDate(weekKey: String, day: Int): String {
         require(day in 0..6) { "Haftalık kayıt günü geçersiz." }
@@ -46,6 +46,7 @@ internal object TeamCatalogSync {
             val sourceKey = projectKey(p)
             val label = "${p.code} - ${p.name}"
             require(label !in keyByLabel) { "Aynı kod ve adlı projeler var. Önce isimlerini ayırın: $label" }
+            require(!keyByLabel.values.contains(sourceKey)) { "Proje kodu ve müşteri eşleşmesi tekrarlı: ${p.code} / ${p.customerName}" }
             keyByLabel[label] = sourceKey
             projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
                 .put("name",p.name).put("city",p.city).put("customerName",p.customerName))
