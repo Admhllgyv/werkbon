@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -235,6 +236,8 @@ fun WerkbonScreen(state: AppState, title: String) {
     val ctx = LocalContext.current
     val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
+    var pdfChoice by remember { mutableStateOf<String?>(null) }
+    var pdfBusy by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
     var weeks by remember { mutableStateOf(WeekStore.load(ctx)) }
@@ -308,27 +311,65 @@ fun WerkbonScreen(state: AppState, title: String) {
         if (pdfProjects.isEmpty()) AdmEmpty("Bu hafta henüz boş", "Çalışma veya gider eklediğinde proje PDF’leri burada görünecek.", Icons.Default.Description)
         else AdmCard(padding = 0.dp) {
             pdfProjects.forEachIndexed { index, label ->
-                fun generate() {
-                    try {
-                        PdfMaker.admContextHolder = ctx
-                        val record = DataFiles.withLock {
-                            val generated = PdfMaker.makePdf(ctx, state, label, entries, ExpenseStore.load(ctx)[weekKey].orEmpty(), year, week, File(ctx.cacheDir, "werkbon_generation")).file
-                            try {
-                                DocumentStore.record(ctx, DocumentType.WERKBON, resolveProject(state, label)?.code ?: label.substringBefore(" - ").trim(), label, year, week, generated)
-                            } finally { generated.delete() }
-                        }
-                        activePdf = DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")
-                    } catch (e: Exception) { Toast.makeText(ctx, "PDF oluşturulamadı: ${e.message}", Toast.LENGTH_LONG).show() }
-                }
                 AdmListRow(label, "Werkbon · $year / Hafta $week", Icons.Default.PictureAsPdf,
-                    trailing = { IconButton(onClick = { generate() }) { Icon(Icons.Default.MoreVert, "PDF işlemleri", tint = MaterialTheme.colorScheme.primary) } },
-                    onClick = { generate() })
+                    trailing = { IconButton(enabled = !pdfBusy, onClick = { pdfChoice = label }) { Icon(Icons.Default.MoreVert, "PDF işlemleri", tint = MaterialTheme.colorScheme.primary) } },
+                    onClick = { if (!pdfBusy) pdfChoice = label })
                 if (index < pdfProjects.lastIndex) AdmDivider()
             }
         }
     }
     newEntry?.let { draft ->
         WorkEntryEditor(draft, projects, workers, true, { newEntry = null }, { if (saveEntries(entries + it)) newEntry = null }, { newEntry = null })
+    }
+    fun generatePdf(label: String, includeSignatures: Boolean) {
+        if (pdfBusy) return
+        val selectedYear = year
+        val selectedWeek = week
+        val selectedKey = weekKey
+        pdfChoice = null
+        pdfBusy = true
+        syncScope.launch {
+            try {
+                val (file, signedCount) = withContext(Dispatchers.IO) {
+                    val snapshot = DataFiles.withLock { WeekStore.load(ctx)[selectedKey].orEmpty() }
+                    val currentState = Store.load(ctx)
+                    val signatures = if (includeSignatures) {
+                        val session = TeamCredentials.load(ctx) ?: error("Önce ekip bağlantısını kurun.")
+                        TeamPdfSignatures.load(ctx, currentState, session, label, snapshot, selectedYear, selectedWeek)
+                    } else emptyList()
+                    PdfMaker.admContextHolder = ctx
+                    val record = DataFiles.withLock {
+                        val latest = WeekStore.load(ctx)[selectedKey].orEmpty()
+                        check(latest == snapshot) { "Saatler değişti; PDF'yi yeniden oluşturun." }
+                        val generated = PdfMaker.makePdf(ctx, currentState, label, latest,
+                            ExpenseStore.load(ctx)[selectedKey].orEmpty(), selectedYear, selectedWeek,
+                            File(ctx.cacheDir, "werkbon_generation"), signatures).file
+                        try {
+                            DocumentStore.record(ctx, DocumentType.WERKBON,
+                                resolveProject(currentState, label)?.code ?: label.substringBefore(" - ").trim(),
+                                label, selectedYear, selectedWeek, generated)
+                        } finally { generated.delete() }
+                    }
+                    (DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")) to signatures.size
+                }
+                activePdf = file
+                if (includeSignatures && signedCount == 0) Toast.makeText(ctx, "Bu proje ve hafta için imza bulunamadı; PDF imzasız.", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "PDF oluşturulamadı: ${e.message}", Toast.LENGTH_LONG).show()
+                if (includeSignatures) pdfChoice = label
+            } finally { pdfBusy = false }
+        }
+    }
+    pdfChoice?.let { label ->
+        if (TeamCredentials.load(ctx) == null) {
+            LaunchedEffect(label) { generatePdf(label, false) }
+        } else {
+            AlertDialog(onDismissRequest = { pdfChoice = null },
+                title = { Text("Werkbon PDF") },
+                text = { Text("Onaylı imzaları sunucudan doğrulayıp PDF'ye ekleyebilir veya imzasız belge oluşturabilirsiniz.") },
+                confirmButton = { TextButton(onClick = { generatePdf(label, true) }, enabled = !pdfBusy) { Text("İmzaları ekle") } },
+                dismissButton = { TextButton(onClick = { generatePdf(label, false) }, enabled = !pdfBusy) { Text("İmzasız PDF") } })
+        }
     }
     activePdf?.let { PdfActionDialog(it) { activePdf = null } }
 }

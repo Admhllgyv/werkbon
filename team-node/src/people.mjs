@@ -28,10 +28,21 @@ export function normalLeave(start,end,kind) {
   if(span>365) fail(422,'Bir izin talebi en fazla 366 gün içerebilir.');
   if(!legalKinds.has(kind)) fail(422,'İzin türü geçersiz.');
 }
-export function workDigest(rows) {
-  // What the signer actually sees. A changed row invalidates the signed snapshot.
+function legacyWorkDigest(rows) {
   const snapshot=rows.map(r=>[r.work_date,r.start,r.end,r.break_minutes,r.source_id||r.id||'',r.kind||'']).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+}
+function signedRows(rows) {
+  // A signature covers the displayed date/start/end/break multiset, not transport IDs.
+  // Importing an unchanged approved row into the APK must not invalidate its signature.
+  return rows.map(r=>({workDate:r.work_date,start:r.start,end:r.end,breakMinutes:Number(r.break_minutes)}))
+    .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+export function workDigest(rows) {
+  return createHash('sha256').update('work-v2:'+JSON.stringify(signedRows(rows))).digest('hex');
+}
+function validWorkDigest(rows,hash) {
+  return rows.length>0&&(workDigest(rows)===hash||legacyWorkDigest(rows)===hash);
 }
 async function projectWeekRows(c,userId,projectId,weekStart) {
   const end=plusDays(weekStart,6);
@@ -129,7 +140,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     for(const r of rows){
       const work=await projectWeekRows(db,user.id,r.project_id,r.week_start);
       result.push({id:r.id,projectId:r.project_id,weekStart:r.week_start,signerName:r.signer_name,
-        signedAt:r.signed_at,revision:r.revision,valid:work.length>0&&workDigest(work)===r.work_hash});
+        signedAt:r.signed_at,revision:r.revision,valid:validWorkDigest(work,r.work_hash)});
     }
     return {signatures:result};
   });
@@ -171,9 +182,31 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
       result.push({id:r.id,workerId:r.user_id,workerName:r.worker_name,projectId:r.project_id,
         projectCode:r.project_code,projectName:r.project_name,projectCity:r.project_city,weekStart:r.week_start,
         signerName:r.signer_name,signedAt:r.signed_at,sha256:r.image_sha256,
-        valid:work.length>0&&workDigest(work)===r.work_hash});
+        valid:validWorkDigest(work,r.work_hash)});
     }
     return {signatures:result};
+  });
+  // One consistent read of the signed work, metadata and image for a single APK project/week.
+  // The phone compares these rows with its own local records before creating a signed PDF.
+  read('get','/api/admin/signatures/pdf',true,async(req)=>{
+    const week=validDate(req.query.weekStart), key=req.query.projectKey;
+    if(monday(week)!==week||typeof key!=='string'||! /^[a-f0-9]{64}$/.test(key))fail(422,'İmza projesi veya haftası geçersiz.');
+    return db.transaction(async c=>{
+      const project=await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?',[key]);
+      if(!project)return {signatures:[]};
+      const rows=await c.query('SELECT s.*,u.name AS worker_name FROM week_signatures s JOIN users u ON u.id=s.user_id WHERE s.project_id=? AND s.week_start=? ORDER BY s.user_id LIMIT 41',[project.project_id,week]);
+      if(rows.length>40)fail(422,'Bir PDF için çok fazla imza var.');
+      const signatures=[];
+      for(const row of rows){
+        const work=await projectWeekRows(c,row.user_id,row.project_id,week);
+        const png=Buffer.isBuffer(row.signature_png)?row.signature_png:Buffer.from(row.signature_png);
+        const valid=validWorkDigest(work,row.work_hash)&&createHash('sha256').update(png).digest('hex')===row.image_sha256;
+        signatures.push({id:row.id,workerId:row.user_id,workerName:row.worker_name,signerName:row.signer_name,
+          signedAt:row.signed_at,revision:row.revision,valid,sha256:row.image_sha256,
+          workRows:valid?signedRows(work):[],imageBase64:valid?png.toString('base64'):null});
+      }
+      return {signatures};
+    });
   });
   app.get('/api/admin/signatures/:id/image',async(req,res)=>{
     await getUser(req,db,true);

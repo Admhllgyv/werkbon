@@ -30,6 +30,7 @@ object PdfMaker {
     private val dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     data class PdfResult(val file: File, val displayName: String)
+    data class PdfSignature(val worker: String, val signer: String, val signedAt: String, val png: ByteArray)
 
     @Volatile
     var admContextHolder: Context? = null
@@ -42,7 +43,8 @@ object PdfMaker {
         weekExpenses: List<Expense>,
         year: Int,
         week: Int,
-        outputDirectory: File? = null
+        outputDirectory: File? = null,
+        signatures: List<PdfSignature> = emptyList()
     ): PdfResult {
         val projEntries = weekEntries.filter { it.project == projectLabel }
         val projExpenses = weekExpenses.filter { it.project == projectLabel }
@@ -77,6 +79,37 @@ object PdfMaker {
         y = drawSummary(canvas, state, sorted, expWithCode, y)
 
         doc.finishPage(page)
+
+        // Separate, labelled signature panels cannot cover the signed hours or receipt tables.
+        for (chunk in signatures.chunked(3)) {
+            val p = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageNum++).create())
+            val c = p.canvas
+            var yy = drawHeader(c, state, projectLabel, year, week, MARGIN) + 18f
+            drawTextBold(c, "Klantakkoord / Digitale handtekeningen", MARGIN, yy, 12f)
+            yy += 16f
+            for (signature in chunk) {
+                val bitmap = BitmapFactory.decodeByteArray(signature.png, 0, signature.png.size)
+                    ?: error("İmza görüntüsü açılamadı.")
+                try {
+                    drawBackground(c, RectF(MARGIN, yy, PW - MARGIN, yy + 168f), lightBg)
+                    drawBackground(c, RectF(MARGIN, yy, PW - MARGIN, yy + 168f), border, isStroke = true)
+                    var labelY = yy + 14f
+                    for (line in wrapText("Medewerker: " + signature.worker, PW - 2 * MARGIN - 20f, 9f).take(2)) {
+                        drawTextBold(c, line, MARGIN + 10f, labelY, 9f); labelY += 11f
+                    }
+                    for (line in wrapText("Ondertekend door: " + signature.signer, PW - 2 * MARGIN - 20f, 8f).take(2)) {
+                        drawTextNormal(c, line, MARGIN + 10f, labelY, 8f); labelY += 10f
+                    }
+                    drawTextNormal(c, "Datum (UTC): " + signature.signedAt, MARGIN + 10f, labelY, 8f)
+                    val scale = minOf(340f / bitmap.width, 98f / bitmap.height)
+                    val left = MARGIN + 10f
+                    val top = yy + 65f
+                    c.drawBitmap(bitmap, null, RectF(left, top, left + bitmap.width * scale, top + bitmap.height * scale), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                } finally { bitmap.recycle() }
+                yy += 180f
+            }
+            doc.finishPage(p)
+        }
 
         val withImg = expWithCode.filter { it.first.image.isNotEmpty() }
         if (withImg.isNotEmpty()) {

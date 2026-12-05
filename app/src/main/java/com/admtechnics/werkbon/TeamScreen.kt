@@ -209,9 +209,14 @@ internal fun TeamSettings(state: AppState) {
                 FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
                 FilterChip(page == 2, { page = 2 }, label = { Text("Eksikler") })
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(page == 3, { page = 3 }, label = { Text("İzin talepleri") })
+            }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (page != 2) {
+        if (page == 3) {
+            connection?.let { TeamLeavePanel(it, refresh) { message -> notice = message; refresh++ } }
+        } else if (page != 2) {
             val response = if (page == 0) pending else approved
             val entries = response.rows("entries")
             val receipts = response.rows("receipts")
@@ -382,5 +387,70 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
             Text("Ayrıntıları ekip sayfasında düzenle")
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** APK is the approval authority for employee leave. Revision prevents stale decisions. */
+@Composable
+private fun TeamLeavePanel(session: TeamConnection, refresh: Int, onDone: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var requests by remember(session) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var error by remember(session) { mutableStateOf("") }
+    var busy by remember(session) { mutableStateOf(false) }
+    var selected by remember(session) { mutableStateOf<JSONObject?>(null) }
+    var decision by remember(session) { mutableStateOf("approved") }
+    var reason by remember(session) { mutableStateOf("") }
+    LaunchedEffect(session, refresh) {
+        busy = true; error = ""
+        try { requests = TeamApi(session).json("/api/admin/leave").rows("requests") }
+        catch (e: Exception) { error = e.message ?: "İzin talepleri alınamadı." }
+        finally { busy = false }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    if (!busy && error.isBlank() && requests.isEmpty()) AdmCard {
+        AdmEmpty("Bekleyen izin yok", "Çalışanların izin talepleri burada görünecek.", Icons.Default.CalendarToday)
+    }
+    requests.forEach { request ->
+        AdmCard {
+            val kind = when (request.optString("kind")) {
+                "leave" -> "Yıllık izin"; "sick" -> "Hastalık"; "off" -> "Çalışılmayan gün"; else -> "Diğer"
+            }
+            Text(request.optString("workerName"), style = MaterialTheme.typography.titleMedium)
+            Text("$kind · ${request.optString("startDate")} – ${request.optString("endDate")}")
+            val note = request.optString("note")
+            if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdmAction("Onayla", { selected = request; decision = "approved"; reason = "" }, Modifier.weight(1f), Icons.Default.Check, enabled = !busy)
+                AdmAction("Reddet", { selected = request; decision = "rejected"; reason = "" }, Modifier.weight(1f), Icons.Default.Close, primary = false, enabled = !busy)
+            }
+        }
+    }
+    selected?.let { request ->
+        AlertDialog(onDismissRequest = { if (!busy) selected = null },
+            title = { Text(if (decision == "approved") "İzni onayla" else "İzni reddet") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${request.optString("workerName")} · ${request.optString("startDate")} – ${request.optString("endDate")}")
+                    OutlinedTextField(value = reason, onValueChange = { reason = it.take(500) }, label = { Text("Not (isteğe bağlı)") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true; error = ""
+                        try {
+                            val id = TeamApi.id(request.getString("id"))
+                            TeamApi(session).json("/api/admin/leave/$id/decide", "POST",
+                                JSONObject().put("revision", request.getInt("revision")).put("decision", decision).put("reason", reason))
+                            requests = requests.filterNot { it.optString("id") == id }
+                            selected = null
+                            onDone(if (decision == "approved") "İzin onaylandı." else "İzin reddedildi.")
+                        } catch (e: Exception) { error = e.message ?: "İzin kararı kaydedilemedi."; selected = null }
+                        finally { busy = false }
+                    }
+                }) { Text("Kararı kaydet") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { selected = null }) { Text("Vazgeç") } })
     }
 }

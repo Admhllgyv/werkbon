@@ -375,7 +375,10 @@ function entryDialog(entry=null,date=state.date,admin=false) {
     const workDate=field('Çalışma günü','workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
     const latest=[...(state.report?.records||[])].sort((a,b)=>b.workDate.localeCompare(a.workDate));
     const defaultProject=entry?.projectId || latest.find(r=>r.projectId)?.projectId || '';
-    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:projectOptions()});
+    const options=projectOptions();
+    const recent=options.find(o=>o.value===defaultProject&&o.value);
+    const ordered=recent?[recent,...options.filter(o=>o.value!==recent.value)]:options;
+    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:ordered});
     project.input.value=defaultProject;
     const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
     const end=field(st('end'),'end','time',entry?.end||'15:45',{attrs:{step:60}});
