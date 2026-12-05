@@ -3,6 +3,62 @@ on:
   push:
   workflow_dispatch:
 jobs:
+  hostinger-node:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: adm-ci-test-only
+          MARIADB_DATABASE: adm_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    defaults:
+      run:
+        working-directory: team-node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: team-node/package-lock.json
+      - name: Install locked Node dependencies
+        run: npm ci --no-fund
+      - name: Prepare Hostinger portal and local OCR assets
+        run: npm run build
+      - name: Check JavaScript syntax
+        run: npm run check
+      - name: Test MySQL approval, reminders, OCR and encrypted restore
+        env:
+          ADM_TEST_DB_URL: mysql://root:adm-ci-test-only@127.0.0.1:3306/adm_test
+        run: npm test
+      - name: Check shared portal formatting
+        run: node --test ../team-service/static/tests/format.test.mjs
+  team-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install receipt OCR
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - name: Install team service dependencies
+        run: python -m pip install -r team-service/requirements-test.txt
+      - name: Check team workflow and real receipt OCR
+        working-directory: team-service
+        run: python -m unittest discover -s tests -v
+      - name: Check employee portal helpers
+        run: node --test team-service/static/tests/format.test.mjs
   build:
     runs-on: ubuntu-latest
     steps:

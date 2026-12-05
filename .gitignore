@@ -5,3 +5,21 @@ local.properties
 /app/build/
 .idea/
 .DS_Store
+
+# Ekip sunucusunun yerel verileri ve sırları
+__pycache__/
+*.py[cod]
+team-service/data/
+team-service/backups/
+team-service/.env
+*.sqlite3
+*.sqlite3-*
+team-service/.preview-data/
+node_modules/
+team-node/.env
+team-node/.env.*
+!team-node/.env.example
+team-node/backups/
+team-node/dist/
+team-node/coverage/
+team-node/*.log

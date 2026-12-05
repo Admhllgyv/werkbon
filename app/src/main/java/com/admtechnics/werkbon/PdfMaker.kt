@@ -57,8 +57,8 @@ object PdfMaker {
         y = drawHeader(canvas, state, projectLabel, year, week, y)
         y += 14f
 
-        val dayNamesNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag")
-        val dayOrder = mapOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 4 to 5)
+        val dayNamesNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
+        val dayOrder = (0..6).associateWith { it + 1 }
 
         val sorted = projEntries.sortedWith(
             compareBy({ it.worker }, { dayOrder[it.day] ?: 9 })
@@ -276,7 +276,7 @@ object PdfMaker {
         drawTextBold(canvas, "Bedrag (€)", x, y + rowH - 6f, 8.5f)
         y += rowH
 
-        val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag")
+        val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
         val mon = mondayOf(year, week)
         for ((e, code) in items) {
             drawBackground(canvas, RectF(MARGIN, y, PW - MARGIN, y + rowH), white)
@@ -366,7 +366,7 @@ object PdfMaker {
             drawBackground(canvas, RectF(x, y, x + cellW, y + cellH), white)
             drawBackground(canvas, RectF(x, y, x + cellW, y + cellH), border, isStroke = true, strokeWidth = 0.8f)
 
-            val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag")
+            val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
             drawTextBold(canvas, "$code - ${e.category} (€%.2f)".format(e.amount), x + 6f, y + 16f, 8.5f)
             drawTextNormal(canvas, dayNl[e.day], x + 6f, y + 28f, 8f, textMuted)
 

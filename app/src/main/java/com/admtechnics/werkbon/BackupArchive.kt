@@ -159,7 +159,7 @@ internal object BackupArchive {
             }.sortedBy { it.path }.toList()
             check(entries.size <= MAX_ENTRIES && entries.sumOf { it.size } <= MAX_ARCHIVE_BYTES) { "Yedek kapsamı 1 GB sınırını aşıyor; dosyalar eksiltilmeden işlem durduruldu." }
             val manifest = JSONObject().put("format", FORMAT).put("version", 1).put("createdAt", System.currentTimeMillis())
-                .put("appVersion", "2.1.0").put("revision", revision).put("reason", reason).put("logoPath", logo)
+                .put("appVersion", BuildConfig.VERSION_NAME).put("revision", revision).put("reason", reason).put("logoPath", logo)
                 .put("warnings", JSONArray(warnings)).put("files", JSONArray().also { a -> entries.forEach { a.put(JSONObject().put("path", it.path).put("size", it.size).put("sha256", it.sha256)) } })
             val temporary = File(destination.parentFile, destination.name + ".partial")
             destination.parentFile?.mkdirs()

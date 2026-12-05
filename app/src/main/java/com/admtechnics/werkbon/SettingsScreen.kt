@@ -49,13 +49,15 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
     BackHandler(enabled = section != -1) { section = -1 }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Ücret ayarları", "Uygulama bilgisi")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Ücret ayarları", "Uygulama bilgisi", "Ekip kayıtları")
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
                 AdmListRow("Firmalar / Müşteriler", "Müşteri bilgilerini yönetin", Icons.Default.Business, onClick = { section = 4 })
                 AdmDivider()
                 AdmListRow("Çalışanlar", "Çalışan ekleyin ve düzenleyin", Icons.Default.Groups, onClick = { section = 5 })
+                AdmDivider()
+                AdmListRow("Ekip kayıtları", "Gelen saatler, fişler ve onaylar", Icons.Default.CloudDownload, onClick = { section = 9 })
                 AdmDivider()
                 AdmListRow("Ücret ayarları", "Saatlik ücretler ve maliyetler", Icons.Default.Payments, onClick = { section = 7 })
                 AdmDivider()
@@ -87,6 +89,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
+                9 -> TeamSettings(state)
                 0 -> ThemeSettings(state, onChange)
                 1 -> BillitSettings(state, onChange)
                 2 -> BackupScreen { if (onRestored != null) onRestored() else onChange(Store.load(ctx)) }

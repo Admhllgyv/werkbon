@@ -38,7 +38,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoField
 import java.time.temporal.IsoFields
 
-data class WorkEntry(val day: Int, val project: String, val worker: String, val start: Int, val pause: Int, val end: Int) { fun hours(): Double { val net = end - start - pause; return if (net <= 0) 0.0 else r2(net / 60.0) } }
+data class WorkEntry(val day: Int, val project: String, val worker: String, val start: Int, val pause: Int, val end: Int, val sourceId: String = "") { fun hours(): Double { val net = end - start - pause; return if (net <= 0) 0.0 else r2(net / 60.0) } }
 object WeekNav { var year: Int = LocalDate.now().get(IsoFields.WEEK_BASED_YEAR); var week: Int = LocalDate.now().get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) }
 object WeekStore {
     private const val WEEKS_FILE = "werkbon_weeks.json"
@@ -51,7 +51,7 @@ object WeekStore {
             val key = keys.next(); val rows = json.getJSONArray(key)
             weeks[key] = (0 until rows.length()).map { index ->
                 val item = rows.getJSONObject(index)
-                WorkEntry(item.getInt("day"), item.getString("project"), item.getString("worker"), item.getInt("start"), item.getInt("pause"), item.getInt("end"))
+                WorkEntry(item.getInt("day"), item.getString("project"), item.getString("worker"), item.getInt("start"), item.getInt("pause"), item.getInt("end"), item.optString("sourceId", ""))
             }
         }
         return weeks
@@ -60,25 +60,29 @@ object WeekStore {
         val json = JSONObject()
         for ((key, entries) in weeks) {
             val rows = JSONArray()
-            for (entry in entries) rows.put(JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end))
+            for (entry in entries) rows.put(JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end).put("sourceId", entry.sourceId))
             json.put(key, rows)
         }
         DataFiles.writeText(ctx, WEEKS_FILE, json.toString())
     }
 }
 
-val dayTr = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma")
-val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag")
+val dayTr = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
+ 
+/** Saturday is always selectable; show Sunday only when a Sunday record exists. */
+internal fun lastVisibleWorkDay(entries: List<WorkEntry>, expenses: List<Expense>): Int =
+    if (entries.any { it.day == 6 } || expenses.any { it.day == 6 }) 6 else 5
 fun r2(x: Double): Double = Math.round(x * 100.0) / 100.0
 fun hm(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 fun defaultTimes(worker: String): List<Int> = if (worker == "Adem") listOf(330, 105, 1035) else listOf(420, 45, 945)
 fun mondayOf(year: Int, week: Int): LocalDate = LocalDate.of(year, 1, 4).with(IsoFields.WEEK_OF_WEEK_BASED_YEAR, week.toLong()).with(ChronoField.DAY_OF_WEEK, 1L)
 fun pickTime(ctx: Context, minutes: Int, onPicked: (Int) -> Unit) { TimePickerDialog(ctx, { _, h, m -> onPicked(h * 60 + m) }, minutes / 60, minutes % 60, true).show() }
 
-private fun workDraftJson(entry: WorkEntry): String = JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end).toString()
+private fun workDraftJson(entry: WorkEntry): String = JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end).put("sourceId", entry.sourceId).toString()
 private fun workDraftFromJson(value: String): WorkEntry? = runCatching {
     val item = JSONObject(value)
-    WorkEntry(item.getInt("day"), item.getString("project"), item.getString("worker"), item.getInt("start"), item.getInt("pause"), item.getInt("end"))
+    WorkEntry(item.getInt("day"), item.getString("project"), item.getString("worker"), item.getInt("start"), item.getInt("pause"), item.getInt("end"), item.optString("sourceId", ""))
 }.getOrNull()
 private val WorkDraftSaver = Saver<WorkEntry, String>(save = { workDraftJson(it) }, restore = { workDraftFromJson(it) })
 private val OptionalWorkDraftSaver = Saver<WorkEntry?, String>(save = { it?.let(::workDraftJson).orEmpty() }, restore = { workDraftFromJson(it) })
@@ -255,7 +259,8 @@ fun WerkbonScreen(state: AppState, title: String) {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
         AdmCard(padding = 0.dp) {
-            for (day in 0..4) {
+            val lastDay = lastVisibleWorkDay(entries, expenses)
+            for (day in 0..lastDay) {
                 key(weekKey, day) {
                     var expanded by rememberSaveable(weekKey, day) { mutableStateOf(false) }
                     val rows = entries.withIndex().filter { it.value.day == day }
@@ -285,7 +290,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                             ExpensesSection(state, weekKey, day) { expenseRevision++ }
                         }
                     }
-                    if (day < 4) AdmDivider()
+                    if (day < lastDay) AdmDivider()
                 }
             }
         }

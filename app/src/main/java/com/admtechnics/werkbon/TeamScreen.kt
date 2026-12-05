@@ -1,0 +1,240 @@
+package com.admtechnics.werkbon
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.let { array ->
+    (0 until array.length()).map { array.getJSONObject(it) }
+}.orEmpty()
+
+@Composable
+internal fun TeamSettings(state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var connection by remember { mutableStateOf(TeamCredentials.load(ctx)) }
+    var url by remember { mutableStateOf(connection?.url.orEmpty()) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf(JSONObject()) }
+    var approved by remember { mutableStateOf(JSONObject()) }
+    var error by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(0) }
+    var selected by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedIsReceipt by remember { mutableStateOf(false) }
+    var recoverHistory by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+
+    LaunchedEffect(connection, refresh) {
+        val saved = connection ?: return@LaunchedEffect
+        busy = true; error = ""
+        try {
+            val api = TeamApi(saved)
+            pending = api.json("/api/admin/pending")
+            approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
+        } catch (e: Exception) { error = e.message ?: "Gelen kayıtlar alınamadı." }
+        finally { busy = false }
+    }
+
+    if (connection == null) {
+        AdmCard {
+            AdmSection("Ekip bağlantısı", Icons.Default.Groups)
+            Text("Çalışanlar saat ve fişlerini gönderir. Kontrol ettiğiniz kayıtlar burada onaylanır ve Werkbon'a alınır.")
+            Text("Bu bölüm için ekip sunucusu kurulmuş olmalıdır. Bağlantı kurulana kadar mevcut kayıtlarınızı kullanmaya devam edebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+            AdmField("Ekip sunucusu", url, { url = it }, icon = Icons.Default.Language, keyboardType = KeyboardType.Uri, placeholder = "https://ekip.firmaniz.be")
+            AdmField("Yönetici kullanıcı adı", username, { username = it }, icon = Icons.Default.Person)
+            AdmField("Şifre", password, { password = it }, icon = Icons.Default.Lock, secret = true, keyboardType = KeyboardType.Password)
+            AdmAction(if (busy) "Bağlanıyor…" else "Güvenli bağlantı kur", {
+                scope.launch {
+                    busy = true; error = ""
+                    try {
+                        val session = TeamApi.login(url, username, password)
+                        withContext(Dispatchers.IO) { TeamCredentials.save(ctx, session) }
+                        password = ""; connection = session
+                    } catch (e: Exception) { error = e.message ?: "Bağlantı kurulamadı." }
+                    finally { busy = false }
+                }
+            }, icon = Icons.Default.Link, enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotEmpty())
+        }
+    } else {
+        AdmCard {
+            AdmSection("${connection?.name.orEmpty()} · Yönetici", Icons.Default.VerifiedUser)
+            Text(connection?.url.orEmpty(), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdmAction("Yenile", { refresh++ }, Modifier.weight(1f), Icons.Default.Refresh, primary = false, enabled = !busy)
+                AdmAction("Ekip sayfası", {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(connection!!.url))) }
+                        .onFailure { error = "Tarayıcı açılamadı." }
+                }, Modifier.weight(1f), Icons.Default.OpenInBrowser, primary = false)
+            }
+            Text("İlk kontrolünüzden sonra kayıtları onaylayın. Onaylı satırlar yerel çalışan ve projeyle eşleştirilerek içeri alınır.", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(page == 0, { page = 0 }, label = { Text("Bekleyen") })
+                FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
+                FilterChip(page == 2, { page = 2 }, label = { Text("Eksikler") })
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (page != 2) {
+            val response = if (page == 0) pending else approved
+            val entries = response.rows("entries")
+            val receipts = response.rows("receipts")
+            if (entries.isEmpty() && receipts.isEmpty() && !busy) AdmCard {
+                AdmEmpty(if (page == 0) "Bekleyen kayıt yok" else "Aktarılacak kayıt yok", "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
+            }
+            entries.forEach { row ->
+                AdmCard(padding = 0.dp) {
+                    AdmListRow(row.optString("workerName", "Çalışan") + " · " + row.optString("workDate"),
+                        "${row.optString("projectCity")} · ${row.optString("projectCode")} ${row.optString("projectName")}\n${row.optString("start")}–${row.optString("end")} · ${row.optInt("breakMinutes")} dk mola",
+                        Icons.Default.Schedule, onClick = { selected = row; selectedIsReceipt = false })
+                }
+            }
+            receipts.forEach { row ->
+                AdmCard(padding = 0.dp) {
+                    AdmListRow("Fiş · ${row.optString("receiptDate")}",
+                        "${if (row.isNull("amount")) "Tutar okunamadı" else money(row.optDouble("amount"))} · ${row.optString("category")} · ${row.optString("workerName", "")}",
+                        Icons.Default.ReceiptLong, onClick = { selected = row; selectedIsReceipt = true })
+                }
+            }
+            if (page == 1) TextButton(onClick = { recoverHistory = !recoverHistory; refresh++ }, enabled = !busy) {
+                Text(if (recoverHistory) "Yalnızca yeni onayları göster" else "Eski yedekte eksik kalan onayları getir")
+            }
+        } else {
+            val alerts = pending.rows("alerts")
+            if (alerts.isEmpty()) AdmCard { AdmEmpty("Eksik kayıt uyarısı yok", "Yanıtlanmayan hatırlatmalar bu bölümde görünür.", Icons.Default.NotificationsNone) }
+            alerts.forEach { alert ->
+                AdmCard {
+                    Text(alert.optString("workerName", "Çalışan"), style = MaterialTheme.typography.titleSmall)
+                    Text(alert.optString("message", "Çalışma bilgisi eksik."))
+                    Text(alert.optString("workDate"), style = MaterialTheme.typography.bodySmall)
+                    val phone = alert.optString("phone").filter { it.isDigit() || it == '+' }
+                    if (phone.isNotBlank()) AdmAction("Çalışanı ara", {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
+                            .onFailure { error = "Telefon uygulaması açılamadı." }
+                    }, icon = Icons.Default.Call, primary = false)
+                }
+            }
+            Text("Arama düğmesi telefonun arama ekranını açar. Sistem kendi kendine arama başlatmaz.", style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(onClick = {
+            val old = connection
+            scope.launch { runCatching { if (old != null) TeamApi(old).json("/api/logout", "POST", JSONObject()) } }
+            TeamCredentials.clear(ctx); connection = null; pending = JSONObject(); approved = JSONObject(); notice = ""
+        }, enabled = !busy) { Text("Ekip bağlantısından çıkış yap") }
+    }
+    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+
+    val record = selected
+    val session = connection
+    if (record != null && session != null) TeamReviewSheet(state, session, record, selectedIsReceipt,
+        onDismiss = { selected = null }, onDone = { message -> selected = null; notice = message; refresh++ })
+}
+
+@Composable
+private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JSONObject, isReceipt: Boolean,
+                            onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val id = record.getString("id")
+    var workerName by remember(id) { mutableStateOf(state.workers.singleOrNull { it.name.equals(record.optString("workerName"), true) }?.name.orEmpty()) }
+    val projects = state.projects.sortedBy { projectCity(it).lowercase() }
+    val labels = projects.map { "${projectCity(it)} · ${it.code} — ${it.name} · ${it.customerName}" }
+    var projectLabel by remember(id) { mutableStateOf(projects.singleOrNull { it.code.equals(record.optString("projectCode"), true) }?.let { labels[projects.indexOf(it)] }.orEmpty()) }
+    var category by remember(id) { mutableStateOf(record.optString("category").takeIf { it in state.categories }.orEmpty()) }
+    var reason by remember(id) { mutableStateOf("") }
+    var error by remember(id) { mutableStateOf("") }
+    var busy by remember(id) { mutableStateOf(false) }
+    var imageBytes by remember(id) { mutableStateOf<ByteArray?>(null) }
+    var loadedImageError by remember(id) { mutableStateOf("") }
+    val approved = record.optString("status") in setOf("approved", "imported")
+    LaunchedEffect(id) {
+        if (isReceipt) try { imageBytes = TeamApi(session).image(id) }
+        catch (e: Exception) { loadedImageError = e.message ?: "Fiş görseli alınamadı." }
+    }
+    AdmSheet(if (isReceipt) "Fiş kontrolü" else "Çalışma kontrolü", onDismiss,
+        if (approved) "Onaylı · Werkbon eşleştirmesi" else "Henüz ana kayıtlara işlenmedi") {
+        if (isReceipt) {
+            val bitmap = remember(imageBytes) { imageBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+            if (bitmap != null) Image(bitmap.asImageBitmap(), "Gönderilen fiş", Modifier.fillMaxWidth().heightIn(max = 300.dp))
+            Text("${record.optString("receiptDate")} · ${money(record.optDouble("amount", 0.0))}", style = MaterialTheme.typography.titleMedium)
+            if (!record.optBoolean("confirmed")) Text("Tutar ve tarih henüz doğrulanmamış. Ekip sayfasında tamamlayın.", color = MaterialTheme.colorScheme.error)
+            if (loadedImageError.isNotBlank()) Text(loadedImageError, color = MaterialTheme.colorScheme.error)
+        } else {
+            Text("${record.optString("workerName")} · ${record.optString("workDate")}", style = MaterialTheme.typography.titleMedium)
+            Text("${record.optString("projectCity")} · ${record.optString("projectCode")} ${record.optString("projectName")}")
+            Text("${record.optString("start")}–${record.optString("end")} · ${record.optInt("breakMinutes")} dakika mola")
+            if (record.optString("note").isNotBlank()) Text(record.getString("note"))
+        }
+        if (approved) {
+            if (!isReceipt) Picker("Werkbon çalışanı", workerName, state.workers.map { it.name }, { workerName = it })
+            Picker("Werkbon projesi", projectLabel, labels, { projectLabel = it })
+            if (isReceipt) Picker("Gider kategorisi", category, state.categories, { category = it })
+            AdmAction(if (busy) "İşleniyor…" else "Werkbon'a işle", {
+                scope.launch {
+                    busy = true; error = ""
+                    try {
+                        val project = projects.getOrNull(labels.indexOf(projectLabel)) ?: throw IllegalArgumentException("Yerel projeyi seçin.")
+                        val result = withContext(Dispatchers.IO) {
+                            if (isReceipt) TeamImport.receipt(ctx, record, project, category, imageBytes ?: throw IllegalArgumentException("Fiş fotoğrafı alınmadan aktarım yapılamaz."))
+                            else TeamImport.work(ctx, record, state.workers.singleOrNull { it.name == workerName } ?: throw IllegalArgumentException("Çalışanı seçin."), project)
+                        }
+                        try {
+                            TeamApi(session).acknowledge(if (isReceipt) null else id, if (isReceipt) id else null)
+                            onDone(if (result.added) "${result.weekKey}: kayıt Werkbon'a işlendi." else "Kayıt zaten vardı; tekrar eklenmedi.")
+                        } catch (_: Exception) {
+                            onDone("Kayıt telefona işlendi. Sunucuya alındı bilgisi ulaşmadı; yeniden aktarmak güvenlidir ve ikinci satır oluşturmaz.")
+                        }
+                    } catch (e: Exception) { error = e.message ?: "Aktarım tamamlanamadı." }
+                    finally { busy = false }
+                }
+            }, icon = Icons.Default.Download, enabled = !busy && projectLabel.isNotBlank() && (if (isReceipt) category.isNotBlank() && imageBytes != null else workerName.isNotBlank()))
+        } else {
+            AdmAction(if (busy) "Kaydediliyor…" else "Kaydı onayla", {
+                scope.launch {
+                    busy = true; error = ""
+                    try {
+                        val endpoint = if (isReceipt) "receipts" else "entries"
+                        TeamApi(session).json("/api/admin/$endpoint/${TeamApi.id(id)}/approve", "POST", JSONObject().put("revision", record.optInt("revision", 1)))
+                        onDone("Kayıt onaylandı. Onaylı bölümünden yerel kayıtlarla eşleştirip içeri alın.")
+                    } catch (e: Exception) { error = e.message ?: "Onay kaydedilemedi." }
+                    finally { busy = false }
+                }
+            }, icon = Icons.Default.Check, enabled = !busy && (!isReceipt || (record.optBoolean("confirmed") && imageBytes != null)))
+            if (!isReceipt) {
+                AdmField("Düzeltme açıklaması", reason, { reason = it }, multiline = true, placeholder = "Örneğin: çıkış saatini kontrol eder misin?")
+                AdmAction("Çalışana geri gönder", {
+                    scope.launch {
+                        busy = true; error = ""
+                        try {
+                            TeamApi(session).json("/api/admin/entries/${TeamApi.id(id)}/reject", "POST", JSONObject().put("revision", record.optInt("revision", 1)).put("reason", reason.trim()))
+                            onDone("Kayıt açıklamanızla çalışana geri gönderildi.")
+                        } catch (e: Exception) { error = e.message ?: "Düzeltme isteği kaydedilemedi." }
+                        finally { busy = false }
+                    }
+                }, icon = Icons.Default.Edit, primary = false, enabled = !busy && reason.isNotBlank())
+            }
+        }
+        TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.url))) }.onFailure { error = "Tarayıcı açılamadı." } }) {
+            Text("Ayrıntıları ekip sayfasında düzenle")
+        }
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    }
+}

@@ -40,10 +40,11 @@ fun OzetScreen(state: AppState, title: String) {
     val invoiceCount = state.sentInvoices.count { invoice -> invoiceDate(invoice)?.let { date -> if (monthly) YearMonth.from(date) == month else date >= monday && date < monday.plusWeeks(1) } ?: false }
     val missing = reportMissing(state, work)
     val chartMondays = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }
-        .takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(4) >= month.atDay(1) }.toList()
-    val chartLabels = if (monthly) chartMondays.map { "H${it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}" } else listOf("Pzt", "Sal", "Çar", "Per", "Cum")
+        .takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(6) >= month.atDay(1) }.toList()
+    val dailyLabels = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").take(if (work.any { it.entry.day == 6 }) 7 else 6)
+    val chartLabels = if (monthly) chartMondays.map { "H${it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}" } else dailyLabels
     val chartValues = if (monthly) chartMondays.map { start -> work.filter { it.date >= start && it.date < start.plusWeeks(1) }.sumOf { it.entry.hours() } }
-        else (0..4).map { day -> work.filter { it.entry.day == day }.sumOf { it.entry.hours() } }
+        else dailyLabels.indices.map { day -> work.filter { it.entry.day == day }.sumOf { it.entry.hours() } }
     val dateFormat = DateTimeFormatter.ofPattern("dd MMM", Locale("tr", "TR"))
 
     AdmScreen {

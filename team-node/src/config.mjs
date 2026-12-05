@@ -1,0 +1,86 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const require = createRequire(import.meta.url);
+function integer(value, fallback, min, max, name) {
+  if (value === undefined || value === '') return fallback;
+  if (!/^\d+$/.test(String(value))) throw new Error(`${name} tam sayı olmalı.`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw new Error(`${name} ${min}–${max} aralığında olmalı.`);
+  return parsed;
+}
+function flag(value, fallback = false) {
+  if (value === undefined || value === '') return fallback;
+  if (!['0', '1'].includes(String(value))) throw new Error('Aç/kapat ayarları 0 veya 1 olmalı.');
+  return value === '1';
+}
+function languagePath() {
+  try { return path.join(path.dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int'); }
+  catch { return path.join(root, 'ocr-data'); }
+}
+
+export function configFromEnv(env = process.env) {
+  const publicUrl = (env.ADM_PUBLIC_URL || '').replace(/\/+$/, '');
+  const insecure = flag(env.ADM_INSECURE_LOCAL_COOKIES);
+  if (publicUrl) {
+    const url = new URL(publicUrl);
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+        (url.protocol !== 'https:' && !(insecure && local && url.protocol === 'http:'))) {
+      throw new Error('ADM_PUBLIC_URL HTTPS site adresi olmalı; yol ve kullanıcı bilgisi içermemeli.');
+    }
+    if (insecure && !local) throw new Error('Güvensiz çerez ayarı yalnızca yerel denemede kullanılabilir.');
+  }
+  const config = {
+    root,
+    publicUrl,
+    secureCookies: !insecure,
+    sessionDays: integer(env.ADM_SESSION_DAYS, 7, 1, 30, 'ADM_SESSION_DAYS'),
+    // Default is deliberately not "true": trust only a known reverse proxy topology.
+    trustProxy: integer(env.ADM_TRUST_PROXY_HOPS, 0, 0, 3, 'ADM_TRUST_PROXY_HOPS'),
+    port: integer(env.PORT, 3000, 1, 65535, 'PORT'),
+    dbUrl: env.ADM_DB_URL || '',
+    dbHost: env.DB_HOST || '127.0.0.1',
+    dbPort: integer(env.DB_PORT, 3306, 1, 65535, 'DB_PORT'),
+    dbUser: env.DB_USER || '',
+    dbPassword: env.DB_PASSWORD || '',
+    dbName: env.DB_NAME || '',
+    dbTls: flag(env.DB_SSL),
+    dbCa: env.DB_SSL_CA || '',
+    dbPoolSize: integer(env.ADM_DB_POOL_SIZE, 4, 1, 10, 'ADM_DB_POOL_SIZE'),
+    staticDir: env.ADM_STATIC_DIR ? path.resolve(env.ADM_STATIC_DIR) :
+      fs.existsSync(path.join(root, 'public', 'index.html')) ? path.join(root, 'public') : path.resolve(root, '../team-service/static'),
+    ocrEnabled: flag(env.ADM_OCR_ENABLED, true),
+    ocrLangPath: env.ADM_OCR_LANG_PATH ? path.resolve(env.ADM_OCR_LANG_PATH) : languagePath(),
+    ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
+    outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
+    whatsappToken: env.WHATSAPP_TOKEN || '',
+    whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
+    whatsappTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
+    whatsappLanguage: env.WHATSAPP_LANGUAGE || 'tr',
+    // Deliberately require an explicitly configured provider version before enabling sends.
+    whatsappGraphVersion: env.WHATSAPP_GRAPH_VERSION || '',
+    whatsappAppSecret: env.WHATSAPP_APP_SECRET || '',
+    whatsappVerifyToken: env.WHATSAPP_VERIFY_TOKEN || '',
+    bootstrapUsername: env.ADM_BOOTSTRAP_USERNAME || '',
+    bootstrapName: env.ADM_BOOTSTRAP_NAME || 'ADM Yönetici',
+    bootstrapPassword: env.ADM_BOOTSTRAP_PASSWORD || '',
+    backupDir: env.ADM_BACKUP_DIR ? path.resolve(env.ADM_BACKUP_DIR) : '',
+    backupPassphrase: env.ADM_BACKUP_PASSPHRASE || '',
+    backupKeep: integer(env.ADM_BACKUP_KEEP, 30, 2, 365, 'ADM_BACKUP_KEEP'),
+    get whatsappReady() {
+      return Boolean(this.outboundEnabled && this.whatsappToken && /^\d+$/.test(this.whatsappPhoneId) &&
+        this.whatsappTemplate && /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.publicUrl.startsWith('https://'));
+    }
+  };
+  return config;
+}
+
+export function validateServerConfig(config) {
+  if (!config.publicUrl) throw new Error('ADM_PUBLIC_URL tanımlanmalı.');
+  if (!config.dbUrl && (!config.dbUser || !config.dbName)) throw new Error('DB_USER ve DB_NAME tanımlanmalı.');
+  if (!fs.existsSync(path.join(config.staticDir, 'index.html'))) throw new Error('Portal dosyaları eksik. Önce npm run build çalıştırın.');
+}

@@ -1,0 +1,678 @@
+// Self-contained startup bundle: avoids Hostinger serving .mjs as text/plain.
+const TZ = 'Europe/Amsterdam';
+const DAY_LABELS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const STATUS = {
+  draft: ['Tamamlanacak', 'neutral'],
+  submitted: ['Onay bekliyor', 'amber'],
+  rejected: ['Düzeltme istendi', 'danger'],
+  approved: ['Onaylandı', 'green'],
+  imported: ['Werkbon’a aktarıldı', 'green'],
+  pending: ['Sırada', 'neutral'],
+  queued: ['Sırada', 'neutral'],
+  waiting_setup: ['Bağlantı bekleniyor', 'neutral'],
+  no_consent: ['Bildirim izni kapalı', 'neutral'],
+  dispatching: ['Gönderiliyor', 'neutral'],
+  accepted: ['Gönderim alındı', 'neutral'],
+  sent: ['Gönderildi', 'green'],
+  delivered: ['İletildi', 'green'],
+  read: ['Okundu', 'green'],
+  alert: ['Eksik kayıt', 'amber'],
+  uncertain: ['Sonuç doğrulanamadı', 'amber'],
+  skipped: ['Gerek kalmadı', 'neutral'],
+  cancelled: ['İptal edildi', 'neutral'],
+  failed: ['Gönderilemedi', 'danger'],
+  disabled: ['Bağlantı bekleniyor', 'neutral'],
+  not_configured: ['Bağlantı bekleniyor', 'neutral'],
+  blocked: ['Bağlantı bekleniyor', 'amber'],
+  resolved: ['Çözüldü', 'green']
+};
+function todayISO(now = new Date()) {
+  const p = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(now);
+  const value = type => p.find(x => x.type === type).value;
+  return value('year') + '-' + value('month') + '-' + value('day');
+}
+function localTime(now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', {timeZone:TZ, hour:'2-digit', minute:'2-digit', hour12:false}).format(now);
+}
+function dateLabel(iso, options = {day:'numeric', month:'long', weekday:'long'}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return 'Tarih belirtilmedi';
+  return new Intl.DateTimeFormat('tr-TR', {...options, timeZone:'UTC'}).format(new Date(iso + 'T12:00:00Z'));
+}
+function addDays(iso, amount) {
+  const d = new Date(iso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + amount);
+  return d.toISOString().slice(0, 10);
+}
+function mondayOf(iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  return addDays(iso, -((d.getUTCDay() + 6) % 7));
+}
+function minutes(value) {
+  if (!/^\d{2}:\d{2}$/.test(value || '')) return null;
+  const [h,m] = value.split(':').map(Number);
+  return h < 24 && m < 60 ? h * 60 + m : null;
+}
+function workMinutes(entry) {
+  const start = minutes(entry.start), end = minutes(entry.end);
+  if (start === null || end === null) return 0;
+  return Math.max(0, end - start - Number(entry.breakMinutes || 0));
+}
+function duration(value) {
+  const rounded = Math.round(Math.max(0, Number(value) || 0));
+  const h = Math.floor(rounded / 60), m = rounded % 60;
+  return h + ' sa' + (m ? ' ' + m + ' dk' : '');
+}
+function money(value) {
+  if (value === null || value === undefined || value === '') return 'Tutar okunamadı';
+  const amount = Number(value);
+  return Number.isFinite(amount) ? new Intl.NumberFormat('tr-TR', {style:'currency', currency:'EUR'}).format(amount) : 'Tutar okunamadı';
+}
+function parseAmount(value) {
+  const raw = String(value).trim();
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(raw)) return null;
+  const amount = Number(raw.replace(',', '.'));
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+function projectLabel(project) {
+  const place = project.city ? project.city + ' · ' : '';
+  return place + (project.name || project.projectName || '') + (project.code ? ' · ' + project.code : '');
+}
+function sortedProjects(projects) {
+  return [...projects].sort((a,b) => (a.city || a.name || '').localeCompare(b.city || b.name || '', 'tr') || (a.name || '').localeCompare(b.name || '', 'tr'));
+}
+function initials(name) {
+  return String(name || '').trim().split(/\s+/).slice(0,2).map(p=>p[0] || '').join('').toLocaleUpperCase('tr-TR');
+}
+function telephoneHref(phone) {
+  const clean = String(phone || '').replace(/[\s()-]/g, '');
+  return /^\+?\d{7,15}$/.test(clean) ? 'tel:' + clean : null;
+}
+function newClientId() {
+  return crypto.randomUUID();
+}
+
+
+const app = document.getElementById('app');
+const modalRoot = document.getElementById('modal-root');
+const notices = document.getElementById('notifications');
+const state = {
+  user:null, settings:{}, projects:[], entries:[], receipts:[], users:[],
+  pending:{entries:[],receipts:[],alerts:[]}, reminders:{reminders:[],alerts:[]},
+  day:{off:false,entries:[],snoozes:[]}, page:'today', adminView:'pending',
+  date:todayISO(), rangeStart:mondayOf(todayISO()), rangeEnd:todayISO(), loading:false
+};
+let fieldNumber = 0, refreshNumber = 0, closeCurrentModal = null;
+const paths = {
+  home:['M3 10 12 3l9 7','M5 9v12h5v-7h4v7h5V9'],
+  clock:['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0','M12 7v5l3 2'],
+  plus:['M12 5v14','M5 12h14'],
+  check:['m5 12 4 4L19 6'],
+  close:['m6 6 12 12','M6 18 18 6'],
+  chevron:['m9 5 7 7-7 7'],
+  back:['m15 5-7 7 7 7'],
+  calendar:['M5 5h14a2 2 0 0 1 2 2v13H3V7a2 2 0 0 1 2-2','M7 3v4','M17 3v4','M3 11h18','M7 15h2','M13 15h2'],
+  receipt:['M5 3h14v18l-3-2-4 2-4-2-3 2V3','M9 8h6','M9 12h6'],
+  folder:['M3 7V5h7l2 3h9v12H3V7'],
+  camera:['M4 7h3l2-3h6l2 3h3v14H4V7','M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'],
+  photo:['M3 3h18v18H3z','m3 17 6-6 4 4 3-3 5 5','M8 7h.01'],
+  upload:['M12 16V3','m7 8 5-5 5 5','M4 15v6h16v-6'],
+  group:['M9 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0','M21 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0','M1 21v-3a5 5 0 0 1 10 0v3','M13 21v-3a5 5 0 0 1 10 0v3'],
+  person:['M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0','M4 21v-2a8 8 0 0 1 16 0v2'],
+  bell:['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 10h18c0-3-3-3-3-10','M10 21h4'],
+  coffee:['M4 8h12v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8','M16 9h3a3 3 0 0 1 0 6h-3','M7 3v2','M12 3v2'],
+  info:['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0','M12 11v6','M12 7h.01'],
+  warning:['m12 3 10 18H2L12 3','M12 9v5','M12 17h.01'],
+  logout:['M9 3H4v18h5','M9 12h12','m17 8 4 4-4 4'],
+  edit:['m14 4 6 6','m4 14 12-12 6 6-12 12H4v-6'],
+  refresh:['M20 7v5h-5','M4 17v-5h5','M5 8a8 8 0 0 1 14-3l1 7','M19 16a8 8 0 0 1-14 3l-1-7'],
+  shield:['m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6l8-3','m8 12 3 3 5-6'],
+  phone:['M7 3H3c0 10 8 18 18 18v-4l-5-2-2 2a15 15 0 0 1-7-7l2-2-2-5'],
+  pause:['M8 5v14','M16 5v14'],
+  play:['m8 4 12 8-12 8V4'],
+  list:['M9 6h12','M9 12h12','M9 18h12','M3 6h.01','M3 12h.01','M3 18h.01']
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');
+  for (const d of paths[name] || paths.info) {
+    const p = document.createElementNS(svg.namespaceURI,'path'); p.setAttribute('d',d); svg.append(p);
+  }
+  return svg;
+}
+function el(tag, attrs, ...children) {
+  const n = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2).toLowerCase(),v);
+    else if (k === 'text') n.textContent = v;
+    else if (['value','checked','disabled','selected','required','readOnly','multiple'].includes(k)) n[k] = v;
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    n.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return n;
+}
+function toast(message,error=false) {
+  const n=el('div',{class:'toast'+(error?' error':'')},icon(error?'warning':'check'),el('span',{},message));
+  notices.append(n); setTimeout(()=>n.remove(),error?8000:4500);
+}
+async function api(path, method='GET', payload) {
+  const response = await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers:{
+    Accept:'application/json',...(method !== 'GET'?{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'}:{})
+  },body:payload===undefined?undefined:JSON.stringify(payload)});
+  let data;
+  try { data=await response.json(); } catch { data={}; }
+  if (!response.ok) {
+    if(response.status===401 && path!=='/api/login') { state.user=null; closeModal(); renderLogin('Oturumun sona erdi. Yeniden giriş yapabilirsin.'); }
+    const detail=Array.isArray(data.detail)?data.detail.map(v=>v.msg || 'Alanı kontrol edin').join(' · '):data.detail;
+    const error=new Error(typeof detail==='string'?detail:'İşlem tamamlanamadı. Bağlantını kontrol edip yeniden dene.');
+    error.status=response.status;throw error;
+  }
+  return data;
+}
+async function action(btn, fn) {
+  if(btn.disabled)return;
+  btn.disabled=true; btn.setAttribute('aria-busy','true');
+  try { await fn(); } catch(e) { toast(e.message || 'İşlem tamamlanamadı.',true); }
+  finally { btn.disabled=false; btn.removeAttribute('aria-busy'); }
+}
+function button(text, fn, style='', symbol) {
+  const b=el('button',{type:'button',class:'button '+style},symbol?icon(symbol):null,text);
+  b.addEventListener('click',()=>action(b,fn)); return b;
+}
+function iconButton(name,label,fn) {
+  const b=el('button',{type:'button',class:'icon-button','aria-label':label,title:label},icon(name));
+  b.addEventListener('click',()=>action(b,fn)); return b;
+}
+function badge(status, custom) {
+  const spec=STATUS[status] || [String(status||'Taslak'),'neutral'];
+  return el('span',{class:'status '+spec[1]},custom || spec[0]);
+}
+function notice(text,kind='') { return el('div',{class:'notice '+kind},icon(kind==='danger'||kind==='amber'?'warning':'info'),el('span',{},text)); }
+function empty(title,description,symbol='list') {
+  return el('div',{class:'empty'},el('span',{class:'empty-icon'},icon(symbol)),el('h3',{},title),el('p',{},description));
+}
+function heading(title,subtitle,symbol,actionNode) {
+  return el('div',{class:'card-heading'},el('div',{},el('div',{class:'card-title'},symbol?icon(symbol):null,el('h2',{},title)),subtitle?el('p',{class:'card-subtitle'},subtitle):null),actionNode);
+}
+function field(label,name,type,value='',opts={}) {
+  const id='field-'+(++fieldNumber);
+  const attrs={id,name,type,value,required:opts.required,...opts.attrs};
+  let input;
+  if(type==='select') input=el('select',{...attrs,type:null},(opts.options||[]).map(o=>el('option',{value:o.value,selected:String(o.value)===String(value),disabled:o.disabled},o.label)));
+  else if(type==='textarea') input=el('textarea',{...attrs,type:null,rows:3},value);
+  else input=el('input',attrs);
+  const wrap=el('div',{class:'field '+(opts.wide?'wide':'')},el('label',{for:id},label),input,opts.hint?el('span',{class:'hint'},opts.hint):null);
+  return {wrap,input};
+}
+function checkbox(label,checked,description='') {
+  const input=el('input',{type:'checkbox',checked});
+  const wrap=el('label',{class:'checkbox-row'},input,el('div',{},el('span',{},label),description?el('p',{class:'muted'},description):null));
+  return {input,wrap};
+}
+function projectOptions() {
+  return [{value:'',label:'Proje seç'},...sortedProjects(state.projects).map(p=>({value:p.id,label:projectLabel(p)}))];
+}
+function findProject(id) { return state.projects.find(p=>p.id===id); }
+function projectForEntry(e) { return findProject(e.projectId) || {name:e.projectName,code:e.projectCode,city:e.projectCity}; }
+function ownEntries() { return state.entries.filter(e=>e.workerId===state.user.id); }
+function ownReceipts() { return state.receipts.filter(r=>r.workerId===state.user.id); }
+
+function showModal(title,build,large=false) {
+  closeModal();
+  const active=document.activeElement;
+  const body=el('div',{class:'modal-body'});
+  const backdrop=el('div',{class:'modal-backdrop'});
+  const id='dialog-'+(++fieldNumber);
+  const modal=el('section',{class:'modal'+(large?' large':''),role:'dialog','aria-modal':'true','aria-labelledby':id,tabindex:'-1'},
+    el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close','Kapat',()=>closeModal())),body);
+  backdrop.append(modal); modalRoot.append(backdrop); document.body.style.overflow='hidden';
+  const keyHandler=e=>{
+    if(e.key==='Escape'){e.preventDefault();closeModal();}
+    if(e.key==='Tab') {
+      const nodes=[...modal.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary')];
+      if(!nodes.length){e.preventDefault();modal.focus();return;}
+      const first=nodes[0],last=nodes[nodes.length-1];
+      if(e.shiftKey && (document.activeElement===first||document.activeElement===modal)){e.preventDefault();last.focus();}
+      else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
+    }
+  };
+  document.addEventListener('keydown',keyHandler);
+  backdrop.addEventListener('click',e=>{if(e.target===backdrop)closeModal();});
+  closeCurrentModal=()=>{document.removeEventListener('keydown',keyHandler);backdrop.remove();document.body.style.overflow='';if(active?.isConnected)active.focus();};
+  build(body,modal);
+  setTimeout(()=>{if(modal.isConnected)(modal.querySelector('input,select,textarea') || modal).focus();},30);
+}
+function closeModal(){if(closeCurrentModal){const fn=closeCurrentModal;closeCurrentModal=null;fn();}}
+function formError(target,error) { target.replaceChildren(notice(error.message || String(error),'danger')); target.setAttribute('role','alert'); }
+
+function renderLogin(error='') {
+  const user=field('Kullanıcı adı','username','text','',{required:true,attrs:{autocomplete:'username',autocapitalize:'none',spellcheck:'false'}});
+  const password=field('Şifre','password','password','',{required:true,attrs:{autocomplete:'current-password'}});
+  const err=el('div',{class:'field-error',role:'alert'},error);
+  const submit=el('button',{class:'button primary full',type:'submit'},icon('shield'),'Giriş yap');
+  const form=el('form',{},user.wrap,password.wrap,err,submit);
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(!form.reportValidity()||submit.disabled)return;submit.disabled=true;
+    try { await api('/api/login','POST',{username:user.input.value.trim(),password:password.input.value});password.input.value='';await boot(); }
+    catch(e){err.textContent=e.message;}finally{submit.disabled=false;}
+  });
+  app.replaceChildren(el('div',{class:'login-screen'},
+    el('section',{class:'login-brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS',class:'login-logo'}),
+      el('div',{class:'eyebrow'},'EKİP ÇALIŞMA ALANI'),el('h1',{},'İşine odaklan. Saatin kayıtlı olsun.'),
+      el('p',{},'Projen, çalışma saatin ve fişlerin. Gününü birkaç dokunuşla tamamla.'),
+      el('div',{class:'login-feature'},icon('clock'),'Saatini istediğin anda bildir'),
+      el('div',{class:'login-feature'},icon('camera'),'Fişini fotoğrafla ekle'),
+      el('div',{class:'login-feature'},icon('check'),'Kayıtlarının durumunu takip et')),
+    el('main',{id:'main',class:'login-main',tabindex:'-1'},el('div',{class:'login-card'},el('h2',{},'Çalışma alanına giriş'),
+      el('p',{},'Sana verilen kullanıcı adı ve şifreyi kullan.'),form,
+      el('div',{class:'login-help'},'Hesabın yoksa veya şifreni unuttuysan ADM TECHNICS yöneticinle iletişime geç.')))));
+}
+
+async function boot() {
+  try {
+    const data=await api('/api/me');state.user=data.user;state.settings=data.settings||{};
+    await refresh(false);render();
+  } catch(e) { if(!state.user)renderLogin();else toast(e.message,true); }
+}
+async function refresh(renderAfter=true) {
+  const revision=++refreshNumber;
+  const calls=[
+    api('/api/projects'),api('/api/entries'),api('/api/receipts'),api('/api/day-status?date='+encodeURIComponent(state.date))
+  ];
+  if(state.user?.role==='admin')calls.push(api('/api/admin/pending'),api('/api/admin/users'),api('/api/admin/reminders'));
+  const values=await Promise.all(calls); if(revision!==refreshNumber)return;
+  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.receipts=values[2].receipts||[];state.day=values[3];
+  if(state.user?.role==='admin'){state.pending=values[4];state.users=values[5].users||[];state.reminders=values[6];}
+  if(renderAfter)render();
+}
+function render() {
+  if(!state.user){renderLogin();return;}
+  const user=state.user;
+  const header=el('header',{class:'app-header'},el('div',{class:'header-inner'},
+    el('div',{class:'brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS'}),el('span',{class:'brand-divider'}),el('div',{},el('p',{class:'brand-title'},'Ekip'),el('p',{class:'brand-note'},'Çalışma alanı'))),
+    el('div',{class:'header-actions'},
+      el('button',{class:'profile-button',type:'button','aria-label':'Hesabım ve bildirim tercihim',onClick:profileDialog},el('span',{class:'avatar'},initials(user.name)),el('span',{class:'profile-name'},user.name)),
+      iconButton('refresh','Kayıtları yenile',()=>refresh()),
+      iconButton('logout','Çıkış yap',async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
+  const main=el('main',{id:'main',class:'page-shell',tabindex:'-1'});
+  const pages={today:renderToday,history:renderHistory,receipts:renderReceipts,admin:renderAdmin};
+  (pages[state.page]||renderToday)(main);
+  const tabs=[['today','Bugün','home'],['history','Kayıtlarım','calendar'],['receipts','Fişlerim','receipt']];
+  if(user.role==='admin')tabs.push(['admin','Yönetim','group']);
+  const nav=el('nav',{class:'bottom-nav','aria-label':'Ana menü'},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
+    const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
+    return el('button',{type:'button',class:'nav-item'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,onClick:()=>{state.page=id;render();window.scrollTo({top:0});}},
+      icon(symbol),el('span',{},label,count?el('b',{class:'nav-count'},count>99?'99+':count):null));
+  })));
+  app.replaceChildren(header,main,nav);
+}
+function pageHeading(title,subtitle,actionNode) {
+  return el('div',{class:'page-heading'},el('div',{},el('p',{class:'eyebrow'},'ADM TECHNICS'),el('h1',{},title),subtitle?el('p',{},subtitle):null),actionNode);
+}
+async function changeDate(date) {
+  state.date=date;state.day=await api('/api/day-status?date='+encodeURIComponent(date));render();
+}
+function dateNavigation() {
+  return el('div',{class:'date-nav'},iconButton('back','Önceki gün',()=>changeDate(addDays(state.date,-1))),
+    el('button',{type:'button',class:'text-button day-label',onClick:e=>action(e.currentTarget,()=>changeDate(todayISO()))},state.date===todayISO()?'Bugün':dateLabel(state.date,{day:'numeric',month:'short'})),
+    iconButton('chevron','Sonraki gün',()=>changeDate(addDays(state.date,1))));
+}
+function renderToday(main) {
+  const entries=ownEntries().filter(e=>e.workDate===state.date);
+  const completed=entries.filter(e=>e.end);const open=entries.filter(e=>!e.end);
+  const total=completed.reduce((sum,e)=>sum+workMinutes(e),0);
+  main.append(pageHeading(state.date===todayISO()?'Merhaba, '+state.user.name.split(' ')[0]:dateLabel(state.date,{day:'numeric',month:'long'}),dateLabel(state.date),dateNavigation()));
+  const hero=el('section',{class:'card hero'},el('div',{class:'hero-top'},el('div',{},el('p',{class:'eyebrow'},'KAYITLI ÇALIŞMA'),el('div',{class:'hero-value'},duration(total))),el('span',{class:'hero-icon'},icon('clock'))),
+    el('div',{class:'hero-foot'},el('span',{},el('strong',{},entries.length), ' çalışma kaydı'),el('span',{class:'status outline'},state.day.off?'Çalışılmayan gün':open.length?'Çalışma açık':entries.length?'Gün tamamlandı':'Saatini bildirebilirsin')));
+  const left=el('div',{class:'stack'},hero);
+  if(state.day.off)left.append(notice('Bugün çalışmıyorum olarak işaretlendi. Bu gün için hatırlatma gönderilmez.','green'),
+    button('Çalışacağım, günümü aç',async()=>{await api('/api/absence/'+state.date,'DELETE',{});await refresh();},'full','refresh'));
+  else left.append(button('Çalışma ekle',()=>entryDialog(null,state.date),'primary full','plus'));
+  const entriesCard=el('section',{class:'card'},heading('Günün çalışmaları',null,'folder'));
+  if(entries.length) entries.forEach(e=>entriesCard.append(entryCard(e)));
+  else entriesCard.append(empty('Henüz kayıt yok','Projeni ve başlangıç saatini kaydet. İşin bitince aynı kaydı tamamlayabilirsin.','clock'));
+  left.append(entriesCard);
+  const right=el('div',{class:'stack'});
+  if(state.date===todayISO()&&!state.day.off) {
+    const quick=el('section',{class:'card card-pad'},el('h2',{},'Durumunu bildir'),el('p',{class:'card-subtitle'},'Henüz başlayamadıysan veya çalışman sürüyorsa bize haber ver.'));
+    const actions=el('div',{class:'quick-actions'});
+    if(!entries.length)actions.append(quickButton('Henüz başlamadım','pause',()=>snoozeDialog('start')));
+    if(open.length)actions.append(quickButton('Devam ediyorum','clock',()=>snoozeDialog('end')));
+    if(!entries.length)actions.append(quickButton('Bugün çalışmıyorum','calendar',async()=>{await api('/api/absence','POST',{workDate:state.date});await refresh();toast('Bugünün hatırlatmaları durduruldu.');}));
+    actions.append(quickButton('Fiş ekle','camera',()=>chooseReceipt()));
+    quick.append(actions);right.append(quick);
+  } else right.append(button('Fiş ekle',()=>chooseReceipt(),'full soft','camera'));
+  const reminderCard=el('section',{class:'card card-pad'},el('h2',{},'Gerektiğinde hatırlatırız'),
+    el('p',{class:'card-subtitle'},'Saatini önceden kaydedersen ilgili hatırlatma gelmez.'));
+  reminderCard.append(reminderRow('Başlangıç','07.00 · eksikse 07.30','clock',entries.length?'Kayıt var':'07.00'),
+    reminderRow('Bitiş','17.00 · eksikse 17.30','calendar',completed.length&&!open.length?'Kayıt var':'17.00'),
+    el('p',{class:'inline-meta'},'Eksik kayıt sürerse 08.00 / 18.00’de yönetici uyarısı oluşur.'));
+  const activeSnoozes=(state.day.snoozes||[]).filter(s=>new Date(s.until).getTime()>Date.now());
+  for(const s of activeSnoozes)reminderCard.append(el('div',{class:'mt-14'},notice((s.phase==='start'?'Başlangıç':'Bitiş')+' hatırlatması '+localTime(new Date(s.until))+' saatine ertelendi.','green')));
+  if(!state.settings.whatsappConfigured)reminderCard.append(el('div',{class:'mt-14'},notice('WhatsApp bağlantısı henüz etkin değil. Saatlerini buradan her zaman girebilirsin.')));
+  else if(!state.user.whatsappOptIn)reminderCard.append(el('div',{class:'mt-14'},notice('WhatsApp hatırlatmalarını almak için hesabındaki bildirim tercihini açabilirsin.')));
+  right.append(reminderCard);
+  main.append(el('div',{class:'grid grid-main'},left,right));
+}
+function quickButton(label,symbol,fn) {
+  const b=el('button',{type:'button',class:'quick-button'},icon(symbol),label);b.addEventListener('click',()=>action(b,fn));return b;
+}
+function reminderRow(title,subtitle,symbol,value) {
+  return el('div',{class:'reminder-row'},el('span',{class:'reminder-symbol'},icon(symbol)),el('div',{},el('strong',{},title),el('p',{},subtitle)),el('span',{class:'reminder-time'},value));
+}
+function entryCard(e,admin=false) {
+  const p=projectForEntry(e);
+  const row=el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
+    el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},p.city?p.city+' · '+p.name:p.name || 'Proje'),
+      el('p',{},admin?(e.workerName+' · '+dateLabel(e.workDate,{day:'numeric',month:'short'})):(p.code || 'Çalışma kaydı')))),badge(e.status)));
+  row.append(el('div',{class:'entry-time'},el('strong',{},e.start || '—'),'–',el('strong',{},e.end || 'Açık'),el('span',{class:'dot'},'·'),(e.breakMinutes||0)+' dk mola',
+    e.end?el('strong',{},duration(workMinutes(e))):null));
+  if(e.note)row.append(el('div',{class:'entry-note'},e.note));
+  if(e.rejectionReason||e.rejectReason||e.reason)row.append(notice(e.rejectionReason||e.rejectReason||e.reason,'amber'));
+  const actions=el('div',{class:'entry-actions'});
+  if(admin&&e.status==='submitted') {
+    actions.append(button('Düzelt',()=>entryDialog(e,e.workDate,true),'','edit'),button('İade et',()=>rejectDialog(e),'','back'),
+      button('Onayla',async()=>{await api('/api/admin/entries/'+encodeURIComponent(e.id)+'/approve','POST',{revision:e.revision});await refresh();toast('Çalışma onaylandı. Werkbon aktarımı bekleniyor.');},'primary','check'));
+  } else if(['draft','rejected'].includes(e.status)) actions.append(button(e.end?'Düzenle':'Bitişi gir',()=>entryDialog(e,e.workDate),'soft',e.end?'edit':'check'));
+  if(e.receiptIds?.length)actions.prepend(el('span',{class:'small muted push-left'},e.receiptIds.length+' fiş bağlı'));
+  if(actions.childNodes.length)row.append(actions);
+  return row;
+}
+
+function entryDialog(entry=null,date=state.date,admin=false) {
+  if(!state.projects.length){toast('Önce yöneticinin sana bir proje ataması gerekiyor.',true);return;}
+  showModal(entry?(entry.end?'Çalışmayı düzenle':'Çalışmayı tamamla'):'Yeni çalışma',(body)=>{
+    const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
+    const clientId=entry?.clientId||newClientId();
+    const workDate=field('Çalışma günü','workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
+    const project=field('Proje','projectId','select',entry?.projectId||' ',{required:true,wide:true,options:projectOptions()});
+    project.input.value=entry?.projectId || '';
+    const start=field('Başlangıç','start','time',entry?.start||'',{required:true,attrs:{step:60}});
+    const end=field('Bitiş','end','time',entry?.end||'',{attrs:{step:60}});
+    const pause=field('Mola (dakika)','breakMinutes','number',entry?.breakMinutes??30,{required:true,attrs:{min:0,max:600,step:5}});
+    const total=el('strong',{},'—');
+    const totalBox=el('div',{class:'computed-total'},el('span',{},'Net çalışma'),total);
+    const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},'Toplam'),totalBox);
+    const note=field('Not (isteğe bağlı)','note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000,placeholder:'Gerekirse kısa bir açıklama ekle.'}});
+    const calculate=()=>{
+      const a=minutes(start.input.value),b=minutes(end.input.value);
+      total.textContent=a!==null&&b!==null?duration(b-a-Number(pause.input.value)):'Bitiş bekleniyor';
+    };
+    [start.input,end.input,pause.input].forEach(n=>n.addEventListener('input',calculate));calculate();
+    grid.append(workDate.wrap,project.wrap,start.wrap,end.wrap,pause.wrap,totalWrap,note.wrap);
+    form.append(grid);
+    if(entry?.receiptIds?.length) form.append(el('p',{class:'inline-meta'},entry.receiptIds.length+' bağlı fiş korunacak.'));
+    const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),'Başlangıcı kaydet');
+    const submit=el('button',{class:'button primary',type:'submit','data-action':'submitted'},icon('check'),admin?'Düzeltmeyi kaydet':'Kontrole gönder');
+    if(entry?.end)save.textContent='Taslak kaydet';
+    end.input.addEventListener('input',()=>save.replaceChildren(icon('clock'),end.input.value?'Taslak kaydet':'Başlangıcı kaydet'));
+    const actions=el('div',{class:'modal-actions'},admin?null:save,submit);
+    form.append(el('p',{class:'inline-meta'},admin?'Kayıt düzeltildikten sonra ayrıca onaylanır.':'Başlangıcı kaydetmek sabah hatırlatmasını durdurur. Bitişi girdikten sonra kontrole gönderebilirsin.'),error,actions);
+    form.addEventListener('submit',async evt=>{
+      evt.preventDefault();if(!form.reportValidity())return;
+      const status=admin?'submitted':(evt.submitter?.dataset.action||'submitted');
+      const a=minutes(start.input.value),b=minutes(end.input.value),breakMinutes=Number(pause.input.value);
+      if(status==='submitted'&&b===null){formError(error,'Kontrole göndermeden önce bitiş saatini gir.');end.input.focus();return;}
+      if(b!==null&&(a===null||b<=a||breakMinutes>=b-a)){formError(error,'Bitiş başlangıçtan sonra, mola ise çalışma süresinden kısa olmalı. Geceyi aşan çalışmayı ayrı günlere böl.');return;}
+      const payload={clientId,workDate:workDate.input.value,projectId:project.input.value,start:start.input.value,end:end.input.value||null,breakMinutes,note:note.input.value.trim(),receiptIds:entry?.receiptIds||[],status};
+      if(entry)payload.revision=entry.revision;
+      save.disabled=true;submit.disabled=true;
+      try {
+        await api('/api/entries'+(entry?'/'+encodeURIComponent(entry.id):''),entry?'PUT':'POST',payload);
+        closeModal();await refresh();toast(status==='submitted'?'Çalışma kontrol için gönderildi.':'Başlangıç kaydedildi. Bu gün için sabah hatırlatması gelmez.');
+      } catch(e){formError(error,e);}finally{save.disabled=false;submit.disabled=false;}
+    });body.append(form);
+  });
+}
+function snoozeDialog(phase) {
+  showModal(phase==='start'?'Henüz başlamadım':'Çalışmam devam ediyor',body=>{
+    body.append(el('p',{class:'muted'},'Ne kadar sonra tekrar hatırlatalım? Bu süre içinde tekrar mesajı gönderilmez.'));
+    const actions=el('div',{class:'stack mt-18'});
+    for(const n of [30,60,120])actions.append(button(n===30?'30 dakika sonra':(n/60)+' saat sonra',async()=>{
+      await api('/api/snooze','POST',{workDate:state.date,phase,minutes:n});closeModal();await refresh();toast('Hatırlatma '+n+' dakika ertelendi.');
+    },n===60?'primary':'','clock'));
+    body.append(actions);
+  });
+}
+
+function renderHistory(main) {
+  main.append(pageHeading('Kayıtlarım','Gönderdiğin saatler ve onay durumları.'));
+  const start=field('İlk gün','rangeStart','date',state.rangeStart);
+  const end=field('Son gün','rangeEnd','date',state.rangeEnd);
+  start.input.addEventListener('change',()=>{state.rangeStart=start.input.value;render();});
+  end.input.addEventListener('change',()=>{state.rangeEnd=end.input.value;render();});
+  main.append(el('div',{class:'filter-row'},start.wrap,end.wrap,button('Bu hafta',()=>{state.rangeStart=mondayOf(todayISO());state.rangeEnd=todayISO();render();},'small','calendar')));
+  const rows=ownEntries().filter(e=>(!state.rangeStart||e.workDate>=state.rangeStart)&&(!state.rangeEnd||e.workDate<=state.rangeEnd));
+  const total=rows.reduce((s,e)=>s+workMinutes(e),0),pending=rows.filter(e=>e.status==='submitted').length,approved=rows.filter(e=>['approved','imported'].includes(e.status)).length;
+  main.append(el('div',{class:'stats-strip'},stat('Toplam süre',duration(total)),stat('Onay bekleyen',pending),stat('Onaylanan',approved)));
+  if(!rows.length){main.append(el('section',{class:'card mt-18'},empty('Bu aralıkta kayıt yok','Çalışma eklediğinde gün gün burada görünecek.','calendar')));return;}
+  const dates=[...new Set(rows.map(e=>e.workDate))].sort().reverse();
+  for(const date of dates) {
+    const dayRows=rows.filter(e=>e.workDate===date).sort((a,b)=>a.start.localeCompare(b.start));
+    main.append(el('div',{class:'section-label'},dateLabel(date),el('small',{},duration(dayRows.reduce((s,e)=>s+workMinutes(e),0)))));
+    main.append(el('section',{class:'card'},dayRows.map(e=>entryCard(e))));
+  }
+}
+function stat(label,value) { return el('div',{class:'stat'},el('p',{},label),el('strong',{},value)); }
+
+function renderReceipts(main) {
+  main.append(pageHeading('Fişlerim','Fotoğrafını ekle, okunan tutar ve tarihi kontrol et.'));
+  if(state.settings.ocrAvailable===false)main.append(el('div',{class:'mb-20'},notice('Bu sunucuda fotoğraftan okuma henüz hazır değil. Fotoğrafı yükleyip tutar ve tarihi kendin tamamlayabilirsin.','amber')));
+  main.append(el('section',{class:'card'},el('div',{class:'upload-area'},el('div',{class:'upload-icon'},icon('camera')),
+    el('div',{},el('h2',{},'Fişin hazır mı?'),el('p',{},'Net bir fotoğraf yeterli. Tutar ve tarih okunur; onayından önce masraf kaydı oluşmaz.'))),
+    el('div',{class:'upload-actions button-row'},button('Fotoğraf çek',()=>chooseReceipt(true),'primary','camera'),button('Fotoğraf seç',()=>chooseReceipt(false),'','photo'))));
+  const receipts=ownReceipts().slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+  main.append(el('div',{class:'section-label'},'Gönderdiğin fişler',el('small',{},receipts.length+' belge')));
+  if(!receipts.length){main.append(el('section',{class:'card'},empty('Henüz fiş eklemedin','Fişin tamamını, özellikle tarihi ve toplam tutarı kadraja al.','receipt')));return;}
+  main.append(el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r))));
+}
+function receiptTile(r,admin=false) {
+  const image=el('img',{src:'/api/receipts/'+encodeURIComponent(r.id)+'/image',alt:'Fiş fotoğrafı',loading:'lazy'});
+  const imageButton=el('button',{type:'button',class:'receipt-image-button','aria-label':'Fişi görüntüle',onClick:()=>receiptDialog(r,admin)},image);
+  const p=findProject(r.projectId);
+  const card=el('article',{class:'receipt-tile'},imageButton,el('div',{class:'receipt-tile-body'},el('strong',{},money(r.amount)),
+    el('p',{},r.receiptDate?dateLabel(r.receiptDate,{day:'numeric',month:'long'}):'Tarih kontrol edilmeli'),
+    r.bankTransaction?el('p',{},r.bankPending?'Banka işlemi · görüntüde beklemede':'Banka işlem görüntüsü'):null,
+    admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
+    p?el('p',{},p.city || p.name):null,
+    badge(r.status || (r.confirmed?'submitted':'draft')),
+    button(['approved','imported'].includes(r.status)?'Görüntüle':'Kontrol et',()=>receiptDialog(r,admin),'small', 'receipt')));
+  return card;
+}
+function chooseReceipt(camera=false) {
+  const input=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'file-input',capture:camera?'environment':null});
+  document.body.append(input);
+  input.addEventListener('change',async()=>{
+    const file=input.files?.[0];input.remove();if(!file)return;
+    if(file.size>8*1024*1024){toast('Fotoğraf 8 MB’dan küçük olmalı. Daha küçük bir fotoğraf seç.',true);return;}
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){toast('JPG, PNG veya WebP biçiminde fotoğraf seç.',true);return;}
+    showModal('Fiş okunuyor',body=>body.append(el('div',{class:'empty'},el('span',{class:'spinner'}),el('h3',{},'Tutar ve tarih aranıyor'),el('p',{},'Fotoğrafın okunaklılığına göre birkaç saniye sürebilir.'))));
+    try {
+      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
+      const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
+      await refresh();receiptDialog(data.receipt,false);
+    }catch(e){closeModal();toast(e.message,true);}
+  },{once:true});
+  input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();
+}
+function receiptDialog(receipt,admin=false) {
+  const locked=['approved','imported'].includes(receipt.status);
+  showModal(locked?(receipt.bankTransaction?'Banka işlemi ayrıntısı':'Fiş ayrıntısı'):'Okunan bilgileri kontrol et',(body)=>{
+    body.append(el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:'Yüklenen fişin tamamı'}));
+    const hasProposal=Number.isFinite(receipt.amount)&&receipt.amount>0&&Boolean(receipt.receiptDate);
+    if(!locked)body.append(notice(hasProposal?'Tutar ve tarih önerildi. Görüntüyle karşılaştırıp doğrula.':'Bazı alanlar net okunamadı. Görüntüyle karşılaştırıp bilgileri tamamla.',hasProposal?'':'amber'));
+    for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
+    const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
+    const amount=field(receipt.bankTransaction?'Gider tutarı (€)':'Toplam tutar (€)','amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
+    const date=field(receipt.bankTransaction?'İşlem tarihi':'Fişteki tarih','receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
+    const project=field('Ait olduğu proje','projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(),attrs:{disabled:locked}});
+    const category=field('Gider türü','category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:({Parking:'Park / ulaşım',Eten:'Yemek',Hotel:'Konaklama'})[v]||v})),attrs:{disabled:locked}});
+    if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}
+    grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);form.append(grid);
+    if(receipt.ocrText)form.append(el('details',{},el('summary',{},'Fotoğraftan okunan metin'),el('pre',{class:'ocr-text'},receipt.ocrText)));
+    if(!locked){
+      const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?'Doğrula ve onayla':'Doğrula ve gönder');
+      form.append(error,el('div',{class:'modal-actions'},button('Sonra tamamla',()=>closeModal()),submit));
+      form.addEventListener('submit',async evt=>{
+        evt.preventDefault();if(!form.reportValidity())return;
+        const value=parseAmount(amount.input.value);
+        if(value===null){formError(error,'Toplam tutarı 42,80 gibi pozitif bir değer olarak gir.');return;}
+        submit.disabled=true;
+        try {
+          const updated=await api('/api/receipts/'+encodeURIComponent(receipt.id),'PUT',{revision:receipt.revision,amount:value,receiptDate:date.input.value,projectId:project.input.value,category:category.input.value});
+          if(admin)await api('/api/admin/receipts/'+encodeURIComponent(receipt.id)+'/approve','POST',{revision:updated.receipt.revision});
+          closeModal();await refresh();toast(admin?'Fiş onaylandı. Werkbon aktarımı bekleniyor.':'Fiş kontrol için gönderildi.');
+        }catch(e){
+          if(e.status===409){closeModal();await refresh();toast(e.message,true);}
+          else formError(error,e);
+        }finally{submit.disabled=false;}
+      });
+    } else form.append(el('div',{class:'modal-actions'},button('Kapat',()=>closeModal(),'primary')));
+    body.append(form);
+  });
+}
+
+function renderAdmin(main) {
+  if(state.user.role!=='admin'){state.page='today';renderToday(main);return;}
+  main.append(pageHeading('Ekip yönetimi','Gelen kayıtları kontrol et, onayladıklarını Werkbon’a aktar.'));
+  main.append(el('div',{class:'segmented','aria-label':'Yönetim bölümleri'},[['pending','Onaylar'],['users','Ekip'],['projects','Projeler'],['reminders','Hatırlatma']].map(([id,label])=>
+    el('button',{type:'button',class:state.adminView===id?'active':'','aria-pressed':state.adminView===id,onClick:()=>{state.adminView=id;render();}},label))));
+  if(state.adminView==='pending')renderApprovals(main);
+  if(state.adminView==='users')renderUsers(main);
+  if(state.adminView==='projects')renderProjects(main);
+  if(state.adminView==='reminders')renderReminders(main);
+}
+function renderApprovals(main) {
+  const entries=state.pending.entries||[],receipts=state.pending.receipts||[];
+  main.append(el('div',{class:'stats-strip'},stat('Çalışma kaydı',entries.length),stat('Fiş',receipts.length),stat('Ekip',state.users.filter(u=>u.active).length)));
+  main.append(el('div',{class:'mt-16'},notice('Onaylanan kayıtlar APK’daki Ekip kayıtları bölümünden alınır. Onay vermek, telefona aktarıldığı anlamına gelmez.')));
+  main.append(el('div',{class:'section-label'},'Çalışma saatleri',el('small',{},entries.length+' kayıt')));
+  main.append(el('section',{class:'card'},entries.length?entries.map(e=>entryCard(e,true)):empty('Saat kayıtları kontrol edildi','Yeni gönderilen çalışmalar burada görünecek.','check')));
+  main.append(el('div',{class:'section-label'},'Fişler ve masraflar',el('small',{},receipts.length+' belge')));
+  main.append(receipts.length?el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r,true))):el('section',{class:'card'},empty('Bekleyen fiş yok','Çalışanlar fiş bilgilerini doğruladığında burada görünecek.','receipt')));
+}
+function rejectDialog(entry) {
+  showModal('Düzeltme iste',body=>{
+    const reason=field('Çalışan neyi düzeltmeli?','reason','textarea','',{required:true,attrs:{maxlength:500,placeholder:'Örneğin: Bitiş saatini kontrol eder misin?'}});
+    const error=el('div',{}),submit=el('button',{type:'submit',class:'button primary'},'Düzeltme için geri gönder');
+    const form=el('form',{},reason.wrap,error,el('div',{class:'modal-actions'},submit));
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(!form.reportValidity())return;submit.disabled=true;
+      try{await api('/api/admin/entries/'+encodeURIComponent(entry.id)+'/reject','POST',{revision:entry.revision,reason:reason.input.value.trim()});closeModal();await refresh();toast('Kayıt açıklamanla birlikte iade edildi.');}
+      catch(e){formError(error,e);}finally{submit.disabled=false;}
+    });body.append(form);
+  });
+}
+function renderUsers(main) {
+  main.append(el('div',{class:'admin-title'},el('h2',{},'Çalışan hesapları'),button('Hesap ekle',()=>userDialog(),'small primary','plus')));
+  main.append(el('section',{class:'card'},state.users.map(u=>el('article',{class:'entry'},
+    el('div',{class:'entry-head'},el('div',{class:'entry-title'},el('span',{class:'user-avatar'},initials(u.name)),el('div',{},el('h3',{},u.name),el('p',{},u.username+' · '+(u.role==='admin'?'Yönetici ve çalışan':'Çalışan')))),badge(u.active?'approved':'draft',u.active?'Etkin':'Pasif')),
+    el('p',{class:'entry-note'},(u.projectIds?.length||0)+' proje · '+(u.workDays||[0,1,2,3,4]).map(d=>DAY_LABELS[d]).join(', ')),
+    el('p',{class:'small muted mt-6'},u.whatsappOptIn?'WhatsApp hatırlatmalarını kabul etti':'WhatsApp hatırlatma tercihi kapalı'),
+    el('div',{class:'entry-actions'},button('Düzenle',()=>userDialog(u),'','edit'))))));
+}
+function userDialog(user=null) {
+  showModal(user?'Hesabı düzenle':'Yeni çalışan hesabı',(body)=>{
+    const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
+    const name=field('Ad soyad','name','text',user?.name||'',{required:true,wide:true,attrs:{maxlength:100,autocomplete:'off'}});
+    const username=field('Kullanıcı adı','username','text',user?.username||'',{required:true,attrs:{minlength:3,maxlength:50,autocomplete:'off',autocapitalize:'none',spellcheck:'false',readOnly:!!user}});
+    const role=field('Yetki','role','select',user?.role||'employee',{options:[{value:'employee',label:'Çalışan'},{value:'admin',label:'Yönetici'}]});
+    const password=field(user?'Yeni şifre (boşsa değişmez)':'İlk giriş şifresi','password','password','',{required:!user,wide:true,hint:'En az 12 karakter. Şifreyi yalnızca ilgili kişiye ilet.',attrs:{minlength:12,autocomplete:'new-password'}});
+    const phone=field('WhatsApp numarası','phone','tel',user?.phone||'',{wide:true,hint:'Ülke koduyla: +32… veya +31…',attrs:{autocomplete:'off',placeholder:'+32'}});
+    grid.append(name.wrap,username.wrap,role.wrap,password.wrap,phone.wrap);
+    const selectedDays=new Set(user?.workDays||[0,1,2,3,4]);
+    const dayInputs=DAY_LABELS.map((label,i)=>{const input=el('input',{type:'checkbox',checked:selectedDays.has(i),value:i});return {input,wrap:el('label',{class:'day-choice'},label,input)};});
+    grid.append(el('div',{class:'field wide'},el('span',{class:'field-label'},'Hatırlatma günleri'),el('div',{class:'day-picker'},dayInputs.map(d=>d.wrap))));
+    const selected=new Set(user?.projectIds||[]);
+    const projects=sortedProjects(state.projects).map(p=>{const box=checkbox(projectLabel(p),selected.has(p.id));return {id:p.id,...box};});
+    grid.append(el('div',{class:'field wide'},el('span',{class:'field-label'},'Görebileceği projeler'),
+      projects.length?el('div',{class:'project-select-list'},projects.map(x=>x.wrap)):el('p',{class:'hint'},'Henüz proje yok. Projeyi oluşturduktan sonra bu hesaba atayabilirsin.')));
+    const active=checkbox('Hesap etkin',user?.active??true,'Pasif hesap giriş yapamaz ve hatırlatma almaz.');
+    if(user)grid.append(el('div',{class:'wide'},active.wrap));
+    form.append(grid,el('p',{class:'inline-meta'},'WhatsApp hatırlatma iznini çalışan kendi hesabından verir.'),error);
+    const submit=el('button',{class:'button primary',type:'submit'},icon('check'),user?'Değişiklikleri kaydet':'Hesabı oluştur');
+    form.append(el('div',{class:'modal-actions'},submit));
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(!form.reportValidity())return;
+    const payload={name:name.input.value.trim(),role:role.input.value,phone:phone.input.value.trim(),projectIds:projects.filter(p=>p.input.checked).map(p=>p.id),workDays:dayInputs.filter(x=>x.input.checked).map(x=>Number(x.input.value))};
+      if(user)payload.active=active.input.checked;else payload.username=username.input.value.trim();
+      if(password.input.value)payload.password=password.input.value;
+      submit.disabled=true;
+      try{await api('/api/admin/users'+(user?'/'+encodeURIComponent(user.id):''),user?'PUT':'POST',payload);password.input.value='';closeModal();await refresh();toast(user?'Hesap güncellendi.':'Çalışan hesabı oluşturuldu.');}
+      catch(e){formError(error,e);}finally{submit.disabled=false;}
+    });body.append(form);
+  },true);
+}
+function renderProjects(main) {
+  main.append(el('div',{class:'admin-title'},el('h2',{},'Projeler'),button('Proje ekle',()=>projectDialog(),'small primary','plus')));
+  main.append(el('section',{class:'card'},state.projects.length?sortedProjects(state.projects).map(p=>el('article',{class:'entry'},
+    el('div',{class:'entry-head'},el('div',{class:'entry-title'},el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},p.city||p.name),el('p',{},p.name+' · '+p.code)))),
+    el('div',{class:'entry-actions'},button('Düzenle',()=>projectDialog(p),'','edit')))):empty('İlk projeyi ekle','Şehir, proje adı ve kodu yeterli. Sonra çalışanlara atayabilirsin.','folder')));
+}
+function projectDialog(project=null) {
+  showModal(project?'Projeyi düzenle':'Yeni proje',body=>{
+    const city=field('Şehir','city','text',project?.city||'',{required:true,wide:true,attrs:{maxlength:100}});
+    const name=field('Proje adı','name','text',project?.name||'',{required:true,wide:true,attrs:{maxlength:150}});
+    const code=field('Proje kodu','code','text',project?.code||'',{required:true,wide:true,attrs:{maxlength:80}});
+    const error=el('div',{class:'modal-form-error'}),submit=el('button',{type:'submit',class:'button primary'},icon('check'),'Projeyi kaydet');
+    const form=el('form',{},el('div',{class:'form-grid'},city.wrap,name.wrap,code.wrap),error,el('div',{class:'modal-actions'},submit));
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(!form.reportValidity())return;submit.disabled=true;
+      try{await api('/api/admin/projects'+(project?'/'+encodeURIComponent(project.id):''),project?'PUT':'POST',{city:city.input.value.trim(),name:name.input.value.trim(),code:code.input.value.trim()});closeModal();await refresh();toast('Proje kaydedildi. Ekip bölümünden çalışanlara atayabilirsin.');}
+      catch(e){formError(error,e);}finally{submit.disabled=false;}
+    });body.append(form);
+  });
+}
+function renderReminders(main) {
+  const alerts=(state.reminders.alerts||[]).filter(a=>!a.resolved&&!a.resolvedAt&&a.status!=='resolved');
+  const info=state.settings.whatsappConfigured?
+    'WhatsApp hatırlatması, çalışanın saatini bildireceği güvenli sayfayı açar. Kayıt girildiğinde bekleyen hatırlatma iptal olur.':
+    'WhatsApp bağlantısı kurulmadı. Aşağıdaki kayıtlar gönderilmiş mesaj anlamına gelmez; canlı gönderim kapalıdır.';
+  main.append(notice(info,state.settings.whatsappConfigured?'':'amber'));
+  const rules=el('section',{class:'card card-pad mt-16'},el('h2',{},'Hatırlatma düzeni'),
+    reminderRow('Sabah','İlk mesaj · tekrar · yönetici uyarısı','clock','07.00 / 07.30 / 08.00'),
+    reminderRow('Akşam','İlk mesaj · tekrar · yönetici uyarısı','calendar','17.00 / 17.30 / 18.00'),
+    el('p',{class:'inline-meta'},'Saat dilimi: Belçika / Hollanda. Çalışılmayan günlerde ve erteleme süresince mesaj gönderilmez.'));
+  main.append(rules,el('div',{class:'section-label'},'İlgilenmeni bekleyen kayıtlar',el('small',{},alerts.length+' uyarı')));
+  const alertCard=el('section',{class:'card'});
+  if(!alerts.length)alertCard.append(empty('Açık uyarı yok','İkinci hatırlatmadan sonra hâlâ eksik kalan saatler burada görünür.','check'));
+  for(const a of alerts) {
+    const user=state.users.find(u=>u.id===(a.workerId||a.userId))||{};
+    const phone=telephoneHref(a.phone||user.phone);
+    const deliveryIssue=['uncertain','failed'].includes(a.status);
+    const description=deliveryIssue?(a.detail||'Hatırlatma iletimi kontrol edilmeli.'):(a.phase==='start'?'Başlangıç bilgisi eksik':a.phase==='end'?'Bitiş bilgisi eksik':a.message||'Kayıt kontrolü gerekiyor');
+    alertCard.append(el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{},el('h3',{},a.workerName||user.name||'Çalışan'),
+      el('p',{},(a.workDate?dateLabel(a.workDate,{day:'numeric',month:'long'})+' · ':'')+description)),badge('rejected',deliveryIssue?'İletim kontrolü':'Kontrol gerekli')),
+      el('div',{class:'entry-actions'},phone?el('a',{class:'button small',href:phone},icon('phone'),'Ara'):null,
+        button('İlgilenildi',async()=>{await api('/api/admin/reminders/'+encodeURIComponent(a.id)+'/resolve','POST',{});await refresh();toast('Uyarı kapatıldı.');},'small','check'))));
+  }
+  main.append(alertCard,el('div',{class:'section-label'},'Hatırlatma geçmişi'));
+  const records=(state.reminders.reminders||[]).slice().reverse().slice(0,40);
+  main.append(el('section',{class:'card'},records.length?records.map(r=>{
+    const user=state.users.find(u=>u.id===(r.workerId||r.userId))||{};
+    return el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{},el('h3',{},r.workerName||user.name||'Çalışan'),
+      el('p',{},(r.workDate||'')+' · '+(r.phase==='start'?'Başlangıç':'Bitiş')+(r.stage?' · '+r.stage:''))),badge(r.status)));
+  }):empty('Henüz hatırlatma kaydı yok','Yalnızca eksik saatler için, çalışma günlerinde hatırlatma planlanır.','bell')));
+}
+function profileDialog() {
+  showModal('Hesabım',body=>{
+    body.append(el('div',{class:'entry-title mb-20'},el('span',{class:'user-avatar'},initials(state.user.name)),
+      el('div',{},el('h3',{},state.user.name),el('p',{class:'small muted'},state.user.username))));
+    const consent=checkbox('WhatsApp hatırlatmalarını almak istiyorum',!!state.user.whatsappOptIn,'Eksik başlangıç ve bitiş saatlerim için ADM TECHNICS mesaj gönderebilir. Bu tercihi istediğim zaman kapatabilirim.');
+    body.append(consent.wrap,notice('Saatlerini önceden girdiğinde hatırlatma gelmez. Tercihin kapalı olsa da bu sayfadan kayıt gönderebilirsin.'));
+    if(!state.settings.whatsappConfigured)body.append(el('p',{class:'inline-meta'},'WhatsApp bağlantısı henüz etkin değil. Tercihin kaydedilir; bağlantı kurulana kadar mesaj gönderilmez.'));
+    const error=el('div',{class:'modal-form-error'});
+    body.append(error,el('div',{class:'modal-actions'},button('Tercihi kaydet',async()=>{
+      try{await api('/api/profile','PUT',{whatsappOptIn:consent.input.checked});const me=await api('/api/me');state.user=me.user;state.settings=me.settings||{};closeModal();render();toast('Bildirim tercihin kaydedildi.');}
+      catch(e){formError(error,e);}
+    },'primary','check')));
+  });
+}
+
+window.addEventListener('online',()=>{if(state.user&&!closeCurrentModal)refresh().catch(e=>toast(e.message,true));});
+setInterval(()=>{if(state.user&&!document.hidden&&!closeCurrentModal)refresh().catch(()=>{});},60000);
+boot();

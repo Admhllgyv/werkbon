@@ -1,0 +1,134 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.Before
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipFile
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TeamImportTest {
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val worker = Worker("Deneme çalışanı", 20.0)
+    private val project = Project("TEST-1", "Deneme projesi", "Test müşteri", "Groningen")
+    private val state get() = Store.defaults().copy(workers = listOf(worker), projects = listOf(project), sentInvoices = emptyList())
+    @Before fun seedSavedState() { Store.save(ctx, state) }
+
+    private fun work(id: String = "work-1", date: String = "2026-12-04", status: String = "approved") = JSONObject()
+        .put("id", id).put("status", status).put("workDate", date).put("start", "07:00").put("end", "17:00").put("breakMinutes", 30)
+    private fun receipt(id: String) = JSONObject().put("id", id).put("status", "approved").put("confirmed", true)
+        .put("receiptDate", "2026-12-04").put("amount", 42.8).put("ocrText", "TOTAAL 42,80")
+    private fun photo(): ByteArray = ByteArrayOutputStream().use { out ->
+        Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    }
+
+    @Test fun repeatedDownloadAfterLostAcknowledgmentDoesNotDuplicateOrOverwrite() {
+        val first = TeamImport.work(ctx, work(), worker, project)
+        assertTrue(first.added)
+        val weeks = WeekStore.load(ctx).toMutableMap()
+        weeks[first.weekKey] = weeks.getValue(first.weekKey).map { it.copy(end = 16 * 60) }
+        WeekStore.save(ctx, weeks)
+        val again = TeamImport.work(ctx, work(), worker, project)
+        assertFalse(again.added)
+        val saved = WeekStore.load(ctx).getValue(first.weekKey).single()
+        assertEquals(16 * 60, saved.end)
+        assertEquals("team:work-1", saved.sourceId)
+    }
+
+    @Test fun actualDateUsesIsoWeekYearAcrossNewYear() {
+        val imported = TeamImport.work(ctx, work(date = "2027-01-01"), worker, project)
+        assertEquals("2026-W53", imported.weekKey)
+        assertEquals(4, WeekStore.load(ctx).getValue(imported.weekKey).single().day)
+    }
+
+    @Test fun pendingEntryIsNeverAcceptedAndOverlapDoesNotAddSecondHours() {
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.work(ctx, work(status = "submitted"), worker, project) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+        TeamImport.work(ctx, work(), worker, project)
+        assertThrows(IllegalStateException::class.java) { TeamImport.work(ctx, work(id = "work-2"), worker, project) }
+        assertEquals(1, WeekStore.load(ctx).values.flatten().size)
+    }
+
+    @Test fun impossibleTimeNeverBecomesAnAcceptedRecord() {
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.work(ctx, work().put("end", "03:00"), worker, project) }
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.work(ctx, work().put("breakMinutes", 900), worker, project) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+    }
+
+    @Test fun weekendWorkHasAVisibleDayAndReportDate() {
+        val result = TeamImport.work(ctx, work(date = "2026-12-05"), worker, project)
+        val row = WeekStore.load(ctx).getValue(result.weekKey).single()
+        assertEquals(5, row.day)
+        assertEquals("Cumartesi", dayTr[row.day])
+        assertEquals("Zaterdag", dayNl[row.day])
+        assertEquals("2026-12-05", reportWork(WeekStore.load(ctx)).single().date.toString())
+    }
+
+    @Test fun alreadyInvoicedWorkCannotBeSilentlyChangedByImport() {
+        val billed = state.copy(sentInvoices = listOf(SentInvoice("TEST", "04/12/2026", "Test müşteri", "TEST-1 - Deneme projesi", 100.0,
+            workYear = 2026, workWeek = 49, workProjectCode = "TEST-1")))
+        Store.save(ctx, billed)
+        assertThrows(IllegalStateException::class.java) { TeamImport.work(ctx, work(), worker, project) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+    }
+
+    @Test fun mappingChangedAfterOpeningReviewIsCheckedAgainstLatestSavedState() {
+        Store.save(ctx, state.copy(workers = emptyList()))
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.work(ctx, work(), worker, project) }
+        Store.save(ctx, state.copy(projects = emptyList()))
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.work(ctx, work(), worker, project) }
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r1"), project, "Parking", photo()) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+        assertTrue(ExpenseStore.load(ctx).isEmpty())
+    }
+
+    @Test fun differentReceiptsWithSameAmountRemainSeparateButRetryIsSafe() {
+        val bytes = photo()
+        val first = TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes)
+        val second = TeamImport.receipt(ctx, receipt("r2"), project, "Parking", bytes)
+        assertTrue(first.added); assertTrue(second.added)
+        assertFalse(TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes).added)
+        val expenses = ExpenseStore.load(ctx).values.flatten()
+        assertEquals(2, expenses.size)
+        assertEquals(setOf("team_r1", "team_r2"), expenses.map { it.id }.toSet())
+        assertEquals("2026-12-04", expenses.first().receiptDate)
+        assertTrue(expenses.all { File(receiptsDir(ctx), it.image).isFile })
+    }
+
+    @Test fun unconfirmedReceiptOrBadImageNeverBecomesAnExpense() {
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r1").put("confirmed", false), project, "Parking", photo()) }
+        assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r2"), project, "Parking", "not an image".toByteArray()) }
+        assertTrue(ExpenseStore.load(ctx).isEmpty())
+    }
+
+    @Test fun backupKeepsSourceIdentityForReplayAfterRestore() {
+        Store.save(ctx, state)
+        TeamImport.work(ctx, work(), worker, project)
+        val backup = File(ctx.cacheDir, "team-roundtrip.zip")
+        BackupArchive.create(ctx, backup, "test", 1)
+        ZipFile(backup).use { zip ->
+            val rows = JSONObject(zip.getInputStream(zip.getEntry("payload/werkbon_weeks.json")).bufferedReader().use { it.readText() })
+            assertEquals("team:work-1", rows.getJSONArray("2026-W49").getJSONObject(0).getString("sourceId"))
+        }
+    }
+
+    @Test fun credentialsCannotBeSentToInsecureOrRedirectStyleInput() {
+        listOf("http://example.test", "https://user:pass@example.test", "https://example.test/?token=secret", "https://example.test/#other", "https://example.test/path").forEach {
+            assertThrows(IllegalArgumentException::class.java) { TeamApi.normalizeUrl(it) }
+        }
+        assertEquals("https://example.test", TeamApi.normalizeUrl("https://example.test/"))
+        assertThrows(IllegalArgumentException::class.java) { TeamApi.id("../other") }
+    }
+}

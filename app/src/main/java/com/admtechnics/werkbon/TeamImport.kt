@@ -1,0 +1,91 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.IsoFields
+
+/** Each accepted record and its source ID commit together in one existing AtomicFile. */
+internal object TeamImport {
+    data class Result(val added: Boolean, val weekKey: String)
+    fun date(value: String): LocalDate {
+        val date = runCatching { LocalDate.parse(value) }.getOrNull()
+            ?: throw IllegalArgumentException("İş günü okunamadı. Kaydı ekip sayfasında düzeltin.")
+        require(date.year in 2020..2100) { "İş günü geçersiz." }
+        return date
+    }
+    fun weekKey(date: LocalDate): String = "${date.get(IsoFields.WEEK_BASED_YEAR)}-W${date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
+    private fun minutes(value: String): Int {
+        require(Regex("\\d{2}:\\d{2}").matches(value)) { "Saat biçimi HH:mm olmalı." }
+        val time = runCatching { LocalTime.parse(value) }.getOrNull() ?: throw IllegalArgumentException("Saat geçersiz.")
+        return time.hour * 60 + time.minute
+    }
+    private fun projectLabel(state: AppState, project: Project): String {
+        require(state.projects.count { it == project } == 1) { "Yerel proje eşleşmesi belirsiz." }
+        val label = "${project.code} - ${project.name}"
+        require(state.projects.count { "${it.code} - ${it.name}" == label } == 1) { "Aynı kod ve adlı iki proje var; önce proje kayıtlarını ayırın." }
+        return label
+    }
+    private fun checkInvoice(state: AppState, project: String, date: LocalDate) {
+        val year = date.get(IsoFields.WEEK_BASED_YEAR)
+        val week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        // Historical invoice identity still matters if its customer was later renamed or removed.
+        val historicalMatch = state.sentInvoices.any { invoice ->
+            val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoice.invoiceNumber)
+            val invoiceYear = invoice.workYear.takeIf { it > 0 } ?: period?.groupValues?.get(1)?.toIntOrNull()
+            val invoiceWeek = invoice.workWeek.takeIf { it > 0 } ?: period?.groupValues?.get(2)?.toIntOrNull()
+            invoiceYear == year && invoiceWeek == week && invoice.projectName.trim().equals(project.trim(), true)
+        }
+        check(!historicalMatch && BillitManager.duplicateWork(state, project, year, week) == null) {
+            "Bu proje ve hafta için fatura kaydı var. Sonradan gelen çalışma/gider için önce fatura düzeltmesini değerlendirin. Kayıt sunucuda korunuyor."
+        }
+    }
+    fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project): Result = DataFiles.withLock {
+        require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
+        val source = "team:${TeamApi.id(raw.getString("id"))}"
+        val weeks = WeekStore.load(ctx).toMutableMap()
+        val existing = weeks.entries.firstOrNull { (_, rows) -> rows.any { it.sourceId == source } }
+        if (existing != null) return@withLock Result(false, existing.key)
+        val state = Store.load(ctx)
+        require(state.workers.count { it.name == worker.name } == 1) { "Yerel çalışan eşleşmesi belirsiz." }
+        val date = date(raw.getString("workDate")); val key = weekKey(date); val day = date.dayOfWeek.value - 1
+        val label = projectLabel(state, project)
+        val start = minutes(raw.getString("start")); val end = minutes(raw.getString("end")); val pause = raw.getInt("breakMinutes")
+        require(end > start && pause >= 0 && pause < end - start) { "Başlangıç, bitiş veya mola geçersiz. Geceyi aşan çalışma iki güne ayrılmalıdır." }
+        checkInvoice(state, label, date)
+        val old = weeks[key].orEmpty()
+        check(old.none { it.day == day && it.worker == worker.name && it.start < end && start < it.end }) {
+            "${worker.name} için bu saatlerde zaten kayıt var. Çift yazılmaması için aktarım durduruldu; mevcut satırı kontrol edin."
+        }
+        weeks[key] = old + WorkEntry(day, label, worker.name, start, pause, end, source)
+        WeekStore.save(ctx, weeks)
+        Result(true, key)
+    }
+    fun receipt(ctx: Context, raw: JSONObject, project: Project, category: String, photo: ByteArray): Result = DataFiles.withLock {
+        require(raw.getString("status") in setOf("approved", "imported") && raw.optBoolean("confirmed")) { "Fişin tutar ve tarihi önce doğrulanmalı ve onaylanmalı." }
+        val id = "team_${TeamApi.id(raw.getString("id"))}"
+        val weeks = ExpenseStore.load(ctx).toMutableMap()
+        val existing = weeks.entries.firstOrNull { (_, rows) -> rows.any { it.id == id } }
+        if (existing != null) return@withLock Result(false, existing.key)
+        val state = Store.load(ctx)
+        val date = date(raw.getString("receiptDate")); val key = weekKey(date)
+        val amount = raw.getDouble("amount")
+        require(amount.isFinite() && amount > 0 && amount <= 1_000_000) { "Fiş tutarı geçersiz." }
+        require(category in state.categories) { "Geçerli bir yerel gider kategorisi seçin." }
+        val label = projectLabel(state, project); checkInvoice(state, label, date)
+        require(photo.isNotEmpty() && photo.size <= 8 * 1024 * 1024) { "Fiş görselinin boyutu geçersiz." }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(photo, 0, photo.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 30_000_000) { "Fiş görseli açılamadı veya çok büyük." }
+        val extension = when (bounds.outMimeType) { "image/png" -> "png"; "image/webp" -> "webp"; "image/jpeg" -> "jpg"; else -> error("Desteklenmeyen fiş görseli.") }
+        val filename = "$id.$extension"
+        // A crash can leave an orphan image, never a financial row pointing to a partial image.
+        DataFiles.write(ctx, "receipts/$filename") { it.write(photo) }
+        weeks[key] = weeks[key].orEmpty() + Expense(id, date.dayOfWeek.value - 1, label, category, amount, filename,
+            receiptDate = date.toString(), ocrText = raw.optString("ocrText"))
+        ExpenseStore.save(ctx, weeks)
+        Result(true, key)
+    }
+}

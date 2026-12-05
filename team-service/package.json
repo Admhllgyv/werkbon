@@ -1,0 +1,7 @@
+{
+  "name": "adm-team-local-preview",
+  "private": true,
+  "scripts": {
+    "dev": "python preview.py"
+  }
+}

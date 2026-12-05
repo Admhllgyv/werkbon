@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import net from 'node:net';
+import {once} from 'node:events';
+import {hasTestDb,testDatabase} from './helpers.mjs';
+
+async function unusedPort() {
+  const server=net.createServer();server.listen(0,'127.0.0.1');await once(server,'listening');
+  const port=server.address().port;await new Promise(r=>server.close(r));return port;
+}
+function start(config,port,extra={}) {
+  return spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,
+    ADM_DB_URL:'',DB_HOST:config.dbHost,DB_PORT:String(config.dbPort),DB_USER:config.dbUser,DB_PASSWORD:config.dbPassword,DB_NAME:config.dbName,
+    ADM_PUBLIC_URL:`http://127.0.0.1:${port}`,ADM_INSECURE_LOCAL_COOKIES:'1',PORT:String(port),
+    ADM_BOOTSTRAP_USERNAME:'startup_admin',ADM_BOOTSTRAP_NAME:'Synthetic Startup',ADM_BOOTSTRAP_PASSWORD:'Startup-Test-Pass-42',
+    ADM_OUTBOUND_ENABLED:'0',...extra},stdio:['ignore','pipe','pipe']});
+}
+function ready(child) {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Startup timeout')),15000);
+    let output='';
+    child.stdout.on('data',data=>{output+=data;if(output.includes('ADM Ekip hazır.')){clearTimeout(timer);resolve();}});
+    child.once('exit',code=>{clearTimeout(timer);reject(new Error(`Startup exited ${code}`));});
+  });
+}
+async function stop(child) {
+  if(child.exitCode!==null)return;
+  const done=once(child,'exit');child.kill('SIGTERM');await done;
+}
+test('real entrypoint bootstraps once, serves portal, and restart does not reset password', {skip:!hasTestDb},async t=>{
+  const {db,config}=await testDatabase(t);const port=await unusedPort();
+  let child=start(config,port);t.after(()=>stop(child));await ready(child);
+  const health=await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+  assert.equal(health.status,'ok');assert.equal(health.ocrAvailable,true);assert.equal(health.whatsappConfigured,false);
+  const page=await fetch(`http://127.0.0.1:${port}/`);assert.equal(page.status,200);assert.match(await page.text(),/ADM/);
+  await stop(child);
+  child=start(config,port,{ADM_BOOTSTRAP_PASSWORD:'Different-Password-99'});await ready(child);
+  const login=await fetch(`http://127.0.0.1:${port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'startup_admin',password:'Startup-Test-Pass-42'})});
+  assert.equal(login.status,200);
+  assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM users')).n),1);
+  await stop(child);
+});
+test('first startup refuses example bootstrap placeholder', {skip:!hasTestDb},async t=>{
+  const {db,config}=await testDatabase(t);const port=await unusedPort();
+  const child=start(config,port,{ADM_BOOTSTRAP_PASSWORD:'REPLACE_WITH_A_UNIQUE_LONG_PASSWORD'});t.after(()=>stop(child));
+  const [code]=await once(child,'exit');assert.equal(code,1);
+  assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM users')).n),0);
+});

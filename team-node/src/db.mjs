@@ -1,0 +1,92 @@
+import mysql from 'mysql2/promise';
+import {SCHEMA, SCHEMA_VERSION} from './schema.mjs';
+import {passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
+
+export function connectionOptions(config) {
+  const result = {
+    host: config.dbHost, port: config.dbPort, user: config.dbUser,
+    password: config.dbPassword, database: config.dbName,
+    charset: 'utf8mb4_unicode_ci', timezone: 'Z', dateStrings: true,
+    supportBigNumbers: true, bigNumberStrings: false,
+    multipleStatements: false, connectTimeout: 10000,
+    decimalNumbers: false, enableKeepAlive: true
+  };
+  if (config.dbUrl) {
+    const url = new URL(config.dbUrl);
+    if (url.protocol !== 'mysql:' || url.search || url.hash || !/^\/[A-Za-z0-9_]+$/.test(url.pathname)) throw new Error('ADM_DB_URL geçerli mysql:// bağlantısı olmalı.');
+    Object.assign(result, {host:url.hostname, port:Number(url.port || 3306), user:decodeURIComponent(url.username),
+      password:decodeURIComponent(url.password), database:url.pathname.slice(1)});
+  }
+  if (config.dbTls) result.ssl = {rejectUnauthorized:true, ...(config.dbCa ? {ca:config.dbCa} : {})};
+  return result;
+}
+function handle(connection) {
+  return {
+    async query(sql,args=[]) { const [rows] = await connection.execute(sql,args); return rows; },
+    async one(sql,args=[]) { const [rows] = await connection.execute(sql,args); return rows[0] || null; },
+    async execute(sql,args=[]) { const [result] = await connection.execute(sql,args); return result; }
+  };
+}
+export class Database {
+  constructor(config) {
+    this.config = config;
+    const options=connectionOptions(config);
+    this.schemaLock='adm_schema_'+tokenHash(options.database || '').slice(0,32);
+    this.pool = mysql.createPool({...options, connectionLimit:config.dbPoolSize || 4,
+      waitForConnections:true, queueLimit:32, maxIdle:2, idleTimeout:60000});
+  }
+  async init() {
+    const conn = await this.pool.getConnection();
+    try {
+      const [[limits]] = await conn.query('SELECT @@max_allowed_packet AS packet');
+      if (Number(limits.packet) < 16000000) throw new Error('MySQL max_allowed_packet en az 16 MB olmalı (fiş fotoğrafları için).');
+      const lock = await conn.execute('SELECT GET_LOCK(?, 15) AS locked',[this.schemaLock]);
+      if (Number(lock[0][0].locked) !== 1) throw new Error('Veritabanı hazırlığı başka işlemde sürüyor.');
+      try {
+        for (const statement of SCHEMA) await conn.query(statement);
+        const tables=SCHEMA.map(sql=>sql.match(/CREATE TABLE IF NOT EXISTS (\w+)/)[1]);
+        const [engines]=await conn.execute(`SELECT TABLE_NAME,ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${tables.map(()=>'?').join(',')})`,tables);
+        if (engines.length!==tables.length || engines.some(row=>row.ENGINE!=='InnoDB')) throw new Error('Ekip tabloları işlem güvenliği için InnoDB kullanmalı.');
+        await conn.execute("INSERT IGNORE INTO application_locks(id) VALUES('domain')");
+        const [versions] = await conn.query('SELECT MAX(version) AS version FROM schema_versions');
+        if (Number(versions[0].version) > SCHEMA_VERSION) throw new Error('Veritabanı daha yeni bir uygulama sürümüne ait.');
+        await conn.execute('INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(?,?)',[SCHEMA_VERSION,nowIso()]);
+      } finally { await conn.execute('SELECT RELEASE_LOCK(?)',[this.schemaLock]); }
+    } finally { conn.release(); }
+    return this;
+  }
+  async query(sql,args=[]) { return handle(this.pool).query(sql,args); }
+  async one(sql,args=[]) { return handle(this.pool).one(sql,args); }
+  async execute(sql,args=[]) { return handle(this.pool).execute(sql,args); }
+  async transaction(fn) {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const value = await fn(handle(conn));
+      await conn.commit();
+      return value;
+    } catch (error) {
+      try { await conn.rollback(); } catch { /* preserve original failure */ }
+      throw error;
+    } finally { conn.release(); }
+  }
+  async audit(c,actor,action,entity,detail={}) {
+    await c.execute('INSERT INTO audit(actor_id,action,entity_id,created_at,details) VALUES(?,?,?,?,?)',
+      [actor,action,entity,nowIso(),JSON.stringify(detail)]);
+  }
+  async createAdmin(username,name,password) {
+    username = String(username || '').trim().toLowerCase(); name = String(name || '').trim();
+    if (!/^[a-z0-9._-]{2,64}$/.test(username) || !name || [...name].length > 100) throw new Error('Yönetici kullanıcı adı veya adı geçersiz.');
+    if (/^REPLACE_/i.test(password || '')) throw new Error('Örnek yönetici şifresini kendi güçlü şifrenizle değiştirin.');
+    const hash = await passwordHash(password);
+    return this.transaction(async c => {
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      if (await c.one("SELECT id FROM users WHERE role='admin' LIMIT 1")) throw new Error('Yönetici zaten var. Yeni hesabı yönetici panelinden ekleyin.');
+      const id = newId();
+      await c.execute('INSERT INTO users(id,username,name,password_hash,role,created_at) VALUES(?,?,?,?,?,?)',[id,username,name,hash,'admin',nowIso()]);
+      await this.audit(c,id,'bootstrap_admin',id);
+      return id;
+    });
+  }
+  async close() { await this.pool.end(); }
+}

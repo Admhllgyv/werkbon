@@ -79,7 +79,7 @@ class WorkUiRegressionTest {
     @Test fun receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords() {
         showMonday()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("12,34")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performTextReplacement("12,34")
         compose.waitForIdle()
         assertTrue("An unfinished receipt draft must not be stored", ExpenseStore.load(context).isEmpty())
         captureScreenRoboImage("build/outputs/design/15-receipt-editor.png")
