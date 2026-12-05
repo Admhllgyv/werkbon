@@ -44,6 +44,11 @@ export class Database {
       if (Number(lock[0][0].locked) !== 1) throw new Error('Veritabanı hazırlığı başka işlemde sürüyor.');
       try {
         for (const statement of SCHEMA) await conn.query(statement);
+        // Existing Hostinger databases keep their users; CREATE IF NOT EXISTS does not add columns.
+        const [languageColumn] = await conn.execute(
+          "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='preferred_language'");
+        if (!languageColumn.length) await conn.query("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(8) NOT NULL DEFAULT 'tr'");
+
         const tables=SCHEMA.map(sql=>sql.match(/CREATE TABLE IF NOT EXISTS (\w+)/)[1]);
         const [engines]=await conn.execute(`SELECT TABLE_NAME,ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${tables.map(()=>'?').join(',')})`,tables);
         if (engines.length!==tables.length || engines.some(row=>row.ENGINE!=='InnoDB')) throw new Error('Ekip tabloları işlem güvenliği için InnoDB kullanmalı.');

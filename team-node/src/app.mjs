@@ -6,6 +6,7 @@ import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mj
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
 import { registerWhatsAppWebhooks } from './whatsapp.mjs';
+import { registerPeopleApis } from './people.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -130,9 +131,13 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
   });
   read('get', '/api/me', false, async (_req, user) => ({ user: await userJson(db, user), settings: { whatsappConfigured: whatsappReady(), timezone: 'Europe/Amsterdam', workdays: typeof user.work_days === 'string' ? JSON.parse(user.work_days) : user.work_days, startReminder: '07:00', endReminder: '17:00', retryMinutes: 30, automaticCalling: false, ocrAvailable: await ocrAvailable(config) } }));
   write('put', '/api/profile', schemas.profile, false, async (_req, payload, c, user) => {
-    if (payload.whatsappOptIn && !user.phone) fail(422, 'Yöneticiniz önce telefon numaranızı tanımlamalı.');
-    await c.execute('UPDATE users SET whatsapp_opt_in=? WHERE id=?', [Number(payload.whatsappOptIn), user.id]);
-    await db.audit(c, user.id, 'whatsapp_consent', user.id, { enabled: payload.whatsappOptIn });
+    const language = payload.preferredLanguage ?? user.preferred_language ?? 'tr';
+    if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422, 'Dil seçimi geçersiz.');
+    const optIn = payload.whatsappOptIn ?? !!user.whatsapp_opt_in;
+    if (optIn && !user.phone) fail(422, 'Yöneticiniz önce telefon numaranızı tanımlamalı.');
+    await c.execute('UPDATE users SET whatsapp_opt_in=?,preferred_language=? WHERE id=?',
+      [Number(optIn),language,user.id]);
+    await db.audit(c, user.id, 'profile_updated', user.id, {language, consent:optIn});
     return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
   });
   read('get', '/api/projects', false, async () => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1 ORDER BY p.city,p.name,p.id') }));
@@ -152,6 +157,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     if (old && old.client_id !== payload.clientId) fail(409, 'Kayıt kimliği değiştirilemez.');
     await allowedProject(c, user, payload.projectId, workerId);
     if (await c.one('SELECT 1 FROM absences WHERE user_id=? AND work_date=?', [workerId, payload.workDate])) fail(409, 'Bu gün çalışılmıyor olarak işaretli. Önce bu işareti kaldırın.');
+    if (await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status='approved' AND start_date<=? AND end_date>=? LIMIT 1", [workerId,payload.workDate,payload.workDate])) fail(409, 'Onaylı izin gününe saat girilemez. Yöneticinizle görüşün.');
     if (!old) {
       const duplicate = await c.one('SELECT * FROM entries WHERE user_id=? AND client_id=?', [workerId, payload.clientId]);
       if (duplicate) {
@@ -187,6 +193,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [eid])) };
   }
   write('post', '/api/entries', schemas.entry, false, saveEntry);
+  write('delete', '/api/entries/:id', schemas.revision, false, async (req,p,c,user)=>{
+    const old = await owned(c,'entries',req.params.id,user);
+    if(old.revision!==p.revision || !['draft','rejected'].includes(old.status)) fail(409,'Gönderilmiş veya onaylanmış saat silinemez; yöneticiden düzeltme isteyin.');
+    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[old.id]);
+    await c.execute('DELETE FROM entries WHERE id=?',[old.id]);
+    await db.audit(c,user.id,'entry_deleted',old.id);
+    return {ok:true};
+  });
   write('put', '/api/entries/:id', schemas.entry, false, saveEntry);
   write('post', '/api/absence', schemas.day, false, async (_req, p, c, u) => {
     validDate(p.workDate);
@@ -417,17 +431,17 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
   // Logged-in employees can read only their own rate, hours and earnings.
   read('get', '/api/worker-report', false, async (_req, user) => {
     const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
-    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
-    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
+    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
+    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
     const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_code,r.start,r.end,r.break_minutes].join('|')));
     const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
       breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
-      projectCity:r.project_city,status:'imported',kind:'werkbon' }));
+      projectCity:r.project_city,projectId:r.project_id,status:'imported',kind:'werkbon' }));
     for (const r of site) if (!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_code,r.start,r.end,r.break_minutes].join('|'))) records.push({
       sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,
       rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
-      projectCity:r.project_city,status:r.status,kind:'site'
+      projectCity:r.project_city,projectId:r.project_id,status:r.status,kind:'site'
     });
     records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
     return { rateCents:link ? link.rate_cents : null, records };
@@ -481,6 +495,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     return { ok: true };
   });
 
+  registerPeopleApis({app,db,read,write,getUser,mutate});
   registerWhatsAppWebhooks(app, db, config);
   if (config.staticDir) {
     const staticDir = path.resolve(config.staticDir);

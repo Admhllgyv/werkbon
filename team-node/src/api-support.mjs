@@ -24,7 +24,11 @@ export const schemas = {
   user: { username: text(2, 64), name: text(1, 100), password: text(12, 256), role: text(1, 20, { default: 'employee' }), phone: text(0, 30, { default: '' }), projectIds: array(500, { default: [], items: id }), workDays: array(7, { default: [0, 1, 2, 3, 4], items: integer(0, 6) }) },
   userUpdate: { name: optional(text(1, 100)), password: optional(text(12, 256)), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), projectIds: optional(array(500, { items: id })) },
   assignments: { workerId: id, projectIds: array(500, { items: id }) },
-  profile: { whatsappOptIn: { type: 'boolean' } },
+  profile: { whatsappOptIn: optional({ type: 'boolean' }), preferredLanguage: optional(text(2, 8)) },
+  leave: { clientId: text(8,100), startDate: text(10,10), endDate: text(10,10), kind: text(2,16), note: text(0,500,{default:''}), revision: {...revision,default:null,nullable:true} },
+  signature: { projectId: id, weekStart: text(10,10), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },
+  signatureDelete: {revision},
+  leaveDecision: {revision, decision: text(6,10), reason: text(0,500,{default:''})},
   revision: { revision },
   rejection: { revision, reason: text(1, 500) },
   ack: { entryIds: array(1000, { default: [], items: id }), receiptIds: array(1000, { default: [], items: id }) },
@@ -103,7 +107,7 @@ export function todayAmsterdam(instant = new Date()) {
 
 function jsonDays(value) { return typeof value === 'string' ? JSON.parse(value) : value; }
 export async function userJson(c, u) {
-  return { id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, phone: u.phone, whatsappOptIn: !!u.whatsapp_opt_in, workDays: jsonDays(u.work_days), projectIds: (await c.query('SELECT project_id FROM assignments WHERE user_id=? ORDER BY project_id', [u.id])).map(r => r.project_id) };
+  return { id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, preferredLanguage: u.preferred_language || 'tr', phone: u.phone, whatsappOptIn: !!u.whatsapp_opt_in, workDays: jsonDays(u.work_days), projectIds: (await c.query('SELECT project_id FROM assignments WHERE user_id=? ORDER BY project_id', [u.id])).map(r => r.project_id) };
 }
 export async function entryJson(c, row) {
   const user = await c.one('SELECT name FROM users WHERE id=?', [row.user_id]);

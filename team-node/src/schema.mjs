@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -10,6 +10,7 @@ export const SCHEMA = [
     id VARCHAR(32) PRIMARY KEY, username VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(100) NOT NULL,
     password_hash VARCHAR(150) NOT NULL, role VARCHAR(16) NOT NULL, active TINYINT NOT NULL DEFAULT 1,
     phone VARCHAR(30) NOT NULL DEFAULT '', whatsapp_opt_in TINYINT NOT NULL DEFAULT 0,
+    preferred_language VARCHAR(8) NOT NULL DEFAULT 'tr',
     work_days VARCHAR(32) NOT NULL DEFAULT '[0,1,2,3,4]', created_at VARCHAR(32) NOT NULL,
     CHECK(role IN ('admin','employee')), CHECK(active IN (0,1)), CHECK(whatsapp_opt_in IN (0,1)))`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -80,6 +81,34 @@ export const SCHEMA = [
     break_minutes INT NOT NULL, rate_cents INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
     INDEX apk_work_worker_date(user_id,work_date))`,
+  `CREATE TABLE IF NOT EXISTS leave_requests (
+    id VARCHAR(32) PRIMARY KEY, client_id VARCHAR(100) NOT NULL, user_id VARCHAR(32) NOT NULL,
+    start_date CHAR(10) NOT NULL, end_date CHAR(10) NOT NULL, kind VARCHAR(16) NOT NULL,
+    note VARCHAR(500) NOT NULL DEFAULT '', status VARCHAR(16) NOT NULL DEFAULT 'submitted',
+    revision INT NOT NULL DEFAULT 1, source VARCHAR(16) NOT NULL DEFAULT 'site',
+    decision_note VARCHAR(500) NOT NULL DEFAULT '', decided_by VARCHAR(32), decided_at VARCHAR(32),
+    created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    UNIQUE(user_id, client_id), INDEX leave_by_user(user_id, start_date, end_date),
+    FOREIGN KEY(user_id) REFERENCES users(id),
+    CHECK(status IN ('submitted','approved','rejected','cancelled')),
+    CHECK(kind IN ('leave','sick','off','other')), CHECK(revision>=1))`,
+  `CREATE TABLE IF NOT EXISTS week_signatures (
+    id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL,
+    project_id VARCHAR(32) NOT NULL, week_start CHAR(10) NOT NULL,
+    signer_name VARCHAR(100) NOT NULL, signature_png MEDIUMBLOB NOT NULL,
+    image_sha256 CHAR(64) NOT NULL, work_hash CHAR(64) NOT NULL,
+    revision INT NOT NULL DEFAULT 1, signed_at VARCHAR(32) NOT NULL,
+    UNIQUE(user_id, project_id, week_start), INDEX week_signatures_period(week_start, project_id),
+    FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
+    CHECK(revision>=1))`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_incoming (
+    message_id VARCHAR(128) PRIMARY KEY, user_id VARCHAR(32), state VARCHAR(20) NOT NULL,
+    reply_text VARCHAR(2000) NOT NULL DEFAULT '', created_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+    user_id VARCHAR(32) PRIMARY KEY, pending_kind VARCHAR(20) NOT NULL,
+    pending_json TEXT NOT NULL, expires_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);
