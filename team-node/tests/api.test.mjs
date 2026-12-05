@@ -112,13 +112,13 @@ integration('parallel same clientId submissions are idempotent', async t => {
   assert.equal(results[0].data.entry.id, results[1].data.entry.id);
 });
 
-integration('employee cannot view administrative data or use an unassigned project', async t => {
+integration('staff see all active project codes but cannot access private manager APIs', async t => {
   const f = await fixture(t);
   for (const url of ['/api/admin/pending', '/api/admin/users', '/api/admin/export', '/api/admin/reminders']) assert.equal((await f.request('GET', url, undefined, f.employee)).status, 403);
   const other = (await f.request('POST', '/api/admin/projects', { code: 'OTHER', name: 'Other' }, f.admin)).data.project;
-  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ projectId: other.id }), f.employee)).status, 403);
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ projectId: other.id }), f.employee)).status, 200);
   const projects = (await f.request('GET', '/api/projects', undefined, f.employee)).data.projects;
-  assert.deepEqual(projects.map(p => p.id), [f.pid]);
+  assert.deepEqual(new Set(projects.map(p=>p.id)), new Set([f.pid,other.id]));
 });
 
 integration('entry revision, rejection and resubmission preserve approval evidence', async t => {
