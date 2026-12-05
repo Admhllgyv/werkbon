@@ -72,10 +72,17 @@ export async function sendWhatsApp(config, user, phase, { fetchImpl = globalThis
   return id;
 }
 
-export function verifySignature(body, signature, secret) {
-  if (!Buffer.isBuffer(body) || !secret || typeof signature !== 'string' || !/^sha256=[a-fA-F0-9]{64}$/.test(signature)) return false;
+// Preserve fail-closed verification. Return only fixed, non-sensitive reason codes.
+export function signatureFailure(body, signature, secret) {
+  if (!Buffer.isBuffer(body)) return 'raw_body_missing';
+  if (!secret) return 'secret_missing';
+  if (signature === undefined || signature === null || signature === '') return 'signature_header_missing';
+  if (typeof signature !== 'string' || !/^sha256=[a-fA-F0-9]{64}$/.test(signature)) return 'signature_header_invalid';
   const expected = 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
-  return equalSecret(signature.toLowerCase(), expected);
+  return equalSecret(signature.toLowerCase(), expected) ? null : 'hmac_mismatch';
+}
+export function verifySignature(body, signature, secret) {
+  return signatureFailure(body, signature, secret) === null;
 }
 
 export function extractStatuses(body) {
@@ -137,13 +144,22 @@ export function registerWhatsAppWebhooks(app, db, config, {saveEntry,assistantSe
   });
   // Opt-in diagnostic mode. Never log payloads, phone numbers, IDs, secrets,
   // message text or exception details. Rate-limit unauthenticated failure logs.
-  let lastInvalidSignatureLog=0;
+  const lastInvalidSignatureLog=new Map();
   app.post('/webhooks/whatsapp', async (request, response) => {
     const diagnostics=config.whatsappDiagnostics===true?{}:undefined;
-    if (!verifySignature(request.rawBody, request.headers['x-hub-signature-256'], config.whatsappAppSecret)) {
-      if(diagnostics&&Date.now()-lastInvalidSignatureLog>=60000){
-        lastInvalidSignatureLog=Date.now();
-        console.info('[ADM WA] {"stage":"signature_rejected"}');
+    const signature=request.headers['x-hub-signature-256'];
+    const rejection=signatureFailure(request.rawBody,signature,config.whatsappAppSecret);
+    if(rejection){
+      // A fixed set of reason categories is independently rate-limited.
+      if(diagnostics&&Date.now()-(lastInvalidSignatureLog.get(rejection)||0)>=60000){
+        lastInvalidSignatureLog.set(rejection,Date.now());
+        console.info('[ADM WA] '+JSON.stringify({
+          stage:'signature_rejected',reason:rejection,
+          raw_body_present:Buffer.isBuffer(request.rawBody),
+          signature_header_present:signature!==undefined,
+          legacy_signature_header_present:request.headers['x-hub-signature']!==undefined,
+          secret_has_expected_format:/^[a-fA-F0-9]{32}$/.test(config.whatsappAppSecret||'')
+        }));
       }
       throw httpError(403, 'İmza doğrulanamadı.');
     }
