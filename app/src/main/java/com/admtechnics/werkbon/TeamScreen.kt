@@ -50,6 +50,20 @@ internal fun TeamSettings(state: AppState) {
             val api = TeamApi(saved)
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
+            if (!recoverHistory) {
+                val sync = TeamWorkSync.reconcile(ctx, saved, approved)
+                if (sync.added > 0) notice = "${sync.added} onaylı çalışma otomatik olarak Werkbon'a işlendi."
+                if (sync.unmatched > 0 || sync.warnings.isNotEmpty()) {
+                    notice = listOfNotNull(
+                        "${sync.added} çalışma içeri alındı.".takeIf { sync.added > 0 },
+                        "${sync.unmatched} kayıt için çalışan/proje eşleştirmesi gerekiyor.".takeIf { sync.unmatched > 0 },
+                        sync.warnings.firstOrNull()
+                    ).joinToString(" ")
+                }
+                if (sync.added > 0 || sync.alreadyStored > 0) {
+                    approved = api.json("/api/admin/export")
+                }
+            }
         } catch (e: Exception) { error = e.message ?: "Gelen kayıtlar alınamadı." }
         finally { busy = false }
     }
@@ -154,10 +168,10 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
                             onDismiss: () -> Unit, onDone: (String) -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val id = record.getString("id")
-    var workerName by remember(id) { mutableStateOf(state.workers.singleOrNull { it.name.equals(record.optString("workerName"), true) }?.name.orEmpty()) }
+    var workerName by remember(id) { mutableStateOf(TeamWorkSync.worker(ctx, session, record, state)?.name.orEmpty()) }
     val projects = state.projects.sortedBy { projectCity(it).lowercase() }
     val labels = projects.map { "${projectCity(it)} · ${it.code} — ${it.name} · ${it.customerName}" }
-    var projectLabel by remember(id) { mutableStateOf(projects.singleOrNull { it.code.equals(record.optString("projectCode"), true) }?.let { labels[projects.indexOf(it)] }.orEmpty()) }
+    var projectLabel by remember(id) { mutableStateOf(TeamWorkSync.project(ctx, session, record, state)?.let { labels[projects.indexOf(it)] }.orEmpty()) }
     var category by remember(id) { mutableStateOf(record.optString("category").takeIf { it in state.categories }.orEmpty()) }
     var reason by remember(id) { mutableStateOf("") }
     var error by remember(id) { mutableStateOf("") }
@@ -194,7 +208,9 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
                         val project = projects.getOrNull(labels.indexOf(projectLabel)) ?: throw IllegalArgumentException("Yerel projeyi seçin.")
                         val result = withContext(Dispatchers.IO) {
                             if (isReceipt) TeamImport.receipt(ctx, record, project, category, imageBytes ?: throw IllegalArgumentException("Fiş fotoğrafı alınmadan aktarım yapılamaz."))
-                            else TeamImport.work(ctx, record, state.workers.singleOrNull { it.name == workerName } ?: throw IllegalArgumentException("Çalışanı seçin."), project)
+                            else TeamImport.work(ctx, record, state.workers.singleOrNull { it.name == workerName } ?: throw IllegalArgumentException("Çalışanı seçin."), project).also {
+                                TeamWorkSync.remember(ctx, session, record, state.workers.singleOrNull { w -> w.name == workerName }, project)
+                            }
                         }
                         try {
                             TeamApi(session).acknowledge(if (isReceipt) null else id, if (isReceipt) id else null)
@@ -212,13 +228,39 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
                     busy = true; error = ""
                     try {
                         val endpoint = if (isReceipt) "receipts" else "entries"
-                        TeamApi(session).json("/api/admin/$endpoint/${TeamApi.id(id)}/approve", "POST", JSONObject().put("revision", record.optInt("revision", 1)))
-                        onDone("Kayıt onaylandı. Onaylı bölümünden yerel kayıtlarla eşleştirip içeri alın.")
+                        val response = TeamApi(session).json("/api/admin/$endpoint/${TeamApi.id(id)}/approve", "POST", JSONObject().put("revision", record.optInt("revision", 1)))
+                        if (isReceipt) {
+                            onDone("Fiş onaylandı. Onaylı bölümünden fiş fotoğrafını kontrol ederek Werkbon'a alın.")
+                        } else {
+                            val approvedRow = response.getJSONObject("entry")
+                            val resolvedWorker = TeamWorkSync.worker(ctx, session, approvedRow, state)
+                            val resolvedProject = TeamWorkSync.project(ctx, session, approvedRow, state)
+                            if (resolvedWorker != null && resolvedProject != null) {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        TeamImport.work(ctx, approvedRow, resolvedWorker, resolvedProject).also {
+                                            TeamWorkSync.remember(ctx, session, approvedRow, resolvedWorker, resolvedProject)
+                                        }
+                                    }
+                                    try {
+                                        TeamApi(session).acknowledge(entryId = id)
+                                        onDone(if (result.added) "Kayıt onaylandı ve Werkbon'a işlendi." else "Kayıt onaylandı. Werkbon'da zaten bulunuyor.")
+                                    } catch (_: Exception) {
+                                        onDone("Saatler Werkbon'a işlendi; sunucu aktarım işareti güncellenemedi. Tekrar aktarmak ikinci kayıt oluşturmaz.")
+                                    }
+                                } catch (e: Exception) {
+                                    onDone("Kayıt onaylandı ancak Werkbon'a aktarılamadı: ${e.message ?: "Yerel kayıtları kontrol edin."}. Onaylı bölümünden tekrar deneyin.")
+                                }
+                            } else {
+                                onDone("Kayıt onaylandı. Çalışan veya proje eşleşmesi belirsiz; Onaylı bölümünde bir kez eşleştirin.")
+                            }
+                        }
                     } catch (e: Exception) { error = e.message ?: "Onay kaydedilemedi." }
                     finally { busy = false }
                 }
             }, icon = Icons.Default.Check, enabled = !busy && (!isReceipt || (record.optBoolean("confirmed") && imageBytes != null)))
             if (!isReceipt) {
+                Text("Çalışana geri göndermek için önce düzeltme açıklaması yazın.", style = MaterialTheme.typography.bodySmall)
                 AdmField("Düzeltme açıklaması", reason, { reason = it }, multiline = true, placeholder = "Örneğin: çıkış saatini kontrol eder misin?")
                 AdmAction("Çalışana geri gönder", {
                     scope.launch {
