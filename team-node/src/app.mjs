@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
-import { registerWhatsAppWebhooks } from './whatsapp.mjs';
+import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
 
@@ -488,6 +488,31 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       await db.audit(c, admin.id, 'import_ack', id);
     }
     return { ok: true };
+  });
+  // Read-only readiness and actual pilot processing counts. Never return tokens,
+  // phone numbers, confirmation codes, raw messages or reply bodies.
+  read('get','/api/admin/whatsapp-status',true,async()=>{
+    const checks={
+      publicHttps:config.publicUrl.startsWith('https://'),
+      tokenPresent:Boolean(config.whatsappToken),
+      senderIdValid:/^\d{1,40}$/.test(config.whatsappPhoneId),
+      graphVersionValid:/^v\d+\.\d+$/.test(config.whatsappGraphVersion),
+      secretPresent:Boolean(config.whatsappAppSecret),
+      verifyTokenPresent:Boolean(config.whatsappVerifyToken),
+      pilotPhoneValid:/^\+[1-9]\d{7,14}$/.test(config.whatsappPilotPhone),
+    };
+    const owners=checks.pilotPhoneValid?await db.query('SELECT role,active,whatsapp_opt_in,preferred_language FROM users WHERE phone=? LIMIT 2',[config.whatsappPilotPhone]):[];
+    const pilotEmployee=owners.length===1&&owners[0].role==='employee'&&!!owners[0].active;
+    const cutoff=new Date(Date.now()-86400000).toISOString();
+    const counts=await db.query('SELECT state,COUNT(*) AS n,MAX(created_at) AS latest FROM whatsapp_incoming WHERE created_at>=? GROUP BY state',[cutoff]);
+    const workers=await db.query("SELECT preferred_language,COUNT(*) AS n FROM users WHERE active=1 AND role='employee' AND whatsapp_opt_in=1 GROUP BY preferred_language");
+    return {checks,assistantEnabled:!!config.whatsappAssistantEnabled,assistantConfigured:!!config.whatsappAssistantReady,
+      pilotEmployee,pilotConsent:pilotEmployee&&!!owners[0].whatsapp_opt_in,
+      pilotLanguage:pilotEmployee?owners[0].preferred_language:null,
+      remindersEnabled:!!config.outboundEnabled,remindersConfigured:whatsappReady(),
+      languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),
+        consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
+      last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });
   read('get', '/api/admin/reminders', true, async () => listReminders(db));
   write('post', '/api/admin/reminders/:id/resolve', schemas.empty, true, async (req, _p, c, admin) => {

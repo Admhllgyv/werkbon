@@ -40,10 +40,15 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                     0 -> "Onaylar ve kayıtlar"
                     3 -> "İzin talepleri"
                     5 -> "Ekip takvimi"
+                    6 -> "WhatsApp sekreteri"
                     else -> "Hesaplar ve bağlantı"
                 }, style = MaterialTheme.typography.titleMedium)
             }
-            if (section == 5) TeamCalendarPanel(state) else TeamSettings(state, initialPage = section)
+            when (section) {
+                5 -> TeamCalendarPanel(state)
+                6 -> TeamWhatsAppPanel()
+                else -> TeamSettings(state, initialPage = section)
+            }
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
             val allWork = remember(state) { reportWork(WeekStore.load(ctx)) }
@@ -79,6 +84,8 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                 AdmListRow("İzin talepleri", "Çalışanların izin başvuruları ve yönetici onayı", Icons.Default.CalendarMonth, onClick = { section = 3 })
                 AdmDivider()
                 AdmListRow("Ekip takvimi", "Çalışma günleri, izinler ve BE / NL tatilleri", Icons.Default.DateRange, onClick = { section = 5 })
+                AdmDivider()
+                AdmListRow("WhatsApp sekreteri", "Bağlantı, test çalışanı ve mesaj durumu", Icons.Default.Chat, onClick = { section = 6 })
                 AdmDivider()
                 AdmListRow("Hesaplar ve senkronizasyon", "Web sitesi, çalışan telefonu ve WhatsApp tercihleri", Icons.Default.Sync, onClick = { section = 4 })
             }

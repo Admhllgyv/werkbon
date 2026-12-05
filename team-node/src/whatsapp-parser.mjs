@@ -29,10 +29,16 @@ export function intentOf(input){
 }
 export function parseTime(input,standalone=false){
   const s=normalize(input);
-  if(isAmbiguous(s)||/\b(?:am|pm)\b/.test(s.replace(/\bam inceput\b/g,'')))return null;
+  if(isAmbiguous(s)||/\b(?:am|pm)\b/.test(s.replace(/\bam (?:inceput|terminat|incheiat)\b/g,'')))return null;
   const times=[...s.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)];
   if(times.length>1)return null;
-  const m=times[0]??(standalone?s.match(/^(\d{1,2})$/):s.match(/(?:^|\s)(?:saat|at|om|la|a|um|в)\s+(\d{1,2})(?=\s|$)/u));
+  // Dotted times require an explicit time marker; do not interpret calendar dates as hours.
+  const dotted=[...s.matchAll(/(?:^|\s)(?:saat|at|om|la|a|um|в)\s+(\d{1,2})\.(\d{2})(?=\s|$|['’])/gu)];
+  if(dotted.length>1||(times.length&&dotted.length))return null;
+  const suffix=[...s.matchAll(/(?:^|\s)(\d{1,2})['’]?(?:de|da|te|ta)(?=\s|$)/gu)];
+  if(!times.length&&!dotted.length&&suffix.length>1)return null;
+  const m=times[0]??dotted[0]??(standalone?s.match(/^(\d{1,2})$/):
+    s.match(/(?:^|\s)(?:saat|at|om|la|a|um|в)\s+(\d{1,2})(?=\s|$|['’])/u)??suffix[0]);
   if(!m)return null;
   const h=Number(m[1]),min=Number(m[2]??0);
   return h<=23&&min<=59?String(h).padStart(2,'0')+':'+String(min).padStart(2,'0'):null;
@@ -77,10 +83,32 @@ export function leaveDates(input,today){
 }
 export function workDay(input,today){
   const s=normalize(input);
-  if(/\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}\b|\b(?:yarin|tomorrow|morgen|maine|demain)\b|утре/u.test(s))return null;
+  const withoutDottedTime=s.replace(/(?:^|\s)(?:saat|at|om|la|a|um|в)\s+\d{1,2}\.\d{2}(?=\s|$|['’])/gu,' ');
+  if(/\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[./-]\d{1,2}\b|\b(?:yarin|tomorrow|morgen|maine|demain)\b|утре/u.test(withoutDottedTime))return null;
   if(Object.keys(monthMap).some(m=>new RegExp('(?:^|[^\\p{L}])'+m+'(?=$|[^\\p{L}])','u').test(s)))return null;
   if(/\b(?:dun|yesterday|gisteren|ieri|hier|gestern)\b|вчера/u.test(s)){
     const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
   }
   return today;
+}
+
+
+// An explicit project clause may follow a work statement, e.g. "Dün 07:00 başladım proje TEST".
+// Match a real catalog code/city/name separately. An unknown explicit project must never
+// fall back silently to the previously used project.
+export function explicitProject(input){
+  const match=String(input??'').match(/(?:^|\s)(?:proje|project|proiect|projet|projekt|проект)\s*[:=]?\s+([^;\n]{1,200})$/iu);
+  return match?match[1].trim():null;
+}
+// Explicit two-clock range only. Start/end order is unambiguous in the range format.
+export function fullShift(input){
+  const s=normalize(input);
+  if(isAmbiguous(s)||!/(?:calistim|worked|gewerkt|lucrat|travaille|gearbeitet|работих)/u.test(s))return null;
+  const all=[...s.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)];
+  if(all.length!==2)return null;
+  const range=s.match(/(?<![\d:])(\d{1,2}:\d{2})\s*(?:-|–|—|ile|to|tot|bis|pana la|a|до)\s*(\d{1,2}:\d{2})(?![\d:])/u);
+  if(!range)return null;
+  const start=parseTime(range[1],true),end=parseTime(range[2],true);
+  if(!start||!end||start>=end)return null;
+  return {start,end};
 }

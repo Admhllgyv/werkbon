@@ -1,0 +1,100 @@
+package com.admtechnics.werkbon
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
+
+/** Read-only pilot diagnostics; keys, phone and reply content never enter the response. */
+@Composable
+internal fun TeamWhatsAppPanel() {
+    val ctx = LocalContext.current
+    val connection = remember { TeamCredentials.load(ctx) }
+    var refresh by remember { mutableStateOf(0) }
+    var result by remember(refresh) { mutableStateOf<JSONObject?>(null) }
+    var loading by remember(refresh) { mutableStateOf(connection != null) }
+    var error by remember(refresh) { mutableStateOf("") }
+    LaunchedEffect(connection, refresh) {
+        if (connection == null) return@LaunchedEffect
+        try {
+            val data = TeamApi(connection).json("/api/admin/whatsapp-status")
+            require(data.has("checks")) { "Sunucu sürümünü güncelleyin." }
+            result = data
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "WhatsApp durumu alınamadı." }
+        finally { loading = false }
+    }
+    AdmCard {
+        AdmSection("Bağlantı durumu", Icons.Default.Chat)
+        Text("Bu ekran yalnızca durum gösterir. Canlı gönderim veya numara taşıma işlemi yapmaz.", style = MaterialTheme.typography.bodySmall)
+        if (connection == null) Text("Önce Ekip → Hesaplar ve senkronizasyon bölümünden sunucuya bağlanın.", color = MaterialTheme.colorScheme.error)
+        else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+    }
+    result?.let { data ->
+        val checks = data.optJSONObject("checks") ?: JSONObject()
+        AdmCard {
+            AdmSection("Sunucu yapılandırması", Icons.Default.VerifiedUser)
+            listOf(
+                "HTTPS adresi" to "publicHttps", "Access token tanımlı" to "tokenPresent",
+                "Gönderici kimliği biçimi" to "senderIdValid", "Graph API sürümü biçimi" to "graphVersionValid",
+                "Webhook imza anahtarı tanımlı" to "secretPresent", "Webhook doğrulama anahtarı tanımlı" to "verifyTokenPresent",
+                "Test telefonu biçimi" to "pilotPhoneValid"
+            ).forEach { (title, key) -> WhatsAppCheck(title, checks.optBoolean(key)) }
+            Text("Anahtarın tanımlı olması geçerli olduğu anlamına gelmez. Meta ile gerçek bağlantı ayrıca test edilir.", style = MaterialTheme.typography.bodySmall)
+        }
+        AdmCard {
+            AdmSection("Sekreter pilotu", Icons.Default.Person)
+            WhatsAppCheck("Pilot anahtarı açık", data.optBoolean("assistantEnabled"))
+            WhatsAppCheck("Gerekli ayarlar tamam", data.optBoolean("assistantConfigured"))
+            WhatsAppCheck("Tek aktif çalışan eşleşti", data.optBoolean("pilotEmployee"))
+            WhatsAppCheck("Çalışan WhatsApp izni verdi", data.optBoolean("pilotConsent"))
+            if (!data.isNull("pilotLanguage")) Text("Çalışan dili: ${data.optString("pilotLanguage").uppercase()}")
+            WhatsAppCheck("Otomatik hatırlatma anahtarı açık", data.optBoolean("remindersEnabled"))
+            WhatsAppCheck("Hatırlatma ayarları tamam", data.optBoolean("remindersConfigured"))
+        }
+        AdmCard {
+            AdmSection("Son 24 saat", Icons.Default.History)
+            val rows = data.optJSONArray("last24Hours")
+            if (rows == null || rows.length() == 0) Text("İşlenen pilot mesajı yok. Meta örnek callback testi gerçek çalışan mesajı sayılmaz.", style = MaterialTheme.typography.bodySmall)
+            else for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val title = when (row.optString("state")) {
+                    "pending" -> "Cevap sırada"
+                    "sending" -> "Gönderim sürüyor"
+                    "sent" -> "Meta isteği kabul etti"
+                    "uncertain" -> "Sonuç doğrulanamadı"
+                    "expired" -> "Süresi doldu"
+                    "ignored" -> "İşleme alınmadı"
+                    else -> row.optString("state")
+                }
+                AdmListRow(title, row.optString("latest").replace("T", " ").take(16) + " UTC", Icons.Default.Message, trailing = { Text(row.optInt("count").toString()) })
+            }
+            Text("Kabul edilen mesaj, telefona teslim edildi demek değildir.", style = MaterialTheme.typography.bodySmall)
+        }
+        AdmCard {
+            AdmSection("Hatırlatma dilleri", Icons.Default.Language)
+            val rows = data.optJSONArray("languages")
+            if (rows != null) for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val language = row.optString("code")
+                val label = mapOf("tr" to "Türkçe", "nl" to "Hollandaca", "ro" to "Romence", "en" to "İngilizce", "fr" to "Fransızca", "de" to "Almanca", "bg" to "Bulgarca")[language] ?: language
+                WhatsAppCheck("$label · ${row.optInt("consentingWorkers")} izinli çalışan", row.optBoolean("templateConfigured"))
+            }
+            Text("Yeşil durum yalnızca şablon ayarının tanımlandığını gösterir; Meta onayı panelden kontrol edilir.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+@Composable
+private fun WhatsAppCheck(title: String, ok: Boolean) {
+    AdmListRow(title, if (ok) "Tanımlı / açık" else "Eksik / kapalı",
+        if (ok) Icons.Default.CheckCircle else Icons.Default.Info,
+        trailing = { Icon(if (ok) Icons.Default.Check else Icons.Default.RemoveCircleOutline, null, tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+}

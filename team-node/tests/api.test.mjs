@@ -484,3 +484,45 @@ integration('team calendar and exact linked worker history are admin-only, bound
   const unknown=await f.request('GET','/api/admin/worker-history?'+range+'&worker=local%20worker',undefined,f.admin);
   assert.equal(unknown.data.linked,false);
 });
+
+
+integration('WhatsApp status is admin-only and never discloses credentials or employee phone',async t=>{
+  const secret='status-test-secret',phone='+32470000001';
+  const f=await fixture(t,{config:{publicUrl:'https://ekip.example.test',whatsappAssistantEnabled:true,whatsappPilotPhone:phone,
+    whatsappPhoneId:'123456789',whatsappToken:'status-test-token',whatsappGraphVersion:'v27.0',
+    whatsappAppSecret:secret,whatsappVerifyToken:'status-test-verify'}});
+  const endpoint='/api/admin/whatsapp-status';
+  assert.equal((await f.request('GET',endpoint,undefined,f.employee)).status,403);
+  const before=await f.request('GET',endpoint,undefined,f.admin);
+  assert.equal(before.status,200);assert.equal(before.data.assistantConfigured,true);
+  assert.equal(before.data.pilotEmployee,true);assert.equal(before.data.pilotConsent,false);
+  assert.equal(before.data.remindersEnabled,false);
+  await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee);
+  const status=await f.request('GET',endpoint,undefined,f.admin);
+  assert.equal(status.data.pilotConsent,true);
+  assert.equal(status.data.languages.find(l=>l.code==='tr').consentingWorkers,1);
+  const json=JSON.stringify(status.data);
+  for(const value of [phone,secret,'status-test-token','status-test-verify','123456789'])assert.equal(json.includes(value),false,value);
+});
+integration('WhatsApp full shift resolves explicit project and still requires confirmation',async t=>{
+  const replies=[],secret='full-shift-secret',phone='+32470000001',phoneId='123456789';
+  const f=await fixture(t,{config:{publicUrl:'https://ekip.example.test',whatsappAssistantEnabled:true,whatsappPilotPhone:phone,
+    whatsappPhoneId:phoneId,whatsappToken:'fake',whatsappGraphVersion:'v27.0',whatsappAppSecret:secret,whatsappVerifyToken:'fake'},assistantSender:async(_,text)=>replies.push(text)});
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  let seq=0;
+  async function send(text){
+    const data={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{
+      messaging_product:'whatsapp',metadata:{phone_number_id:phoneId},messages:[{id:'full-shift-'+(++seq),from:phone.slice(1),timestamp:String(Math.floor(Date.now()/1000)),type:'text',text:{body:text}}]
+    }}]}]};
+    const sign='sha256='+createHmac('sha256',secret).update(JSON.stringify(data)).digest('hex');
+    assert.equal((await f.request('POST','/webhooks/whatsapp',data,undefined,{'X-Hub-Signature-256':sign})).status,200);
+  }
+  await send('Dün 07:00-15:45 çalıştım mola 45 proje UNKNOWN');
+  assert.match(replies.at(-1),/Proje kodunu/);
+  await send('TEST');
+  assert.match(replies.at(-1),/07:00/);assert.match(replies.at(-1),/15:45/);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
+  await send(replies.at(-1).match(/ONAY \d{6}/)[0]);
+  const entry=await f.db.one('SELECT * FROM entries');
+  assert.equal(entry.status,'submitted');assert.equal(entry.start,'07:00');assert.equal(entry.end,'15:45');assert.equal(entry.project_id,f.pid);
+});

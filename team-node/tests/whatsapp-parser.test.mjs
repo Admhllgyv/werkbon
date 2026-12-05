@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {intentOf,parseTime,leaveDates,breakFrom,workDay} from '../src/whatsapp-parser.mjs';
+import {intentOf,parseTime,leaveDates,breakFrom,workDay,explicitProject,fullShift} from '../src/whatsapp-parser.mjs';
 test('Turkish, Dutch and Romanian employee statements',()=>{
   assert.equal(intentOf('Bugun saat 7 de ise basladim'),'start');
   assert.equal(parseTime('Bugun saat 7 de ise basladim'),'07:00');
@@ -27,4 +27,20 @@ test('ambiguous, negated or malformed statements never imply a write',()=>{
   assert.equal(parseTime('07:00 15:45'),null);
   assert.equal(workDay('dün 7 de başladım','2026-12-05'),'2026-12-04');
   assert.equal(workDay('2026-12-01 7 de başladım','2026-12-05'),null);
+});
+
+
+test('common clock wording and explicit work ranges remain conservative',()=>{
+  assert.equal(parseTime("Bugün 7'de başladım"),'07:00');
+  assert.equal(parseTime('Saat 7.30 başladım'),'07:30');
+  assert.equal(workDay('Saat 7.30 başladım','2026-12-05'),'2026-12-05');
+  assert.equal(parseTime('am terminat la 15:45'),'15:45');
+  assert.equal(parseTime('7 pm'),null);
+  assert.equal(explicitProject('Dün 07:00 başladım proje TEST'),'TEST');
+  assert.equal(explicitProject('Dün 07:00 başladım'),null);
+  assert.deepEqual(fullShift('Dün 07:00-15:45 çalıştım mola 45'),{start:'07:00',end:'15:45'});
+  assert.deepEqual(fullShift('Ieri am lucrat 07:00-15:45'),{start:'07:00',end:'15:45'});
+  assert.equal(fullShift('07:00-15:45 çalışmadım'),null);
+  assert.equal(fullShift('07:00-15:45 çalıştım mı?'),null);
+  assert.equal(fullShift('23:00-07:00 çalıştım'),null);
 });

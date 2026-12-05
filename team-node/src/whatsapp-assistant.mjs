@@ -3,7 +3,7 @@ import {createHash,randomInt} from 'node:crypto';
 import {newId} from './auth.mjs';
 import {minute,todayAmsterdam,body,schemas} from './api-support.mjs';
 import {normalLeave,plusDays} from './people.mjs';
-import {normalize,projectCommand,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay} from './whatsapp-parser.mjs';
+import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,explicitProject,fullShift} from './whatsapp-parser.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
@@ -173,7 +173,12 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     }else{await clear(c,u);return copy.help;}
     return advance(c,u,s,copy,config,instant);
   }
-  let kind=intentOf(text);
+  const named=explicitProject(text);
+  // Remove only the final explicit project clause before parsing time/date. Project codes
+  // and names can themselves contain digits or date-like words.
+  const statement=named?text.replace(/(?:^|\s)(?:proje|project|proiect|projet|projekt|проект)\s*[:=]?\s+([^;\n]{1,200})$/iu,'').trim():text;
+  const shift=fullShift(statement);
+  let kind=shift?'end':intentOf(statement);
   const only=/^\d{1,2}(?::\d{2})?$/.test(n)?parseTime(text,true):null;
   if(!kind&&!only)return copy.help+'\n'+config.publicUrl;
   if(kind==='leave'){
@@ -182,17 +187,18 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     if(dates&&dates.startDate>=today)Object.assign(s,dates);
     return advance(c,u,s,copy,config,instant);
   }
-  const day=workDay(text,today);
+  const day=workDay(statement,today);
   if(!day)return copy.invalid+'\n'+config.publicUrl;
   const open=await c.query("SELECT * FROM entries WHERE user_id=? AND work_date=? AND status='draft' AND \`end\` IS NULL ORDER BY \`start\` LIMIT 2",[u.id,day]);
   if(!kind)kind=open.length?'end':'start';
   if(open.length>1||(kind==='start'&&open.length))return copy.conflict+'\n'+config.publicUrl;
-  const old=kind==='end'?open[0]:null,time=only||parseTime(text);
+  const old=kind==='end'?open[0]:null,time=shift?shift.end:(only||parseTime(statement));
+  if(shift&&old&&old.start!==shift.start)return copy.conflict+'\n'+config.publicUrl;
   if(time&&day===today&&minute(time)>clock(event.time))return copy.invalid+'\n'+copy[kind==='start'?'askStart':'askEnd'];
-  const p=old?await project(c,old.project_id):await recent(c,u,day);
-  if(old&&!p)return copy.conflict+'\n'+config.publicUrl;
-  s={kind,day,lastEvent:event.time,start:kind==='start'?time:old?.start??null,end:kind==='end'?time:null,
-    breakMinutes:breakFrom(text)??(old?Number(old.break_minutes):45),projectId:p?.id??null,
+  const p=old?await project(c,old.project_id):named?await findProject(c,named):await recent(c,u,day);
+  if(old&&(!p||(named&&(await findProject(c,named))?.id!==old.project_id)))return copy.conflict+'\n'+config.publicUrl;
+  s={kind,day,lastEvent:event.time,start:kind==='start'?time:shift?.start??old?.start??null,end:kind==='end'?time:null,
+    breakMinutes:breakFrom(statement)??(old?Number(old.break_minutes):45),projectId:p?.id??null,
     existingId:old?.id??null,revision:old?Number(old.revision):null};
   return advance(c,u,s,copy,config,instant);
 }
