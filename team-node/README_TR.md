@@ -1,8 +1,7 @@
 # ADM TECHNICS Ekip — Hostinger kurulumu
 
 Bu paket, çalışanların saat ve fişlerini göndereceği mobil portalın Hostinger sürümüdür.
-Node.js 24 + Express + MySQL/MariaDB kullanır. Werkbon 2.2.2'nin mevcut ekip API'siyle
-uyumludur; yalnızca bu sunucu uyarlaması için yeni APK kurulması gerekmez.
+Node.js 24 + Express + MySQL/MariaDB kullanır. Werkbon 2.4 ile eşleşen çalışan portalıdır. Eski API'leri korur; yeni Ekip takvimi, çalışan geçmişi ve imza özelliklerini test etmek için 2.4 APK kullanın.
 
 **Durum:** Kod ve yerel test paketi hazırdır. Bu belge, Hostinger'da canlı yayın veya
 WhatsApp hesabı bağlantısının tamamlandığını ifade etmez. Gerçek çalışan hesapları,
@@ -26,7 +25,7 @@ ADM TECHNICS'in tanıtım sitesi ayrı kalır; mevcut sitenin dosyalarına bu pa
 | --- | --- |
 | Kaynak | Mevcut Git deposunu içe aktar / GitHub |
 | Depo | `Admhllgyv/werkbon` |
-| Dal (Branch) | `werkbon-2.2-team` |
+| Dal (Branch) | `werkbon-2.4-calendar-weekly-signatures` |
 | Kök dizin (Root directory) | `team-node` |
 | Framework | `Express` |
 | Runtime | `Node.js` |
@@ -48,7 +47,7 @@ sonrasında panelde Redeploy ile uygulayın. Böylece devam eden kod geliştirme
 
 ### ZIP ile alternatif kurulum
 
-`ADM_Ekip_Hostinger_1_0.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
+`ADM_Ekip_Hostinger_2_4.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
 `package.json`, `package-lock.json`, `server.mjs`, `src`, `public` ve `scripts`
 bulunur. Bu yöntemde kök dizin `.` olur. Aynı Express/Node/build/entry ayarları geçerlidir.
 `node_modules` ve kişisel veriler pakete dahil değildir; bağımlılıklar Hostinger'da kurulur.
@@ -80,7 +79,7 @@ Gerçek parolaları GitHub'a, kod dosyalarına veya sohbet mesajına yazmayın.
 İlk açılışta tablolar oluşturulur ve yalnızca hiç yönetici yoksa ilk yönetici eklenir.
 Giriş yaptıktan sonra `ADM_BOOTSTRAP_PASSWORD` ve `ADM_BOOTSTRAP_USERNAME` ortam
 ayarlarını kaldırıp yeniden dağıtın. Sonraki açılışlar mevcut yöneticinin parolasını
-sıfırlamaz. Diğer çalışanları portalın yönetici bölümünden oluşturun.
+sıfırlamaz. Diğer çalışanları APK'nın Ekip → Hesaplar ve senkronizasyon bölümünden oluşturun.
 
 Veritabanı tabloları InnoDB olmalıdır. Uygulama 8 MB'a kadar fotoğraf aldığı için
 `max_allowed_packet` en az 16 MB olmalıdır; daha düşük sunucu ayarı açık bir başlangıç
@@ -94,7 +93,7 @@ ve onay mekanizmasını değiştirmez.
 ## 3. Çalışan akışı ve Werkbon bağlantısı
 
 1. Yönetici giriş yapar; dört hesabı oluşturur, projeleri ekler ve çalışanlara atar.
-2. Çalışan kendi kullanıcı adı ve parolasıyla girer; yalnızca atanmış projeleri görür.
+2. Çalışan kendi kullanıcı adı ve parolasıyla girer; etkin projelerden seçim yapabilir.
 3. Başlangıç, bitiş ve mola kaydedilir. Önceden manuel giriş yapmak mümkündür.
 4. Fiş fotoğrafı seçildiğinde tutar/tarih önerisi görünür. Çalışan kontrol ederek kaydeder.
 5. Yönetici **Onay bekleyenler** bölümünde kaydı inceler; onaylar veya düzeltme için iade eder.
@@ -107,9 +106,14 @@ kaydetmeden aktarım bildirimi göndermez; aynı kaynak kimliği tekrar eklenmez
 Aynı çalışan için çakışan çalışma aralıkları ve güncel olmayan onaylar engellenir.
 Gün aşan vardiya günlere bölünerek girilir; yanlışlıkla tek güne dönüştürülmez.
 
-Bu ilk WhatsApp bağlantısı, çalışana **portala giriş bağlantısı** gönderir. WhatsApp'a
-serbest metinle saat yazma veya fotoğraf yollama bu sürümde kayıt oluşturmaz.
-Checkinatwork, otomatik telefon araması ve zorla cihaz alarmı yoktur.
+WhatsApp 2.4 pilotu, tek bir açıkça seçilmiş ve izin vermiş çalışan numarasından gelen
+imzalı metin mesajlarını saat veya izin önerisine dönüştürür. Çalışan her kaydı tek seferlik
+kodla doğrular; tamamlanan çalışma ve izin yine APK'da yönetici onayı bekler.
+Varsayılan olarak kapalıdır. Test aşamasında ADM_OUTBOUND_ENABLED=0 kalmalıdır.
+WHATSAPP_PILOT_PHONE, test çalışanın ülke kodlu telefonudur; ADM_WHATSAPP_ASSISTANT_ENABLED=1
+yalnızca ayrı test ortamında, güncel Meta tokenı ve doğrulanmış mesaj teslimi sonrasında açılır.
+Fotoğrafla WhatsApp fiş alımı, genel amaçlı AI sohbeti, Checkinatwork ve otomatik arama henüz yoktur.
+Hatırlatmalar için çalışan diline uygun Meta onaylı şablon çevirileri ayrıca tanımlanır.
 
 ## 4. Fiş ve banka ekranı okuma
 

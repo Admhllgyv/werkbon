@@ -33,7 +33,15 @@ test('real entrypoint bootstraps once, serves portal, and restart does not reset
   let child=start(config,port);t.after(()=>stop(child));await ready(child);
   const health=await (await fetch(`http://127.0.0.1:${port}/health`)).json();
   assert.equal(health.status,'ok');assert.equal(health.ocrAvailable,true);assert.equal(health.whatsappConfigured,false);
-  const page=await fetch(`http://127.0.0.1:${port}/`);assert.equal(page.status,200);assert.match(await page.text(),/ADM/);
+  const page=await fetch('http://127.0.0.1:'+port+'/');
+  assert.equal(page.status,200);const html=await page.text();assert.match(html,/ADM/);
+  assert.match(html,/src="\/staff-ui\.js(?:\?[^"]*)?"/);
+  assert.ok(html.indexOf('/staff-ui.js')<html.indexOf('/app.js'));
+  for(const [asset,pattern] of [['app.js',/calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly/],['staff-ui.js',/function staffCalendar\(/],['styles.css',/\.calendar-day/],['runtime-check.js',/startup-diagnostic/]]){
+    const response=await fetch('http://127.0.0.1:'+port+'/'+asset);
+    assert.equal(response.status,200,asset);
+    assert.match(await response.text(),pattern,asset);
+  }
   await stop(child);
   child=start(config,port,{ADM_BOOTSTRAP_PASSWORD:'Different-Password-99'});await ready(child);
   const login=await fetch(`http://127.0.0.1:${port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'startup_admin',password:'Startup-Test-Pass-42'})});

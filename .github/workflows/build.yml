@@ -40,6 +40,16 @@ jobs:
         run: npm test
       - name: Check shared portal formatting
         run: node --test ../team-service/static/tests/format.test.mjs
+      - name: Package Hostinger 2.4 test deployment
+        run: |
+          mkdir -p ../release
+          zip -q -r ../release/ADM_Ekip_Hostinger_2_4.zip package.json package-lock.json server.mjs cron.mjs manage.mjs .env.example README_TR.md public scripts src tests
+          unzip -t ../release/ADM_Ekip_Hostinger_2_4.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adm-ekip-hostinger-2.4
+          path: release/ADM_Ekip_Hostinger_2_4.zip
+          if-no-files-found: error
   team-service:
     runs-on: ubuntu-latest
     steps:

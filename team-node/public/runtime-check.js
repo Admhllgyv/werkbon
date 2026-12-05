@@ -18,7 +18,7 @@
     window.setTimeout(async () => {
       const loading = document.querySelector('#app .initial-loading');
       if (!loading) return;
-      const checks = await Promise.all(['app.js', 'format.mjs'].map(async name => {
+      const checks = await Promise.all(['staff-ui.js', 'app.js', 'styles.css', 'format.mjs'].map(async name => {
         try {
           const response = await fetch('/' + name, {method: 'HEAD', cache: 'no-store'});
           return name + ': HTTP ' + response.status + ', ' + (response.headers.get('content-type') || 'MIME belirtilmedi');
