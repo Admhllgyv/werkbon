@@ -135,14 +135,39 @@ export function registerWhatsAppWebhooks(app, db, config, {saveEntry,assistantSe
     if (typeof challenge !== 'string' || challenge.length > 2000) throw httpError(422, 'Doğrulama bilgisi geçersiz.');
     response.type('text/plain').send(challenge);
   });
+  // Opt-in diagnostic mode. Never log payloads, phone numbers, IDs, secrets,
+  // message text or exception details. Rate-limit unauthenticated failure logs.
+  let lastInvalidSignatureLog=0;
   app.post('/webhooks/whatsapp', async (request, response) => {
-    if (!verifySignature(request.rawBody, request.headers['x-hub-signature-256'], config.whatsappAppSecret)) throw httpError(403, 'İmza doğrulanamadı.');
-    await applyStatuses(db, extractStatuses(request.body));
-    if(config.whatsappAssistantReady){
-      const events=extractIncoming(request.body,config.whatsappPhoneId);
-      const keys=await processIncoming(db,config,events,saveEntry);
-      await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1});
+    const diagnostics=config.whatsappDiagnostics===true?{}:undefined;
+    if (!verifySignature(request.rawBody, request.headers['x-hub-signature-256'], config.whatsappAppSecret)) {
+      if(diagnostics&&Date.now()-lastInvalidSignatureLog>=60000){
+        lastInvalidSignatureLog=Date.now();
+        console.info('[ADM WA] {"stage":"signature_rejected"}');
+      }
+      throw httpError(403, 'İmza doğrulanamadı.');
     }
-    response.json({ ok: true });
+    let stage='apply_statuses';
+    try{
+      const statuses=extractStatuses(request.body);
+      if(diagnostics)diagnostics.status_events=statuses.length;
+      await applyStatuses(db,statuses);
+      stage='assistant_not_ready';
+      if(config.whatsappAssistantReady){
+        stage='extract_incoming';
+        const events=extractIncoming(request.body,config.whatsappPhoneId,undefined,diagnostics);
+        stage='process_incoming';
+        const keys=await processIncoming(db,config,events,saveEntry,undefined,diagnostics);
+        stage='deliver_reply';
+        await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1});
+        stage='complete';
+      }
+      response.json({ ok: true });
+    }catch(error){
+      if(diagnostics)diagnostics.failed=1;
+      throw error;
+    }finally{
+      if(diagnostics)console.info('[ADM WA] '+JSON.stringify({stage,...diagnostics}));
+    }
   });
 }

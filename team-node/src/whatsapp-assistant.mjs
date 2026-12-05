@@ -11,19 +11,25 @@ const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDA
 const sessionMs=30*60000,replyMs=15*60000;
 const enabled=config=>config.whatsappAssistantReady===true;
 
-export function extractIncoming(body,phoneId,instant=new Date()){
-  if(body?.object!=='whatsapp_business_account'||!Array.isArray(body.entry)||!phoneId)return [];
+// Diagnostic output is limited to fixed reason names and aggregate counts.
+function countDiagnostic(d,key){if(d)d[key]=(d[key]||0)+1;}
+export function extractIncoming(body,phoneId,instant=new Date(),diagnostics){
+  if(body?.object!=='whatsapp_business_account'||!Array.isArray(body.entry)||!phoneId){countDiagnostic(diagnostics,'invalid_envelope');return [];}
   const events=[];
   for(const entry of body.entry)for(const change of Array.isArray(entry?.changes)?entry.changes:[]){
     const v=change?.value;
-    if(change?.field!=='messages'||v?.metadata?.phone_number_id!==phoneId||v.messaging_product!=='whatsapp'||!Array.isArray(v.messages))continue;
+    if(change?.field!=='messages'){countDiagnostic(diagnostics,'other_field');continue;}
+    if(v?.metadata?.phone_number_id!==phoneId){countDiagnostic(diagnostics,'phone_id_mismatch');continue;}
+    if(v.messaging_product!=='whatsapp'||!Array.isArray(v.messages)){countDiagnostic(diagnostics,'no_incoming_messages');continue;}
     for(const m of v.messages){
       if(events.length>=20)throw Object.assign(new Error('Too many messages'),{status:413});
-      if(m?.type!=='text'||typeof m.text?.body!=='string'||!m.text.body.trim()||m.text.body.length>2000)continue;
-      if(typeof m.id!=='string'||!m.id||m.id.length>255||typeof m.from!=='string'||!PHONE.test('+'+m.from))continue;
-      if(typeof m.timestamp!=='string'||!/^\d{10}$/.test(m.timestamp))continue;
+      countDiagnostic(diagnostics,'incoming');
+      if(m?.type!=='text'||typeof m.text?.body!=='string'||!m.text.body.trim()||m.text.body.length>2000){countDiagnostic(diagnostics,'unsupported_text');continue;}
+      if(typeof m.id!=='string'||!m.id||m.id.length>255||typeof m.from!=='string'||!PHONE.test('+'+m.from)){countDiagnostic(diagnostics,'invalid_sender_or_id');continue;}
+      if(typeof m.timestamp!=='string'||!/^\d{10}$/.test(m.timestamp)){countDiagnostic(diagnostics,'invalid_timestamp');continue;}
       const time=Number(m.timestamp)*1000,age=instant.getTime()-time;
-      if(age>3600000||age< -60000)continue;
+      if(age>3600000||age< -60000){countDiagnostic(diagnostics,'timestamp_outside_window');continue;}
+      countDiagnostic(diagnostics,'eligible_event');
       events.push({key:createHash('sha256').update(phoneId+'\0'+m.id).digest('hex'),phone:'+'+m.from,text:m.text.body.trim(),time});
     }
   }
@@ -203,17 +209,18 @@ async function converse(c,db,config,u,event,saveEntry,instant){
   return advance(c,u,s,copy,config,instant);
 }
 // All writes, including the dedupe key and pending response, commit together.
-export async function processIncoming(db,config,events,saveEntry,instant=new Date()){
+export async function processIncoming(db,config,events,saveEntry,instant=new Date(),diagnostics){
   if(!enabled(config))return [];
   const keys=[];
   for(const event of events){
     const key=await db.transaction(async c=>{
       await lock(c);
-      if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key]))return null;
-      const u=await employee(c,config,event.phone);if(!u)return null;
+      if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key])){countDiagnostic(diagnostics,'duplicate');return null;}
+      const u=await employee(c,config,event.phone);if(!u){countDiagnostic(diagnostics,event.phone!==config.whatsappPilotPhone?'pilot_mismatch':'employee_not_eligible');return null;}
       const reply=await converse(c,db,config,u,event,saveEntry,instant);
       await c.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
         [event.key,u.id,reply?'pending':'ignored',reply?JSON.stringify({phone:event.phone,text:reply.slice(0,1550)}):'',instant.toISOString()]);
+      countDiagnostic(diagnostics,reply?'reply_queued':'processed_without_reply');
       return reply?event.key:null;
     });
     if(key)keys.push(key);

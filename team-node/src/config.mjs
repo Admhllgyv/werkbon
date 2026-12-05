@@ -58,6 +58,7 @@ export function configFromEnv(env = process.env) {
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
+    whatsappDiagnostics: flag(env.ADM_WHATSAPP_DIAGNOSTICS),
     whatsappPilotPhone: env.WHATSAPP_PILOT_PHONE || '',
     whatsappToken: env.WHATSAPP_TOKEN || '',
     whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
