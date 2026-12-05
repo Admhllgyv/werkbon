@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlinx.coroutines.sync.withLock
 
 /** Builds a complete, validated APK snapshot. No local records are mutated. */
 internal object TeamCatalogSync {
@@ -32,7 +33,13 @@ internal object TeamCatalogSync {
      * is approved here: approval remains an explicit APK review action.
      * A missing one-time worker/account mapping is an explicit setup prerequisite.
      */
-    suspend fun synchronize(ctx: Context, state: AppState): String? {
+    private val synchronizationLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun synchronize(ctx: Context, state: AppState): String? =
+        synchronizationLock.withLock {
+        // Read a fresh snapshot after taking the mutex: older queued updates
+        // must never overwrite a newer completed local edit.
+        val latest = DataFiles.withLock { Store.load(ctx) }
         val session = TeamCredentials.load(ctx) ?: return null
         val api = TeamApi(session)
         val usersResponse = api.json("/api/admin/users")
@@ -40,12 +47,12 @@ internal object TeamCatalogSync {
             (0 until rows.length()).map { rows.getJSONObject(it) }
         }.orEmpty()
         val preferences = ctx.getSharedPreferences("team_apk_worker_links", Context.MODE_PRIVATE)
-        val links = state.workers.associate { worker ->
+        val links = latest.workers.associate { worker ->
             worker.name to preferences.getString(session.url + "|" + worker.name, "").orEmpty()
         }
         // Never send a partial employee/payroll snapshot during one-time setup.
         if (links.values.any { it.isBlank() }) return null
-        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx, state, users, links))
+        val answer = api.json("/api/admin/apk-sync", "PUT", payload(ctx, latest, users, links))
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")
         if (returned != null) {
@@ -58,7 +65,7 @@ internal object TeamCatalogSync {
                 }
             }
         }
-        return "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+        return@withLock "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
     }
 
     fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>): JSONObject {
