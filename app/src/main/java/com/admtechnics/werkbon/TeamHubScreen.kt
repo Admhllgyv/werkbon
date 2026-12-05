@@ -39,10 +39,11 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                 Text(when(section) {
                     0 -> "Onaylar ve kayıtlar"
                     3 -> "İzin talepleri"
+                    5 -> "Ekip takvimi"
                     else -> "Hesaplar ve bağlantı"
                 }, style = MaterialTheme.typography.titleMedium)
             }
-            TeamSettings(state, initialPage = section)
+            if (section == 5) TeamCalendarPanel(state) else TeamSettings(state, initialPage = section)
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
             val allWork = remember(state) { reportWork(WeekStore.load(ctx)) }
@@ -76,6 +77,8 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                 AdmListRow("Onaylar ve kayıtlar", "Gelen saatler, masraf fişleri ve eksik kayıtlar", Icons.Default.Assignment, onClick = { section = 0 })
                 AdmDivider()
                 AdmListRow("İzin talepleri", "Çalışanların izin başvuruları ve yönetici onayı", Icons.Default.CalendarMonth, onClick = { section = 3 })
+                AdmDivider()
+                AdmListRow("Ekip takvimi", "Çalışma günleri, izinler ve BE / NL tatilleri", Icons.Default.DateRange, onClick = { section = 5 })
                 AdmDivider()
                 AdmListRow("Hesaplar ve senkronizasyon", "Web sitesi, çalışan telefonu ve WhatsApp tercihleri", Icons.Default.Sync, onClick = { section = 4 })
             }
@@ -114,7 +117,9 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                         AdmSection("Çalışma günleri", Icons.Default.CalendarToday)
                         GroupedWorkDays(rows)
                     }
-                    Text("Masraflar yerel kayıtlarda çalışan bazında ayrılmadığından kişisel gider toplamı gösterilmez. Gönderilen fişleri Onaylar ve kayıtlar bölümünden kontrol edin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val first = if (monthly) month.atDay(1) else mondayOf(year, week)
+                    val last = if (monthly) month.atEndOfMonth() else first.plusDays(6)
+                    TeamWorkerHistory(name, first, last)
                 }
             }
         }

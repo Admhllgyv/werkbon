@@ -83,7 +83,19 @@ class DesignRenderTest {
     @Test fun projects()=capture(3,"03-projects")
     @Test fun invoices()=capture(5,"04-invoices")
     @Test fun summary()=capture(1,"05-summary")
-    @Test fun monthly()=capture(2,"06-monthly")
+    @Test fun teamHub()=capture(2,"06-team")
+    @Test fun monthlyInsideSummary() {
+        launch(1)
+        compose.onNodeWithText("Aylık").performClick()
+        compose.onNodeWithText("Aylık hafta dökümü").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/design/06-monthly.png")
+    }
+    @Test fun teamCalendarOpensFromHub() {
+        launch(2)
+        compose.onNodeWithText("Ekip takvimi").performScrollTo().performClick()
+        compose.onNodeWithText("BE · Belçika").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/design/06-team-calendar.png")
+    }
     @Test fun proforma()=capture(4,"07-proforma")
     @Test fun settings()=capture(6,"08-settings")
     @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")

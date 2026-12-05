@@ -452,3 +452,35 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   assert.equal((await send(sentence)).status,200);
   assert.equal(replies.length,last);
 });
+
+
+integration('team calendar and exact linked worker history are admin-only, bounded and attributable',async t=>{
+  const f=await fixture(t),stamp=new Date().toISOString();
+  const second=await f.request('POST','/api/admin/users',{username:'calendar-second',name:'Other worker',password:PASSWORD},f.admin);
+  assert.equal(second.status,200);const secondId=second.data.user.id;
+  await f.db.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',[f.uid,'Local worker',2000,stamp]);
+  await f.db.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',[secondId,'Other worker',2100,stamp]);
+  const leave=await f.request('POST','/api/leave',{clientId:'calendar-leave-01',startDate:'2026-11-29',endDate:'2026-12-03',kind:'leave'},f.employee);
+  assert.equal(leave.status,200);
+  await f.db.execute('INSERT INTO absences(user_id,work_date,created_at) VALUES(?,?,?)',[secondId,'2026-12-04',stamp]);
+  for(const [id,uid,status] of [['calendar-receipt-a',f.uid,'approved'],['calendar-receipt-b',secondId,'approved'],['calendar-receipt-c',f.uid,'draft']])
+    await f.db.execute('INSERT INTO receipts(id,user_id,project_id,amount_cents,receipt_date,category,ocr_text,confirmed,status,filename,mime_type,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id,uid,f.pid,1234,'2026-12-05','Other','sensitive raw text',1,status,id+'.jpg','image/jpeg',stamp,stamp]);
+  const range='start=2026-12-01&end=2026-12-31';
+  const calendar='/api/admin/calendar?'+range,history='/api/admin/worker-history?'+range+'&worker=Local%20worker';
+  assert.equal((await f.request('GET',calendar,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',history,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET','/api/admin/calendar?start=2026-11-01&end=2026-12-31',undefined,f.admin)).status,422);
+  const c=await f.request('GET',calendar,undefined,f.admin);assert.equal(c.status,200);
+  assert.equal(c.data.leaves[0].startDate,'2026-11-29');assert.equal(c.data.absences[0].userId,secondId);
+  assert.equal(c.data.workers.length,2);
+  assert.equal(c.data.workers.find(u=>u.id===f.uid).sourceWorker,'Local worker');
+  assert.equal('phone' in c.data.workers[0],false);
+  const h=await f.request('GET',history,undefined,f.admin);assert.equal(h.status,200);
+  assert.equal(h.data.linked,true);assert.equal(h.data.workerId,f.uid);
+  assert.equal(h.data.leaves.length,1);assert.equal(h.data.receipts.length,1);
+  assert.equal(h.data.receipts[0].id,'calendar-receipt-a');assert.equal(h.data.receipts[0].amount,12.34);
+  assert.equal('ocrText' in h.data.receipts[0],false);
+  const unknown=await f.request('GET','/api/admin/worker-history?'+range+'&worker=local%20worker',undefined,f.admin);
+  assert.equal(unknown.data.linked,false);
+});

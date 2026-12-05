@@ -76,6 +76,34 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     const absences=await db.query('SELECT work_date FROM absences WHERE user_id=? AND work_date BETWEEN ? AND ?',[user.id,start,end]);
     return {leaves:leaves.map(reportLeave),absences:absences.map(r=>r.work_date)};
   });
+  // Admin-only, bounded read of team calendar. Never return credentials or draft receipts.
+  read('get','/api/admin/calendar',true,async(req)=>{
+    const start=validDate(req.query.start),end=validDate(req.query.end);
+    if(start>end||(new Date(end)-new Date(start))>30*86400000)fail(422,'Ekip takvimi en fazla 31 gün gösterebilir.');
+    const users=await db.query("SELECT u.id,u.name,u.active,l.source_worker FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.role='employee' OR l.user_id IS NOT NULL ORDER BY u.name,u.id LIMIT 501");
+    if(users.length>500)fail(422,'Ekip hesabı sayısı takvim sınırını aştı.');
+    const leaves=await db.query("SELECT l.*,u.name AS worker_name FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.end_date>=? AND l.start_date<=? AND l.status IN ('submitted','approved') ORDER BY l.start_date,u.name,l.id LIMIT 2001",[start,end]);
+    const absences=await db.query('SELECT a.user_id,a.work_date,u.name AS worker_name FROM absences a JOIN users u ON u.id=a.user_id WHERE a.work_date BETWEEN ? AND ? ORDER BY a.work_date,u.name,a.user_id LIMIT 2001',[start,end]);
+    if(leaves.length>2000||absences.length>2000)fail(422,'Daha kısa bir takvim aralığı seçin.');
+    return {workers:users.map(u=>({id:u.id,name:u.name,active:!!u.active,sourceWorker:u.source_worker||''})),
+      leaves:leaves.map(r=>({...reportLeave(r),workerName:r.worker_name})),
+      absences:absences.map(r=>({userId:r.user_id,workerName:r.worker_name,workDate:r.work_date}))};
+  });
+  // Resolve by the exact persisted APK link, not a guessed employee name.
+  read('get','/api/admin/worker-history',true,async(req)=>{
+    const start=validDate(req.query.start),end=validDate(req.query.end);
+    if(start>end||(new Date(end)-new Date(start))>30*86400000)fail(422,'Geçmiş aralığı en fazla 31 gün olabilir.');
+    if(typeof req.query.worker!=='string'||!req.query.worker.trim()||req.query.worker.length>100)fail(422,'Çalışan seçimi geçersiz.');
+    const user=await db.one('SELECT u.id,u.name,l.source_worker FROM apk_worker_links l JOIN users u ON u.id=l.user_id WHERE l.source_worker=?',[req.query.worker]);
+    if(!user||user.source_worker!==req.query.worker)return {linked:false,leaves:[],receipts:[]};
+    const leaves=await db.query('SELECT * FROM leave_requests WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date,id LIMIT 501',[user.id,end,start]);
+    const receipts=await db.query("SELECT r.id,r.receipt_date,r.amount_cents,r.category,r.status,r.confirmed,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM receipts r LEFT JOIN projects p ON p.id=r.project_id WHERE r.user_id=? AND r.receipt_date BETWEEN ? AND ? AND r.status IN ('submitted','approved','imported') ORDER BY r.receipt_date,r.id LIMIT 501",[user.id,start,end]);
+    if(leaves.length>500||receipts.length>500)fail(422,'Daha kısa bir geçmiş aralığı seçin.');
+    return {linked:true,workerId:user.id,leaves:leaves.map(reportLeave),receipts:receipts.map(r=>({
+      id:r.id,date:r.receipt_date,amount:r.amount_cents===null?null:Number(r.amount_cents)/100,category:r.category,status:r.status,
+      confirmed:!!r.confirmed,project:[r.project_city,r.project_code,r.project_name].filter(Boolean).join(' · ')
+    }))};
+  });
   read('get','/api/leave',false,async(_req,user)=>{
     const rows=await db.query('SELECT * FROM leave_requests WHERE user_id=? ORDER BY start_date DESC LIMIT 200',[user.id]);
     return {requests:rows.map(reportLeave)};
