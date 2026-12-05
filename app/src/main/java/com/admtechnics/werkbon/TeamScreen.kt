@@ -34,6 +34,8 @@ internal fun TeamSettings(state: AppState) {
     var password by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(JSONObject()) }
     var approved by remember { mutableStateOf(JSONObject()) }
+    var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var error by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -48,6 +50,9 @@ internal fun TeamSettings(state: AppState) {
         busy = true; error = ""
         try {
             val api = TeamApi(saved)
+            siteUsers = api.json("/api/admin/users").rows("users")
+            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
+            workerLinks = state.workers.associate { it.name to preferences.getString(saved.url + "|" + it.name, "").orEmpty() }.toMap()
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if (!recoverHistory) {
@@ -99,7 +104,50 @@ internal fun TeamSettings(state: AppState) {
                         .onFailure { error = "Tarayıcı açılamadı." }
                 }, Modifier.weight(1f), Icons.Default.OpenInBrowser, primary = false)
             }
-            Text("İlk kontrolünüzden sonra kayıtları onaylayın. Onaylı satırlar yerel çalışan ve projeyle eşleştirilerek içeri alınır.", style = MaterialTheme.typography.bodySmall)
+            Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
+            for (worker in state.workers) {
+                val choices = siteUsers.filter { it.optBoolean("active", true) }
+                val assigned = workerLinks[worker.name].orEmpty()
+                val display = choices.firstOrNull { it.optString("id") == assigned }?.optString("name")
+                    ?: "Site hesabını seç"
+                val options = listOf("Site hesabını seç") + choices.map {
+                    it.optString("name") + " (" + it.optString("username") + ")"
+                }
+                Picker(worker.name + " · saatlik " + money(worker.rate), display.let {
+                    if (assigned.isBlank()) "Site hesabını seç"
+                    else choices.firstOrNull { u -> u.optString("id") == assigned }?.let { u ->
+                        u.optString("name") + " (" + u.optString("username") + ")"
+                    } ?: "Site hesabını seç"
+                }, options, { picked ->
+                    val linked = choices.firstOrNull { u ->
+                        u.optString("name") + " (" + u.optString("username") + ")" == picked
+                    }?.optString("id").orEmpty()
+                    workerLinks = workerLinks + (worker.name to linked)
+                })
+            }
+            AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
+                val active = connection ?: return@AdmAction
+                scope.launch {
+                    busy = true; error = ""
+                    try {
+                        val payload = withContext(Dispatchers.IO) {
+                            TeamCatalogSync.payload(ctx, state, siteUsers, workerLinks)
+                        }
+                        val answer = TeamApi(active).json("/api/admin/apk-sync", "PUT", payload)
+                        if (!answer.optBoolean("ok")) throw IllegalStateException("Sunucu senkronizasyonu onaylamadı.")
+                        withContext(Dispatchers.IO) {
+                            val preferences = ctx.getSharedPreferences("team_apk_worker_links", android.content.Context.MODE_PRIVATE)
+                            val editor = preferences.edit()
+                            for ((name, id) in workerLinks) editor.putString(active.url + "|" + name, id)
+                            editor.apply()
+                        }
+                        notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
+                        refresh++
+                    } catch (e: Exception) { error = e.message ?: "Site eşitleme başarısız." }
+                    finally { busy = false }
+                }
+            }, icon = Icons.Default.Sync, enabled = !busy && siteUsers.isNotEmpty())
+            Text("Eşitleme mevcut çalışmaları telefondan silmez. Yanlış hesap seçmemek için çalışanları kontrol et.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(page == 0, { page = 0 }, label = { Text("Bekleyen") })
                 FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
