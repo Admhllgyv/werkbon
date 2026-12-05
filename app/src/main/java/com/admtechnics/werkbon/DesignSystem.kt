@@ -308,7 +308,7 @@ fun AdmWeekPicker(year: Int, week: Int, onChange: (Int, Int) -> Unit) {
         val next = monday.plusWeeks(delta)
         onChange(next.get(IsoFields.WEEK_BASED_YEAR), next.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
     }
-    AdmPeriod("$year · Hafta $week", "${monday.format(formatter)} – ${monday.plusDays(4).format(formatter)}",
+    AdmPeriod("$year · Hafta $week", "${monday.format(formatter)} – ${monday.plusDays(5).format(formatter)}",
         { shift(-1) }, { shift(1) }, { choose = true })
     if (choose) {
         var selectedYear by remember { mutableStateOf(year) }
