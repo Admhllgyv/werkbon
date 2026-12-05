@@ -1,0 +1,257 @@
+/** Bounded employee WhatsApp conversation. No write without explicit confirmation. */
+import {createHash,randomInt} from 'node:crypto';
+import {newId} from './auth.mjs';
+import {minute,todayAmsterdam} from './api-support.mjs';
+import {normalLeave,plusDays} from './people.mjs';
+import {normalize,projectCommand,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay} from './whatsapp-parser.mjs';
+import {copyFor} from './whatsapp-copy.mjs';
+
+const PHONE=/^\+[1-9]\d{7,14}$/;
+const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+const sessionMs=30*60000,replyMs=15*60000;
+const enabled=config=>config.whatsappAssistantReady===true;
+
+export function extractIncoming(body,phoneId,instant=new Date()){
+  if(body?.object!=='whatsapp_business_account'||!Array.isArray(body.entry)||!phoneId)return [];
+  const events=[];
+  for(const entry of body.entry)for(const change of Array.isArray(entry?.changes)?entry.changes:[]){
+    const v=change?.value;
+    if(change?.field!=='messages'||v?.metadata?.phone_number_id!==phoneId||v.messaging_product!=='whatsapp'||!Array.isArray(v.messages))continue;
+    for(const m of v.messages){
+      if(events.length>=20)throw Object.assign(new Error('Too many messages'),{status:413});
+      if(m?.type!=='text'||typeof m.text?.body!=='string'||!m.text.body.trim()||m.text.body.length>2000)continue;
+      if(typeof m.id!=='string'||!m.id||m.id.length>255||typeof m.from!=='string'||!PHONE.test('+'+m.from))continue;
+      if(typeof m.timestamp!=='string'||!/^\d{10}$/.test(m.timestamp))continue;
+      const time=Number(m.timestamp)*1000,age=instant.getTime()-time;
+      if(age>3600000||age< -60000)continue;
+      events.push({key:createHash('sha256').update(phoneId+'\0'+m.id).digest('hex'),phone:'+'+m.from,text:m.text.body.trim(),time});
+    }
+  }
+  return events.sort((a,b)=>a.time-b.time);
+}
+async function employee(c,config,phone){
+  // The initial pilot is limited to one explicitly configured test recipient.
+  if(!PHONE.test(phone)||phone!==config.whatsappPilotPhone)return null;
+  const rows=await c.query('SELECT * FROM users WHERE phone=? LIMIT 2',[phone]);
+  return rows.length===1&&rows[0].role==='employee'&&Number(rows[0].active)&&Number(rows[0].whatsapp_opt_in)?rows[0]:null;
+}
+async function clear(c,u){await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[u.id]);}
+async function persist(c,u,s,instant){
+  s.phone=u.phone;s.language=u.preferred_language;
+  await c.execute('INSERT INTO whatsapp_sessions(user_id,pending_kind,pending_json,expires_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE pending_kind=VALUES(pending_kind),pending_json=VALUES(pending_json),expires_at=VALUES(expires_at)',
+    [u.id,s.kind,JSON.stringify(s),new Date(instant.getTime()+sessionMs).toISOString()]);
+}
+const project=async(c,id)=>id?c.one('SELECT * FROM projects WHERE id=? AND active=1',[id]):null;
+const label=p=>[p.code,p.city,p.name].filter(Boolean).join(' · ').slice(0,240);
+async function findProject(c,input){
+  const q=normalize(input);
+  if(!q||q.length>200)return null;
+  const codes=await c.query('SELECT * FROM projects WHERE active=1 AND code=? LIMIT 2',[input.trim()]);
+  if(codes.length===1)return codes[0];
+  if(codes.length>1)return null;
+  const rows=await c.query('SELECT * FROM projects WHERE active=1 ORDER BY city,name,id LIMIT 501');
+  if(rows.length>500)return null; // use exact code for large catalogues
+  const exact=rows.filter(p=>[p.code,p.city,p.name].some(v=>normalize(v)===q));
+  if(exact.length===1)return exact[0];
+  if(exact.length||q.length<3)return null;
+  const partial=rows.filter(p=>[p.city,p.name].some(v=>normalize(v).includes(q)));
+  return partial.length===1?partial[0]:null;
+}
+async function recent(c,u,day){
+  const r=await c.one("SELECT project_id FROM (SELECT project_id,work_date,\`start\` FROM entries WHERE user_id=? AND status!='rejected' AND work_date<=? UNION ALL SELECT project_id,work_date,\`start\` FROM apk_work WHERE user_id=? AND work_date<=?) recent ORDER BY work_date DESC,\`start\` DESC,project_id LIMIT 1",[u.id,day,u.id,day]);
+  return project(c,r?.project_id);
+}
+async function askProject(c,copy,config){
+  const rows=await c.query('SELECT code,city,name FROM projects WHERE active=1 ORDER BY city,name,id LIMIT 5');
+  return [copy.askProject,...rows.map(label),config.publicUrl].join('\n');
+}
+function clock(time){
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Amsterdam',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(time));
+  return Number(parts.find(x=>x.type==='hour').value)*60+Number(parts.find(x=>x.type==='minute').value);
+}
+function display(s,copy,p){
+  const lines=s.kind==='leave'?[copy.leave,copy.start+': '+s.startDate,copy.end+': '+s.endDate]:
+    [copy.work,copy.day+': '+s.day,copy.project+': '+label(p),copy.start+': '+s.start,
+      ...(s.end?[copy.end+': '+s.end,copy.pause+': '+s.breakMinutes]:[]),...(s.existingId?[]:[copy.change])];
+  return [...lines,'',copy.confirmHelp,copy.confirm+' '+s.code,copy.cancel].join('\n');
+}
+async function advance(c,u,s,copy,config,instant){
+  let p=null;
+  if(s.kind==='leave'){
+    if(!s.startDate||!s.endDate){s.step='dates';await persist(c,u,s,instant);return copy.askDates;}
+  }else{
+    if(!s.start){s.step='start';await persist(c,u,s,instant);return copy.askStart;}
+    if(s.kind==='end'&&!s.end){s.step='end';await persist(c,u,s,instant);return copy.askEnd;}
+    if(s.kind==='end'&&minute(s.end)<=minute(s.start)+s.breakMinutes){
+      s.end=null;s.step='end';await persist(c,u,s,instant);return copy.invalid+'\n'+copy.askEnd;
+    }
+    p=await project(c,s.projectId);
+    if(!p){s.projectId=null;s.step='project';await persist(c,u,s,instant);return askProject(c,copy,config);}
+  }
+  s.step='confirm';s.code=String(randomInt(100000,1000000));
+  await persist(c,u,s,instant);
+  return display(s,copy,p);
+}
+function conflict(){return Object.assign(new Error('Conflict'),{status:409});}
+async function submit(c,db,u,s,key,saveEntry,instant){
+  const today=todayAmsterdam(instant);
+  if(s.kind==='leave'){
+    normalLeave(s.startDate,s.endDate,'leave');
+    if(s.startDate<today)throw conflict();
+    if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[u.id,s.endDate,s.startDate]))throw conflict();
+    if(await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1",[u.id,s.startDate,s.endDate]))throw conflict();
+    if(await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[u.id,s.startDate,s.endDate]))throw conflict();
+    const id=newId(),stamp=instant.toISOString();
+    await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      [id,'wa:'+key,u.id,s.startDate,s.endDate,'leave','','submitted','whatsapp',stamp,stamp]);
+    await db.audit(c,u.id,'leave_requested',id,{source:'whatsapp'});
+    return;
+  }
+  if(s.day>today||s.day<plusDays(today,-1))throw conflict();
+  if(s.day===today&&(minute(s.start)>clock(instant.getTime())||(s.end&&minute(s.end)>clock(instant.getTime()))))throw conflict();
+  if(await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[u.id,s.day,s.day]))throw conflict();
+  const local=await c.query('SELECT \`start\`,\`end\` FROM apk_work WHERE user_id=? AND work_date=?',[u.id,s.day]);
+  for(const r of local)if(minute(s.start)<minute(r.end)&&minute(r.start)<(s.end?minute(s.end):1440))throw conflict();
+  let old=null,receiptIds=[];
+  if(s.existingId){
+    old=await c.one('SELECT * FROM entries WHERE id=? AND user_id=?',[s.existingId,u.id]);
+    if(!old||old.status!=='draft'||old.end||Number(old.revision)!==s.revision||old.project_id!==s.projectId||old.work_date!==s.day)throw conflict();
+    receiptIds=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[old.id])).map(r=>r.receipt_id);
+  }
+  if(typeof saveEntry!=='function')throw new Error('Missing shared entry writer');
+  await saveEntry({params:old?{id:old.id}:{}},{clientId:old?.client_id||'wa:'+key,workDate:s.day,projectId:s.projectId,start:s.start,end:s.end||null,
+    breakMinutes:s.breakMinutes,note:old?.note||'',receiptIds,status:s.kind==='end'?'submitted':'draft',revision:old?.revision??null},c,u);
+}
+async function converse(c,db,config,u,event,saveEntry,instant){
+  const copy=copyFor(u.preferred_language),text=event.text,n=normalize(text),today=todayAmsterdam(new Date(event.time));
+  const pending=await c.one('SELECT * FROM whatsapp_sessions WHERE user_id=?',[u.id]);
+  let s=null;
+  if(pending&&pending.expires_at>instant.toISOString()){
+    try{s=JSON.parse(pending.pending_json);}catch{}
+    if(s?.phone!==u.phone||s?.language!==u.preferred_language)s=null;
+  }
+  if(s&&Number(s.lastEvent)>event.time)return null;
+  if([normalize(copy.cancel),'cancel','iptal'].includes(n)){await clear(c,u);return copy.cancelled;}
+  if(s){
+    s.lastEvent=event.time;
+    if(s.step==='confirm'){
+      if(n===normalize(copy.confirm)+' '+s.code){
+        await c.execute('SAVEPOINT assistant_write');
+        try{await submit(c,db,u,s,event.key,saveEntry,instant);}
+        catch(error){
+          await c.execute('ROLLBACK TO SAVEPOINT assistant_write');
+          if(![400,403,404,409,422].includes(error.status))throw error;
+          await clear(c,u);return copy.conflict+'\n'+config.publicUrl;
+        }
+        await c.execute('RELEASE SAVEPOINT assistant_write');
+        await clear(c,u);
+        return copy[s.kind==='leave'?'savedLeave':s.kind==='start'?'savedStart':'savedEnd'];
+      }
+      const change=text.trim().match(/^(?:proje|project|proiect|projet|projekt|проект)\s+(.+)$/iu);
+      if(change&&s.kind!=='leave'&&!s.existingId){
+        const p=await findProject(c,change[1]);if(!p)return copy.noProject;
+        s.projectId=p.id;return advance(c,u,s,copy,config,instant);
+      }
+      const pause=breakFrom(text);
+      if(pause!==null&&s.kind==='end'&&!isAmbiguous(text)){s.breakMinutes=pause;return advance(c,u,s,copy,config,instant);}
+      return copy.waiting+'\n'+copy.confirm+' '+s.code+'\n'+copy.cancel;
+    }
+    if(s.step==='dates'){
+      const dates=leaveDates(text,today);
+      if(!dates||dates.startDate<today)return copy.invalid+'\n'+copy.askDates;
+      Object.assign(s,dates);
+    }else if(s.step==='project'){
+      const p=await findProject(c,text.replace(/^(?:proje|project|proiect|projet|projekt|проект)\s+/iu,''));
+      if(!p)return copy.noProject+'\n'+await askProject(c,copy,config);
+      s.projectId=p.id;
+    }else if(s.step==='start'||s.step==='end'){
+      const time=parseTime(text,true);
+      if(!time||(s.day===today&&minute(time)>clock(event.time)))return copy.invalid+'\n'+copy[s.step==='start'?'askStart':'askEnd'];
+      s[s.step]=time;
+      const pause=breakFrom(text);if(pause!==null)s.breakMinutes=pause;
+    }else{await clear(c,u);return copy.help;}
+    return advance(c,u,s,copy,config,instant);
+  }
+  let kind=intentOf(text);
+  const only=/^\d{1,2}(?::\d{2})?$/.test(n)?parseTime(text,true):null;
+  if(!kind&&!only)return copy.help+'\n'+config.publicUrl;
+  if(kind==='leave'){
+    const dates=leaveDates(text,today);
+    s={kind,lastEvent:event.time};
+    if(dates&&dates.startDate>=today)Object.assign(s,dates);
+    return advance(c,u,s,copy,config,instant);
+  }
+  const day=workDay(text,today);
+  if(!day)return copy.invalid+'\n'+config.publicUrl;
+  const open=await c.query("SELECT * FROM entries WHERE user_id=? AND work_date=? AND status='draft' AND \`end\` IS NULL ORDER BY \`start\` LIMIT 2",[u.id,day]);
+  if(!kind)kind=open.length?'end':'start';
+  if(open.length>1||(kind==='start'&&open.length))return copy.conflict+'\n'+config.publicUrl;
+  const old=kind==='end'?open[0]:null,time=only||parseTime(text);
+  if(time&&day===today&&minute(time)>clock(event.time))return copy.invalid+'\n'+copy[kind==='start'?'askStart':'askEnd'];
+  const p=old?await project(c,old.project_id):await recent(c,u,day);
+  if(old&&!p)return copy.conflict+'\n'+config.publicUrl;
+  s={kind,day,lastEvent:event.time,start:kind==='start'?time:old?.start??null,end:kind==='end'?time:null,
+    breakMinutes:breakFrom(text)??(old?Number(old.break_minutes):45),projectId:p?.id??null,
+    existingId:old?.id??null,revision:old?Number(old.revision):null};
+  return advance(c,u,s,copy,config,instant);
+}
+// All writes, including the dedupe key and pending response, commit together.
+export async function processIncoming(db,config,events,saveEntry,instant=new Date()){
+  if(!enabled(config))return [];
+  const keys=[];
+  for(const event of events){
+    const key=await db.transaction(async c=>{
+      await lock(c);
+      if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key]))return null;
+      const u=await employee(c,config,event.phone);if(!u)return null;
+      const reply=await converse(c,db,config,u,event,saveEntry,instant);
+      await c.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
+        [event.key,u.id,reply?'pending':'ignored',reply?JSON.stringify({phone:event.phone,text:reply.slice(0,1550)}):'',instant.toISOString()]);
+      return reply?event.key:null;
+    });
+    if(key)keys.push(key);
+  }
+  return keys;
+}
+export async function sendAssistantReply(config,phone,text,{fetchImpl=globalThis.fetch}={}){
+  if(!enabled(config)||phone!==config.whatsappPilotPhone||!PHONE.test(phone)||!/^v\d+\.\d+$/.test(config.whatsappGraphVersion)||!/^\d{1,40}$/.test(config.whatsappPhoneId))throw new Error('Assistant not ready');
+  const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
+    method:'POST',headers:{authorization:'Bearer '+config.whatsappToken,'content-type':'application/json'},
+    body:JSON.stringify({messaging_product:'whatsapp',to:phone.slice(1),type:'text',text:{preview_url:false,body:text}}),
+    signal:AbortSignal.timeout(4000),redirect:'error'});
+  if(!response.ok)throw new Error('Reply delivery uncertain');
+  const result=await response.json();
+  if(typeof result?.messages?.[0]?.id!=='string'||!result.messages[0].id)throw new Error('Reply delivery uncertain');
+}
+export async function deliverAssistantReplies(db,config,{keys,sender,instant=new Date(),limit=10}={}){
+  if(!enabled(config))return;
+  const cutoff=new Date(instant.getTime()-replyMs).toISOString();
+  const candidates=keys?keys.slice(0,limit):(await db.query("SELECT message_id FROM whatsapp_incoming WHERE state='pending' AND created_at>=? ORDER BY created_at,message_id LIMIT ?",[cutoff,limit])).map(r=>r.message_id);
+  for(const key of candidates){
+    const job=await db.transaction(async c=>{
+      await lock(c);
+      const row=await c.one("SELECT * FROM whatsapp_incoming WHERE message_id=? AND state='pending'",[key]);if(!row)return null;
+      let p=null;try{p=JSON.parse(row.reply_text);}catch{}
+      const u=p?await employee(c,config,p.phone):null;
+      if(!u||u.id!==row.user_id||row.created_at<cutoff){
+        await c.execute("UPDATE whatsapp_incoming SET state='expired',reply_text='' WHERE message_id=?",[key]);return null;
+      }
+      await c.execute("UPDATE whatsapp_incoming SET state='sending' WHERE message_id=?",[key]);return p;
+    });
+    if(!job)continue;
+    let state='sent';
+    try{await (sender??((phone,text)=>sendAssistantReply(config,phone,text)))(job.phone,job.text);}
+    catch{state='uncertain';} // do not automatically repeat an ambiguous provider send
+    await db.execute("UPDATE whatsapp_incoming SET state=?,reply_text='' WHERE message_id=? AND state='sending'",[state,key]);
+  }
+}
+export async function cleanupAssistant(db,instant=new Date()){
+  const cutoff=new Date(instant.getTime()-replyMs).toISOString(),retention=new Date(instant.getTime()-30*86400000).toISOString();
+  await db.transaction(async c=>{
+    await lock(c);
+    await c.execute('DELETE FROM whatsapp_sessions WHERE expires_at<=?',[instant.toISOString()]);
+    await c.execute("UPDATE whatsapp_incoming SET state='expired',reply_text='' WHERE state='pending' AND created_at<?",[cutoff]);
+    await c.execute("UPDATE whatsapp_incoming SET state='uncertain',reply_text='' WHERE state='sending' AND created_at<?",[cutoff]);
+    await c.execute('DELETE FROM whatsapp_incoming WHERE created_at<?',[retention]);
+  });
+}
