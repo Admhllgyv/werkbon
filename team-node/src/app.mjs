@@ -132,7 +132,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     await db.audit(c, user.id, 'whatsapp_consent', user.id, { enabled: payload.whatsappOptIn });
     return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
   });
-  read('get', '/api/projects', false, async (_req, user) => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1' + (user.role === 'admin' ? '' : ' AND p.id IN (SELECT project_id FROM assignments WHERE user_id=?)') + ' ORDER BY p.city,p.name,p.id', user.role === 'admin' ? [] : [user.id]) }));
+  read('get', '/api/projects', false, async () => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1 ORDER BY p.city,p.name,p.id') }));
   read('get', '/api/entries', false, async (_req, user) => ({ entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? ORDER BY work_date DESC,`start` DESC LIMIT 1000', [user.id], entryJson) }));
 
   async function saveEntry(req, payload, c, user) {
@@ -315,6 +315,115 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     await db.audit(c, admin.id, 'project_updated', req.params.id);
     return { project: await c.one('SELECT * FROM projects WHERE id=?', [req.params.id]) };
   });
+  // Only the manager's authenticated APK writes company-owned catalog and payroll data.
+  // Never accept a rate or a claimed worker identity from a public employee session.
+  app.put('/api/admin/apk-sync', async (req, res) => {
+    await getUser(req, db, true);
+    const input = req.body;
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        !Array.isArray(input.workers) || !Array.isArray(input.projects) || !Array.isArray(input.work) ||
+        input.workers.length > 100 || input.projects.length > 1000 || input.work.length > 10000) {
+      fail(422, 'APK senkronizasyon listeleri geçersiz veya çok büyük.');
+    }
+    const label = (v, max) => {
+      if (typeof v !== 'string' || !v.trim() || v.length > max) fail(422, 'Senkronizasyon metni geçersiz.');
+      return v.trim();
+    };
+    const nullable = (v, max) => {
+      if (v === undefined || v === null || v === '') return '';
+      return label(v, max);
+    };
+    const unique = (values, message) => {
+      if (values.length !== new Set(values).size) fail(422, message);
+    };
+    const workers = input.workers.map(w => {
+      if (!w || !Number.isInteger(w.rateCents) || w.rateCents < 0 || w.rateCents > 10000000) fail(422, 'Çalışan ücreti geçersiz.');
+      return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents };
+    });
+    const projects = input.projects.map(p => {
+      if (!p) fail(422, 'Proje bilgisi geçersiz.');
+      return { sourceKey:label(p.sourceKey, 128), code:label(p.code, 80),
+        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200) };
+    });
+    const work = input.work.map(w => {
+      if (!w || !Number.isInteger(w.breakMinutes) || w.breakMinutes < 0 || w.breakMinutes > 720) fail(422, 'Mola geçersiz.');
+      const result = { sourceId:label(w.sourceId, 128), workerName:label(w.workerName, 100),
+        projectKey:label(w.projectKey, 128), workDate:validDate(w.workDate),
+        start:label(w.start, 5), end:label(w.end, 5), breakMinutes:w.breakMinutes };
+      if (minute(result.end) <= minute(result.start) ||
+          minute(result.end) - minute(result.start) <= result.breakMinutes) fail(422, 'Çalışma saati geçersiz.');
+      return result;
+    });
+    unique(workers.map(w => w.name), 'Aynı çalışan birden fazla gönderilemez.');
+    unique(workers.map(w => w.userId), 'Bir kullanıcıya iki farklı çalışan bağlanamaz.');
+    unique(projects.map(p => p.sourceKey), 'Aynı proje iki kez gönderilemez.');
+    unique(work.map(w => w.sourceId), 'Aynı çalışma kaynağı iki kez gönderilemez.');
+    const projectKeys = new Set(projects.map(p => p.sourceKey));
+    const workerNames = new Set(workers.map(w => w.name));
+    for (const w of work) if (!projectKeys.has(w.projectKey) || !workerNames.has(w.workerName)) fail(422, 'Çalışmanın çalışanı veya projesi listede yok.');
+    const outcome = await mutate(req, true, async (c, admin) => {
+      const stamp = nowIso();
+      for (const w of workers) {
+        const user = await c.one('SELECT id FROM users WHERE id=? AND active=1', [w.userId]);
+        if (!user) fail(422, 'Bir çalışan hesabı bulunamadı. Önce ekip hesabı tanımlayın.');
+        const old = await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?', [w.userId]);
+        if (old && old.source_worker !== w.name) fail(409, 'Kullanıcı başka bir Werkbon çalışanına bağlı. Eşleştirmeyi kontrol edin.');
+        const other = await c.one('SELECT user_id FROM apk_worker_links WHERE source_worker=?', [w.name]);
+        if (other && other.user_id !== w.userId) fail(409, 'Werkbon çalışanı başka bir hesaba bağlı. Eşleştirmeyi kontrol edin.');
+        await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',
+          [w.userId,w.name,w.rateCents,stamp]);
+      }
+      const projectIds = new Map();
+      for (const p of projects) {
+        const old = await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?', [p.sourceKey]);
+        let id = old?.project_id;
+        if (!id) {
+          const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
+          id = existing.length === 1 ? existing[0].id : newId();
+          if (!existing.length || existing.length > 1) {
+            await c.execute('INSERT INTO projects(id,code,name,city,active) VALUES(?,?,?,?,1)', [id,p.code,p.name,p.city]);
+          }
+          await c.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',
+            [p.sourceKey,id,p.customerName,stamp]);
+        } else {
+          await c.execute('UPDATE apk_project_links SET customer_name=?,updated_at=? WHERE source_key=?', [p.customerName,stamp,p.sourceKey]);
+        }
+        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
+        projectIds.set(p.sourceKey,id);
+      }
+      // Preserve submitted/unapproved web work. APK snapshots are replaceable,
+      // and the transaction rolls back on ANY error.
+      await c.execute('DELETE FROM apk_work');
+      const userIds = new Map(workers.map(w => [w.name,w.userId]));
+      const rates = new Map(workers.map(w => [w.name,w.rateCents]));
+      for (const w of work) {
+        await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,rates.get(w.workerName),stamp]);
+      }
+      await db.audit(c, admin.id, 'apk_catalog_synced', admin.id, { workers: workers.length, projects: projects.length, work: work.length });
+      return { ok:true, workers:workers.length, projects:projects.length, work:work.length };
+    });
+    res.json(outcome);
+  });
+
+  // Logged-in employees can read only their own rate, hours and earnings.
+  read('get', '/api/worker-report', false, async (_req, user) => {
+    const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
+    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 2000', [user.id]);
+    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
+    const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
+    const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
+      breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
+      projectCity:r.project_city,status:'imported',kind:'werkbon' }));
+    for (const r of site) if (!importedIds.has(r.id)) records.push({
+      sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,
+      rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
+      projectCity:r.project_city,status:r.status,kind:'site'
+    });
+    records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
+    return { rateCents:link ? link.rate_cents : null, records };
+  });
+
   read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts }));
   write('post', '/api/admin/entries/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'entries', req.params.id, admin);
