@@ -12,7 +12,7 @@ await fs.mkdir(target,{recursive:true});
 let sharedExists=false;
 try { await fs.access(path.join(source,'index.html')); sharedExists=true; } catch { /* standalone archive */ }
 for (const name of files) {
-  if (sharedExists) await fs.copyFile(path.join(source,name),path.join(target,name));
+  if (sharedExists && name !== 'staff-ui.js') await fs.copyFile(path.join(source,name),path.join(target,name));
   await fs.access(path.join(target,name));
 }
 const config=configFromEnv({});
