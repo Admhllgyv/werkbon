@@ -83,7 +83,27 @@ class DesignRenderTest {
     @Test fun projects()=capture(3,"03-projects")
     @Test fun invoices()=capture(5,"04-invoices")
     @Test fun summary()=capture(1,"05-summary")
-    @Test fun teamHub()=capture(2,"06-team")
+    private fun assertTeamTotalsVisible() {
+        val band=compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        for(label in listOf("Kayıtlı çalışan","Kayıtlı çalışma","Çalışan ücreti","Tahmini iş tutarı")) {
+            val node=compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+            val bounds=node.boundsInRoot
+            assertTrue("$label is clipped by team band",bounds.height>0f && bounds.top>=band.top-.5f && bounds.bottom<=band.bottom+.5f)
+        }
+        compose.onNodeWithText(money(workforceCosts(fixture,reportWork(WeekStore.load(ApplicationProvider.getApplicationContext<Context>()))
+            .filter { it.year==2026 && it.week==48 }.map { it.entry }).total)).assertIsDisplayed()
+        compose.onNodeWithText(money(reportAmount(fixture,reportWork(WeekStore.load(ApplicationProvider.getApplicationContext<Context>()))
+            .filter { it.year==2026 && it.week==48 }))).assertIsDisplayed()
+    }
+    @Test fun teamHub() {
+        launch(2); assertTeamTotalsVisible()
+        compose.onRoot().captureRoboImage("build/outputs/design/06-team.png")
+    }
+    @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
+    fun teamTotalsVisibleWithLargeText() {
+        launch(2,1.3f); assertTeamTotalsVisible()
+        compose.onRoot().captureRoboImage("build/outputs/design/06-team-360-large-text.png")
+    }
     @Test fun monthlyInsideSummary() {
         launch(1)
         compose.onNodeWithText("Aylık").performClick()

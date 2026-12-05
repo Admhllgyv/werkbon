@@ -62,7 +62,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                 AdmAction("Haftalık", { monthly = false }, Modifier.weight(1f), Icons.Default.DateRange, primary = !monthly)
                 AdmAction("Aylık", { if (!monthly) month = YearMonth.from(mondayOf(year, week)); monthly = true }, Modifier.weight(1f), Icons.Default.CalendarMonth, primary = monthly)
             }
-            AdmSummaryBand {
+            AdmSummaryBand(expandToContent = true) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ekip durumu", color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
