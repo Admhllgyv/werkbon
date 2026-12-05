@@ -69,6 +69,10 @@ object WeekStore {
 
 val dayTr = listOf("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
 val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
+ 
+/** Saturday is always selectable; show Sunday only when a Sunday record exists. */
+internal fun lastVisibleWorkDay(entries: List<WorkEntry>, expenses: List<Expense>): Int =
+    if (entries.any { it.day == 6 } || expenses.any { it.day == 6 }) 6 else 5
 fun r2(x: Double): Double = Math.round(x * 100.0) / 100.0
 fun hm(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
 fun defaultTimes(worker: String): List<Int> = if (worker == "Adem") listOf(330, 105, 1035) else listOf(420, 45, 945)
@@ -255,7 +259,8 @@ fun WerkbonScreen(state: AppState, title: String) {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
         AdmCard(padding = 0.dp) {
-            for (day in 0..(if (entries.any { it.day > 4 } || expenses.any { it.day > 4 }) 6 else 4)) {
+            val lastDay = lastVisibleWorkDay(entries, expenses)
+            for (day in 0..lastDay) {
                 key(weekKey, day) {
                     var expanded by rememberSaveable(weekKey, day) { mutableStateOf(false) }
                     val rows = entries.withIndex().filter { it.value.day == day }
@@ -285,7 +290,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                             ExpensesSection(state, weekKey, day) { expenseRevision++ }
                         }
                     }
-                    if (day < 4) AdmDivider()
+                    if (day < lastDay) AdmDivider()
                 }
             }
         }
