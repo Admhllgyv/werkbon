@@ -36,6 +36,10 @@ internal fun TeamSettings(state: AppState) {
     var approved by remember { mutableStateOf(JSONObject()) }
     var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
+    var showAccountForm by remember { mutableStateOf(false) }
+    var newWorker by remember { mutableStateOf("") }
+    var newUsername by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -124,6 +128,45 @@ internal fun TeamSettings(state: AppState) {
                     }?.optString("id").orEmpty()
                     workerLinks = workerLinks + (worker.name to linked)
                 })
+            }
+            TextButton(onClick = { showAccountForm = !showAccountForm }, enabled = !busy) {
+                Text(if (showAccountForm) "Yeni hesap formunu kapat" else "Yeni çalışan hesabı oluştur (APK)")
+            }
+            if (showAccountForm) {
+                Picker("Werkbon çalışanı", newWorker, state.workers.map { it.name }, { newWorker = it })
+                AdmField("Çalışan kullanıcı adı", newUsername, { newUsername = it },
+                    icon = Icons.Default.Person, placeholder = "Örnek: yusuf")
+                AdmField("İlk giriş şifresi (en az 12 karakter)", newPassword, { newPassword = it },
+                    icon = Icons.Default.Lock, secret = true, keyboardType = KeyboardType.Password)
+                AdmAction(if (busy) "Hesap oluşturuluyor…" else "Çalışana site hesabı oluştur", {
+                    val active = connection ?: return@AdmAction
+                    scope.launch {
+                        busy = true; error = ""
+                        try {
+                            val worker = state.workers.singleOrNull { it.name == newWorker }
+                                ?: throw IllegalArgumentException("Önce çalışanı seçin.")
+                            require(newUsername.matches(Regex("[A-Za-z0-9._-]{2,64}"))) {
+                                "Kullanıcı adı en az 2 karakter olmalı; yalnızca harf, rakam, nokta, alt çizgi veya tire kullanılabilir."
+                            }
+                            require(newPassword.length >= 12) { "Şifre en az 12 karakter olmalı." }
+                            require(siteUsers.none { it.optString("username").equals(newUsername, true) }) {
+                                "Bu kullanıcı adı zaten kayıtlı. Yeni hesap açmak yerine listeden eşleştirin."
+                            }
+                            val response = TeamApi(active).json("/api/admin/users", "POST",
+                                JSONObject().put("username", newUsername.trim())
+                                    .put("name", worker.name).put("password", newPassword)
+                                    .put("role", "employee").put("phone", "").put("projectIds", JSONArray())
+                                    .put("workDays", JSONArray().apply { for (day in 0..5) put(day) }))
+                            val createdId = response.getJSONObject("user").getString("id")
+                            workerLinks = workerLinks + (worker.name to createdId)
+                            newPassword = ""; newUsername = ""; newWorker = ""; showAccountForm = false
+                            notice = "Çalışan hesabı oluşturuldu ve Werkbon çalışanına bağlandı. Senkronizasyon ile projeleri ve ücretleri gönderin."
+                            refresh++
+                        } catch (e: Exception) { error = e.message ?: "Çalışan hesabı oluşturulamadı." }
+                        finally { busy = false }
+                    }
+                }, icon = Icons.Default.PersonAdd, enabled = !busy && newWorker.isNotBlank() &&
+                    newUsername.isNotBlank() && newPassword.length >= 12)
             }
             AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
                 val active = connection ?: return@AdmAction
