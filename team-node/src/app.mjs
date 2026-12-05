@@ -382,8 +382,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
         let id = old?.project_id;
         if (!id) {
           const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
-          id = existing.length === 1 ? existing[0].id : newId();
-          if (!existing.length || existing.length > 1) {
+          const reusable = existing.length === 1 &&
+            !await c.one('SELECT source_key FROM apk_project_links WHERE project_id=?', [existing[0].id]);
+          id = reusable ? existing[0].id : newId();
+          if (!reusable) {
             await c.execute('INSERT INTO projects(id,code,name,city,active) VALUES(?,?,?,?,1)', [id,p.code,p.name,p.city]);
           }
           await c.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',
@@ -415,7 +417,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
   // Logged-in employees can read only their own rate, hours and earnings.
   read('get', '/api/worker-report', false, async (_req, user) => {
     const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
-    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 2000', [user.id]);
+    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
     const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
     const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_code,r.start,r.end,r.break_minutes].join('|')));
