@@ -25,7 +25,7 @@ private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.
 }.orEmpty()
 
 @Composable
-internal fun TeamSettings(state: AppState) {
+internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var connection by remember { mutableStateOf(TeamCredentials.load(ctx)) }
@@ -43,7 +43,7 @@ internal fun TeamSettings(state: AppState) {
     var error by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf(0) }
+    var page by remember { mutableStateOf(initialPage) }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var selectedIsReceipt by remember { mutableStateOf(false) }
     var recoverHistory by remember { mutableStateOf(false) }
@@ -108,6 +108,7 @@ internal fun TeamSettings(state: AppState) {
                         .onFailure { error = "Tarayıcı açılamadı." }
                 }, Modifier.weight(1f), Icons.Default.OpenInBrowser, primary = false)
             }
+            if (page == 4) {
             Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
             for (worker in state.workers) {
                 val choices = siteUsers.filter { it.optBoolean("active", true) }
@@ -204,6 +205,7 @@ internal fun TeamSettings(state: AppState) {
                 }
             }, icon = Icons.Default.Sync, enabled = !busy && siteUsers.isNotEmpty())
             Text("Eşitleme mevcut çalışmaları telefondan silmez. Yanlış hesap seçmemek için çalışanları kontrol et.", style = MaterialTheme.typography.bodySmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(page == 0, { page = 0 }, label = { Text("Bekleyen") })
                 FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
@@ -211,10 +213,43 @@ internal fun TeamSettings(state: AppState) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(page == 3, { page = 3 }, label = { Text("İzin talepleri") })
+                FilterChip(page == 4, { page = 4 }, label = { Text("Hesaplar") })
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (page == 3) {
+        if (page == 4) {
+            AdmCard {
+                AdmSection("Çalışan WhatsApp bilgileri", Icons.Default.Phone)
+                Text("Telefonu ülke koduyla kaydedin. Dil ve WhatsApp izni çalışanın kendi web profilinden değiştirilir.", style = MaterialTheme.typography.bodySmall)
+                siteUsers.filter { it.optString("role") == "employee" }.forEach { user ->
+                    var editPhone by remember(user.optString("id")) { mutableStateOf(false) }
+                    val phone = user.optString("phone")
+                    AdmListRow(user.optString("name"), "${phone.ifBlank { "Telefon yok" }} · ${user.optString("preferredLanguage", "tr").uppercase()} · ${if (user.optBoolean("whatsappOptIn")) "WhatsApp izni var" else "WhatsApp izni yok"}", Icons.Default.PersonOutline,
+                        onClick = { editPhone = true })
+                    if (editPhone) {
+                        var value by remember(phone) { mutableStateOf(phone) }
+                        AdmSheet("Çalışan telefonu", { editPhone = false }, user.optString("name")) {
+                            AdmField("Telefon (+32… / +31…)", value, { value = it }, icon = Icons.Default.Phone, keyboardType = KeyboardType.Phone)
+                            Text("Numara değişirse çalışan WhatsApp iznini web profilinde yeniden açmalıdır.", style = MaterialTheme.typography.bodySmall)
+                            AdmAction("Kaydet", {
+                                val active = connection ?: return@AdmAction
+                                scope.launch {
+                                    busy = true; error = ""
+                                    try {
+                                        val clean = value.trim()
+                                        require(clean.isBlank() || clean.matches(Regex("\\+[1-9]\\d{7,14}"))) { "Telefonu ülke koduyla girin." }
+                                        require(clean.isBlank() || siteUsers.none { it.optString("id") != user.optString("id") && it.optString("phone") == clean }) { "Bu telefon başka bir hesaba bağlı." }
+                                        TeamApi(active).json("/api/admin/users/" + user.optString("id"), "PUT", JSONObject().put("phone", clean))
+                                        editPhone = false; refresh++
+                                    } catch (e: Exception) { error = e.message ?: "Telefon kaydedilemedi." }
+                                    finally { busy = false }
+                                }
+                            }, icon = Icons.Default.Check, enabled = !busy)
+                        }
+                    }
+                }
+            }
+        } else if (page == 3) {
             connection?.let { TeamLeavePanel(it, refresh) { message -> notice = message; refresh++ } }
         } else if (page != 2) {
             val response = if (page == 0) pending else approved

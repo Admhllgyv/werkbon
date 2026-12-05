@@ -49,17 +49,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
     BackHandler(enabled = section != -1) { section = -1 }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Ücret ayarları", "Uygulama bilgisi", "Ekip kayıtları")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Ekip kayıtları")
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
                 AdmListRow("Firmalar / Müşteriler", "Müşteri bilgilerini yönetin", Icons.Default.Business, onClick = { section = 4 })
                 AdmDivider()
-                AdmListRow("Çalışanlar", "Çalışan ekleyin ve düzenleyin", Icons.Default.Groups, onClick = { section = 5 })
-                AdmDivider()
-                AdmListRow("Ekip kayıtları", "Gelen saatler, fişler ve onaylar", Icons.Default.CloudDownload, onClick = { section = 9 })
-                AdmDivider()
-                AdmListRow("Ücret ayarları", "Saatlik ücretler ve maliyetler", Icons.Default.Payments, onClick = { section = 7 })
+                AdmListRow("Müşteri ücretleri", "Müşterilere uygulanan saatlik ücretler", Icons.Default.Payments, onClick = { section = 7 })
                 AdmDivider()
                 AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
             }
@@ -136,13 +132,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     }
                     Text("FVDL için mevcut yıl anlaşması kullanılır: 2026'da €46,61; 2027'de €48,00.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AdmSection("Çalışan ücretleri", Icons.Default.Groups)
-                    AdmCard(padding = 0.dp) {
-                        state.workers.forEachIndexed { index, worker ->
-                            if (index > 0) AdmDivider()
-                            AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
-                        }
-                    }
+                    Text("Çalışan ücretleri ve çalışan hesapları artık Ekip sekmesinden yönetilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 8 -> AdmCard {
                     Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.align(Alignment.CenterHorizontally).width(160.dp).height(90.dp))
@@ -367,7 +357,7 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
 }
 
 @Composable
-private fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
+internal fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var rate by remember { mutableStateOf(original?.rate?.let { fmt(it) } ?: "20") }
     var error by remember { mutableStateOf("") }

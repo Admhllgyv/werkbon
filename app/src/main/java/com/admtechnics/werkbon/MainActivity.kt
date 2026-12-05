@@ -178,7 +178,7 @@ private val appTabs = listOf(
     AppTab(7, "Ana sayfa", "İş Yönetimi", Icons.Default.Home),
     AppTab(0, "Werkbon", "Werkbon", Icons.Default.Assignment),
     AppTab(1, "Özet", "Özet", Icons.Default.BarChart),
-    AppTab(2, "Aylık", "Aylık", Icons.Default.CalendarMonth),
+    AppTab(2, "Ekip", "Ekip", Icons.Default.Groups),
     AppTab(3, "Projeler", "Projeler", Icons.Default.Folder),
     AppTab(4, "Proforma", "Proforma", Icons.Default.Description),
     AppTab(5, "Faturalar", "Faturalar", Icons.Default.ReceiptLong),
@@ -201,7 +201,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
             when (visibleTab) {
                 0 -> WerkbonScreen(state, "Werkbon")
                 1 -> OzetScreen(state, "Özet")
-                2 -> AylikRaporScreen(state, "Aylık")
+                2 -> TeamHubScreen(state, onChange)
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, "Proforma")
                 5 -> InvoicesScreen(state, onChange, "Faturalar")
