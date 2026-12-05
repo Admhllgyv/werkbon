@@ -121,6 +121,39 @@ integration('staff see all active project codes but cannot access private manage
   assert.deepEqual(new Set(projects.map(p=>p.id)), new Set([f.pid,other.id]));
 });
 
+integration('APK-only snapshot sync protects payroll, preserves approvals and serves private worker reports', async t => {
+  const f = await fixture(t);
+  const snapshot = {
+    workers:[{userId:f.uid,name:'Worker A',rateCents:2500}],
+    projects:[{sourceKey:'syn-project-key-01',code:'TEST',name:'Test Project',city:'Groningen',customerName:'Client'}],
+    work:[{sourceId:'apk:sample-1',workerName:'Worker A',projectKey:'syn-project-key-01',workDate:'2026-12-03',start:'07:00',end:'16:00',breakMinutes:60}]
+  };
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot,f.employee)).status,403);
+  const first=await f.request('PUT','/api/admin/apk-sync',snapshot,f.admin);
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(first.data.work,1);
+  const report=await f.request('GET','/api/worker-report',undefined,f.employee);
+  assert.equal(report.status,200,JSON.stringify(report.data));
+  assert.equal(report.data.rateCents,2500);
+  assert.equal(report.data.records.length,1);
+  assert.equal(report.data.records[0].rateCents,2500);
+  assert.equal(report.data.records[0].sourceId,'apk:sample-1');
+  assert.equal((await f.request('GET','/api/worker-report')).status,401);
+  const ownerReport=await f.request('GET','/api/worker-report',undefined,f.admin);
+  assert.equal(ownerReport.data.rateCents,null);
+  assert.deepEqual(ownerReport.data.records,[]);
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot,f.admin)).status,200);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM apk_work')).count),1);
+  const raised={...snapshot,workers:[{userId:f.uid,name:'Worker A',rateCents:3000}]};
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',raised,f.admin)).status,200);
+  const historical=await f.request('GET','/api/worker-report',undefined,f.employee);
+  assert.equal(historical.data.rateCents,3000);
+  assert.equal(historical.data.records[0].rateCents,2500);
+  const invalid={...snapshot,work:[{...snapshot.work[0],projectKey:'missing-project'}]};
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',invalid,f.admin)).status,422);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM apk_work')).count),1);
+});
+
 integration('entry revision, rejection and resubmission preserve approval evidence', async t => {
   const f = await fixture(t), e = await f.entry();
   assert.equal((await f.request('PUT', `/api/entries/${e.id}`, f.entryBody({ revision: 99 }), f.employee)).status, 409);
