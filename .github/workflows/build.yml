@@ -50,6 +50,19 @@ jobs:
           name: adm-ekip-hostinger-2.4
           path: release/ADM_Ekip_Hostinger_2_4.zip
           if-no-files-found: error
+  portal-layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+        working-directory: team-node
+      - run: npx playwright install --with-deps chromium
+        working-directory: team-node
+      - run: node scripts/test-layout.mjs
+        working-directory: team-node
   team-service:
     runs-on: ubuntu-latest
     steps:

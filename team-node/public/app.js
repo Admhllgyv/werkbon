@@ -130,6 +130,7 @@ const paths = {
   phone:['M7 3H3c0 10 8 18 18 18v-4l-5-2-2 2a15 15 0 0 1-7-7l2-2-2-5'],
   pause:['M8 5v14','M16 5v14'],
   play:['m8 4 12 8-12 8V4'],
+  coins:['M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0','M3 6v5c0 1.7 4 3 9 3s9-1.3 9-3V6','M3 11v5c0 1.7 4 3 9 3s9-1.3 9-3v-5'],
   list:['M9 6h12','M9 12h12','M9 18h12','M3 6h.01','M3 12h.01','M3 18h.01']
 };
 function icon(name) {
@@ -252,6 +253,7 @@ function closeModal(){if(closeCurrentModal){const fn=closeCurrentModal;closeCurr
 function formError(target,error) { target.replaceChildren(notice(error.message || String(error),'danger')); target.setAttribute('role','alert'); }
 
 function renderLogin(error='') {
+  app.classList.remove('staff-layout');
   const user=field('Kullanıcı adı','username','text','',{required:true,attrs:{autocomplete:'username',autocapitalize:'none',spellcheck:'false'}});
   const password=field('Şifre','password','password','',{required:true,attrs:{autocomplete:'current-password'}});
   const err=el('div',{class:'field-error',role:'alert'},error);
@@ -295,6 +297,8 @@ async function refresh(renderAfter=true) {
 function render() {
   if(!state.user){renderLogin();return;}
   const user=state.user;
+  const previous=app.querySelector('.staff-page');
+  const scroll=previous?.dataset.page===state.page?previous.scrollTop:0;
   document.documentElement.lang=staffLocale();
   const header=el('header',{class:'app-header'},el('div',{class:'header-inner'},
     el('div',{class:'brand'},el('img',{src:'/adm-logo.png',alt:'ADM TECHNICS'}),el('span',{class:'brand-divider'}),el('div',{},el('p',{class:'brand-title'},st('team')),el('p',{class:'brand-note'},st('workspace')))),
@@ -302,20 +306,22 @@ function render() {
       el('button',{class:'profile-button',type:'button','aria-label':st('profile'),onClick:profileDialog},el('span',{class:'avatar'},initials(user.name)),el('span',{class:'profile-name'},user.name)),
       iconButton('refresh',st('refresh'),()=>refresh()),
       iconButton('logout',st('logout'),async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
-  const main=el('main',{id:'main',class:'page-shell',tabindex:'-1'});
+  const main=el('main',{id:'main',class:'page-shell staff-page','data-page':state.page,tabindex:'-1'});
   const pages={calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly};
   if(state.page==='receipts'){
     main.append(button(st('hours'),()=>{state.page='hours';render();},'small','back'));
     renderReceipts(main);
   }else (pages[state.page]||staffCalendar)(main);
   const tabs=[['calendar',st('calendar'),'calendar'],['hours',st('hours'),'clock'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
-  const nav=el('nav',{class:'bottom-nav','aria-label':'Ana menü'},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
+  const nav=el('nav',{class:'bottom-nav','aria-label':st('mainMenu')},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
     const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
     const active=state.page===id||(state.page==='receipts'&&id==='hours');
-    return el('button',{type:'button',class:'nav-item'+(active?' active':''),'aria-current':active?'page':null,onClick:()=>{state.page=id;render();window.scrollTo({top:0});}},
+    return el('button',{type:'button',class:'nav-item'+(active?' active':''),'data-tab':id,'aria-current':active?'page':null,onClick:()=>{state.page=id;render();app.querySelector('.staff-page').scrollTop=0;}},
       icon(symbol),el('span',{},label,count?el('b',{class:'nav-count'},count>99?'99+':count):null));
   })));
+  app.classList.add('staff-layout');
   app.replaceChildren(header,main,nav);
+  main.scrollTop=scroll;
 }
 function pageHeading(title,subtitle,actionNode) {
   return el('div',{class:'page-heading'},el('div',{},el('p',{class:'eyebrow'},'ADM TECHNICS'),el('h1',{},title),subtitle?el('p',{},subtitle):null),actionNode);

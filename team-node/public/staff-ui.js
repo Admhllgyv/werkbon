@@ -471,17 +471,70 @@ function staffCalendarStatus(day,holidays){
   if(weekend)return 'weekend';
   return 'free';
 }
+// All four tabs use the same heading, period slot, stat grid and spacing.
+const STAFF_LAYOUT_COPY={
+  tr:['Ana menü','Önceki hafta','Sonraki hafta'],
+  nl:['Hoofdmenu','Vorige week','Volgende week'],
+  ro:['Meniu principal','Săptămâna precedentă','Săptămâna următoare'],
+  en:['Main menu','Previous week','Next week'],
+  fr:['Menu principal','Semaine précédente','Semaine suivante'],
+  de:['Hauptmenü','Vorherige Woche','Nächste Woche'],
+  bg:['Главно меню','Предишна седмица','Следваща седмица']
+};
+for(const [lang,copy] of Object.entries(STAFF_LAYOUT_COPY))
+  Object.assign(STAFF_COPY[lang],{mainMenu:copy[0],prevWeek:copy[1],nextWeek:copy[2]});
+function staffRangeLabel(start,end){
+  return [start,end].filter(Boolean).map(d=>staffDate(d)).join(' – ');
+}
+function staffPageHeading(title,period){
+  return el('div',{class:'staff-heading'},el('span',{class:'eyebrow'},'ADM TECHNICS'),
+    el('h1',{},title),el('p',{class:'staff-period-label'},period));
+}
+function staffPeriodNav(label,prev,next,weekly=false){
+  return el('div',{class:'staff-period staff-period-nav'},
+    iconButton('back',st(weekly?'prevWeek':'prev'),prev),
+    el('div',{class:'staff-period-center'},icon('calendar'),el('strong',{},label)),
+    iconButton('chevron',st(weekly?'nextWeek':'next'),next));
+}
+function staffSummary(records){
+  const valid=records.filter(r=>r.end&&r.status!=='rejected');
+  const tile=(key,value,symbol)=>el('div',{class:'stat staff-stat'},
+    el('span',{class:'staff-stat-icon'},icon(symbol)),
+    el('div',{class:'staff-stat-text'},el('p',{},st(key)),el('strong',{},value)));
+  return el('div',{class:'stats-strip staff-stats'},
+    tile('total',duration(valid.reduce((n,r)=>n+workMinutes(r),0)),'clock'),
+    tile('earnings',staffEarnings(valid),'coins'));
+}
+function staffProjectTitle(r){
+  return [r.projectCity,r.projectName].filter(Boolean).join(' · ');
+}
+function staffProjectCard(rows){
+  const r=rows[0];
+  return el('section',{class:'card staff-project'},el('div',{class:'staff-project-heading'},
+    el('span',{class:'entry-icon'},icon('folder')),
+    el('div',{},el('h2',{},staffProjectTitle(r)),el('p',{class:'card-subtitle'},r.projectCode))),
+    staffSummary(rows));
+}
+function staffWorkDetails(r){
+  return el('div',{class:'staff-work-details'},
+    el('span',{class:'staff-time'},icon('clock'),r.start+' – '+(r.end||'…')),
+    el('span',{class:'staff-break'},icon('coffee'),r.breakMinutes+' min'),
+    el('strong',{class:'staff-duration'},duration(workMinutes(r))));
+}
+
 function staffCalendar(main){
   const month=state.date.slice(0,7),first=month+'-01';
-  main.append(pageHeading(st('calendar'),staffDate(first,{month:'long',year:'numeric'})));
-  const nav=el('div',{class:'calendar-top'},
-    iconButton('back',st('prev'),()=>{state.date=staffMonthShift(first,-1);refresh().catch(e=>toast(e.message,true));}),
-    el('strong',{},staffDate(first,{month:'long',year:'numeric'})),
-    iconButton('chevron',st('next'),()=>{state.date=staffMonthShift(first,1);refresh().catch(e=>toast(e.message,true));}));
+  const period=staffDate(first,{month:'long',year:'numeric'});
+  const monthRows=(state.report?.records||[]).filter(r=>r.workDate.slice(0,7)===month);
+  main.append(staffPageHeading(st('calendar'),period),
+    staffPeriodNav(period,async()=>{state.date=staffMonthShift(first,-1);await refresh();},
+      async()=>{state.date=staffMonthShift(first,1);await refresh();}),
+    staffSummary(monthRows));
   const country=el('select',{class:'calendar-country','aria-label':st('country')});
   for(const [key,name] of [['both','both'],['BE','be'],['NL','nl']])country.append(el('option',{value:key,selected:key===state.calendarCountry},st(name)));
-  const controls=el('div',{class:'calendar-controls'},country,button(st('requestLeave'),()=>staffLeaveDialog(null),'small primary','plus'));
-  const box=el('section',{class:'card card-pad'});
+  const controls=el('div',{class:'staff-actions calendar-controls'},country,button(st('requestLeave'),()=>staffLeaveDialog(null),'primary','plus'));
+  main.append(controls);
+  const box=el('section',{class:'card staff-calendar-card'});
   const grid=el('div',{class:'month-grid'});
   const firstDay=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7;
   const daysInMonth=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
@@ -496,20 +549,15 @@ function staffCalendar(main){
     const status=staffCalendarStatus(iso,holidays);
     const hours=(state.report?.records||[]).filter(x=>x.workDate===iso&&x.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0);
     const cell=el('button',{type:'button',class:'calendar-day '+status+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
-      'aria-label':iso+' '+st(status),onClick:()=>staffDayDialog(iso,holidays)},el('strong',{},day));
+      'aria-label':[iso,st(status),hours?duration(hours):'',...holidays.map(h=>h.code+' '+h.label)].filter(Boolean).join(' · '),
+      'aria-current':iso===todayISO()?'date':null,onClick:()=>staffDayDialog(iso,holidays)},el('strong',{},day));
     if(hours)cell.append(el('small',{},(hours/60).toLocaleString(staffLocale())+'h'));
     if(holidays.length)cell.append(el('span',{class:'country-marker'},...holidays.map(h=>el('b',{},h.code))));
     grid.append(cell);
   }
-  box.append(nav,controls,grid);
-  main.append(box);
-  main.append(el('div',{class:'calendar-legend'},...['worked','off','leave','pending','holiday','weekend'].map(key=>
+  box.append(grid,el('div',{class:'calendar-legend'},...['worked','off','leave','pending','holiday','weekend'].map(key=>
     el('span',{},el('i',{class:'legend-'+key}),st(key)))));
-  const monthRows=(state.report?.records||[]).filter(r=>r.workDate.slice(0,7)===month && r.end && r.status!=='rejected');
-  const minutesTotal=monthRows.reduce((n,r)=>n+workMinutes(r),0);
-  main.append(el('section',{class:'card card-pad'},heading(st('total'),null,'clock'),
-    el('div',{class:'stats-strip'},stat(st('month'),duration(minutesTotal)),
-      stat(st('earnings'),staffEarnings(monthRows)))));
+  main.append(box);
   const last=month+'-'+String(daysInMonth).padStart(2,'0');
   const requests=(state.calendar?.leaves||[]).filter(l=>l.startDate<=last&&l.endDate>=first&&l.status!=='cancelled');
   for(const leave of requests){
@@ -575,25 +623,24 @@ function staffEarnings(rows){
   return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
 }
 function staffHours(main){
-  main.append(pageHeading(st('hours'),st('addHours')));
-  main.append(el('div',{class:'button-row'},button(st('addHours'),()=>entryDialog(null,state.date),'primary','plus'),button(st('receipts'),()=>{state.page='receipts';render();window.scrollTo({top:0});},'','receipt')));
+  main.append(staffPageHeading(st('hours'),staffRangeLabel(state.rangeStart,state.rangeEnd)));
   const rows=(state.report?.records||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
-  const filter=el('div',{class:'filter-row'});
+  const filter=el('div',{class:'staff-period staff-date-range'});
   const start=field(st('leaveStart'),'start','date',state.rangeStart);
   const end=field(st('leaveEnd'),'end','date',state.rangeEnd);
   for(const [f,v] of [[start,'rangeStart'],[end,'rangeEnd']])f.input.addEventListener('change',()=>{state[v]=f.input.value;render();});
   filter.append(start.wrap,end.wrap);
-  main.append(filter,el('div',{class:'stats-strip'},stat(st('total'),duration(rows.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
-    stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
+  main.append(filter,staffSummary(rows),
+    el('div',{class:'staff-actions'},button(st('addHours'),()=>entryDialog(null,state.date),'primary','plus'),
+      button(st('receipts'),()=>{state.page='receipts';render();},'','receipt')));
   const groups=[...new Set(rows.map(r=>r.workDate))].sort().reverse();
   if(!groups.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
   for(const day of groups){
     const box=el('section',{class:'card'});
     for(const r of rows.filter(x=>x.workDate===day)){
-      const item=el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-        el('span',{class:'entry-icon'},icon('clock')),el('div',{},el('h3',{},r.projectCity+' · '+r.projectName),
-          el('p',{},r.start+' – '+(r.end||'…')+' · '+r.breakMinutes+' min'))),badge(r.status)));
-      item.append(el('div',{class:'entry-actions'},el('strong',{},duration(workMinutes(r)))));
+      const item=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
+        el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},staffProjectTitle(r)),
+          el('p',{},r.projectCode||''))),badge(r.status)),staffWorkDetails(r));
       if(r.kind==='site' && ['draft','rejected'].includes(r.status)){
         const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
         if(original)item.append(el('div',{class:'entry-actions'},
@@ -611,22 +658,19 @@ function staffHours(main){
 }
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end);
-  main.append(pageHeading(st('weekly'),staffDate(week)+' – '+staffDate(end)));
-  main.append(el('div',{class:'calendar-top'},iconButton('back','-',()=>{state.date=addDays(state.date,-7);refresh();}),
-    el('strong',{},staffDate(week)+' – '+staffDate(end)),iconButton('chevron','+',()=>{state.date=addDays(state.date,7);refresh();})));
-  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(records.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
-    stat(st('earnings'),staffEarnings(records.filter(r=>r.end)))));
+  const period=staffRangeLabel(week,end);
+  main.append(staffPageHeading(st('weekly'),period),
+    staffPeriodNav(period,async()=>{state.date=addDays(state.date,-7);await refresh();},
+      async()=>{state.date=addDays(state.date,7);await refresh();},true),
+    staffSummary(records));
   const groups=new Map();
   for(const r of records){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
   for(const [key,items] of groups){
-    const box=el('section',{class:'card card-pad'});
-    const title=items[0].projectCity+' · '+items[0].projectName;
-    box.append(heading(title,items[0].projectCode,'folder'),
-      el('div',{class:'stats-strip'},stat(st('total'),duration(items.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
-        stat(st('earnings'),staffEarnings(items.filter(r=>r.end)))));
-    for(const r of items)box.append(el('article',{class:'entry'},el('strong',{},staffDate(r.workDate)),
-      el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r)))));
+    const box=staffProjectCard(items);
+    const title=staffProjectTitle(items[0]);
+    for(const r of items)box.append(el('article',{class:'entry staff-report-work'},
+      el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),badge(r.status)),staffWorkDetails(r)));
     const signed=(state.signatures||[]).find(s=>s.projectId===key&&s.weekStart===week);
     if(signed)box.append(notice(signed.valid?st('signed'):st('signatureInvalid'),signed.valid?'green':'amber'));
     const allApproved=items.every(r=>['approved','imported'].includes(r.status));
@@ -669,18 +713,15 @@ function staffSignDialog(projectId,week,previous,title){
 }
 function staffMonthly(main){
   const month=state.date.slice(0,7),rows=(state.report?.records||[]).filter(r=>r.workDate.slice(0,7)===month);
-  main.append(pageHeading(st('monthly'),staffDate(month+'-01',{month:'long',year:'numeric'})));
-  main.append(el('div',{class:'calendar-top'},iconButton('back',st('prev'),()=>{state.date=staffMonthShift(state.date,-1);refresh();}),
-    el('strong',{},staffDate(month+'-01',{month:'long',year:'numeric'})),
-    iconButton('chevron',st('next'),()=>{state.date=staffMonthShift(state.date,1);refresh();})));
-  main.append(el('div',{class:'stats-strip'},stat(st('total'),duration(rows.filter(r=>r.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0))),
-    stat(st('earnings'),staffEarnings(rows.filter(r=>r.end)))));
+  const period=staffDate(month+'-01',{month:'long',year:'numeric'});
+  main.append(staffPageHeading(st('monthly'),period),
+    staffPeriodNav(period,async()=>{state.date=staffMonthShift(state.date,-1);await refresh();},
+      async()=>{state.date=staffMonthShift(state.date,1);await refresh();}),
+    staffSummary(rows));
   const groups=new Map();
   for(const r of rows){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
   for(const [project,items] of groups){
-    const r=items[0];
-    main.append(el('section',{class:'card card-pad'},heading(r.projectCity+' · '+r.projectName,r.projectCode,'folder'),
-      el('div',{class:'stats-strip'},stat(st('total'),duration(items.filter(r=>r.status!=='rejected').reduce((n,x)=>n+workMinutes(x),0))),stat(st('earnings'),staffEarnings(items.filter(x=>x.end))))));
+    main.append(staffProjectCard(items));
   }
 }
