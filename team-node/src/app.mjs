@@ -31,7 +31,7 @@ function sessionToken(req) {
   return sessionCookie(req);
 }
 
-export function createApp({ db, config = db.config, recognize = recognizeImage }) {
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender }) {
   const app = express();
   app.disable('x-powered-by');
   // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
@@ -137,6 +137,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
     if (optIn && !user.phone) fail(422, 'Yöneticiniz önce telefon numaranızı tanımlamalı.');
     await c.execute('UPDATE users SET whatsapp_opt_in=?,preferred_language=? WHERE id=?',
       [Number(optIn),language,user.id]);
+    if (!optIn || language !== user.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[user.id]);
     await db.audit(c, user.id, 'profile_updated', user.id, {language, consent:optIn});
     return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
   });
@@ -309,6 +310,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
       let consent = p.whatsappOptIn ?? !!old.whatsapp_opt_in;
       if (phone !== old.phone || !phone) consent = false;
       await c.execute('UPDATE users SET name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,password_hash=? WHERE id=?', [nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), preparedHash || old.password_hash, old.id]);
+      if (!consent || !active || phone !== old.phone || role !== old.role) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
       if (p.projectIds) await assign(c, old.id, p.projectIds);
       if (preparedHash || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
       await db.audit(c, admin.id, 'user_updated', old.id);
@@ -496,7 +498,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage }
   });
 
   registerPeopleApis({app,db,read,write,getUser,mutate});
-  registerWhatsAppWebhooks(app, db, config);
+  registerWhatsAppWebhooks(app, db, config, {saveEntry, assistantSender});
   if (config.staticDir) {
     const staticDir = path.resolve(config.staticDir);
     app.get('/', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(staticDir, 'index.html')));

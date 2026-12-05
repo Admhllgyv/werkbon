@@ -1,6 +1,7 @@
-/** Optional official WhatsApp template delivery. No inbound text/photo ingestion in this pilot. */
+/** Official WhatsApp templates, signed webhooks and opt-in text pilot. */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { nowIso } from './auth.mjs';
+import {extractIncoming,processIncoming,deliverAssistantReplies} from './whatsapp-assistant.mjs';
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -102,7 +103,7 @@ export async function applyStatuses(db, statuses) {
 }
 
 /** Express JSON parsing must retain the original Buffer in req.rawBody via its verify option. */
-export function registerWhatsAppWebhooks(app, db, config) {
+export function registerWhatsAppWebhooks(app, db, config, {saveEntry,assistantSender}={}) {
   app.get('/webhooks/whatsapp', (request, response) => {
     if (!config.whatsappVerifyToken || request.query['hub.mode'] !== 'subscribe' || !equalSecret(request.query['hub.verify_token'], config.whatsappVerifyToken)) {
       throw httpError(403, 'Doğrulama başarısız.');
@@ -114,6 +115,11 @@ export function registerWhatsAppWebhooks(app, db, config) {
   app.post('/webhooks/whatsapp', async (request, response) => {
     if (!verifySignature(request.rawBody, request.headers['x-hub-signature-256'], config.whatsappAppSecret)) throw httpError(403, 'İmza doğrulanamadı.');
     await applyStatuses(db, extractStatuses(request.body));
+    if(config.whatsappAssistantReady){
+      const events=extractIncoming(request.body,config.whatsappPhoneId);
+      const keys=await processIncoming(db,config,events,saveEntry);
+      await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1});
+    }
     response.json({ ok: true });
   });
 }

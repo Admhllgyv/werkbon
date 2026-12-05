@@ -57,6 +57,8 @@ export function configFromEnv(env = process.env) {
     ocrLangPath: env.ADM_OCR_LANG_PATH ? path.resolve(env.ADM_OCR_LANG_PATH) : languagePath(),
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
+    whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
+    whatsappPilotPhone: env.WHATSAPP_PILOT_PHONE || '',
     whatsappToken: env.WHATSAPP_TOKEN || '',
     whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
     whatsappTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
@@ -71,6 +73,12 @@ export function configFromEnv(env = process.env) {
     backupDir: env.ADM_BACKUP_DIR ? path.resolve(env.ADM_BACKUP_DIR) : '',
     backupPassphrase: env.ADM_BACKUP_PASSPHRASE || '',
     backupKeep: integer(env.ADM_BACKUP_KEEP, 30, 2, 365, 'ADM_BACKUP_KEEP'),
+    get whatsappAssistantReady() {
+      return Boolean(this.whatsappAssistantEnabled && /^\+[1-9]\d{7,14}$/.test(this.whatsappPilotPhone) &&
+        this.whatsappToken && /^\d{1,40}$/.test(this.whatsappPhoneId) &&
+        /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.whatsappAppSecret && this.whatsappVerifyToken &&
+        this.publicUrl.startsWith('https://'));
+    },
     get whatsappReady() {
       return Boolean(this.outboundEnabled && this.whatsappToken && /^\d+$/.test(this.whatsappPhoneId) &&
         this.whatsappTemplate && /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.publicUrl.startsWith('https://'));
