@@ -39,6 +39,7 @@ import androidx.core.view.WindowCompat
 import com.admtechnics.werkbon.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -95,6 +96,12 @@ class MainActivity : ComponentActivity() {
                         }.also { BackupManager.onAppOpened(ctx) }
                     }
                     startupComplete = true
+                    // The APK remains the source of truth. A failed network sync never
+                    // blocks local startup or overwrites local company data.
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { state?.let { TeamCatalogSync.synchronize(ctx, it) } }
+                            .onFailure { android.util.Log.w("ADM-TeamSync", "Automatic startup synchronization deferred") }
+                    }
                 } catch (e: Exception) {
                     startupError = e.message ?: "Kayıtlar güvenli biçimde açılamadı."
                 }
@@ -128,6 +135,10 @@ class MainActivity : ComponentActivity() {
                             try {
                                 Store.save(ctx, updated)
                                 state = updated
+                                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                    runCatching { TeamCatalogSync.synchronize(ctx, updated) }
+                                        .onFailure { android.util.Log.w("ADM-TeamSync", "Automatic change synchronization deferred") }
+                                }
                             } catch (e: Exception) {
                                 pendingSave = updated
                                 saveError = e.message ?: "Değişiklikler kaydedilemedi."
