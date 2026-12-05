@@ -58,7 +58,7 @@ object PdfMaker {
         y += 14f
 
         val dayNamesNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
-        val dayOrder = mapOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 4 to 5)
+        val dayOrder = (0..6).associateWith { it + 1 }
 
         val sorted = projEntries.sortedWith(
             compareBy({ it.worker }, { dayOrder[it.day] ?: 9 })
