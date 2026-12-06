@@ -310,12 +310,20 @@ fun AdmPeriod(title: String, subtitle: String = "", onPrevious: () -> Unit, onNe
 /** Identical widths, heights, icon sizes and selected-state semantics in every overview. */
 @Composable
 internal fun AdmPeriodModeSwitch(monthly: Boolean, onWeekly: () -> Unit, onMonthly: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("adm-period-modes"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AdmAction("Haftalık", onWeekly, Modifier.weight(1f).fillMaxHeight()
-            .testTag("adm-mode-week").semantics { selected = !monthly }, Icons.Default.DateRange, primary = !monthly)
-        AdmAction("Aylık", onMonthly, Modifier.weight(1f).fillMaxHeight()
-            .testTag("adm-mode-month").semantics { selected = monthly }, Icons.Default.CalendarMonth, primary = monthly)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Weighted tracks can differ by one pixel on an odd-width screen.
+        // Round both widths down in physical pixels; the remainder goes into
+        // the center gap, not either button.
+        val slotWidth = with(LocalDensity.current) {
+            ((constraints.maxWidth - 10.dp.roundToPx()).coerceAtLeast(0) / 2).toDp()
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("adm-period-modes"),
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            AdmAction("Haftalık", onWeekly, Modifier.width(slotWidth).fillMaxHeight()
+                .testTag("adm-mode-week").semantics { selected = !monthly }, Icons.Default.DateRange, primary = !monthly)
+            AdmAction("Aylık", onMonthly, Modifier.width(slotWidth).fillMaxHeight()
+                .testTag("adm-mode-month").semantics { selected = monthly }, Icons.Default.CalendarMonth, primary = monthly)
+        }
     }
 }
 

@@ -104,6 +104,7 @@ jobs:
           name: werkbon-test-sonuclari
           path: |
             app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
             app/build/outputs/design/
 
   tested-bundle:

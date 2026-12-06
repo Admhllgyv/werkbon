@@ -110,8 +110,12 @@ class DesignRenderTest {
         fun geometry()=tags.map { tag->compose.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot }
         val weekly=geometry()
         val week=weekly[6]; val month=weekly[7]
-        assertEquals(week.width,month.width,.6f)
-        assertEquals(week.height,month.height,.6f)
+        assertEquals("Both mode buttons must have exactly equal physical-pixel widths",week.width,month.width,0f)
+        assertEquals("Both mode buttons must have exactly equal physical-pixel heights",week.height,month.height,0f)
+        assertEquals("Weekly button starts on the shared left edge",weekly[5].left,week.left,0f)
+        assertEquals("Monthly button ends on the shared right edge",weekly[5].right,month.right,0f)
+        assertEquals(week.top,month.top,0f)
+        assertTrue("The remainder pixel belongs in the center gap",month.left-week.right>=10f)
         compose.onNodeWithTag("adm-mode-month").performClick()
         compose.waitForIdle()
         assertEquals("Özet: month mode changed control geometry",weekly,geometry())
