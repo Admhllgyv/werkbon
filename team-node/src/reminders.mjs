@@ -70,7 +70,7 @@ export async function phaseMissing(c, user, day, phase, instant) {
   if (await c.one("SELECT 1 AS found FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1", [user.id,day,day])) return false;
   const snooze = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [user.id, day, phase]);
   if (snooze && instantDate(snooze.until_at) > instantDate(instant)) return false;
-  const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=? UNION ALL SELECT `start`,`end` FROM apk_work WHERE user_id=? AND work_date=?', [user.id, day,user.id,day]);
+  const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=? AND status<>? UNION ALL SELECT `start`,`end` FROM apk_work WHERE user_id=? AND work_date=?', [user.id, day,'cancelled',user.id,day]);
   if (phase === 'start') return !entries.some(row => row.start);
   return entries.length === 0 || entries.some(row => !row.end);
 }

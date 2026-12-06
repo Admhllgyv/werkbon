@@ -1,5 +1,5 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
   'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -33,7 +33,7 @@ export const SCHEMA = [
     created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL, approved_by VARCHAR(32),
     approved_at VARCHAR(32), imported_at VARCHAR(32), UNIQUE(user_id,client_id), INDEX entries_user_day(user_id,work_date),
     FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
-    CHECK(status IN ('draft','submitted','rejected','approved','imported')),
+    CONSTRAINT entries_status_allowed CHECK(status IN ('draft','submitted','rejected','approved','imported','cancelled')),
     CHECK(break_minutes BETWEEN 0 AND 720), CHECK(revision>=1))`,
   `CREATE TABLE IF NOT EXISTS receipts (
     id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32), amount_cents BIGINT,

@@ -438,8 +438,10 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   assert.equal((await send(confirmation())).status,200);
   assert.equal(await count('entries'),1,'overlapping hours must not be added');
   // Phone ownership is unique; a second profile with the same number is ignored.
-  const second=await f.request('POST','/api/admin/users',{username:'second',name:'Second synthetic worker',password:PASSWORD,phone},f.admin);
+  const second=await f.request('POST','/api/admin/users',{username:'second',name:'Second synthetic worker',password:PASSWORD,phone:''},f.admin);
   assert.equal(second.status,200);
+  // New API forbids duplicates; simulate pre-existing legacy data to verify fail-closed routing.
+  await f.db.execute('UPDATE users SET phone=? WHERE id=?',[phone,second.data.user.id]);
   const before=replies.length;
   assert.equal((await send('Merhaba')).status,200);
   assert.equal(replies.length,before);
@@ -610,4 +612,52 @@ integration('manager can edit employee language and workdays but cannot grant co
   assert.equal((await f.request('GET','/api/me',undefined,f.employee)).status,401);
   assert.ok(await f.db.one('SELECT id FROM entries WHERE id=?',[entry.id]));
   assert.equal((await f.request('PUT',path,{active:true},f.admin)).status,200);
+});
+
+
+integration('manager edits pending work without approval and stale edits are rejected',async t=>{
+  const f=await fixture(t),entry=await f.entry();
+  const url='/api/admin/entries/'+entry.id;
+  const other=(await f.request('POST','/api/admin/projects',{code:'ALT',name:'Other project',city:'Other city'},f.admin)).data.project;
+  const edit={revision:1,workDate:entry.workDate,projectId:other.id,start:'08:00',end:'16:45',breakMinutes:45,note:'Manager checked'};
+  assert.equal((await f.request('PUT',url,edit,f.employee)).status,403);
+  const updated=await f.request('PUT',url,edit,f.admin);
+  assert.equal(updated.status,200,JSON.stringify(updated.data));
+  assert.equal(updated.data.entry.status,'submitted');assert.equal(updated.data.entry.revision,2);
+  assert.equal(updated.data.entry.workerId,f.uid);assert.equal(updated.data.entry.projectId,other.id);
+  assert.equal(updated.data.entry.breakMinutes,45);assert.equal(updated.data.entry.start,'08:00');
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+  assert.equal((await f.request('PUT',url,edit,f.admin)).status,409);
+  assert.equal((await f.request('POST',url+'/approve',{revision:1},f.admin)).status,409);
+  assert.equal((await f.request('POST',url+'/approve',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('PUT',url,{...edit,revision:2},f.admin)).status,409);
+});
+integration('cancelled work remains in history, cannot be revived, and allows a replacement',async t=>{
+  const f=await fixture(t),entry=await f.entry();
+  const url='/api/admin/entries/'+entry.id, payload={revision:1,reason:'Duplicate request'};
+  assert.equal((await f.request('POST',url+'/cancel',payload,f.employee)).status,403);
+  const cancelled=await f.request('POST',url+'/cancel',payload,f.admin);
+  assert.equal(cancelled.status,200,JSON.stringify(cancelled.data));
+  assert.equal(cancelled.data.entry.status,'cancelled');
+  assert.equal(cancelled.data.entry.revision,2);
+  assert.equal((await f.request('PUT','/api/entries/'+entry.id,f.entryBody({revision:2}),f.employee)).status,409);
+  assert.equal((await f.request('DELETE','/api/entries/'+entry.id,{revision:2},f.employee)).status,409);
+  assert.equal((await f.request('POST',url+'/approve',{revision:2},f.admin)).status,409);
+  assert.equal((await f.request('GET','/api/admin/entry-review-history',undefined,f.employee)).status,403);
+  const history=await f.request('GET','/api/admin/entry-review-history',undefined,f.admin);
+  assert.equal(history.data.entries[0].status,'cancelled');assert.equal(history.data.entries[0].rejectionReason,payload.reason);
+  const replacement=await f.entry({clientId:'replacement-id'});
+  assert.notEqual(replacement.id,entry.id);
+  assert.equal((await f.request('GET','/api/admin/pending',undefined,f.admin)).data.entries.length,1);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+});
+integration('review approval and edit reject hours overlapping synced APK records',async t=>{
+  const f=await fixture(t),entry=await f.entry(),url='/api/admin/entries/'+entry.id;
+  await f.db.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    ['apk:overlap',f.uid,f.pid,entry.workDate,'07:00','12:00',30,1000,new Date().toISOString()]);
+  assert.equal((await f.request('POST',url+'/approve',{revision:1},f.admin)).status,409);
+  const edited=await f.request('PUT',url,{revision:1,workDate:entry.workDate,projectId:f.pid,start:'12:00',end:'17:00',breakMinutes:30,note:''},f.admin);
+  assert.equal(edited.status,200,JSON.stringify(edited.data));
+  assert.equal((await f.request('POST',url+'/approve',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'new-overlap',start:'07:30',end:'09:00'}),f.employee)).status,409);
 });

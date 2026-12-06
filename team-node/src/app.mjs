@@ -8,6 +8,7 @@ import { cancelObsolete, listReminders } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveReminderSchedule } from './reminder-settings.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import { registerPeopleApis } from './people.mjs';
+import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -160,7 +161,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     payload.end = payload.end || null;
     const old = req.params.id ? await owned(c, 'entries', req.params.id, user) : null;
     const workerId = old ? old.user_id : user.id;
-    if (old && ['approved', 'imported'].includes(old.status)) fail(409, 'Onaylanmış veya aktarılmış kayıt değiştirilemez.');
+    if (old && ['approved', 'imported', 'cancelled'].includes(old.status)) fail(409, 'Onaylanmış, aktarılmış veya iptal edilmiş kayıt değiştirilemez.');
     if (old && old.revision !== payload.revision) fail(409, 'Kayıt değişti. Güncel kaydı yeniden açın.');
     if (old && old.client_id !== payload.clientId) fail(409, 'Kayıt kimliği değiştirilemez.');
     await allowedProject(c, user, payload.projectId, workerId);
@@ -176,11 +177,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         return { entry: await entryJson(c, duplicate) };
       }
     }
-    const others = await c.query('SELECT * FROM entries WHERE user_id=? AND work_date=? AND id!=?', [workerId, payload.workDate, req.params.id || '']);
-    for (const other of others) {
-      const otherEnd = other.end ? minute(other.end) : 1440;
-      if (begin < otherEnd && minute(other.start) < (finish ?? 1440)) fail(409, 'Bu çalışanın aynı gün çakışan çalışma kaydı var.');
-    }
+    await checkWorkOverlap(c,workerId,payload.workDate,payload.start,payload.end,req.params.id||'');
     const receiptIds = [...new Set(payload.receiptIds)];
     for (const rid of receiptIds) {
       const receipt = await c.one('SELECT * FROM receipts WHERE id=? AND user_id=?', [rid, workerId]);
@@ -212,7 +209,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('put', '/api/entries/:id', schemas.entry, false, saveEntry);
   write('post', '/api/absence', schemas.day, false, async (_req, p, c, u) => {
     validDate(p.workDate);
-    if (await c.one('SELECT 1 FROM entries WHERE user_id=? AND work_date=?', [u.id, p.workDate])) fail(409, 'Çalışma kaydı olan gün çalışılmıyor olarak işaretlenemez.');
+    if (await c.one("SELECT 1 FROM entries WHERE user_id=? AND work_date=? AND status<>'cancelled'", [u.id, p.workDate])) fail(409, 'Çalışma kaydı olan gün çalışılmıyor olarak işaretlenemez.');
     await c.execute('INSERT IGNORE INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [u.id, p.workDate, nowIso()]);
     await cancelObsolete(c, u.id, p.workDate); await db.audit(c, u.id, 'day_off', p.workDate);
     return { ok: true };
@@ -475,27 +472,53 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   read('get', '/api/worker-report', false, async (_req, user) => {
     const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
     const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
-    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
+    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.rejection_reason,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
     const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')));
     const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
       breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
       projectCity:r.project_city,projectId:r.project_id,status:'imported',kind:'werkbon' }));
-    for (const r of site) if (!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|'))) records.push({
+    for (const r of site) if (r.status==='cancelled'||(!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')))) records.push({
       sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,
       rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
-      projectCity:r.project_city,projectId:r.project_id,status:r.status,kind:'site'
+      projectCity:r.project_city,projectId:r.project_id,status:r.status,rejectionReason:r.rejection_reason,kind:'site'
     });
     records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
     return { rateCents:link ? link.rate_cents : null, records };
   });
 
   read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts }));
+  read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));
+  read('get','/api/admin/entry-review-history',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status IN ('rejected','cancelled') ORDER BY updated_at DESC,id LIMIT 200",[],entryJson)}));
+  write('put','/api/admin/entries/:id',schemas.adminEntryEdit,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'entries',req.params.id,admin);
+    if(row.status!=='submitted'||row.revision!==p.revision)fail(409,'Kayıt değişti veya onay sürecinden çıktı. Yenileyin.');
+    await validateReviewWork(c,row,p);
+    await c.execute('UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,note=?,revision=revision+1,updated_at=? WHERE id=?',
+      [p.workDate,p.projectId,p.start,p.end,p.breakMinutes,p.note,nowIso(),row.id]);
+    // Attached receipt ownership and employee identity remain unchanged.
+    await db.audit(c,admin.id,'entry_manager_edited',row.id,{before:{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:row.break_minutes},after:{workDate:p.workDate,projectId:p.projectId,start:p.start,end:p.end,breakMinutes:p.breakMinutes}});
+    await cancelObsolete(c,row.user_id,p.workDate);
+    if(row.work_date!==p.workDate)await cancelObsolete(c,row.user_id,row.work_date);
+    return {entry:await entryJson(c,await c.one('SELECT * FROM entries WHERE id=?',[row.id]))};
+  });
+  write('post','/api/admin/entries/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'entries',req.params.id,admin);
+    if(row.revision!==p.revision||!['submitted','rejected'].includes(row.status))fail(409,'Yalnızca bekleyen veya iade edilmiş kayıt iptal edilebilir.');
+    const reason=nonBlank(p.reason);
+    await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?",[reason,nowIso(),row.id]);
+    // Release receipt links so receipts can be reused; keep images and record the old links.
+    const links=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(r=>r.receipt_id);
+    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
+    await db.audit(c,admin.id,'entry_cancelled',row.id,{reason,priorStatus:row.status,receiptIds:links});
+    return {entry:await entryJson(c,await c.one('SELECT * FROM entries WHERE id=?',[row.id]))};
+  });
   write('post', '/api/admin/entries/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'entries', req.params.id, admin);
     if (row.revision !== p.revision) fail(409, 'Kayıt değişti. Yeniden kontrol edin.');
     if (['approved', 'imported'].includes(row.status)) return { entry: await entryJson(c, row) };
     if (row.status !== 'submitted' || !row.end) fail(409, 'Yalnızca tamamlanıp gönderilmiş kayıt onaylanabilir.');
+    await validateReviewWork(c,row,{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:row.break_minutes});
     await c.execute("UPDATE entries SET status='approved',approved_by=?,approved_at=?,updated_at=? WHERE id=?", [admin.id, nowIso(), nowIso(), row.id]);
     await db.audit(c, admin.id, 'entry_approved', row.id, { revision: p.revision });
     return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [row.id])) };

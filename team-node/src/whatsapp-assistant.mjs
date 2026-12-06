@@ -64,7 +64,7 @@ async function findProject(c,input){
   return partial.length===1?partial[0]:null;
 }
 async function recent(c,u,day){
-  const r=await c.one("SELECT project_id FROM (SELECT project_id,work_date,\`start\` FROM entries WHERE user_id=? AND status!='rejected' AND work_date<=? UNION ALL SELECT project_id,work_date,\`start\` FROM apk_work WHERE user_id=? AND work_date<=?) recent ORDER BY work_date DESC,\`start\` DESC,project_id LIMIT 1",[u.id,day,u.id,day]);
+  const r=await c.one("SELECT project_id FROM (SELECT project_id,work_date,\`start\` FROM entries WHERE user_id=? AND status NOT IN ('rejected','cancelled') AND work_date<=? UNION ALL SELECT project_id,work_date,\`start\` FROM apk_work WHERE user_id=? AND work_date<=?) recent ORDER BY work_date DESC,\`start\` DESC,project_id LIMIT 1",[u.id,day,u.id,day]);
   return project(c,r?.project_id);
 }
 async function askProject(c,copy,config){
@@ -105,7 +105,7 @@ async function submit(c,db,u,s,key,saveEntry,instant){
     normalLeave(s.startDate,s.endDate,'leave');
     if(s.startDate<today)throw conflict();
     if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[u.id,s.endDate,s.startDate]))throw conflict();
-    if(await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1",[u.id,s.startDate,s.endDate]))throw conflict();
+    if(await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' LIMIT 1",[u.id,s.startDate,s.endDate]))throw conflict();
     if(await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[u.id,s.startDate,s.endDate]))throw conflict();
     const id=newId(),stamp=instant.toISOString();
     await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',

@@ -191,7 +191,7 @@ function iconButton(name,label,fn) {
 }
 function badge(status, custom) {
   const spec=STATUS[status] || [String(status||'Taslak'),'neutral'];
-  const key=['draft','submitted','rejected','approved','imported'].includes(status)?status:null;
+  const key=['draft','submitted','rejected','approved','imported','cancelled'].includes(status)?status:null;
   return el('span',{class:'status '+spec[1]},custom || (key?st(key):spec[0]));
 }
 function notice(text,kind='') { return el('div',{class:'notice '+kind},icon(kind==='danger'||kind==='amber'?'warning':'info'),el('span',{},text)); }
@@ -733,7 +733,7 @@ function renderWorkerProjects(main) {
 function renderEarnings(main) {
   main.append(pageHeading('Saatlerim ve kazancım','Haftalık ve aylık çalışma dökümün. Başka çalışanların ücretleri gösterilmez.'));
   const records=state.report?.records||[];
-  const valid=records.filter(r=>r.end && r.status!=='rejected');
+  const valid=records.filter(r=>r.end && !['rejected','cancelled'].includes(r.status));
   if(state.report?.rateCents==null)main.append(notice('APK saatlik ücretin henüz eşitlenmedi; çalışma saatlerin görünür ama kazanç hesaplanmaz.','amber'));
   const current=todayISO(),week=mondayOf(current),month=current.slice(0,7);
   const sumMinutes=items=>items.reduce((total,row)=>total+workMinutes(row),0);

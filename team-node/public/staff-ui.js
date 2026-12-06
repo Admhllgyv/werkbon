@@ -417,6 +417,7 @@ for(const [language,values] of Object.entries(STAFF_EXTRA_ROWS)){
   if(values.length!==STAFF_EXTRA_KEYS.length)throw new Error('Missing employee translations: '+language);
   Object.assign(STAFF_COPY[language],Object.fromEntries(STAFF_EXTRA_KEYS.map((key,i)=>[key,values[i]])));
 }
+for(const [lang,label] of Object.entries({tr:'İptal edildi',nl:'Geannuleerd',ro:'Anulat',en:'Cancelled',fr:'Annulé',de:'Storniert',bg:'Отменено'})) STAFF_COPY[lang].cancelled=label;
 function staffLocale(){const lang=(state.user?.preferredLanguage || (navigator.language||'tr').slice(0,2)).toLowerCase();return Object.hasOwn(STAFF_COPY,lang)?lang:'en';}
 function st(key){return (STAFF_COPY[staffLocale()]||STAFF_COPY.en)[key]||STAFF_COPY.en[key]||key;}
 function staffDate(iso,opts={day:'numeric',month:'short'}) {
@@ -458,7 +459,7 @@ function staffHolidays(year){
   return result;
 }
 function staffCalendarStatus(day,holidays){
-  const records=(state.report?.records||[]).filter(r=>r.workDate===day && r.end && r.status!=='rejected');
+  const records=(state.report?.records||[]).filter(r=>r.workDate===day && r.end && !['rejected','cancelled'].includes(r.status));
   const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='approved');
   const requested=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='submitted');
   const off=(state.calendar?.absences||[]).includes(day);
@@ -497,7 +498,7 @@ function staffPeriodNav(label,prev,next,weekly=false){
     iconButton('chevron',st(weekly?'nextWeek':'next'),next));
 }
 function staffSummary(records){
-  const valid=records.filter(r=>r.end&&r.status!=='rejected');
+  const valid=records.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
   const tile=(key,value,symbol)=>el('div',{class:'stat staff-stat'},
     el('span',{class:'staff-stat-icon'},icon(symbol)),
     el('div',{class:'staff-stat-text'},el('p',{},st(key)),el('strong',{},value)));
@@ -547,7 +548,7 @@ function staffCalendar(main){
     const iso=first.slice(0,8)+String(day).padStart(2,'0');
     const holidays=(allHolidays.get(iso)||[]).filter(h=>state.calendarCountry==='both'||h.code===state.calendarCountry);
     const status=staffCalendarStatus(iso,holidays);
-    const hours=(state.report?.records||[]).filter(x=>x.workDate===iso&&x.status!=='rejected').reduce((n,r)=>n+workMinutes(r),0);
+    const hours=(state.report?.records||[]).filter(x=>x.workDate===iso&&!['rejected','cancelled'].includes(x.status)).reduce((n,r)=>n+workMinutes(r),0);
     const cell=el('button',{type:'button',class:'calendar-day '+status+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
       'aria-label':[iso,st(status),hours?duration(hours):'',...holidays.map(h=>h.code+' '+h.label)].filter(Boolean).join(' · '),
       'aria-current':iso===todayISO()?'date':null,onClick:()=>staffDayDialog(iso,holidays)},el('strong',{},day));
@@ -582,7 +583,7 @@ function staffDayDialog(day,holidays=[]){
     const off=(state.calendar?.absences||[]).includes(day);
     const actions=el('div',{class:'stack mt-18'});
     if(!leave&&!off&&day<=todayISO())actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
-    if(!rows.length&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
+    if(!rows.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
@@ -618,7 +619,7 @@ function staffLeaveDialog(leave=null,day=state.date){
   });
 }
 function staffEarnings(rows){
-  rows=rows.filter(r=>r.end&&r.status!=='rejected');
+  rows=rows.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
   if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
   return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
 }
@@ -641,6 +642,7 @@ function staffHours(main){
       const item=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
         el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},staffProjectTitle(r)),
           el('p',{},r.projectCode||''))),badge(r.status)),staffWorkDetails(r));
+      if(r.rejectionReason)item.append(notice(r.rejectionReason,'amber'));
       if(r.kind==='site' && ['draft','rejected'].includes(r.status)){
         const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
         if(original)item.append(el('div',{class:'entry-actions'},
@@ -657,7 +659,7 @@ function staffHours(main){
   }
 }
 function staffWeekly(main){
-  const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end);
+  const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');
   const period=staffRangeLabel(week,end);
   main.append(staffPageHeading(st('weekly'),period),
     staffPeriodNav(period,async()=>{state.date=addDays(state.date,-7);await refresh();},

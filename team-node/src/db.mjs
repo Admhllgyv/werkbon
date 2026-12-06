@@ -27,6 +27,25 @@ function handle(connection) {
     async execute(sql,args=[]) { const [result] = await connection.execute(sql,args); return result; }
   };
 }
+/** Replace only the old status CHECK, preserving the table, rows and other checks.
+ * MariaDB and MySQL use different DROP CHECK syntax. Run under the schema lock. */
+export async function migrateEntryStatus(conn) {
+  const [constraints]=await conn.query(
+    "SELECT tc.CONSTRAINT_NAME AS name,cc.CHECK_CLAUSE AS clause FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON tc.CONSTRAINT_SCHEMA=cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME=cc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME='entries' AND tc.CONSTRAINT_TYPE='CHECK'");
+  const candidates=constraints.filter(r=>/\bstatus\b/i.test(r.clause)&&['draft','submitted','rejected','approved','imported'].every(s=>r.clause.includes("'"+s+"'")));
+  // MariaDB can use per-table names; de-duplicate the join results.
+  const byName=new Map(candidates.map(r=>[r.name,r]));
+  if(byName.size!==1)throw new Error('Çalışma durumu veritabanı kuralı doğrulanamadı.');
+  const old=[...byName.values()][0];
+  if(old.clause.includes("'cancelled'"))return;
+  if(!/^[A-Za-z0-9_]+$/.test(old.name))throw new Error('Çalışma durumu kural adı geçersiz.');
+  const [[version]]=await conn.query('SELECT VERSION() AS version');
+  const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
+  const quoted='\x60'+old.name+'\x60';
+  await conn.query("ALTER TABLE entries "+drop+" "+quoted+
+    ", ADD CONSTRAINT entries_status_allowed CHECK(status IN ('draft','submitted','rejected','approved','imported','cancelled'))");
+}
+
 export class Database {
   constructor(config) {
     this.config = config;
@@ -43,7 +62,12 @@ export class Database {
       const lock = await conn.execute('SELECT GET_LOCK(?, 15) AS locked',[this.schemaLock]);
       if (Number(lock[0][0].locked) !== 1) throw new Error('Veritabanı hazırlığı başka işlemde sürüyor.');
       try {
+        // A newer database must not be modified by an older application.
+        await conn.query(SCHEMA.find(sql=>sql.includes('CREATE TABLE IF NOT EXISTS schema_versions')));
+        const [versions] = await conn.query('SELECT MAX(version) AS version FROM schema_versions');
+        if (Number(versions[0].version) > SCHEMA_VERSION) throw new Error('Veritabanı daha yeni bir uygulama sürümüne ait.');
         for (const statement of SCHEMA) await conn.query(statement);
+        await migrateEntryStatus(conn);
         // Existing Hostinger databases keep their users; CREATE IF NOT EXISTS does not add columns.
         const [languageColumn] = await conn.execute(
           "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='preferred_language'");
@@ -53,8 +77,6 @@ export class Database {
         const [engines]=await conn.execute(`SELECT TABLE_NAME,ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${tables.map(()=>'?').join(',')})`,tables);
         if (engines.length!==tables.length || engines.some(row=>row.ENGINE!=='InnoDB')) throw new Error('Ekip tabloları işlem güvenliği için InnoDB kullanmalı.');
         await conn.execute("INSERT IGNORE INTO application_locks(id) VALUES('domain')");
-        const [versions] = await conn.query('SELECT MAX(version) AS version FROM schema_versions');
-        if (Number(versions[0].version) > SCHEMA_VERSION) throw new Error('Veritabanı daha yeni bir uygulama sürümüne ait.');
         await conn.execute('INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(?,?)',[SCHEMA_VERSION,nowIso()]);
       } finally { await conn.execute('SELECT RELEASE_LOCK(?)',[this.schemaLock]); }
     } finally { conn.release(); }

@@ -35,6 +35,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     var password by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(JSONObject()) }
     var approved by remember { mutableStateOf(JSONObject()) }
+    var history by remember { mutableStateOf(JSONObject()) }
+    var historyError by remember { mutableStateOf("") }
     var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var showAccountForm by remember { mutableStateOf(false) }
@@ -61,6 +63,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 return@LaunchedEffect
             }
             pending = api.json("/api/admin/pending")
+            try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
+            catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if (!recoverHistory) {
                 val sync = TeamWorkSync.reconcile(ctx, saved, approved)
@@ -213,7 +217,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                     FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
                     FilterChip(page == 2, { page = 2 }, label = { Text("Eksikler") })
                 }
-                FilterChip(page == 3, { page = 3 }, label = { Text("İzin talepleri") })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(page == 3, { page = 3 }, label = { Text("İzin talepleri") })
+                    FilterChip(page == 5, { page = 5 }, label = { Text("İade / iptal") })
+                }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -240,17 +247,21 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
         } else if (page == 3) {
             connection?.let { TeamLeavePanel(it, refresh) { message -> notice = message; refresh++ } }
         } else if (page != 2) {
-            val response = if (page == 0) pending else approved
+            val response = when(page) { 0 -> pending; 5 -> history; else -> approved }
+            if (page == 5 && historyError.isNotBlank()) Text(historyError, color = MaterialTheme.colorScheme.error)
             val entries = response.rows("entries")
             val receipts = response.rows("receipts")
             if (entries.isEmpty() && receipts.isEmpty() && !busy) AdmCard {
-                AdmEmpty(if (page == 0) "Bekleyen kayıt yok" else "Aktarılacak kayıt yok", "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
+                AdmEmpty(when(page) { 0 -> "Bekleyen kayıt yok"; 5 -> "İade veya iptal yok"; else -> "Aktarılacak kayıt yok" }, "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
             }
             entries.forEach { row ->
                 AdmCard(padding = 0.dp) {
                     AdmListRow(row.optString("workerName", "Çalışan") + " · " + row.optString("workDate"),
                         "${row.optString("projectCity")} · ${row.optString("projectCode")} ${row.optString("projectName")}\n${row.optString("start")}–${row.optString("end")} · ${row.optInt("breakMinutes")} dk mola",
                         Icons.Default.Schedule, onClick = { selected = row; selectedIsReceipt = false })
+                    if (page == 5) Text((if (row.optString("status") == "cancelled") "İptal edildi" else "Düzeltme istendi") +
+                        " · " + row.optString("rejectionReason"), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall)
                 }
             }
             receipts.forEach { row ->
@@ -293,8 +304,12 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
 
     val record = selected
     val session = connection
-    if (record != null && session != null) TeamReviewSheet(state, session, record, selectedIsReceipt,
-        onDismiss = { selected = null }, onDone = { message -> selected = null; notice = message; refresh++ })
+    if (record != null && session != null) {
+        val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
+        if (!selectedIsReceipt && record.optString("status") in setOf("submitted", "rejected", "cancelled"))
+            TeamPendingWorkReview(state, session, record, { selected = null }, done)
+        else TeamReviewSheet(state, session, record, selectedIsReceipt, onDismiss = { selected = null }, onDone = done)
+    }
 }
 
 @Composable

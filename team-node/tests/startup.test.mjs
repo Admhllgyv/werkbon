@@ -70,3 +70,19 @@ test('first startup refuses example bootstrap placeholder', {skip:!hasTestDb},as
   const [code]=await once(child,'exit');assert.equal(code,1);
   assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM users')).n),0);
 });
+
+
+test('v4 entry CHECK upgrades without deleting saved data and can restart safely',{skip:!hasTestDb},async t=>{
+  const {db}=await testDatabase(t);
+  const [[version]]=await db.pool.query('SELECT VERSION() AS version');
+  const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
+  await db.pool.query("ALTER TABLE entries "+drop+" entries_status_allowed, ADD CONSTRAINT legacy_entry_status CHECK(status IN ('draft','submitted','rejected','approved','imported'))");
+  await db.execute('DELETE FROM schema_versions WHERE version=5');
+  const uid=await db.createAdmin('migration-owner','Synthetic owner','Migration-test-password-2026');
+  await db.execute("INSERT INTO projects(id,code,name) VALUES('p','TEST','Test')");
+  await db.execute("INSERT INTO entries(id,client_id,user_id,work_date,project_id,`start`,`end`,break_minutes,note,status,created_at,updated_at) VALUES('entry','client',?,'2026-12-01','p','07:00','15:45',45,'keep me','submitted','2026-12-01','2026-12-01')",[uid]);
+  await db.init();await db.init();
+  assert.equal((await db.one("SELECT note FROM entries WHERE id='entry'")).note,'keep me');
+  await db.execute("UPDATE entries SET status='cancelled' WHERE id='entry'");
+  assert.equal((await db.one("SELECT status FROM entries WHERE id='entry'")).status,'cancelled');
+});

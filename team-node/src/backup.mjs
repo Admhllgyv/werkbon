@@ -219,7 +219,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
         if (record.schemaVersion === 3) archiveTables = TABLES.filter(table=>table!=='reminder_schedules');
         digest.update(bytes); continue;

@@ -42,6 +42,19 @@ internal object TeamImport {
             "Bu proje ve hafta için fatura kaydı var. Sonradan gelen çalışma/gider için önce fatura düzeltmesini değerlendirin. Kayıt sunucuda korunuyor."
         }
     }
+    /** Read-only check before approval; import repeats every check under its own lock. */
+    fun checkPendingWork(ctx: Context, raw: JSONObject, worker: Worker, project: Project) = DataFiles.withLock {
+        val state = Store.load(ctx)
+        require(state.workers.count { it.name == worker.name } == 1) { "Yerel çalışan eşleşmesi belirsiz." }
+        val date = date(raw.getString("workDate"))
+        val label = projectLabel(state, project)
+        val start = minutes(raw.getString("start")); val end = minutes(raw.getString("end")); val pause = raw.getInt("breakMinutes")
+        require(end > start && pause >= 0 && pause < end-start) { "Başlangıç, bitiş veya mola geçersiz." }
+        checkInvoice(state,label,date)
+        val rows=WeekStore.load(ctx)[weekKey(date)].orEmpty()
+        val conflict=rows.firstOrNull { it.day==date.dayOfWeek.value-1 && it.worker==worker.name && it.start<end && start<it.end }
+        check(conflict==null) { "Telefonda aynı çalışanın çakışan kaydı var. Onaydan önce Werkbon kaydını kontrol edin." }
+    }
     fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project): Result = DataFiles.withLock {
         require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
         val source = "team:${TeamApi.id(raw.getString("id"))}"
