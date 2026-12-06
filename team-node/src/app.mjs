@@ -8,6 +8,7 @@ import { cancelObsolete, listReminders } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveReminderSchedule } from './reminder-settings.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -374,6 +375,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       if (values.length !== new Set(values).size) fail(422, message);
     };
     const strictProjectIdentity = input.strictProjectIdentity === true;
+    const customerWorkflows=parseCustomerWorkflows(input.customerWorkflows);
     const projectIdentity = (code,customer,name) => JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
     const workers = input.workers.map(w => {
       if (!w || !Number.isInteger(w.rateCents) || w.rateCents < 0 || w.rateCents > 10000000) fail(422, 'Çalışan ücreti geçersiz.');
@@ -452,6 +454,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
         projectIds.set(p.sourceKey,id);
       }
+      await replaceCustomerWorkflows(c,customerWorkflows,stamp);
       // Preserve submitted/unapproved web work. APK snapshots are replaceable,
       // and the transaction rolls back on ANY error.
       // Keep original wage snapshots for existing source IDs when hourly rates change.
@@ -485,6 +488,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       rateCents:link ? link.rate_cents : null,projectCode:r.project_code,projectName:r.project_name,
       projectCity:r.project_city,projectId:r.project_id,status:r.status,rejectionReason:r.rejection_reason,kind:'site'
     });
+    const policies=await projectWorkflowMap(db);
+    for(const record of records){
+      const policy=policies.get(record.projectId);
+      record.signatureRequired=policy?Boolean(Number(policy.signature_required)):null;
+    }
     records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
     return { rateCents:link ? link.rate_cents : null, records, unmapped:await listRequests(db,{userId:user.id}) };
   });

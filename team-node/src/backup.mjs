@@ -41,12 +41,14 @@ const COLUMNS = Object.freeze({
   whatsapp_sessions: ['user_id','pending_kind','pending_json','expires_at'],
   reminder_schedules: ['scope_id','previous_json','schedule_json','effective_from','revision','updated_at'],
   whatsapp_work_requests: ['id','user_id','work_date','city','company','project_hint','start','end','break_minutes','status','revision','entry_id','decision_note','created_at','updated_at'],
+  customer_workflows:['customer_key','customer_name','signature_required','signature_reminder','whatsapp_updates','updated_at'],
+  workflow_notifications:['id','user_id','entry_id','entry_revision','event','recipient_hash','status','message_id','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -96,6 +98,17 @@ function decodeRow(record) {
   }
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
+  }
+  if(record.table==='customer_workflows'){
+    if(typeof row.customer_name!=='string'||!row.customer_name.trim()||row.customer_name.length>200||
+      createHash('sha256').update(row.customer_name).digest('hex')!==row.customer_key||
+      !['signature_required','signature_reminder','whatsapp_updates'].every(key=>[0,1].includes(row[key])))bad('Yedekte müşteri ayarı geçersiz.');
+  }
+  if(record.table==='workflow_notifications'){
+    if(!/^[a-f0-9]{64}$/.test(row.id)||!/^[a-f0-9]{64}$/.test(row.recipient_hash)||
+      !/^[a-f0-9]{32}$/.test(row.entry_id)||!Number.isInteger(row.entry_revision)||row.entry_revision<1||
+      !['returned','approved','cancelled'].includes(row.event)||
+      !['pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired'].includes(row.status))bad('Yedekte durum bildirimi geçersiz.');
   }
   if (record.table === 'whatsapp_work_requests') {
     try { validateWorkRequest(row); } catch { bad('Yedekte WhatsApp çalışma kaydı geçersiz.'); }
@@ -224,9 +237,9 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');
@@ -347,6 +360,9 @@ export async function restoreBackup(db, archivePath, { passphrase = db.config.ba
       }
       // Restored chat confirmations must not authorize old proposals.
       // Keep message dedupe keys, but never resend an old reply or restore its body.
+      if (table === 'workflow_notifications' && ['pending','waiting_setup','dispatching'].includes(row.status)) {
+        row.status='uncertain';row.updated_at=new Date().toISOString();
+      }
       if (table === 'whatsapp_sessions') return;
       if (table === 'whatsapp_incoming') {
         if (['pending','sending'].includes(row.state)) row.state = 'uncertain';

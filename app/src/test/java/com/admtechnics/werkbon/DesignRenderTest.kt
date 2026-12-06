@@ -251,10 +251,10 @@ class DesignRenderTest {
         compose.onNodeWithText("Müşteri firmaları").performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
         compose.onNodeWithText("Proforma onayı gerekli").performScrollTo().performClick()
-        compose.onNodeWithText("Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.").assertIsDisplayed()
+        compose.onNodeWithText("Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
-        compose.onNodeWithText("Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.").performScrollTo().assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/24-customer-no-approval.png")
     }
 

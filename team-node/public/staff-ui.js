@@ -693,6 +693,17 @@ const CLIENT_SIGN_COPY={
 };
 for(const [lang,copy] of Object.entries(CLIENT_SIGN_COPY))
   Object.assign(STAFF_COPY[lang],{sign:copy[0],pendingSignature:copy[1],signatureHelp:copy[2],signAndSend:copy[3]});
+const CUSTOMER_SIGNATURE_COPY={
+  tr:['İmza bekliyor','İmza isteğe bağlı','İmza tercihi henüz tanımlanmadı'],
+  nl:['Handtekening ontbreekt','Handtekening optioneel','Handtekeningvoorkeur nog niet ingesteld'],
+  ro:['Semnătură necesară','Semnătură opțională','Preferința de semnare nu este configurată'],
+  en:['Signature required','Signature optional','Signature preference not configured'],
+  fr:['Signature requise','Signature facultative','Préférence de signature non configurée'],
+  de:['Unterschrift erforderlich','Unterschrift optional','Unterschriftseinstellung fehlt'],
+  bg:['Необходим е подпис','Подпис по избор','Настройката за подпис липсва']
+};
+for(const [lang,copy] of Object.entries(CUSTOMER_SIGNATURE_COPY))
+  Object.assign(STAFF_COPY[lang],{signatureRequired:copy[0],signatureOptional:copy[1],signatureUnknown:copy[2]});
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');
   const period=staffRangeLabel(week,end);
@@ -710,6 +721,10 @@ function staffWeekly(main){
       el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),badge(r.status)),staffWorkDetails(r)));
     const signed=(state.signatures||[]).find(s=>s.projectId===key&&s.weekStart===week);
     if(signed)box.append(notice(signed.valid?st('signed'):st('signatureInvalid'),signed.valid?'green':'amber'));
+    else {
+      const required=items[0].signatureRequired;
+      box.append(notice(st(required===true?'signatureRequired':required===false?'signatureOptional':'signatureUnknown'),required===true?'amber':undefined));
+    }
     const ready=items.length>0&&items.every(r=>r.end&&['draft','submitted','approved','imported'].includes(r.status)&&r.workDate<=todayISO());
     const sign=button(st('sign'),()=>staffSignDialog(key,week,title),'full','edit');
     sign.disabled=!ready;

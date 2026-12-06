@@ -106,7 +106,7 @@ class CustomerWorkflowPersistenceTest {
     @Test fun customerWorkflowIsIndependentByCustomerAndSurvivesLegacyMigration() {
         val f=Customer("FVDL BE",btw="BE1004539918",workflow=CustomerWorkflow(
             bestellingRequired=true,bestellingMailTracking=true))
-        val n=Customer("FVDL NL",btw="NL857297582B02",workflow=CustomerWorkflow(
+        val n=Customer("FVDL NL",country="NL",btw="NL857297582B02",workflow=CustomerWorkflow(
             bestellingRequired=true,whatsappUpdates=false))
         val g=customer.copy(workflow=CustomerWorkflow(signatureRequired=true,signatureReminder=true))
         val state=Store.defaults().copy(customers=listOf(f,n,g))

@@ -122,6 +122,15 @@ internal object TeamCatalogSync {
                 .put("projectKey",projectKey).put("workDate",isoDate(key,e.day))
                 .put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause))
         }
+        val customerWorkflows=JSONArray()
+        for(customer in state.customers){
+            customerWorkflows.put(JSONObject().put("customerName",customer.name)
+                .put("signatureRequired",customer.workflow.signatureRequired)
+                .put("signatureReminder",customer.workflow.signatureReminder)
+                .put("whatsappUpdates",customer.workflow.whatsappUpdates))
+        }
+        // Only employee-facing preferences cross the team API: no billing rates, VAT, mail or financial settings.
         return JSONObject().put("strictProjectIdentity",true).put("workers",workers).put("projects",projects).put("work",rows)
+            .put("customerWorkflows",customerWorkflows)
     }
 }

@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -123,6 +123,19 @@ export const SCHEMA = [
     CHECK(status IN ('open','submitted','mapped','cancelled')), CHECK(revision>=1), CHECK(break_minutes BETWEEN 0 AND 720),
     CHECK((status='mapped' AND entry_id IS NOT NULL) OR (status<>'mapped' AND entry_id IS NULL)),
     CHECK((status='open' AND \`end\` IS NULL) OR (status IN ('submitted','mapped') AND \`end\` IS NOT NULL) OR status='cancelled'))`,
+  `CREATE TABLE IF NOT EXISTS customer_workflows (
+    customer_key CHAR(64) PRIMARY KEY, customer_name VARCHAR(200) NOT NULL,
+    signature_required TINYINT NOT NULL, signature_reminder TINYINT NOT NULL, whatsapp_updates TINYINT NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    CHECK(signature_required IN (0,1)), CHECK(signature_reminder IN (0,1)), CHECK(whatsapp_updates IN (0,1)))`,
+  `CREATE TABLE IF NOT EXISTS workflow_notifications (
+    id CHAR(64) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, entry_id VARCHAR(32) NOT NULL,
+    entry_revision INT NOT NULL, event VARCHAR(16) NOT NULL, recipient_hash CHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL, message_id VARCHAR(255) UNIQUE,
+    created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id), INDEX workflow_notification_queue(status,created_at),
+    CHECK(entry_revision>=1), CHECK(event IN ('returned','approved','cancelled')),
+    CHECK(status IN ('pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired')))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);
