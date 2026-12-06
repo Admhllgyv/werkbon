@@ -104,6 +104,35 @@ class DesignRenderTest {
         launch(2,1.3f); assertTeamTotalsVisible()
         compose.onRoot().captureRoboImage("build/outputs/design/06-team-360-large-text.png")
     }
+    private fun assertSharedPeriodGeometry() {
+        val tags=listOf("adm-period","adm-period-previous","adm-period-next","adm-period-center","adm-period-icon",
+            "adm-period-modes","adm-mode-week","adm-mode-month")
+        fun geometry()=tags.map { tag->compose.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot }
+        val weekly=geometry()
+        val week=weekly[6]; val month=weekly[7]
+        assertEquals(week.width,month.width,.6f)
+        assertEquals(week.height,month.height,.6f)
+        compose.onNodeWithTag("adm-mode-month").performClick()
+        compose.waitForIdle()
+        assertEquals("Özet: month mode changed control geometry",weekly,geometry())
+        compose.onNodeWithTag("adm-mode-week").performClick()
+        compose.waitForIdle()
+        assertEquals(weekly,geometry())
+        compose.onNodeWithText("Ekip").performClick()
+        compose.waitForIdle()
+        assertEquals("Ekip and Özet must share period coordinates",weekly,geometry())
+        compose.onNodeWithTag("adm-mode-month").performClick()
+        compose.waitForIdle()
+        assertEquals("Ekip: month mode changed control geometry",weekly,geometry())
+    }
+    @Test fun weekAndMonthControlsShareExactCoordinatesAcrossScreens() {
+        launch(1); assertSharedPeriodGeometry()
+    }
+    @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
+    fun periodControlsRemainAlignedOnNarrowLargeTextScreen() {
+        launch(1,1.3f); assertSharedPeriodGeometry()
+    }
+
     @Test fun monthlyInsideSummary() {
         launch(1)
         compose.onNodeWithText("Aylık").performClick()

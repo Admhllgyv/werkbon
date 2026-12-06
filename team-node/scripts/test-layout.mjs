@@ -42,10 +42,25 @@ try{
   const first=await geometry();
   const actionGeometry=()=>page.locator('.staff-actions').first().evaluate(n=>Array.from(n.children,c=>{const r=c.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
   const calendarActions=await actionGeometry();
-  for(const tab of ['hours','weekly','monthly','calendar']){
+  const periodGeometry=()=>page.locator('.staff-period-nav').evaluate(n=>Array.from(n.querySelectorAll('.icon-button,.staff-period-center,.staff-period-center svg'),c=>{
+    const r=c.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(v=>Math.round(v*10)/10);
+  }));
+  const calendarPeriod=await periodGeometry();
+  const assertEqualTracks=async()=>{
+    const result=await page.locator('.nav-item').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,height:r.height,top:r.top};}));
+    assert.equal(result.length,4);
+    for(const slot of result){assert.ok(Math.abs(slot.width-result[0].width)<.1,'Four equal nav widths');assert.equal(slot.height,result[0].height);assert.equal(slot.top,result[0].top);}
+    const tiles=await page.locator('.staff-page > .staff-stats > .staff-stat').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {w:r.width,h:r.height,y:r.y};}));
+    assert.ok(Math.abs(tiles[0].w-tiles[1].w)<.1,'Two equal summary widths');
+    assert.equal(tiles[0].h,tiles[1].h);assert.equal(tiles[0].y,tiles[1].y);
+  };
+  await assertEqualTracks();
+  for(const tab of ['hours','weekly','monthly','calendar','monthly','weekly','hours','calendar']){
     await page.locator('[data-tab="'+tab+'"]').click();
     assert.deepEqual(await geometry(),first,JSON.stringify({viewport,lang,tab}));
     assert.equal(await page.locator('.nav-item[aria-current="page"]').count(),1);
+    await assertEqualTracks();
+    if(tab!=='hours')assert.deepEqual(await periodGeometry(),calendarPeriod,'Period arrows and icon slots align across calendar, weekly and monthly');
     if(tab==='hours'){
       assert.deepEqual(await actionGeometry(),calendarActions,'Calendar and hours actions must align');
       assert.ok(await page.locator('.staff-work').count()>0,'Hours fixtures must render');
@@ -54,6 +69,8 @@ try{
       await page.locator('[data-tab="hours"]').click();
     }
     if(['weekly','monthly'].includes(tab))assert.ok(await page.locator('.staff-project').count()>0);
+    const clipping=await page.locator('.staff-page > .staff-stats strong').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,scroll:n.scrollWidth,width:n.clientWidth})).filter(n=>n.scroll>n.width+1));
+    assert.deepEqual(clipping,[],'Summary numeric text must fit its slot');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal document overflow');
   }
   const days=await page.locator('.calendar-day').count();

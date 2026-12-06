@@ -213,14 +213,16 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
             Text("Eşitleme mevcut çalışmaları telefondan silmez. Başarılı aktarım bildirimini görmeden ekrandan çıkmayın. Yanlış hesap seçmemek için çalışanları kontrol edin.", style = MaterialTheme.typography.bodySmall)
             }
             if (!accountMode) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(page == 0, { page = 0 }, label = { Text("Bekleyen") })
-                    FilterChip(page == 1, { page = 1 }, label = { Text("Onaylı") })
-                    FilterChip(page == 2, { page = 2 }, label = { Text("Eksikler") })
+                // Fixed grid tracks instead of content-width chips: selection never shifts the other filters.
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdmAction("Bekleyen", { page = 0 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 0)
+                    AdmAction("Onaylı", { page = 1 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 1)
+                    AdmAction("Eksikler", { page = 2 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 2)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(page == 3, { page = 3 }, label = { Text("İzin talepleri") })
-                    FilterChip(page == 5, { page = 5 }, label = { Text("İade / iptal") })
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdmAction("İzin talepleri", { page = 3 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 3)
+                    AdmAction("İade / iptal", { page = 5 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 5)
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }

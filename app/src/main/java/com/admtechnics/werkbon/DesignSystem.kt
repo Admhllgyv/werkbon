@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -273,29 +274,48 @@ fun AdmEmpty(title: String, message: String, icon: ImageVector = Icons.Default.F
 @Composable
 fun AdmPeriod(title: String, subtitle: String = "", onPrevious: () -> Unit, onNext: () -> Unit,
               onChoose: (() -> Unit)? = null) {
+    // A week and a month use the same two-line geometry and fixed arrow slots.
+    val periodHeight = (56f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 3.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().testTag("adm-period")) {
+        Row(Modifier.padding(horizontal = 3.dp).heightIn(min = periodHeight), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp).testTag("adm-period-previous")) {
                 Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ChevronLeft, "Önceki dönem", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            Row(Modifier.weight(1f).then(if (onChoose != null) Modifier.clickable(onClick = onChoose) else Modifier).padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Icon(Icons.Default.CalendarMonth, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+            Row(Modifier.weight(1f).testTag("adm-period-center")
+                .then(if (onChoose != null) Modifier.clickable(onClick = onChoose) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
+                Icon(Icons.Default.CalendarMonth, null, Modifier.size(21.dp).testTag("adm-period-icon"), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
-                Column(horizontalAlignment = Alignment.Start) {
-                    Text(title, style = MaterialTheme.typography.titleSmall)
-                    if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Both modes have a second line; even an empty subtitle reserves its baseline.
+                    Text(subtitle.ifBlank { " " }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onNext, modifier = Modifier.size(48.dp).testTag("adm-period-next")) {
                 Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ChevronRight, "Sonraki dönem", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
+    }
+}
+
+/** Identical widths, heights, icon sizes and selected-state semantics in every overview. */
+@Composable
+internal fun AdmPeriodModeSwitch(monthly: Boolean, onWeekly: () -> Unit, onMonthly: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("adm-period-modes"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AdmAction("Haftalık", onWeekly, Modifier.weight(1f).fillMaxHeight()
+            .testTag("adm-mode-week").semantics { selected = !monthly }, Icons.Default.DateRange, primary = !monthly)
+        AdmAction("Aylık", onMonthly, Modifier.weight(1f).fillMaxHeight()
+            .testTag("adm-mode-month").semantics { selected = monthly }, Icons.Default.CalendarMonth, primary = monthly)
     }
 }
 

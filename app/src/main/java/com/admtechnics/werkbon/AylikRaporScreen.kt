@@ -42,7 +42,10 @@ internal fun reportMissing(state: AppState, work: List<ReportWork>): List<String
 @Composable
 internal fun ReportMonthPicker(month: YearMonth, onChange: (YearMonth) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    AdmPeriod("${reportMonths[month.monthValue - 1]} ${month.year}", onPrevious = { onChange(month.minusMonths(1)) }, onNext = { onChange(month.plusMonths(1)) }, onChoose = { open = true })
+    val formatter = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("tr-TR"))
+    AdmPeriod("${reportMonths[month.monthValue - 1]} ${month.year}",
+        "${month.atDay(1).format(formatter)} – ${month.atEndOfMonth().format(formatter)}",
+        onPrevious = { onChange(month.minusMonths(1)) }, onNext = { onChange(month.plusMonths(1)) }, onChoose = { open = true })
     if (open) {
         var year by rememberSaveable { mutableStateOf(month.year) }
         var number by rememberSaveable { mutableStateOf(month.monthValue) }

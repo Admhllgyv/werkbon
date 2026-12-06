@@ -502,7 +502,8 @@ function staffSummary(records){
   const valid=records.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
   const tile=(key,value,symbol)=>el('div',{class:'stat staff-stat'},
     el('span',{class:'staff-stat-icon'},icon(symbol)),
-    el('div',{class:'staff-stat-text'},el('p',{},st(key)),el('strong',{},value)));
+    el('div',{class:'staff-stat-text'},el('p',{},st(key)),
+      el('strong',{class:[...String(value)].length>15?'staff-value-compact':[...String(value)].length>10?'staff-value-wide':'',title:String(value)},value)));
   return el('div',{class:'stats-strip staff-stats'},
     tile('total',duration(valid.reduce((n,r)=>n+workMinutes(r),0)),'clock'),
     tile('earnings',staffEarnings(valid),'coins'));

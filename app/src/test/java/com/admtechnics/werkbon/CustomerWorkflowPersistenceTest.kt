@@ -46,7 +46,7 @@ class CustomerWorkflowPersistenceTest {
     }
     @Test fun yearlyAgreementsAreIndependentForBeAndNlAndPreserveSavedFinancialSnapshots() {
         val be=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE",btw="BE1004539918",rate=46.61)
-        val nl=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL",btw="NL857297582B02",rate=46.61)
+        val nl=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL",country="NL",btw="NL857297582B02",rate=46.61)
         val project=Project("E260315","Groningen",be.name)
         val statement=Proforma("saved-pf","E260315 - Groningen","06/12/2026",
             listOf(ProformaItem("Uren",8.0,46.61)),year=2026,week=48,subtotal=372.88,customerVat=be.btw)

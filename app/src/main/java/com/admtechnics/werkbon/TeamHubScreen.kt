@@ -53,10 +53,10 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             val missing = reportMissing(state, work)
             if (monthly) ReportMonthPicker(month) { month = it }
             else AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdmAction("Haftalık", { monthly = false }, Modifier.weight(1f), Icons.Default.DateRange, primary = !monthly)
-                AdmAction("Aylık", { if (!monthly) month = YearMonth.from(mondayOf(year, week)); monthly = true }, Modifier.weight(1f), Icons.Default.CalendarMonth, primary = monthly)
-            }
+            AdmPeriodModeSwitch(monthly, { monthly = false }, {
+                if (!monthly) month = YearMonth.from(mondayOf(year, week))
+                monthly = true
+            })
             AdmSummaryBand(expandToContent = true) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ekip durumu", color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleMedium)

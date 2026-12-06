@@ -41,7 +41,7 @@ fun OzetScreen(state: AppState, title: String) {
     val workers = (state.workers.map { it.name } + allWork.map { it.entry.worker }).distinct().sorted()
     val work = if (workerFilter.isBlank()) periodWork else periodWork.filter { it.entry.worker == workerFilter }
     val expenses = if (monthly) allExpenses.filter { YearMonth.from(it.date) == month } else allExpenses.filter { it.date >= monday && it.date < monday.plusWeeks(1) }
-    val invoiceCount = state.sentInvoices.count { invoice -> invoiceDate(invoice)?.let { date -> if (monthly) YearMonth.from(date) == month else date >= monday && date < monday.plusWeeks(1) } ?: false }
+    val invoiceCount = state.visibleInvoices.count { invoice -> invoiceDate(invoice)?.let { date -> if (monthly) YearMonth.from(date) == month else date >= monday && date < monday.plusWeeks(1) } ?: false }
     val missing = reportMissing(state, work)
     val chartMondays = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }
         .takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(6) >= month.atDay(1) }.toList()
@@ -54,19 +54,19 @@ fun OzetScreen(state: AppState, title: String) {
     AdmScreen {
         if (monthly) ReportMonthPicker(month) { month = it }
         else AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmAction("Haftalık", { monthly = false }, Modifier.weight(1f), Icons.Default.DateRange, primary = !monthly)
-            AdmAction("Aylık", { if (!monthly) month = YearMonth.from(mondayOf(year, week)); monthly = true }, Modifier.weight(1f), Icons.Default.CalendarMonth, primary = monthly)
-        }
+        AdmPeriodModeSwitch(monthly, { monthly = false }, {
+            if (!monthly) month = YearMonth.from(mondayOf(year, week))
+            monthly = true
+        })
         Picker("Çalışan", workerFilter.ifBlank { "Tümü" }, listOf("Tümü") + workers.filter { it != "Tümü" }, { workerFilter = if (it == "Tümü") "" else it })
         if (workerFilter.isNotBlank()) Text("Saatler ve iş tutarı seçili çalışana; fatura ve gider toplamları tüm ekibe aittir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f))
-            AdmStat(if (missing.isEmpty()) "Tahmini iş tutarı" else "Kısmi iş tutarı", money(reportAmount(state, work)), Icons.Default.Payments, Modifier.weight(1f))
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
+            AdmStat(if (missing.isEmpty()) "Tahmini iş tutarı" else "Kısmi iş tutarı", money(reportAmount(state, work)), Icons.Default.Payments, Modifier.weight(1f).fillMaxHeight())
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmStat("Proje sayısı", work.map { it.entry.project }.distinct().size.toString(), Icons.Default.FolderOpen, Modifier.weight(1f))
-            AdmStat("Fatura sayısı", invoiceCount.toString(), Icons.Default.ReceiptLong, Modifier.weight(1f))
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdmStat("Proje sayısı", work.map { it.entry.project }.distinct().size.toString(), Icons.Default.FolderOpen, Modifier.weight(1f).fillMaxHeight())
+            AdmStat("Fatura sayısı", invoiceCount.toString(), Icons.Default.ReceiptLong, Modifier.weight(1f).fillMaxHeight())
         }
         if (missing.isNotEmpty()) Text("${missing.size} projede müşteri/ücret eşleşmesi eksik; tutara dahil edilmedi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         AdmCard {
