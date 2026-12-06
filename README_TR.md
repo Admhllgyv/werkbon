@@ -138,3 +138,7 @@ GitHub iş akışı aynı test ve derleme görevlerini çalıştırır. İlk der
 
 ### Müşteri firmaları — yıllık ücret anlaşmaları
 Ayarlar → Müşteri firmaları → firma kartı içinde standart ücret, proforma koşulu ve yıllık ücret anlaşmaları düzenlenir. Bir çalışma yılına (ISO hafta yılı) bir anlaşma bedeli tanımlanır; bu bedel faturanın, proformanın ve tahmini iş tutarının hesaplanmasında kullanılır. Ayrı anlaşma bulunmayan yılda standart ücret kullanılır. İsteğe bağlı sözleşme referansı/notu eklenebilir. FVDL'nin önceki 2026 €46,61 / 2027 €48,00 kuralı, eski tam adlı müşteri kartlarında düzenlenebilir anlaşmalara dönüşür. BE ve NL kartları bağımsızdır. Değişiklikler Müşteriyi kaydet ile uygulanır, mevcut fatura ve proforma kayıtları yeniden fiyatlandırılmaz. Mevcut uygulama yedeği anlaşmaları da içerir.
+
+
+### Test kayıtlarının güvenli arşivi
+Ayarlar → Billit entegrasyonu → Test kayıtları. Yalnızca test olduğundan emin olduğunuz faturaları ve proformaları tek tek seçin, doğrulama kutusunu işaretleyin ve arşivleyin. Eski faturalar ortam bilgisi taşımıyorsa önce Billit'ten doğrulayın; canlı faturalar test arşivine alınamaz. Bağlı fatura test arşivine alınmadan faturalanmış belge arşivlenemez. Test arşivi ekranından kayıtlar geri getirilebilir. Ana liste temizlenir fakat geçmiş kayıt, numara, PDF ve mükerrer gönderim engeli korunur. Billit sunucusundaki faturalar silinmez. Mevcut yedekleme sistemi arşiv bilgilerini de saklar.

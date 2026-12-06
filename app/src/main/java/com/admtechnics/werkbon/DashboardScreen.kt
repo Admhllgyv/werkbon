@@ -82,16 +82,16 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
                     onClick = { navigate(0) })
             }
         }
-        if (state.proformas.isNotEmpty()) {
+        if (state.visibleProformas.isNotEmpty()) {
             AdmCard {
                 AdmSection("Proforma takibi", Icons.Default.Description, "Tümü") { navigate(4) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    ProformaCount("Bekleyen", state.proformas.count { requiresProforma(state, it) && it.reference.isBlank() && it.invoiceNumber.isBlank() })
-                    ProformaCount("Onaylanan", state.proformas.count { requiresProforma(state, it) && it.reference.isNotBlank() && it.invoiceNumber.isBlank() })
-                    ProformaCount("Faturalanan", state.proformas.count { it.invoiceNumber.isNotBlank() })
+                    ProformaCount("Bekleyen", state.visibleProformas.count { requiresProforma(state, it) && it.reference.isBlank() && it.invoiceNumber.isBlank() })
+                    ProformaCount("Onaylanan", state.visibleProformas.count { requiresProforma(state, it) && it.reference.isNotBlank() && it.invoiceNumber.isBlank() })
+                    ProformaCount("Faturalanan", state.visibleProformas.count { it.invoiceNumber.isNotBlank() })
                 }
                 Text("Tüm dönemlerdeki kayıtlar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val withoutApproval = state.proformas.count { !requiresProforma(state, it) && it.invoiceNumber.isBlank() }
+                val withoutApproval = state.visibleProformas.count { !requiresProforma(state, it) && it.invoiceNumber.isBlank() }
                 if (withoutApproval > 0) Text("$withoutApproval çalışma dökümü için onay gerekmiyor", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

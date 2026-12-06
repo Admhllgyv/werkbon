@@ -106,8 +106,8 @@ private fun ProjectDetails(
     fun referencesCode(label: String) = label.substringBefore(" - ").trim().equals(project.code.trim(), true)
     val work = reportWork(weeks).filter { belongs(it.entry.project) }
     val costs = reportExpenses(expenses).filter { belongs(it.expense.project) }
-    val proformas = state.proformas.filter { belongs(it.projectName) }
-    val invoices = state.sentInvoices.filter { belongs(it.projectName) || (uniqueCode && it.workProjectCode.equals(project.code, true)) }
+    val proformas = state.visibleProformas.filter { belongs(it.projectName) }
+    val invoices = state.visibleInvoices.filter { belongs(it.projectName) || (uniqueCode && it.workProjectCode.equals(project.code, true)) }
     val allDocuments = remember(documentRevision) { DocumentStore.load(ctx) }
     val documents = allDocuments.filter { belongs(it.projectLabel) || (uniqueCode && it.projectCode.equals(project.code, true)) }
     val werkbonDocuments = documents.filter { it.type == DocumentType.WERKBON }.sortedByDescending { it.createdAt }
@@ -115,7 +115,7 @@ private fun ProjectDetails(
         val knownLabels = (state.projects.map { "${it.code} - ${it.name}" } + weeks.values.flatten().map { it.project } + expenses.values.flatten().map { it.project }).distinct()
         existingLegacyWerkbonPdfs(ctx, knownLabels, ::belongs, werkbonDocuments)
     }
-    val otherDocuments = documents.filter { it.type != DocumentType.WERKBON }.sortedByDescending { it.createdAt }
+    val otherDocuments = visibleProjectDocuments(state,documents).filter { it.type != DocumentType.WERKBON }.sortedByDescending { it.createdAt }
     val codeUsed = weeks.values.flatten().any { referencesCode(it.project) } || expenses.values.flatten().any { referencesCode(it.project) } ||
         state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || it.workProjectCode.equals(project.code, true) } ||
         allDocuments.any { referencesCode(it.projectLabel) || it.projectCode.equals(project.code, true) } || legacyWerkbonReferencesCode(ctx, project.code)

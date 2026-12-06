@@ -152,7 +152,8 @@ object BillitManager {
                         workYear = workYear,
                         workWeek = workWeek,
                         workProjectCode = proj?.code.orEmpty(),
-                        workCustomerVat = customer.btw.filter { it.isLetterOrDigit() }.uppercase()
+                        workCustomerVat = customer.btw.filter { it.isLetterOrDigit() }.uppercase(),
+                        environment = InvoiceEnvironment.SANDBOX
                     )
                     val newState = state.copy(sentInvoices = state.sentInvoices + newInvoice)
                     

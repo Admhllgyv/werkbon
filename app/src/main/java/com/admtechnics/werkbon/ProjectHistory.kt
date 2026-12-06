@@ -47,7 +47,7 @@ fun matchingInvoiceProformas(
     return state.proformas.filter { record ->
         val project = resolveProject(state, record.projectName)
         val customer = customerForProject(state, record.projectName)
-        project == selectedProject && customer == selectedCustomer && proformaMatchesCustomer(record, selectedCustomer) && record.year == year && record.week == week &&
+        !record.testArchived && project == selectedProject && customer == selectedCustomer && proformaMatchesCustomer(record, selectedCustomer) && record.year == year && record.week == week &&
             abs(record.subtotal - subtotal) < .005 && record.invoiceNumber.isBlank() &&
             (record.reference.isBlank() || record.reference.trim().equals(reference.trim(), true))
     }
@@ -55,7 +55,7 @@ fun matchingInvoiceProformas(
 
 /** Link only a confirmed, persisted invoice to one unambiguous work record; approval is not invented. */
 fun linkInvoicedProforma(state: AppState, invoice: SentInvoice, subtotal: Double): AppState {
-    if (invoice.invoiceNumber.isBlank() || state.sentInvoices.none { it == invoice }) return state
+    if (invoice.testArchived || invoice.invoiceNumber.isBlank() || state.sentInvoices.none { it == invoice }) return state
     val project = resolveProject(state, invoice.projectName) ?: return state
     if (!invoice.workProjectCode.equals(project.code, true)) return state
     val customer = customerForProject(state, invoice.projectName) ?: return state

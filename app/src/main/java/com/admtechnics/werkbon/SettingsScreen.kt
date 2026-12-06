@@ -49,9 +49,9 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingWorker by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
-    fun backSection() { section = if (section in 9..11) 5 else -1 }
+    fun backSection() { section = when { section in 9..11 -> 5; section == 12 -> 1; else -> -1 } }
     BackHandler(enabled = section != -1) { backSection() }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları")
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
@@ -82,7 +82,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, if (section in 9..11) "Çalışan ayarlarına dön" else "Tüm ayarlar", tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section in 9..11 -> "Çalışan ayarlarına dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
                 Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
@@ -90,7 +90,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 10 -> TeamReminderSchedulePanel()
                 11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
-                1 -> BillitSettings(state, onChange)
+                1 -> {
+                    BillitSettings(state, onChange)
+                    AdmCard(padding=0.dp) {
+                        AdmListRow("Test kayıtları", "Test faturalarını ve proformaları güvenle arşivle", Icons.Default.Inventory2, onClick={section=12})
+                    }
+                }
+                12 -> TestArchivePanel(state,onChange)
                 2 -> BackupScreen { if (onRestored != null) onRestored() else onChange(Store.load(ctx)) }
                 3 -> CompanySettings(state, onChange)
                 4 -> {

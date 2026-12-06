@@ -186,14 +186,17 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         if (order != null && !matchesOrder) FinanceNotice("PDF'teki proje, hafta, referans veya tutar seçilen kayıtla uyuşmuyor. Sipariş ayrıntılarını açarak kontrol edin.", true)
         if (manual && (financeNumber(manualAmount) == null || subtotal <= 0)) FinanceNotice("Manuel tutara sıfırdan büyük bir sayı girin.", true)
         if (duplicateOrder) FinanceNotice("Bu sipariş numarası daha önce gönderilmiş. Tekrar gönderilemez.", true)
-        if (duplicateWork != null) FinanceNotice("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}.", true)
+        if (duplicateWork != null) FinanceNotice("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}." +
+            if(duplicateWork.testArchived) " Kayıt test arşivinde; çift gönderim engeli devam ediyor." else "", true)
         AdmAction(if (busy) "Billit'e gönderiliyor…" else "Faturayı Billit'e gönder", { confirm = true }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
         Text("Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         AdmSection("Fatura geçmişi", Icons.Default.History)
-        if (state.sentInvoices.isEmpty()) AdmEmpty("Henüz fatura yok", "Billit'e aktardığınız faturalar burada listelenir.", Icons.Default.ReceiptLong)
+        if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
+            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.visibleInvoices.isEmpty()) AdmEmpty("Henüz fatura yok", "Billit'e aktardığınız faturalar burada listelenir.", Icons.Default.ReceiptLong)
         else {
             AdmField("", historyQuery, { historyQuery = it }, icon = Icons.Default.Search, placeholder = "Fatura, proje veya müşteri ara")
-            val invoices = state.sentInvoices.asReversed().filter { "${it.invoiceNumber} ${it.projectName} ${it.customerName} ${it.reference}".contains(historyQuery, true) }
+            val invoices = state.visibleInvoices.asReversed().filter { "${it.invoiceNumber} ${it.projectName} ${it.customerName} ${it.reference}".contains(historyQuery, true) }
             if (invoices.isEmpty()) AdmEmpty("Sonuç bulunamadı", "Fatura numarası, proje veya müşteri adıyla arayın.", Icons.Default.SearchOff)
             else AdmCard(padding = 0.dp) {
                 invoices.forEachIndexed { index, inv ->
@@ -252,6 +255,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     historyRecord?.let { inv ->
         AdmSheet("Fatura kaydı", { historyRecord = null }, inv.invoiceNumber) {
             FinanceStatus("Billit'e aktarıldı", completed = true)
+            Text(invoiceEnvironmentLabel(inv.environment),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(inv.customerName, style = MaterialTheme.typography.titleMedium)
             Text(inv.projectName, style = MaterialTheme.typography.bodyMedium)
             Text(inv.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

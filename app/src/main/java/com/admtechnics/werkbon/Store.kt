@@ -20,7 +20,7 @@ data class Customer(
 )
 data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
-data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "")
+data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false)
 
 data class SentInvoice(
     val invoiceNumber: String,
@@ -32,7 +32,9 @@ data class SentInvoice(
     val workYear: Int = 0,
     val workWeek: Int = 0,
     val workProjectCode: String = "",
-    val workCustomerVat: String = ""
+    val workCustomerVat: String = "",
+    val environment: InvoiceEnvironment = InvoiceEnvironment.UNKNOWN,
+    val testArchived: Boolean = false
 )
 
 data class AppState(
@@ -163,6 +165,7 @@ object Store {
         val pra = JSONArray()
         for (pr in s.proformas) {
             val prObj = JSONObject().put("id", pr.id).put("projectName", pr.projectName).put("date", pr.date).put("note", pr.note).put("year", pr.year).put("week", pr.week).put("subtotal", pr.subtotal).put("reference", pr.reference).put("invoiceNumber", pr.invoiceNumber)
+            prObj.put("testArchived", pr.testArchived)
             pr.approvalRequired?.let { prObj.put("approvalRequired", it) }
             if (pr.customerVat.isNotBlank()) prObj.put("customerVat", pr.customerVat)
             val ia = JSONArray()
@@ -174,7 +177,7 @@ object Store {
 
         val sia = JSONArray()
         for (inv in s.sentInvoices) {
-            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat))
+            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat).put("environment", inv.environment.name).put("testArchived", inv.testArchived))
         }
         o.put("sentInvoices", sia)
 
@@ -234,14 +237,16 @@ object Store {
             }
             val approvalRequired = if (!pObj.has("approvalRequired") || pObj.isNull("approvalRequired")) null
                 else pObj.get("approvalRequired").let { require(it is Boolean) { "Belgenin onay ayarı okunamadı." }; it }
-            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.number("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber"), approvalRequired, pObj.optString("customerVat", "")))
+            proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.number("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber"), approvalRequired, pObj.optString("customerVat", ""), pObj.archiveFlag()))
         }
 
         val sentInvoices = ArrayList<SentInvoice>()
         val sia = o.array("sentInvoices")
         for (i in 0 until sia.length()) {
             val x = sia.getJSONObject(i)
-            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.number("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat")))
+            sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.number("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat"),
+                if (x.has("environment")) InvoiceEnvironment.valueOf(x.getString("environment")) else InvoiceEnvironment.UNKNOWN,
+                x.archiveFlag()))
         }
 
         return AppState(
@@ -275,6 +280,11 @@ object Store {
             themeChromeTextHex = o.optString("themeChromeTextHex", "")
         )
     }
+
+    private fun JSONObject.archiveFlag(): Boolean =
+        if (!has("testArchived")) false else get("testArchived").let {
+            require(it is Boolean) { "Test arşivi bilgisi okunamadı." }; it
+        }
 
     private fun JSONObject.array(name: String, required: Boolean = false): JSONArray {
         if (!has(name) && !required) return JSONArray()

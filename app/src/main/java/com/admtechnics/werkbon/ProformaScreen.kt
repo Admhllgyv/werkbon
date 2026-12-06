@@ -67,7 +67,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val existing = existingRecords.singleOrNull()
     val maxWeek = LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
     val years = (minOf(2024, selectedYear - 2)..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
-    val canCreate = !creating && selectedProject.isNotBlank() && selectedProject in availableProjects && customer != null && subtotal > 0 && subtotal.isFinite() && existingRecords.size <= 1
+    val canCreate = !creating && selectedProject.isNotBlank() && selectedProject in availableProjects && customer != null && subtotal > 0 && subtotal.isFinite() && existingRecords.size <= 1 && existing?.testArchived != true
 
     fun makeProforma() {
         if (!canCreate) return
@@ -133,16 +133,19 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     AdmListRow("Toplam · ${money(total)}", "${hoursText(hours)} saat · BTW %${btwRate.toInt()} · Hesabı görüntüle", Icons.Default.Calculate, onClick = { showCalculation = true })
                 }
                 if (selectedProject.isNotBlank() && customer == null) FinanceNotice("Projeye bağlı müşteri bulunamadı. Projeler ekranındaki müşteri seçimini kontrol edin.", true)
-                if (existingRecords.size > 1) FinanceNotice("Bu dönem ve tutar için birden fazla kayıt var. Belge listesinden istediğiniz kaydı açın.", true)
+                if (existingRecords.size > 1) FinanceNotice("Bu dönem ve tutar için birden fazla kayıt var. Belge listesi ve test arşivini kontrol edin.", true)
+                if(existing?.testArchived==true) FinanceNotice("Bu belgenin kayıtlı kopyası test arşivinde. Yeniden oluşturmak yerine arşivden geri getirin.",true)
                 if (availableProjects.isEmpty()) Text("Seçilen hafta ve müşteri için çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AdmAction(if (creating) "PDF hazırlanıyor…" else if (existing != null && originalProformaPdf(ctx, existing) != null) (if (needsApproval) "Kayıtlı proformayı aç" else "Kayıtlı dökümü aç") else (if (needsApproval) "Proforma oluştur" else "Çalışma dökümü oluştur"), { makeProforma() }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, enabled = canCreate)
             }
             if (message.isNotBlank()) FinanceNotice(message)
-            AdmSection("Belge listesi", Icons.Default.History, if (state.proformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
-            if (state.proformas.isEmpty()) AdmEmpty("Henüz belge yok", "Bir hafta ve proje seçerek proforma veya çalışma dökümü hazırlayın.", Icons.Default.Description)
+            AdmSection("Belge listesi", Icons.Default.History, if (state.visibleProformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
+            if(state.proformas.any{it.testArchived})Text("${state.proformas.count{it.testArchived}} test belgesi arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.visibleProformas.isEmpty()) AdmEmpty("Henüz belge yok", "Bir hafta ve proje seçerek proforma veya çalışma dökümü hazırlayın.", Icons.Default.Description)
             else {
-                if (state.proformas.size > 6) AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Proje veya referans ara")
-                val records = state.proformas.asReversed().filter {
+                if (state.visibleProformas.size > 6) AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Proje veya referans ara")
+                val records = state.visibleProformas.asReversed().filter {
                     ("${it.projectName} ${it.reference} ${it.year} ${it.week}".contains(query, true)) &&
                         (historyFilter == "Tümü" || proformaStatusLabel(state, it) == historyFilter)
                 }
