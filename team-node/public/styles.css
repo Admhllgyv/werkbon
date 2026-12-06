@@ -448,3 +448,8 @@ summary { cursor:pointer; min-height:32px; }
 
 /* Public legal notices stay accessible before sign-in and before WhatsApp consent. */
 .legal-links{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:10px 0;font-size:.8rem}.legal-links a{color:inherit;text-decoration:underline;text-underline-offset:3px;padding:8px 0;overflow-wrap:anywhere}.legal-links a:focus-visible{outline:2px solid #e56910;outline-offset:3px}
+
+/* Client signature mode hides the employee page and any pay information behind it. */
+.client-sign-backdrop{background:#102638;backdrop-filter:none}
+.client-sign-preview{display:grid;gap:8px;margin-bottom:16px}
+.client-sign-preview h3,.client-sign-preview p{margin:0}

@@ -681,6 +681,18 @@ function staffHours(main){
     main.append(el('div',{class:'section-label'},staffDate(day,{day:'numeric',month:'long',weekday:'long'})),box);
   }
 }
+// Client signature is separate from internal manager review. Show the exact, wage-free server preview.
+const CLIENT_SIGN_COPY={
+  tr:['Werkbon imzalat','Önce bu projenin eksik veya iade edilen saatlerini tamamla.','Yetkili bu ekrandaki saatleri onaylar. İmzayı kaydetmek tamamlanmış taslakları da gönderir.','İmzala ve gönder'],
+  nl:['Werkbon ondertekenen','Vul eerst de ontbrekende of teruggestuurde uren in.','De opdrachtgever bevestigt de getoonde uren. Opslaan verstuurt ook de voltooide concepten.','Ondertekenen en verzenden'],
+  ro:['Semnează fișa de lucru','Completează întâi orele lipsă sau returnate.','Responsabilul confirmă orele afișate. Salvarea trimite și ciornele complete.','Semnează și trimite'],
+  en:['Sign work sheet','Complete the missing or returned hours first.','The site supervisor confirms the hours shown. Saving also submits completed drafts.','Sign and submit'],
+  fr:['Signer le bon de travail','Complétez d’abord les heures manquantes ou retournées.','Le responsable confirme les heures affichées. L’enregistrement envoie aussi les brouillons complets.','Signer et envoyer'],
+  de:['Arbeitsnachweis unterschreiben','Ergänze zuerst fehlende oder zurückgesandte Stunden.','Die verantwortliche Person bestätigt die angezeigten Stunden. Speichern sendet auch fertige Entwürfe.','Unterschreiben und senden'],
+  bg:['Подпиши работния отчет','Първо попълни липсващите или върнатите часове.','Отговорникът потвърждава показаните часове. Записването изпраща и завършените чернови.','Подпиши и изпрати']
+};
+for(const [lang,copy] of Object.entries(CLIENT_SIGN_COPY))
+  Object.assign(STAFF_COPY[lang],{sign:copy[0],pendingSignature:copy[1],signatureHelp:copy[2],signAndSend:copy[3]});
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');
   const period=staffRangeLabel(week,end);
@@ -698,18 +710,28 @@ function staffWeekly(main){
       el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),badge(r.status)),staffWorkDetails(r)));
     const signed=(state.signatures||[]).find(s=>s.projectId===key&&s.weekStart===week);
     if(signed)box.append(notice(signed.valid?st('signed'):st('signatureInvalid'),signed.valid?'green':'amber'));
-    const allApproved=items.every(r=>['approved','imported'].includes(r.status));
-    const sign=button(st('sign'),()=>staffSignDialog(key,week,signed,title),'full','edit');
-    sign.disabled=!allApproved || !items.length;
+    const ready=items.length>0&&items.every(r=>r.end&&['draft','submitted','approved','imported'].includes(r.status)&&r.workDate<=todayISO());
+    const sign=button(st('sign'),()=>staffSignDialog(key,week,title),'full','edit');
+    sign.disabled=!ready;
     box.append(sign);
-    if(!allApproved)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
+    if(!ready)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
     main.append(box);
   }
 }
-function staffSignDialog(projectId,week,previous,title){
-  showModal(st('signature')+' · '+title,(body)=>{
-    body.append(notice(st('signatureHelp')));
-    const signer=field(st('signer'),'signer','text',previous?.signerName||'',{required:true,attrs:{maxlength:100}});
+async function staffSignDialog(projectId,week,title){
+  const preview=await api('/api/signatures/preview?projectId='+encodeURIComponent(projectId)+'&weekStart='+encodeURIComponent(week));
+  const previous=preview.previous;
+  showModal(st('signature')+' · '+title,(body,modal)=>{
+    modal.parentElement.classList.add('client-sign-backdrop');
+    const project=[preview.project.city,preview.project.code,preview.project.name].filter(Boolean).join(' · ');
+    const rows=preview.workRows||[];
+    body.append(el('div',{class:'client-sign-preview'},el('span',{class:'eyebrow'},'ADM TECHNICS · WERKBON'),
+      el('h3',{},project),el('p',{},preview.workerName),
+      el('p',{},staffRangeLabel(rows[0]?.workDate,rows.at(-1)?.workDate)),
+      ...rows.map(r=>el('article',{class:'entry'},el('strong',{},staffDate(r.workDate)),staffWorkDetails(r))),
+      el('div',{class:'computed-total'},el('span',{},st('total')),el('strong',{},duration(rows.reduce((n,r)=>n+workMinutes(r),0))))),
+      notice(st('signatureHelp')));
+    const signer=field(st('signer'),'signer','text','',{required:true,attrs:{maxlength:100}});
     const canvas=el('canvas',{class:'signature-pad',width:800,height:300,'aria-label':st('signature')});
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);
@@ -722,11 +744,11 @@ function staffSignDialog(projectId,week,previous,title){
     const error=el('div',{class:'modal-form-error'});
     body.append(signer.wrap,canvas,
       el('div',{class:'modal-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;},'small'),
-        button(st('save'),async()=>{
+        button(st('signAndSend'),async()=>{
           if(!didDraw)throw new Error(st('signature'));
           if(!signer.input.value.trim())throw new Error(st('signer'));
           await api('/api/signatures','PUT',{projectId,weekStart:week,signerName:signer.input.value.trim(),
-            imageBase64:canvas.toDataURL('image/png'),revision:previous?.revision||null});
+            imageBase64:canvas.toDataURL('image/png'),previewHash:preview.previewHash,revision:previous?.revision||null});
           closeModal();await refresh();toast(st('signed'));
         },'primary','check'),
         previous?button(st('delete'),async()=>{

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {newId,nowIso} from './auth.mjs';
-import {fail,body,schemas,validDate,nonBlank} from './api-support.mjs';
+import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
+import {validateReviewWork} from './entry-review.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -44,14 +45,36 @@ export function workDigest(rows) {
 function validWorkDigest(rows,hash) {
   return rows.length>0&&(workDigest(rows)===hash||legacyWorkDigest(rows)===hash);
 }
-async function projectWeekRows(c,userId,projectId,weekStart) {
+async function projectWeekRows(c,userId,projectId,weekStart,{includeSubmitted=false}={}) {
   const end=plusDays(weekStart,6);
   const fromApk=await c.query('SELECT source_id,work_date,`start`,`end`,break_minutes FROM apk_work WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ?', [userId,projectId,weekStart,end]);
-  const fromSite=await c.query("SELECT id,work_date,`start`,`end`,break_minutes,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status IN ('approved','imported')", [userId,projectId,weekStart,end]);
+  const statuses=includeSubmitted?"('draft','submitted','approved','imported')":"('approved','imported')";
+  const fromSite=await c.query("SELECT id,work_date,`start`,`end`,break_minutes,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND `end` IS NOT NULL AND status IN "+statuses, [userId,projectId,weekStart,end]);
   const imported=new Set(fromApk.filter(r=>r.source_id.startsWith('team:')).map(r=>r.source_id.slice(5)));
   const taken=new Set(fromApk.map(r=>[r.work_date,r.start,r.end,r.break_minutes].join('|')));
   const filtered=fromSite.filter(r=>!imported.has(r.id)&&!taken.has([r.work_date,r.start,r.end,r.break_minutes].join('|')));
   return [...fromApk.map(r=>({...r,kind:'apk'})),...filtered.map(r=>({...r,kind:'site'}))];
+}
+// The site may capture the client's signature before any manager action.
+async function signaturePreview(c,user,projectId,weekStart) {
+  validDate(weekStart);
+  if(monday(weekStart)!==weekStart)fail(422,'Hafta pazartesiyle başlamalı.');
+  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=? AND active=1',[projectId]);
+  if(!project)fail(422,'Proje bulunamadı.');
+  const all=await c.query("SELECT * FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,projectId,weekStart,plusDays(weekStart,6)]);
+  if(all.some(r=>!r.end||r.status==='rejected'))fail(409,'Önce bu projenin eksik veya iade edilmiş saatlerini tamamlayın.');
+  for(const row of all.filter(r=>['draft','submitted'].includes(r.status))){
+    await validateReviewWork(c,row,{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:Number(row.break_minutes)});
+    if(await c.one('SELECT 1 FROM entry_receipts e JOIN receipts r ON r.id=e.receipt_id WHERE e.entry_id=? AND r.confirmed=0 LIMIT 1',[row.id]))fail(422,'Bağlı fişleri önce doğrulayın.');
+  }
+  const work=await projectWeekRows(c,user.id,projectId,weekStart,{includeSubmitted:true});
+  if(!work.length)fail(409,'Bu proje ve hafta için tamamlanmış saat henüz yok.');
+  if(work.some(r=>r.work_date>todayAmsterdam()))fail(409,'Gelecekteki çalışma saatleri imzalanamaz.');
+  const workRows=signedRows(work);
+  const old=await c.one('SELECT id,revision,signer_name FROM week_signatures WHERE user_id=? AND project_id=? AND week_start=?',[user.id,projectId,weekStart]);
+  // Signer sees this exact project, worker and work snapshot; never bind a signature to a newer unseen version.
+  const previewHash=createHash('sha256').update('signature-preview-v1:'+JSON.stringify([user.id,user.name,project.id,project.code,project.name,project.city,weekStart,workRows,old?.revision??null])).digest('hex');
+  return {project,workerName:user.name,workRows,previewHash,old,drafts:all.filter(r=>r.status==='draft'),work};
 }
 async function imageAsPng(base64) {
   if(typeof base64!=='string'||base64.length>300000||base64.length<100)fail(422,'İmza verisi geçersiz.');
@@ -166,31 +189,37 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     const rows=await db.query('SELECT s.id,s.user_id,s.project_id,s.week_start,s.signer_name,s.image_sha256,s.work_hash,s.revision,s.signed_at FROM week_signatures s WHERE s.user_id=? AND s.week_start BETWEEN ? AND ?',[user.id,from,to]);
     const result=[];
     for(const r of rows){
-      const work=await projectWeekRows(db,user.id,r.project_id,r.week_start);
+      const work=await projectWeekRows(db,user.id,r.project_id,r.week_start,{includeSubmitted:true});
       result.push({id:r.id,projectId:r.project_id,weekStart:r.week_start,signerName:r.signer_name,
         signedAt:r.signed_at,revision:r.revision,valid:validWorkDigest(work,r.work_hash)});
     }
     return {signatures:result};
   });
+  read('get','/api/signatures/preview',false,async(req,user)=>{
+    const preview=await db.transaction(async c=>{
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      return signaturePreview(c,user,req.query.projectId,req.query.weekStart);
+    });
+    return {project:preview.project,workerName:preview.workerName,workRows:preview.workRows,previewHash:preview.previewHash,
+      previous:preview.old?{id:preview.old.id,revision:preview.old.revision,signerName:preview.old.signer_name}:null};
+  });
   write('put','/api/signatures',schemas.signature,false,async(_req,p,c,user)=>{
-    validDate(p.weekStart);
-    if(monday(p.weekStart)!==p.weekStart)fail(422,'Hafta pazartesiyle başlamalı.');
-    const proj=await c.one('SELECT id FROM projects WHERE id=? AND active=1',[p.projectId]);
-    if(!proj)fail(422,'Proje bulunamadı.');
-    const work=await projectWeekRows(c,user.id,p.projectId,p.weekStart);
-    if(!work.length)fail(409,'Bu proje ve hafta için onaylanmış saat henüz yok.');
-    const all=await c.query("SELECT id,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,p.projectId,p.weekStart,plusDays(p.weekStart,6)]);
-    if(all.some(r=>!['approved','imported'].includes(r.status))||await c.one("SELECT id FROM whatsapp_work_requests WHERE user_id=? AND work_date BETWEEN ? AND ? AND status IN ('open','submitted') LIMIT 1",[user.id,p.weekStart,plusDays(p.weekStart,6)]))fail(409,'İmza için önce o haftanın saatleri onaylanmalı.');
-    const old=await c.one('SELECT * FROM week_signatures WHERE user_id=? AND project_id=? AND week_start=?',[user.id,p.projectId,p.weekStart]);
-    if((old?.revision??null)!==p.revision)fail(409,'İmza değişmiş; yeniden açın.');
+    const preview=await signaturePreview(c,user,p.projectId,p.weekStart);
+    const old=preview.old;
+    if((old?.revision??null)!==p.revision||preview.previewHash!==p.previewHash)fail(409,'Saatler veya imza değişti. Güncel belgeyi yeniden açıp imzalatın.');
     const png=await imageAsPng(p.imageBase64),sha=createHash('sha256').update(png).digest('hex');
-    const hash=workDigest(work),stamp=nowIso(),id=old?.id||newId(),name=nonBlank(p.signerName);
+    const hash=workDigest(preview.work),stamp=nowIso(),id=old?.id||newId(),name=nonBlank(p.signerName);
+    // Completing a client-signed draft submits it. It is not a manager approval or a fiscal invoice.
+    for(const row of preview.drafts){
+      await c.execute("UPDATE entries SET status='submitted',revision=revision+1,updated_at=? WHERE id=? AND status='draft'",[stamp,row.id]);
+      await db.audit(c,user.id,'entry_submitted_with_signature',row.id,{signatureId:id});
+    }
     if(old)await c.execute('UPDATE week_signatures SET signer_name=?,signature_png=?,image_sha256=?,work_hash=?,revision=revision+1,signed_at=? WHERE id=?',
       [name,png,sha,hash,stamp,id]);
     else await c.execute('INSERT INTO week_signatures(id,user_id,project_id,week_start,signer_name,signature_png,image_sha256,work_hash,signed_at) VALUES(?,?,?,?,?,?,?,?,?)',
       [id,user.id,p.projectId,p.weekStart,name,png,sha,hash,stamp]);
     await db.audit(c,user.id,'week_signed',id,{week:p.weekStart,project:p.projectId});
-    return {ok:true,id,revision:old?old.revision+1:1};
+    return {ok:true,id,revision:old?old.revision+1:1,submittedDrafts:preview.drafts.length};
   });
   write('delete','/api/signatures/:id',schemas.signatureDelete,false,async(req,p,c,user)=>{
     const row=await c.one('SELECT * FROM week_signatures WHERE id=? AND user_id=?',[req.params.id,user.id]);
@@ -206,7 +235,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     const rows=await db.query('SELECT s.id,s.user_id,s.project_id,s.week_start,s.signer_name,s.image_sha256,s.work_hash,s.revision,s.signed_at,u.name AS worker_name,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM week_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id WHERE s.week_start BETWEEN ? AND ? ORDER BY s.week_start DESC',[from,to]);
     const result=[];
     for(const r of rows){
-      const work=await projectWeekRows(db,r.user_id,r.project_id,r.week_start);
+      const work=await projectWeekRows(db,r.user_id,r.project_id,r.week_start,{includeSubmitted:true});
       result.push({id:r.id,workerId:r.user_id,workerName:r.worker_name,projectId:r.project_id,
         projectCode:r.project_code,projectName:r.project_name,projectCity:r.project_city,weekStart:r.week_start,
         signerName:r.signer_name,signedAt:r.signed_at,sha256:r.image_sha256,

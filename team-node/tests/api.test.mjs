@@ -788,3 +788,35 @@ integration('manager may complete or cancel drafts and correct rejected hours wi
   assert.deepEqual((await drafts()).data.entries,[]);
   assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
 });
+
+integration('client signs completed draft and submitted hours without manager approval; stale preview is rejected',async t=>{
+  const f=await fixture(t),week='2026-01-05';
+  const draft=await f.entry({clientId:'signed-draft',workDate:week,status:'draft',start:'07:00',end:'15:45',breakMinutes:45});
+  const submitted=await f.entry({clientId:'signed-submitted',workDate:'2026-01-06',status:'submitted',start:'07:00',end:'15:45',breakMinutes:45});
+  const url='/api/signatures/preview?projectId='+f.pid+'&weekStart='+week;
+  const first=await f.request('GET',url,undefined,f.employee);
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(first.data.workRows.length,2);
+  assert.equal(first.data.workRows[0].start,'07:00');
+  const sharp=(await import('sharp')).default;
+  const png=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="white"/><path d="M20 70 L60 30 L120 60 L200 25" stroke="black" stroke-width="4" fill="none"/></svg>')).png().toBuffer();
+  const payload={projectId:f.pid,weekStart:week,signerName:'Synthetic site supervisor',imageBase64:'data:image/png;base64,'+png.toString('base64'),revision:null,previewHash:first.data.previewHash};
+  const corrected=await f.request('PUT','/api/admin/entries/'+submitted.id,{revision:1,workDate:'2026-01-06',projectId:f.pid,start:'07:00',end:'16:00',breakMinutes:45,note:''},f.admin);
+  assert.equal(corrected.status,200);
+  assert.equal((await f.request('PUT','/api/signatures',payload,f.employee)).status,409);
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?',[draft.id])).status,'draft');
+  const fresh=(await f.request('GET',url,undefined,f.employee)).data;
+  assert.notEqual(fresh.previewHash,first.data.previewHash);
+  const signed=await f.request('PUT','/api/signatures',{...payload,previewHash:fresh.previewHash},f.employee);
+  assert.equal(signed.status,200,JSON.stringify(signed.data));assert.equal(signed.data.submittedDrafts,1);
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?',[draft.id])).status,'submitted');
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?',[submitted.id])).status,'submitted');
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+  const list='/api/signatures?from='+week+'&to='+week;
+  assert.equal((await f.request('GET',list,undefined,f.employee)).data.signatures[0].valid,true);
+  assert.equal((await f.request('GET',list,undefined,f.admin)).data.signatures.length,0);
+  assert.equal((await f.request('PUT','/api/signatures',{...payload,previewHash:fresh.previewHash},f.employee)).status,409);
+  const updated=await f.request('PUT','/api/admin/entries/'+draft.id,{revision:2,workDate:week,projectId:f.pid,start:'07:00',end:'15:30',breakMinutes:45,note:''},f.admin);
+  assert.equal(updated.status,200,JSON.stringify(updated.data));
+  assert.equal((await f.request('GET',list,undefined,f.employee)).data.signatures[0].valid,false);
+});

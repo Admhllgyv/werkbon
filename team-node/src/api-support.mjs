@@ -30,7 +30,7 @@ export const schemas = {
   reminderSchedule: { revision: integer(0,2147483646), useDefault: {type:'boolean'}, start: optional(array(3,{items:text(5,5)})), end: optional(array(3,{items:text(5,5)})) },
   profile: { whatsappOptIn: optional({ type: 'boolean' }), preferredLanguage: optional(text(2, 8)) },
   leave: { clientId: text(8,100), startDate: text(10,10), endDate: text(10,10), kind: text(2,16), note: text(0,500,{default:''}), revision: {...revision,default:null,nullable:true} },
-  signature: { projectId: id, weekStart: text(10,10), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },
+  signature: { projectId: id, weekStart: text(10,10), previewHash: text(64,64), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },
   signatureDelete: {revision},
   leaveDecision: {revision, decision: text(6,10), reason: text(0,500,{default:''})},
   leaveCancel: {revision},
