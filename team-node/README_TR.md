@@ -234,3 +234,7 @@ ve kurulum ZIP'ine konmamıştır.
 - [Hostinger Node.js sınırları](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/)
 - [Node.js uygulamasına MySQL bağlama](https://www.hostinger.com/support/connecting-a-hostinger-mysql-database-to-a-node-js-application/)
 - [Node.js cron, UTC ve ortam değişkenleri](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/)
+
+
+### 2.5: Standart ve çalışan bazında hatırlatma düzeni
+APK yönetici API'si (Bearer + yönetici yetkisi) altı saati kaydeder. Özel saat seçilmezse çalışan standart düzeni kullanır. Değişiklik ertesi yerel günden itibaren geçerlidir; aynı gün yinelenen mesajları önler. Çakışan veya 06:00–20:59 dışında saatler kabul edilmez. Şema 4 yeni tabloyu ekler; şifreli v3 arşivleri boş veritabanına geri yüklenebilir. Dağıtımdan önce SQL ve şifreli yedek alın. Otomatik arama yoktur.

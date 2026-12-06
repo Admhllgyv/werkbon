@@ -70,3 +70,6 @@ Recovered final requirements from Adm Apk 2:
 - Keep existing functional features, backups, user data and successful tests. The conversation retrieval did not expose a complete verbatim transcript; do not invent additional decisions.
 
 First implementation: canonical six-time reminder model and validator, planner/API/portal integration, exact boundary and retry regression tests. No DB schema change, no live messages or calls, no deployment. Custom schedule validation is groundwork only: persistent per-worker and standard settings plus APK editor still to implement. Remaining WhatsApp interactive flow and manager review/settings work also outstanding. Verify CI for this branch before installing or deploying.
+
+### 2.5 schedule persistence
+Implemented server-backed default/individual reminder schedules, revision conflicts, effective next local day, strict validation, authorized API and synchronized APK-work suppression. Schema 4 adds reminder_schedules without modifying existing rows; v3 archive reads remain supported and new settings are included in encrypted backup. New integration/API/backup tests added. Schedule updates do not activate outbound or assistant switches. Android editor and per-worker settings integration remain separate. CI and device tests pending; never deploy without backup.

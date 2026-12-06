@@ -54,7 +54,8 @@ function readSyntheticRecords(bytes) {
 }
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
-  const counts = Object.fromEntries(TABLES.map(t => [t, 0]));
+  const archiveTables=content[0]?.schemaVersion===3?TABLES.filter(t=>t!=='reminder_schedules'):TABLES;
+  const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
   content.push({ type: 'manifest', counts, rowsSha256: digest.digest('hex') });
@@ -245,4 +246,26 @@ integration('restore clears pending WhatsApp confirmations and never resends res
   assert.equal(Number((await target.db.one('SELECT COUNT(*) AS n FROM whatsapp_sessions')).n),0);
   const row=await target.db.one('SELECT * FROM whatsapp_incoming WHERE message_id=?',['synthetic-inbound']);
   assert.equal(row.state,'uncertain');assert.equal(row.reply_text,'');
+});
+
+
+integration('schedule settings survive encrypted backup and old v3 archives still restore',async t=>{
+  const f=await seed(t), start=['06:45','07:15','09:15'], end=['15:30','16:00','16:30'];
+  const json=JSON.stringify({start,end});
+  await f.db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
+    [f.uid,null,json,'2026-12-08',1,nowIso()]);
+  const report=await backupDatabase(f.db);
+  assert.equal(report.counts.reminder_schedules,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal((await target.db.one('SELECT schedule_json FROM reminder_schedules WHERE scope_id=?',[f.uid])).schedule_json,json);
+  const records=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='reminder_schedules');
+  records[0].schemaVersion=3;
+  const legacy=path.join(f.dir,'legacy-v3.admbak');
+  await fs.writeFile(legacy,encryptSyntheticRecords(records));
+  const oldTarget=await testDatabase(t,{backupPassphrase:SECRET});
+  const restored=await restoreBackup(oldTarget.db,legacy);
+  assert.equal(restored.schemaVersion,3);
+  assert.equal(Number((await oldTarget.db.one('SELECT COUNT(*) AS n FROM reminder_schedules')).n),0);
+  assert.ok(await oldTarget.db.one('SELECT id FROM users WHERE id=?',[f.uid]));
 });

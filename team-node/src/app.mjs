@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
-import { DEFAULT_REMINDER_SCHEDULE } from './reminder-schedule.mjs';
+import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveReminderSchedule } from './reminder-settings.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
@@ -130,7 +130,13 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await mutate(req, false, c => c.execute('DELETE FROM sessions WHERE hash=?', [tokenHash(sessionToken(req))]));
     res.clearCookie('adm_session', { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' }).json({ ok: true });
   });
-  read('get', '/api/me', false, async (_req, user) => ({ user: await userJson(db, user), settings: { whatsappConfigured: whatsappReady(), timezone: 'Europe/Amsterdam', workdays: typeof user.work_days === 'string' ? JSON.parse(user.work_days) : user.work_days, startReminder: DEFAULT_REMINDER_SCHEDULE.start[0], endReminder: DEFAULT_REMINDER_SCHEDULE.end[0], reminderSchedule: DEFAULT_REMINDER_SCHEDULE, retryMinutes: 30, automaticCalling: false, ocrAvailable: await ocrAvailable(config) } }));
+  read('get', '/api/me', false, async (_req, user) => {
+    const schedule=await effectiveReminderSchedule(db,user.role==='admin'?DEFAULT_SCOPE:user.id,todayAmsterdam());
+    return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
+      workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
+      startReminder:schedule.start[0],endReminder:schedule.end[0],reminderSchedule:schedule,retryMinutes:30,
+      automaticCalling:false,ocrAvailable:await ocrAvailable(config)}};
+  });
   write('put', '/api/profile', schemas.profile, false, async (_req, payload, c, user) => {
     const language = payload.preferredLanguage ?? user.preferred_language ?? 'tr';
     if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422, 'Dil seçimi geçersiz.');
@@ -544,6 +550,16 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
+  });
+  read('get', '/api/admin/reminder-schedules', true, async () =>
+    db.transaction(c=>listScheduleSettings(c,todayAmsterdam())));
+  write('put', '/api/admin/reminder-schedules/:scope', schemas.reminderSchedule, true, async (req,p,c,admin)=>{
+    const scope=req.params.scope;
+    if(scope!==DEFAULT_SCOPE&&!/^[a-f0-9]{32}$/.test(scope)) fail(404,'Çalışan bulunamadı.');
+    const stamp=nowIso(), day=todayAmsterdam(new Date(stamp));
+    const row=await saveReminderSchedule(c,scope,p,day,stamp);
+    await db.audit(c,admin.id,'reminder_schedule_updated',scope,{revision:row.revision,effectiveFrom:row.effective_from});
+    return listScheduleSettings(c,day);
   });
   read('get', '/api/admin/reminders', true, async () => listReminders(db));
   write('post', '/api/admin/reminders/:id/resolve', schemas.empty, true, async (req, _p, c, admin) => {

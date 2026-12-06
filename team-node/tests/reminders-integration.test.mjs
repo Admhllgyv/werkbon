@@ -4,6 +4,7 @@ import { newId, nowIso } from '../src/auth.mjs';
 import { testDatabase, hasTestDb } from './helpers.mjs';
 import { tick, plan, deliver, cancelObsolete, listReminders, localTime } from '../src/reminders.mjs';
 import { applyStatuses } from '../src/whatsapp.mjs';
+import { saveReminderSchedule, effectiveReminderSchedule } from '../src/reminder-settings.mjs';
 
 const options = { skip: !hasTestDb };
 const DAY = '2026-12-07';
@@ -292,4 +293,39 @@ test('afternoon questions use 15:15 and 15:45, then owner alert at 16:15', optio
   await tick(f.db,{instant:when(16,15),sender:f.sender});
   assert.equal(f.sent.length,2);
   assert.equal((await listReminders(f.db)).alerts.length,1);
+});
+
+
+test('saved schedule applies the next day and preserves the current day across multiple edits', options, async t=>{
+  const f=await fixture(t), stamp=when(6,0).toISOString();
+  const change={revision:0,useDefault:false,start:['06:45','07:15','09:15'],end:['15:30','16:00','16:30']};
+  const save=(scope,payload)=>f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    return saveReminderSchedule(c,scope,payload,DAY,stamp);
+  });
+  await save('default',change);
+  await save(f.uid,{...change,start:['07:15','07:45','09:45']});
+  await save(f.uid,{...change,revision:1,start:['07:30','08:00','09:45']});
+  assert.equal((await effectiveReminderSchedule(f.db,f.uid,DAY)).start[0],'06:30');
+  assert.equal((await effectiveReminderSchedule(f.db,f.uid,'2026-12-08')).start[0],'07:30');
+  await tick(f.db,{instant:when(6,30),sender:f.sender});
+  assert.equal(f.sent.length,1);
+  await tick(f.db,{instant:when(7,29,'2026-12-08'),sender:f.sender});
+  assert.equal(f.sent.length,1);
+  await tick(f.db,{instant:when(7,30,'2026-12-08'),sender:f.sender});
+  assert.equal(f.sent.length,2);
+  await tick(f.db,{instant:when(7,30,'2026-12-08'),sender:f.sender});
+  assert.equal(f.sent.length,2);
+  await save(f.uid,{revision:2,useDefault:true});
+  assert.equal((await effectiveReminderSchedule(f.db,f.uid,'2026-12-08')).start[0],'06:45');
+});
+
+test('already synchronized APK hours suppress both reminders',options,async t=>{
+  const f=await fixture(t);
+  await f.db.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    ['apk:synthetic',f.uid,f.pid,DAY,'07:00','15:45',45,1000,nowIso()]);
+  await tick(f.db,{instant:when(6,30),sender:f.sender});
+  await tick(f.db,{instant:when(15,15),sender:f.sender});
+  assert.equal(f.sent.length,0);
+  assert.deepEqual(await f.rows(),[]);
 });

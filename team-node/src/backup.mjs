@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
 import { SCHEMA_VERSION, TABLES } from './schema.mjs';
+import { DEFAULT_SCOPE, validateScheduleRow } from './reminder-settings.mjs';
 
 const derive = promisify(scryptCallback);
 const MAGIC = Buffer.from('ADMTEAM-BACKUP-1\n');
@@ -37,12 +38,13 @@ const COLUMNS = Object.freeze({
   week_signatures: ['id','user_id','project_id','week_start','signer_name','signature_png','image_sha256','work_hash','revision','signed_at'],
   whatsapp_incoming: ['message_id','user_id','state','reply_text','created_at'],
   whatsapp_sessions: ['user_id','pending_kind','pending_json','expires_at'],
+  reminder_schedules: ['scope_id','previous_json','schedule_json','effective_from','revision','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -93,6 +95,9 @@ function decodeRow(record) {
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
   }
+  if (record.table === 'reminder_schedules') {
+    try { validateScheduleRow(row); } catch { bad('Yedekte hatırlatma ayarı geçersiz.'); }
+  }
   if (record.table === 'week_signatures') {
     if(typeof row.signature_png!=='string'||row.signature_png.length>300000)bad('Yedek imzası geçersiz.');
     row.signature_png=b64(row.signature_png);
@@ -111,7 +116,7 @@ async function assertSchemaShape(query) {
   for (const table of TABLES) {
     if (!Object.hasOwn(COLUMNS, table)) bad('Yeni veritabanı sürümü için yedekleme güncellenmeli.');
     const actual = await query('SELECT COLUMN_NAME AS column_name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION', [table]);
-    if (JSON.stringify(actual.map(row => row.column_name)) !== JSON.stringify(COLUMNS[table])) bad('Veritabanı alanları yedek sürümüyle uyuşmuyor. Veri atlanmaması için yedekleme güncellenmeli.');
+    if (JSON.stringify(actual.map(row => row.column_name).sort()) !== JSON.stringify([...COLUMNS[table]].sort())) bad('Veritabanı alanları yedek sürümüyle uyuşmuyor. Veri atlanmaması için yedekleme güncellenmeli.');
   }
 }
 
@@ -206,7 +211,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
   const pending = pipeline(envelope.stream, envelope.decipher, gunzip);
   // Attach immediately: decoding or schema validation can stop consumption before pipeline rejects.
   pending.catch(() => {});
-  let metadata = null, manifest = null, total = 0, tableIndex = -1;
+  let metadata = null, manifest = null, total = 0, tableIndex = -1, archiveTables = TABLES;
   const counts = Object.fromEntries(TABLES.map(t => [t, 0])), digest = createHash('sha256');
   const primarySeen = new Set(), receipts = new Map();
   try {
@@ -214,18 +219,21 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || record.schemaVersion !== SCHEMA_VERSION || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
-        metadata = record; digest.update(bytes); continue;
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        metadata = record;
+        if (record.schemaVersion === 3) archiveTables = TABLES.filter(table=>table!=='reminder_schedules');
+        digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');
       if (record?.type === 'manifest') {
-        if (!validObject(record, ['type','counts','rowsSha256']) || !validObject(record.counts, TABLES) || typeof record.rowsSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.rowsSha256)) bad('Yedek kontrol kaydı geçersiz.');
-        for (const table of TABLES) if (!Number.isSafeInteger(record.counts[table]) || record.counts[table] !== counts[table]) bad('Yedek kayıt sayısı uyuşmuyor.');
+        if (!validObject(record, ['type','counts','rowsSha256']) || !validObject(record.counts, archiveTables) || typeof record.rowsSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(record.rowsSha256)) bad('Yedek kontrol kaydı geçersiz.');
+        for (const table of archiveTables) if (!Number.isSafeInteger(record.counts[table]) || record.counts[table] !== counts[table]) bad('Yedek kayıt sayısı uyuşmuyor.');
         if (digest.digest('hex') !== record.rowsSha256) bad('Yedek kayıt özeti uyuşmuyor.');
         for (const kinds of receipts.values()) if (kinds !== 3) bad('Yedekte fiş fotoğrafı veya orijinali eksik.');
         manifest = record; continue;
       }
-      const row = decodeRow(record), currentIndex = TABLES.indexOf(record.table);
+      const row = decodeRow(record), currentIndex = archiveTables.indexOf(record.table);
+      if (currentIndex < 0) bad('Yedek tablosu arşiv sürümüne ait değil.');
       if (currentIndex < tableIndex) bad('Yedek tablo sırası geçersiz.');
       if (currentIndex !== tableIndex) { primarySeen.clear(); tableIndex = currentIndex; }
       const pk = JSON.stringify(PRIMARY_KEYS[record.table].map(key => row[key]));
@@ -242,7 +250,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
     }
     await pending; // This validates the AES-GCM tag, including archives whose plaintext looked valid.
     if (!metadata || !manifest) bad('Yedek dosyası eksik veya yarım kalmış.');
-    return { format: FORMAT, schemaVersion: SCHEMA_VERSION, createdAt: metadata.createdAt, counts, rowsSha256: manifest.rowsSha256, totalRows: total, images: counts.receipt_files };
+    return { format: FORMAT, schemaVersion: metadata.schemaVersion, createdAt: metadata.createdAt, counts, rowsSha256: manifest.rowsSha256, totalRows: total, images: counts.receipt_files };
   } finally {
     gunzip.destroy(); envelope.stream.destroy(); envelope.decipher.destroy();
     await pending.catch(() => {});
@@ -339,6 +347,7 @@ export async function restoreBackup(db, archivePath, { passphrase = db.config.ba
         if (['pending','sending'].includes(row.state)) row.state = 'uncertain';
         row.reply_text = '';
       }
+      if (table==='reminder_schedules' && row.scope_id!==DEFAULT_SCOPE && !await c.one('SELECT id FROM users WHERE id=?',[row.scope_id])) bad('Yedekte hatırlatma çalışanı bulunamadı.');
       const columns = COLUMNS[table];
       await c.execute(`INSERT INTO ${quote(table)}(${columns.map(quote).join(',')}) VALUES(${columns.map(() => '?').join(',')})`, columns.map(key => row[key]));
     });

@@ -24,6 +24,7 @@ export const schemas = {
   user: { username: text(2, 64), name: text(1, 100), password: text(12, 256), role: text(1, 20, { default: 'employee' }), phone: text(0, 30, { default: '' }), projectIds: array(500, { default: [], items: id }), workDays: array(7, { default: [0, 1, 2, 3, 4], items: integer(0, 6) }) },
   userUpdate: { name: optional(text(1, 100)), password: optional(text(12, 256)), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), projectIds: optional(array(500, { items: id })) },
   assignments: { workerId: id, projectIds: array(500, { items: id }) },
+  reminderSchedule: { revision: integer(0,2147483646), useDefault: {type:'boolean'}, start: optional(array(3,{items:text(5,5)})), end: optional(array(3,{items:text(5,5)})) },
   profile: { whatsappOptIn: optional({ type: 'boolean' }), preferredLanguage: optional(text(2, 8)) },
   leave: { clientId: text(8,100), startDate: text(10,10), endDate: text(10,10), kind: text(2,16), note: text(0,500,{default:''}), revision: {...revision,default:null,nullable:true} },
   signature: { projectId: id, weekStart: text(10,10), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },

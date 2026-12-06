@@ -3,6 +3,7 @@ import { newId, nowIso } from './auth.mjs';
 import { sendWhatsApp, reconcileReceivedStatuses, reminderTemplate } from './whatsapp.mjs';
 import { performance } from 'node:perf_hooks';
 import { DEFAULT_REMINDER_SCHEDULE, normalizeReminderSchedule, clockMinutes, inSendingWindow } from './reminder-schedule.mjs';
+import { effectiveReminderSchedule } from './reminder-settings.mjs';
 
 export const ZONE = 'Europe/Amsterdam';
 export const PHASES = DEFAULT_REMINDER_SCHEDULE;
@@ -69,7 +70,7 @@ export async function phaseMissing(c, user, day, phase, instant) {
   if (await c.one("SELECT 1 AS found FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1", [user.id,day,day])) return false;
   const snooze = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [user.id, day, phase]);
   if (snooze && instantDate(snooze.until_at) > instantDate(instant)) return false;
-  const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=?', [user.id, day]);
+  const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=? UNION ALL SELECT `start`,`end` FROM apk_work WHERE user_id=? AND work_date=?', [user.id, day,user.id,day]);
   if (phase === 'start') return !entries.some(row => row.start);
   return entries.length === 0 || entries.some(row => !row.end);
 }
@@ -97,9 +98,10 @@ export function currentStage(day, phase, instant, base = null, schedule = DEFAUL
 export async function scheduleFor(c, userId, day, phase, instant) {
   const row = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [userId, day, phase]);
   requirePhase(phase);
-  const normal = scheduledLocalTime(day, PHASES[phase][0]);
+  const schedule = await effectiveReminderSchedule(c,userId,day);
+  const normal = scheduledLocalTime(day, schedule[phase][0]);
   const base = row && instantDate(row.until_at) > normal ? instantDate(row.until_at) : null;
-  return { current: currentStage(day, phase, instant, base), cycle: base ? row.until_at : 'initial' };
+  return { current: currentStage(day, phase, instant, base, schedule), cycle: base ? row.until_at : 'initial' };
 }
 
 async function lock(c) {

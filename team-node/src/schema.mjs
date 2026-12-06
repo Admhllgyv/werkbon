@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -109,6 +109,10 @@ export const SCHEMA = [
     user_id VARCHAR(32) PRIMARY KEY, pending_kind VARCHAR(20) NOT NULL,
     pending_json TEXT NOT NULL, expires_at VARCHAR(32) NOT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS reminder_schedules (
+    scope_id VARCHAR(32) PRIMARY KEY, previous_json TEXT, schedule_json TEXT,
+    effective_from CHAR(10) NOT NULL, revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    CHECK(revision>=1))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

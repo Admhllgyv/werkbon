@@ -562,3 +562,29 @@ integration('strict snapshot distinguishes shared references and protects old pr
   assert.equal((await f.request('PUT','/api/admin/apk-sync',snapshot([first,second],[work1,work2]),f.admin)).status,200);
   assert.equal((await f.request('GET',list,undefined,f.admin)).data.links.length,2);
 });
+
+
+integration('only APK admins may set standard or worker reminder schedules with revisions',async t=>{
+  const f=await fixture(t);
+  const path='/api/admin/reminder-schedules', get=async()=> (await f.request('GET',path,undefined,f.admin)).data;
+  const initial=await get();
+  assert.deepEqual(initial.standard.schedule,{start:['06:30','07:00','09:05'],end:['15:15','15:45','16:15']});
+  assert.equal((await f.request('GET',path,undefined,f.employee)).status,403);
+  const custom={revision:0,useDefault:false,start:['06:45','07:15','09:30'],end:['15:30','16:00','16:30']};
+  assert.equal((await f.request('PUT',path+'/default',custom,f.employee)).status,403);
+  const saved=await f.request('PUT',path+'/default',custom,f.admin);
+  assert.equal(saved.status,200,JSON.stringify(saved.data));
+  assert.equal(saved.data.standard.revision,1);
+  assert.deepEqual(saved.data.standard.effectiveSchedule,initial.standard.schedule);
+  assert.deepEqual(saved.data.standard.schedule,{start:custom.start,end:custom.end});
+  assert.ok(saved.data.standard.effectiveFrom>saved.data.today);
+  assert.equal((await f.request('PUT',path+'/default',custom,f.admin)).status,409);
+  assert.equal((await f.request('PUT',path+'/'+f.uid,{...custom,end:['15:30','15:00','16:30']},f.admin)).status,422);
+  const own=await f.request('PUT',path+'/'+f.uid,{...custom,start:['06:15','07:15','09:15']},f.admin);
+  assert.equal(own.status,200,JSON.stringify(own.data));
+  const worker=own.data.workers.find(x=>x.scopeId===f.uid);
+  assert.equal(worker.useDefault,false);assert.equal(worker.schedule.start[0],'06:15');
+  const reset=await f.request('PUT',path+'/'+f.uid,{revision:worker.revision,useDefault:true},f.admin);
+  assert.equal(reset.status,200);assert.equal(reset.data.workers.find(x=>x.scopeId===f.uid).useDefault,true);
+  assert.deepEqual((await get()).standard.schedule,{start:custom.start,end:custom.end});
+});
