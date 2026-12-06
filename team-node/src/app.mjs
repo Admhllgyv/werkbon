@@ -489,6 +489,13 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return { rateCents:link ? link.rate_cents : null, records, unmapped:await listRequests(db,{userId:user.id}) };
   });
 
+  read('get','/api/admin/entry-drafts',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status='draft' ORDER BY work_date DESC,`start` DESC LIMIT 200",[],entryJson)}));
+  write('post','/api/admin/entries',schemas.adminEntryCreate,true,async(_req,p,c,admin)=>{
+    const worker=await c.one('SELECT * FROM users WHERE id=? AND active=1',[p.workerId]);
+    if(!worker)fail(422,'Etkin çalışan hesabı seçin.');
+    // Use the ordinary entry validation and retry-safe client ID; record the actual manager as actor.
+    return saveEntry({params:{}},{...p,status:'submitted',receiptIds:[],revision:null},c,worker,'',admin.id);
+  });
   read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts, unmapped:await listRequests(db) }));
   write('post','/api/admin/whatsapp-work/:id/map',schemas.mapWhatsAppWork,true,async(req,p,c,admin)=>mapRequest(c,db,admin,req.params.id,p,saveEntry));
   write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
@@ -496,9 +503,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   read('get','/api/admin/entry-review-history',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status IN ('rejected','cancelled') ORDER BY updated_at DESC,id LIMIT 200",[],entryJson),unmapped:await listRequests(db,{history:true})}));
   write('put','/api/admin/entries/:id',schemas.adminEntryEdit,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
-    if(row.status!=='submitted'||row.revision!==p.revision)fail(409,'Kayıt değişti veya onay sürecinden çıktı. Yenileyin.');
+    if(!['draft','submitted','rejected'].includes(row.status)||row.revision!==p.revision)fail(409,'Kayıt değişti veya aktarım sürecine girdi. Yenileyin.');
     await validateReviewWork(c,row,p);
-    await c.execute('UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,note=?,revision=revision+1,updated_at=? WHERE id=?',
+    if(await c.one('SELECT 1 FROM entry_receipts e JOIN receipts r ON r.id=e.receipt_id WHERE e.entry_id=? AND r.confirmed=0 LIMIT 1',[row.id]))fail(422,'Bağlı fişleri önce doğrulayın.');
+    await c.execute("UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,note=?,status='submitted',rejection_reason='',revision=revision+1,updated_at=? WHERE id=?",
       [p.workDate,p.projectId,p.start,p.end,p.breakMinutes,p.note,nowIso(),row.id]);
     // Attached receipt ownership and employee identity remain unchanged.
     await db.audit(c,admin.id,'entry_manager_edited',row.id,{before:{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:row.break_minutes},after:{workDate:p.workDate,projectId:p.projectId,start:p.start,end:p.end,breakMinutes:p.breakMinutes}});
@@ -508,7 +516,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   write('post','/api/admin/entries/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
-    if(row.revision!==p.revision||!['submitted','rejected'].includes(row.status))fail(409,'Yalnızca bekleyen veya iade edilmiş kayıt iptal edilebilir.');
+    if(row.revision!==p.revision||!['draft','submitted','rejected'].includes(row.status))fail(409,'Yalnızca taslak, bekleyen veya iade edilmiş kayıt burada iptal edilebilir.');
     const reason=nonBlank(p.reason);
     await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?",[reason,nowIso(),row.id]);
     // Release receipt links so receipts can be reused; keep images and record the old links.

@@ -749,3 +749,42 @@ integration('multi-pilot conversations isolate languages and confirmations; unco
   assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.employee)).status,200);
   await send(a,'Merhaba');assert.equal(replies.length,n);
 });
+
+integration('manager creates work for another account idempotently; overlap and permission checks still apply',async t=>{
+  const f=await fixture(t),url='/api/admin/entries';
+  const payload={workerId:f.uid,clientId:'manager-create-001',workDate:'2026-12-09',projectId:f.pid,start:'07:00',end:'15:45',breakMinutes:45,note:'Entered by manager'};
+  assert.equal((await f.request('POST',url,payload,f.employee)).status,403);
+  const added=await f.request('POST',url,payload,f.admin);
+  assert.equal(added.status,200,JSON.stringify(added.data));
+  const row=added.data.entry;
+  assert.equal(row.workerId,f.uid);assert.equal(row.status,'submitted');assert.equal(row.start,'07:00');
+  const retry=await f.request('POST',url,payload,f.admin);assert.equal(retry.status,200);assert.equal(retry.data.entry.id,row.id);
+  assert.equal((await f.request('POST',url,{...payload,end:'16:00'},f.admin)).status,409);
+  assert.equal((await f.request('POST',url,{...payload,clientId:'manager-create-002'},f.admin)).status,409);
+  assert.equal((await f.request('POST',url,{...payload,workerId:'missing',clientId:'manager-create-003'},f.admin)).status,422);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),1);
+  assert.equal((await f.request('GET','/api/entries',undefined,f.employee)).data.entries[0].id,row.id);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+});
+integration('manager may complete or cancel drafts and correct rejected hours without bypassing approval',async t=>{
+  const f=await fixture(t);
+  const draft=await f.entry({clientId:'draft-manager-1',status:'draft',end:null,breakMinutes:0});
+  const drafts=()=>f.request('GET','/api/admin/entry-drafts',undefined,f.admin);
+  assert.equal((await f.request('GET','/api/admin/entry-drafts',undefined,f.employee)).status,403);
+  assert.equal((await drafts()).data.entries[0].id,draft.id);
+  const url='/api/admin/entries/'+draft.id;
+  const edit={revision:draft.revision,workDate:draft.workDate,projectId:f.pid,start:'07:00',end:'15:45',breakMinutes:45,note:'Completed by manager'};
+  const submitted=await f.request('PUT',url,edit,f.admin);
+  assert.equal(submitted.status,200,JSON.stringify(submitted.data));
+  assert.equal(submitted.data.entry.status,'submitted');assert.equal(submitted.data.entry.revision,2);
+  assert.deepEqual((await drafts()).data.entries,[]);
+  assert.equal((await f.request('POST',url+'/reject',{revision:2,reason:'Wrong end'},f.admin)).status,200);
+  assert.equal((await f.request('PUT',url,edit,f.admin)).status,409);
+  const corrected=await f.request('PUT',url,{...edit,revision:3,end:'16:00'},f.admin);
+  assert.equal(corrected.status,200,JSON.stringify(corrected.data));assert.equal(corrected.data.entry.status,'submitted');assert.equal(corrected.data.entry.rejectionReason,'');
+  const next=await f.entry({clientId:'draft-manager-2',workDate:'2026-12-08',status:'draft',end:null,breakMinutes:0});
+  const cancelled=await f.request('POST','/api/admin/entries/'+next.id+'/cancel',{revision:next.revision,reason:'Wrong day'},f.admin);
+  assert.equal(cancelled.status,200);assert.equal(cancelled.data.entry.status,'cancelled');
+  assert.deepEqual((await drafts()).data.entries,[]);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+});

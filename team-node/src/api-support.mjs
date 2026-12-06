@@ -17,6 +17,7 @@ export const schemas = {
   login: { username: text(0, 64), password: text(0, 256) },
   entry: { clientId: text(8, 100), workDate: text(10, 10), projectId: id, start: text(5, 5), end: text(0, 5, { default: null, nullable: true }), breakMinutes: integer(0, 720, { default: 0 }), note: text(0, 2000, { default: '' }), receiptIds: array(20, { default: [], items: id }), status: text(1, 20, { default: 'draft' }), revision: { ...revision, default: null, nullable: true } },
   mapWhatsAppWork: { revision, projectId: id },
+  adminEntryCreate: { workerId: id, clientId: text(8,100), workDate: text(10,10), projectId: id, start: text(5,5), end: text(5,5), breakMinutes: integer(0,720), note: text(0,2000) },
   adminEntryEdit: { revision, workDate: text(10,10), projectId: id, start: text(5,5), end: text(5,5), breakMinutes: integer(0,720), note: text(0,2000) },
   day: { workDate: text(10, 10) },
   snooze: { workDate: text(10, 10), phase: text(1, 10), minutes: integer(1, 120) },

@@ -34,6 +34,9 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(JSONObject()) }
+    var drafts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var draftsError by remember { mutableStateOf("") }
+    var showNewWork by remember { mutableStateOf(false) }
     var approved by remember { mutableStateOf(JSONObject()) }
     var history by remember { mutableStateOf(JSONObject()) }
     var historyError by remember { mutableStateOf("") }
@@ -64,6 +67,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 return@LaunchedEffect
             }
             pending = api.json("/api/admin/pending")
+            try { drafts=api.json("/api/admin/entry-drafts").rows("entries");draftsError="" }
+            catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
             try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
             catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
@@ -252,7 +257,11 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
         } else if (page != 2) {
             val response = when(page) { 0 -> pending; 5 -> history; else -> approved }
             if (page == 5 && historyError.isNotBlank()) Text(historyError, color = MaterialTheme.colorScheme.error)
-            val entries = response.rows("entries")
+            val entries = response.rows("entries") + if(page==0) drafts else emptyList()
+            if(page==0){
+                AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add,enabled=!busy)
+                if(draftsError.isNotBlank())Text(draftsError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            }
             val receipts = response.rows("receipts")
             val unmapped = response.rows("unmapped")
             if(unmapped.isNotEmpty()) {
@@ -274,6 +283,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                     AdmListRow(row.optString("workerName", "Çalışan") + " · " + row.optString("workDate"),
                         "${row.optString("projectCity")} · ${row.optString("projectCode")} ${row.optString("projectName")}\n${row.optString("start")}–${row.optString("end")} · ${row.optInt("breakMinutes")} dk mola",
                         Icons.Default.Schedule, onClick = { selected = row; selectedIsReceipt = false })
+                    if(page==0&&row.optString("status")=="draft") Text("Taslak · Çalışan henüz göndermedi",modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp),style=MaterialTheme.typography.bodySmall)
                     if (page == 5) Text((if (row.optString("status") == "cancelled") "İptal edildi" else "Düzeltme istendi") +
                         " · " + row.optString("rejectionReason"), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.bodySmall)
@@ -319,13 +329,16 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
 
     val record = selected
     val session = connection
+    if(showNewWork&&session!=null) TeamNewWorkSheet(session,{showNewWork=false},{message->
+        showNewWork=false;notice=message;refresh++
+    })
     val request = selectedRequest
     if(request!=null&&session!=null) TeamWhatsAppProjectReview(session,request,{selectedRequest=null},{message->
         selectedRequest=null;notice=message;refresh++
     })
     if (record != null && session != null) {
         val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
-        if (!selectedIsReceipt && record.optString("status") in setOf("submitted", "rejected", "cancelled"))
+        if (!selectedIsReceipt && record.optString("status") in setOf("draft", "submitted", "rejected", "cancelled"))
             TeamPendingWorkReview(state, session, record, { selected = null }, done)
         else TeamReviewSheet(state, session, record, selectedIsReceipt, onDismiss = { selected = null }, onDone = done)
     }
