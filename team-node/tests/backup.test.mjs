@@ -8,6 +8,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { backupDatabase, verifyBackup, restoreBackup, pruneBackups } from '../src/backup.mjs';
 import { passwordValid, newId, nowIso } from '../src/auth.mjs';
 import { TABLES } from '../src/schema.mjs';
+import {encodeSnapshot,signatureHash} from '../src/period-signatures.mjs';
 import { tick } from '../src/reminders.mjs';
 import { main as manage } from '../manage.mjs';
 import { hasTestDb, testDatabase } from './helpers.mjs';
@@ -55,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -299,4 +300,28 @@ integration('v7 encrypted backup retains customer policy and prevents resending 
   const old=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,6);
   assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM workflow_notifications')).n),0);
+});
+
+
+integration('v8 period signatures retain immutable snapshots and PNG bytes; v7 backups still restore',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6N10AAAAASUVORK5CYII=','base64');
+  const json=encodeSnapshot({workerId:f.uid,workerName:'Synthetic Owner',projectId:f.pid,projectCode:'TEST',projectName:'Synthetic Project',projectCity:'Test City',startDate:'2026-12-05',endDate:'2026-12-06',workRows:[{workDate:'2026-12-06',start:'07:00',end:'17:00',breakMinutes:30}]});
+  await f.db.execute('INSERT INTO period_signatures(id,user_id,project_id,start_date,end_date,signer_name,signature_png,image_sha256,snapshot_json,snapshot_sha256,revision,signed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    [id,f.uid,f.pid,'2026-12-05','2026-12-06','Synthetic signer',png,HASH(png),json,signatureHash(json),1,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.period_signatures,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  const row=await target.db.one('SELECT * FROM period_signatures WHERE id=?',[id]);
+  assert.equal(row.snapshot_json,json);assert.deepEqual(row.signature_png,png);
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const corrupted=structuredClone(records);const signed=corrupted.find(r=>r.table==='period_signatures');
+  signed.values[8]=signed.values[8].replace('Synthetic Owner','Wrong Owner');
+  const badPath=path.join(f.dir,'bad-period.admbak');await fs.writeFile(badPath,encryptSyntheticRecords(corrupted));
+  await assert.rejects(verifyBackup(badPath,SECRET),/bütünlüğü/);
+  const legacyRecords=records.filter(r=>r.table!=='period_signatures');legacyRecords[0].schemaVersion=7;
+  const legacy=path.join(f.dir,'legacy-v7.admbak');await fs.writeFile(legacy,encryptSyntheticRecords(legacyRecords));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,7);
+  assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM period_signatures')).n),0);
 });

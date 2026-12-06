@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {newId,nowIso} from './auth.mjs';
 import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
 import {validateReviewWork} from './entry-review.mjs';
+import {periodBounds,encodeSnapshot,readPeriodSnapshot,signatureHash} from './period-signatures.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -45,15 +46,17 @@ export function workDigest(rows) {
 function validWorkDigest(rows,hash) {
   return rows.length>0&&(workDigest(rows)===hash||legacyWorkDigest(rows)===hash);
 }
-async function projectWeekRows(c,userId,projectId,weekStart,{includeSubmitted=false}={}) {
-  const end=plusDays(weekStart,6);
-  const fromApk=await c.query('SELECT source_id,work_date,`start`,`end`,break_minutes FROM apk_work WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ?', [userId,projectId,weekStart,end]);
+async function projectPeriodRows(c,userId,projectId,periodStart,end,{includeSubmitted=false}={}) {
+  const fromApk=await c.query('SELECT source_id,work_date,`start`,`end`,break_minutes FROM apk_work WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ?', [userId,projectId,periodStart,end]);
   const statuses=includeSubmitted?"('draft','submitted','approved','imported')":"('approved','imported')";
-  const fromSite=await c.query("SELECT id,work_date,`start`,`end`,break_minutes,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND `end` IS NOT NULL AND status IN "+statuses, [userId,projectId,weekStart,end]);
+  const fromSite=await c.query("SELECT id,work_date,`start`,`end`,break_minutes,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND `end` IS NOT NULL AND status IN "+statuses, [userId,projectId,periodStart,end]);
   const imported=new Set(fromApk.filter(r=>r.source_id.startsWith('team:')).map(r=>r.source_id.slice(5)));
   const taken=new Set(fromApk.map(r=>[r.work_date,r.start,r.end,r.break_minutes].join('|')));
   const filtered=fromSite.filter(r=>!imported.has(r.id)&&!taken.has([r.work_date,r.start,r.end,r.break_minutes].join('|')));
   return [...fromApk.map(r=>({...r,kind:'apk'})),...filtered.map(r=>({...r,kind:'site'}))];
+}
+function projectWeekRows(c,userId,projectId,weekStart,options){
+  return projectPeriodRows(c,userId,projectId,weekStart,plusDays(weekStart,6),options);
 }
 // The site may capture the client's signature before any manager action.
 async function signaturePreview(c,user,projectId,weekStart) {
@@ -75,6 +78,48 @@ async function signaturePreview(c,user,projectId,weekStart) {
   // Signer sees this exact project, worker and work snapshot; never bind a signature to a newer unseen version.
   const previewHash=createHash('sha256').update('signature-preview-v1:'+JSON.stringify([user.id,user.name,project.id,project.code,project.name,project.city,weekStart,workRows,old?.revision??null])).digest('hex');
   return {project,workerName:user.name,workRows,previewHash,old,drafts:all.filter(r=>r.status==='draft'),work};
+}
+async function periodSignaturePreview(c,user,projectId,startDate,endDate){
+  periodBounds(startDate,endDate,todayAmsterdam());
+  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=? AND active=1',[projectId]);
+  if(!project)fail(422,'Proje bulunamadı.');
+  const all=await c.query("SELECT * FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,projectId,startDate,endDate]);
+  if(all.some(r=>!r.end||r.status==='rejected'))fail(409,'Önce seçilen dönemdeki eksik veya iade edilmiş saatleri tamamlayın.');
+  for(const row of all.filter(r=>['draft','submitted'].includes(r.status))){
+    await validateReviewWork(c,row,{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:Number(row.break_minutes)});
+    if(await c.one('SELECT 1 FROM entry_receipts e JOIN receipts r ON r.id=e.receipt_id WHERE e.entry_id=? AND r.confirmed=0 LIMIT 1',[row.id]))fail(422,'Bağlı fişleri önce doğrulayın.');
+  }
+  const work=await projectPeriodRows(c,user.id,projectId,startDate,endDate,{includeSubmitted:true});
+  if(!work.length)fail(409,'Seçilen dönem için tamamlanmış saat henüz yok.');
+  const snapshotJson=encodeSnapshot({workerId:user.id,workerName:user.name,projectId:project.id,projectCode:project.code,projectName:project.name,projectCity:project.city,startDate,endDate,workRows:signedRows(work)});
+  const snapshotSha=signatureHash(snapshotJson);
+  const old=await c.one('SELECT id,revision,signer_name FROM period_signatures WHERE user_id=? AND project_id=? AND start_date=? AND end_date=? ORDER BY revision DESC LIMIT 1',[user.id,projectId,startDate,endDate]);
+  // Bind the signed preview to exact displayed work and the most recent immutable version.
+  const previewHash=signatureHash('period-preview-v1:'+JSON.stringify([snapshotSha,old?.id??null,old?.revision??null]));
+  return {snapshotJson,snapshotSha,previewHash,old,drafts:all.filter(r=>r.status==='draft')};
+}
+async function periodSignatureList(c,from,to,userId=null){
+  validDate(from);validDate(to);
+  if(from>to||Date.parse(to)-Date.parse(from)>370*86400000)fail(422,'İmza dönemi geçersiz.');
+  const rows=await c.query('SELECT s.id,s.user_id,s.project_id,s.start_date,s.end_date,s.signer_name,s.snapshot_json,s.snapshot_sha256,s.image_sha256,s.revision,s.signed_at,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city,NOT EXISTS (SELECT 1 FROM period_signatures n WHERE n.user_id=s.user_id AND n.project_id=s.project_id AND n.start_date=s.start_date AND n.end_date=s.end_date AND n.revision>s.revision) AS is_latest FROM period_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id WHERE s.start_date<=? AND s.end_date>=?'+(userId?' AND s.user_id=?':'')+' ORDER BY s.start_date DESC,s.end_date DESC,s.revision DESC,s.id LIMIT 201',userId?[to,from,userId]:[to,from]);
+  if(rows.length>200)fail(422,'Daha kısa bir imza dönemi seçin.');
+  const signatures=[];
+  for(const row of rows){
+    const snapshot=readPeriodSnapshot(row);
+    let valid=false;
+    if(Number(row.is_latest)===1){
+      const incomplete=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[row.user_id,row.project_id,row.start_date,row.end_date]);
+      const work=await projectPeriodRows(c,row.user_id,row.project_id,row.start_date,row.end_date,{includeSubmitted:true});
+      if(!incomplete&&work.length){
+        try{
+          const current=encodeSnapshot({...snapshot,workerName:row.current_worker,projectCode:row.current_code,projectName:row.current_project,projectCity:row.current_city,workRows:signedRows(work)});
+          valid=signatureHash(current)===row.snapshot_sha256;
+        }catch(error){if(error.status!==422)throw error;}
+      }
+    }
+    signatures.push({id:row.id,...snapshot,signerName:row.signer_name,signedAt:row.signed_at,revision:row.revision,sha256:row.image_sha256,valid,superseded:Number(row.is_latest)!==1});
+  }
+  return {signatures};
 }
 async function imageAsPng(base64) {
   if(typeof base64!=='string'||base64.length>300000||base64.length<100)fail(422,'İmza verisi geçersiz.');
@@ -182,6 +227,44 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
       [p.decision,p.reason,admin.id,nowIso(),nowIso(),row.id]);
     await db.audit(c,admin.id,'leave_decided',row.id,{decision:p.decision});
     return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
+  });
+  // New range endpoints are additive. Legacy week signatures remain readable and unchanged.
+  read('get','/api/period-signatures/preview',false,async(req,user)=>{
+    const preview=await db.transaction(async c=>{
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      return periodSignaturePreview(c,user,req.query.projectId,req.query.startDate,req.query.endDate);
+    });
+    return {snapshot:JSON.parse(preview.snapshotJson),previewHash:preview.previewHash,
+      previous:preview.old?{id:preview.old.id,revision:preview.old.revision,signerName:preview.old.signer_name}:null};
+  });
+  write('post','/api/period-signatures',schemas.periodSignature,false,async(_req,p,c,user)=>{
+    const preview=await periodSignaturePreview(c,user,p.projectId,p.startDate,p.endDate);
+    if((preview.old?.revision??null)!==p.revision||preview.previewHash!==p.previewHash)
+      fail(409,'Saatler veya imza değişti. Güncel belgeyi yeniden açıp imzalatın.');
+    const png=await imageAsPng(p.imageBase64),sha=signatureHash(png),id=newId(),stamp=nowIso(),revision=(preview.old?.revision??0)+1;
+    const signerName=nonBlank(p.signerName);
+    // Append only: a newer version never replaces or deletes the old signed evidence.
+    await c.execute('INSERT INTO period_signatures(id,user_id,project_id,start_date,end_date,signer_name,signature_png,image_sha256,snapshot_json,snapshot_sha256,revision,signed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id,user.id,p.projectId,p.startDate,p.endDate,signerName,png,sha,preview.snapshotJson,preview.snapshotSha,revision,stamp]);
+    for(const row of preview.drafts){
+      await c.execute("UPDATE entries SET status='submitted',revision=revision+1,updated_at=? WHERE id=? AND status='draft'",[stamp,row.id]);
+      await db.audit(c,user.id,'entry_submitted_with_signature',row.id,{signatureId:id});
+    }
+    await db.audit(c,user.id,'period_signed',id,{startDate:p.startDate,endDate:p.endDate,project:p.projectId,revision});
+    return {ok:true,id,revision,submittedDrafts:preview.drafts.length};
+  });
+  read('get','/api/period-signatures',false,async(req,user)=>
+    db.transaction(c=>periodSignatureList(c,req.query.from,req.query.to,user.id)));
+  read('get','/api/admin/period-signatures',true,async(req)=>
+    db.transaction(c=>periodSignatureList(c,req.query.from,req.query.to)));
+  app.get('/api/admin/period-signatures/:id/image',async(req,res)=>{
+    await getUser(req,db,true);
+    const row=await db.one('SELECT * FROM period_signatures WHERE id=?',[req.params.id]);
+    if(!row)fail(404,'İmza bulunamadı.');
+    readPeriodSnapshot(row);
+    const data=Buffer.isBuffer(row.signature_png)?row.signature_png:Buffer.from(row.signature_png);
+    if(signatureHash(data)!==row.image_sha256)fail(503,'İmzanın bütünlüğü doğrulanamadı.');
+    res.type('image/png').set('Cache-Control','no-store').send(data);
   });
   read('get','/api/signatures',false,async(req,user)=>{
     const from=validDate(req.query.from),to=validDate(req.query.to);

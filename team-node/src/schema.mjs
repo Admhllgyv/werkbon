@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -136,6 +136,16 @@ export const SCHEMA = [
     FOREIGN KEY(user_id) REFERENCES users(id), INDEX workflow_notification_queue(status,created_at),
     CHECK(entry_revision>=1), CHECK(event IN ('returned','approved','cancelled')),
     CHECK(status IN ('pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired')))`,
+  `CREATE TABLE IF NOT EXISTS period_signatures (
+    id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32) NOT NULL,
+    start_date CHAR(10) NOT NULL, end_date CHAR(10) NOT NULL, signer_name VARCHAR(100) NOT NULL,
+    signature_png MEDIUMBLOB NOT NULL, image_sha256 CHAR(64) NOT NULL,
+    snapshot_json MEDIUMTEXT NOT NULL, snapshot_sha256 CHAR(64) NOT NULL,
+    revision INT NOT NULL, signed_at VARCHAR(32) NOT NULL,
+    UNIQUE(user_id,project_id,start_date,end_date,revision),
+    INDEX period_signatures_dates(start_date,end_date),
+    FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
+    CHECK(revision>=1), CHECK(start_date<=end_date))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

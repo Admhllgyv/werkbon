@@ -880,3 +880,44 @@ integration('customer policy sync is optional for old APKs and status notificati
   assert.equal((await f.request('POST','/api/admin/entries/'+e.id+'/reject',{revision:e.revision,reason:'Return'},f.admin)).status,200);
   assert.equal((await outbox()).length,4);
 });
+
+
+integration('independent selected signature periods retain original evidence and invalidate only changed work',async t=>{
+  const f=await fixture(t);
+  const first=await f.entry({clientId:'period-first-01',workDate:'2026-01-05',status:'draft',start:'07:00',end:'15:45',breakMinutes:45});
+  const second=await f.entry({clientId:'period-second-01',workDate:'2026-01-08',status:'draft',start:'07:00',end:'15:45',breakMinutes:45});
+  const sharp=(await import('sharp')).default;
+  const png=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="white"/><path d="M20 70 L60 30 L120 60 L200 25" stroke="black" stroke-width="4" fill="none"/></svg>')).png().toBuffer();
+  const preview=(start,end)=>f.request('GET','/api/period-signatures/preview?projectId='+f.pid+'&startDate='+start+'&endDate='+end,undefined,f.employee);
+  const sign=(startDate,endDate,p)=>f.request('POST','/api/period-signatures',{projectId:f.pid,startDate,endDate,previewHash:p.previewHash,revision:p.previous?.revision??null,signerName:'Synthetic signer',imageBase64:'data:image/png;base64,'+png.toString('base64')},f.employee);
+  const list='/api/period-signatures?from=2026-01-05&to=2026-01-11';
+  assert.equal((await preview('2026-01-05','2026-02-05')).status,422);
+  assert.equal((await preview('2026-01-06','2026-01-07')).status,409);
+  const a=await preview('2026-01-05','2026-01-07');assert.equal(a.status,200,JSON.stringify(a.data));
+  assert.deepEqual(a.data.snapshot.workRows.map(r=>r.workDate),['2026-01-05']);
+  const signedA=await sign('2026-01-05','2026-01-07',a.data);
+  assert.equal(signedA.status,200,JSON.stringify(signedA.data));
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?',[first.id])).status,'submitted');
+  assert.equal((await f.db.one('SELECT status FROM entries WHERE id=?',[second.id])).status,'draft');
+  assert.equal((await sign('2026-01-05','2026-01-07',a.data)).status,409);
+  const b=await preview('2026-01-08','2026-01-09');assert.equal(b.status,200,JSON.stringify(b.data));
+  const signedB=await sign('2026-01-08','2026-01-09',b.data);assert.equal(signedB.status,200,JSON.stringify(signedB.data));
+  const rows=async()=>{const r=await f.request('GET',list,undefined,f.employee);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.signatures;};
+  assert.equal((await rows()).filter(r=>r.valid).length,2);
+  assert.equal((await f.request('GET',list,undefined,f.admin)).data.signatures.length,0);
+  assert.equal((await f.request('GET','/api/admin/period-signatures?from=2026-01-05&to=2026-01-11',undefined,f.employee)).status,403);
+  const image='/api/admin/period-signatures/'+signedA.data.id+'/image';
+  assert.equal((await f.request('GET',image,undefined,f.employee)).status,403);
+  const original=await f.request('GET',image,undefined,f.admin);assert.equal(original.status,200);
+  const changed=await f.request('PUT','/api/admin/entries/'+first.id,{revision:2,workDate:'2026-01-05',projectId:f.pid,start:'07:00',end:'15:30',breakMinutes:45,note:''},f.admin);
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  const after=await rows();assert.equal(after.find(r=>r.id===signedA.data.id).valid,false);assert.equal(after.find(r=>r.id===signedB.data.id).valid,true);
+  const a2=await preview('2026-01-05','2026-01-07');assert.equal(a2.status,200);assert.equal(a2.data.previous.revision,1);
+  const signedA2=await sign('2026-01-05','2026-01-07',a2.data);assert.equal(signedA2.status,200,JSON.stringify(signedA2.data));
+  const history=await rows();assert.equal(history.length,3);assert.equal(history.find(r=>r.id===signedA.data.id).superseded,true);
+  assert.equal(history.find(r=>r.id===signedA.data.id).workRows[0].end,'15:45');
+  assert.equal(history.find(r=>r.id===signedA2.data.id).workRows[0].end,'15:30');
+  assert.equal(history.filter(r=>r.valid).length,2);
+  assert.deepEqual((await f.request('GET',image,undefined,f.admin)).bytes,original.bytes);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+});
