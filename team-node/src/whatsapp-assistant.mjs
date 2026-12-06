@@ -1,5 +1,5 @@
 /** Bounded employee WhatsApp conversation. No write without explicit confirmation. */
-import {createHash,randomInt} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {newId} from './auth.mjs';
 import {minute,todayAmsterdam,body,schemas} from './api-support.mjs';
 import {normalLeave,plusDays} from './people.mjs';
@@ -7,6 +7,9 @@ import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,ex
 import {copyFor} from './whatsapp-copy.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
+const BUTTON_ID=/^adm:[a-f0-9]{32}:(confirm|edit|cancel)$/;
+const token=()=>randomBytes(16).toString('hex');
+const buttonId=(nonce,action)=>'adm:'+nonce+':'+action;
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const sessionMs=30*60000,replyMs=15*60000;
 const enabled=config=>config.whatsappAssistantReady===true;
@@ -24,13 +27,20 @@ export function extractIncoming(body,phoneId,instant=new Date(),diagnostics){
     for(const m of v.messages){
       if(events.length>=20)throw Object.assign(new Error('Too many messages'),{status:413});
       countDiagnostic(diagnostics,'incoming');
-      if(m?.type!=='text'||typeof m.text?.body!=='string'||!m.text.body.trim()||m.text.body.length>2000){countDiagnostic(diagnostics,'unsupported_text');continue;}
+      let text='',clicked=null;
+      if(m?.type==='interactive'){
+        const id=m.interactive?.button_reply?.id;
+        if(m.interactive?.type!=='button_reply'||typeof id!=='string'||!BUTTON_ID.test(id)){countDiagnostic(diagnostics,'unsupported_interactive');continue;}
+        clicked=id; // Never trust the visible title as a decision.
+      }else if(m?.type==='text'&&typeof m.text?.body==='string'&&m.text.body.trim()&&m.text.body.length<=2000){
+        text=m.text.body.trim();
+      }else{countDiagnostic(diagnostics,'unsupported_text');continue;}
       if(typeof m.id!=='string'||!m.id||m.id.length>255||typeof m.from!=='string'||!PHONE.test('+'+m.from)){countDiagnostic(diagnostics,'invalid_sender_or_id');continue;}
       if(typeof m.timestamp!=='string'||!/^\d{10}$/.test(m.timestamp)){countDiagnostic(diagnostics,'invalid_timestamp');continue;}
       const time=Number(m.timestamp)*1000,age=instant.getTime()-time;
       if(age>3600000||age< -60000){countDiagnostic(diagnostics,'timestamp_outside_window');continue;}
       countDiagnostic(diagnostics,'eligible_event');
-      events.push({key:createHash('sha256').update(phoneId+'\0'+m.id).digest('hex'),phone:'+'+m.from,text:m.text.body.trim(),time});
+      events.push({key:createHash('sha256').update(phoneId+'\0'+m.id).digest('hex'),phone:'+'+m.from,text,time,...(clicked?{buttonId:clicked}:{})});
     }
   }
   return events.sort((a,b)=>a.time-b.time);
@@ -48,7 +58,7 @@ async function persist(c,u,s,instant){
     [u.id,s.kind,JSON.stringify(s),new Date(instant.getTime()+sessionMs).toISOString()]);
 }
 const project=async(c,id)=>id?c.one('SELECT * FROM projects WHERE id=? AND active=1',[id]):null;
-const label=p=>[p.code,p.city,p.name].filter(Boolean).join(' · ').slice(0,240);
+const label=p=>[p.code,p.city,p.name].filter(Boolean).join(' · ').replace(/[\u0000-\u001f\u007f]+/g,' ').slice(0,240);
 async function findProject(c,input){
   const q=normalize(input);
   if(!q||q.length>200)return null;
@@ -79,7 +89,30 @@ function display(s,copy,p){
   const lines=s.kind==='leave'?[copy.leave,copy.start+': '+s.startDate,copy.end+': '+s.endDate]:
     [copy.work,copy.day+': '+s.day,copy.project+': '+label(p),copy.start+': '+s.start,
       ...(s.end?[copy.end+': '+s.end,copy.pause+': '+s.breakMinutes]:[]),...(s.existingId?[]:[copy.change])];
-  return [...lines,'',copy.confirmHelp,copy.confirm+' '+s.code,copy.cancel].join('\n');
+  const text=[...lines,'',copy.confirmHelp].join('\n');
+  const buttons=['confirm','edit','cancel'].map(action=>({id:buttonId(s.nonce,action),title:copy[action]}));
+  return {text,buttons};
+}
+function editableFields(s,copy){
+  const fields=[['start',copy.start]];
+  if(s.kind==='end')fields.push(['end',copy.end],['pause',copy.pause]);
+  if(!s.existingId)fields.push(['project',copy.project]);
+  return fields;
+}
+function editMenu(s,copy){
+  return [copy.editHelp,...editableFields(s,copy).map((field,index)=>(index+1)+'. '+field[1]),copy.cancel].join('\n');
+}
+async function beginEdit(c,u,s,copy,instant){
+  delete s.nonce;delete s.code;
+  s.step=s.kind==='leave'?'dates':'edit_select';
+  await persist(c,u,s,instant);
+  return s.kind==='leave'?copy.askDates:editMenu(s,copy);
+}
+async function currentPreview(c,u,s,copy,config,instant){
+  if(!/^[a-f0-9]{32}$/.test(s.nonce||''))return advance(c,u,s,copy,config,instant);
+  const p=s.kind==='leave'?null:await project(c,s.projectId);
+  if(s.kind!=='leave'&&!p)return advance(c,u,s,copy,config,instant);
+  return display(s,copy,p);
 }
 async function advance(c,u,s,copy,config,instant){
   let p=null;
@@ -94,7 +127,7 @@ async function advance(c,u,s,copy,config,instant){
     p=await project(c,s.projectId);
     if(!p){s.projectId=null;s.step='project';await persist(c,u,s,instant);return askProject(c,copy,config);}
   }
-  s.step='confirm';s.code=String(randomInt(100000,1000000));
+  s.step='confirm';s.nonce=token();delete s.code;
   await persist(c,u,s,instant);
   return display(s,copy,p);
 }
@@ -138,11 +171,16 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     if(s?.phone!==u.phone||s?.language!==u.preferred_language)s=null;
   }
   if(s&&Number(s.lastEvent)>event.time)return null;
-  if([normalize(copy.cancel),'cancel','iptal'].includes(n)){await clear(c,u);return copy.cancelled;}
+  if(event.buttonId){
+    const matched=BUTTON_ID.exec(event.buttonId);
+    if(!s||s.step!=='confirm'||!matched||event.buttonId!==buttonId(s.nonce,matched[1]))return copy.expired;
+    if(matched[1]==='cancel'){await clear(c,u);return copy.cancelled;}
+    if(matched[1]==='edit'){s.lastEvent=event.time;return beginEdit(c,u,s,copy,instant);}
+  }else if([normalize(copy.cancel),'cancel','iptal'].includes(n)){await clear(c,u);return copy.cancelled;}
   if(s){
     s.lastEvent=event.time;
     if(s.step==='confirm'){
-      if(n===normalize(copy.confirm)+' '+s.code){
+      if(event.buttonId===buttonId(s.nonce,'confirm')&&/^[a-f0-9]{32}$/.test(s.nonce||'')){
         await c.execute('SAVEPOINT assistant_write');
         try{await submit(c,db,u,s,event.key,saveEntry,instant);}
         catch(error){
@@ -161,9 +199,33 @@ async function converse(c,db,config,u,event,saveEntry,instant){
       }
       const pause=breakFrom(text);
       if(pause!==null&&s.kind==='end'&&!isAmbiguous(text)){s.breakMinutes=pause;return advance(c,u,s,copy,config,instant);}
-      return copy.waiting+'\n'+copy.confirm+' '+s.code+'\n'+copy.cancel;
+      // Text such as "yes", the button title, or an old six-digit code is never consent.
+      return currentPreview(c,u,s,copy,config,instant);
     }
-    if(s.step==='dates'){
+    if(s.step==='edit_select'){
+      const fields=editableFields(s,copy);
+      const field=/^[1-4]$/.test(n)?fields[Number(n)-1]?.[0]:null;
+      if(!field)return editMenu(s,copy);
+      s.step='edit_'+field;await persist(c,u,s,instant);
+      if(field==='project')return askProject(c,copy,config);
+      return copy[field==='start'?'askStart':field==='end'?'askEnd':'askPause'];
+    }
+    if(s.step==='edit_pause'){
+      const pause=/^\d{1,3}$/.test(n)?Number(n):breakFrom(text);
+      if(pause===null||pause>720||isAmbiguous(text)||!s.end||minute(s.end)<=minute(s.start)+pause)return copy.invalid+'\n'+copy.askPause;
+      s.breakMinutes=pause;
+    }else if(s.step==='edit_start'||s.step==='edit_end'){
+      const field=s.step.slice(5);
+      const time=/^\d{1,2}(?::\d{2})?$/.test(n)?parseTime(text,true):null;
+      const start=field==='start'?time:s.start,end=field==='end'?time:s.end;
+      if(!time||(s.day===today&&minute(time)>clock(event.time))||(end&&minute(end)<=minute(start)+s.breakMinutes))
+        return copy.invalid+'\n'+copy[field==='start'?'askStart':'askEnd'];
+      s[field]=time;
+    }else if(s.step==='edit_project'){
+      const p=await findProject(c,text.replace(/^(?:proje|project|proiect|projet|projekt|проект)\s+/iu,''));
+      if(!p)return copy.noProject+'\n'+await askProject(c,copy,config);
+      s.projectId=p.id;
+    }else if(s.step==='dates'){
       const dates=leaveDates(text,today);
       if(!dates||dates.startDate<today)return copy.invalid+'\n'+copy.askDates;
       Object.assign(s,dates);
@@ -218,8 +280,9 @@ export async function processIncoming(db,config,events,saveEntry,instant=new Dat
       if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key])){countDiagnostic(diagnostics,'duplicate');return null;}
       const u=await employee(c,config,event.phone);if(!u){countDiagnostic(diagnostics,event.phone!==config.whatsappPilotPhone?'pilot_mismatch':'employee_not_eligible');return null;}
       const reply=await converse(c,db,config,u,event,saveEntry,instant);
+      const message=reply?encodeReply(event.phone,u.preferred_language,reply):'';
       await c.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
-        [event.key,u.id,reply?'pending':'ignored',reply?JSON.stringify({phone:event.phone,text:reply.slice(0,1550)}):'',instant.toISOString()]);
+        [event.key,u.id,reply?'pending':'ignored',message,instant.toISOString()]);
       countDiagnostic(diagnostics,reply?'reply_queued':'processed_without_reply');
       return reply?event.key:null;
     });
@@ -227,11 +290,39 @@ export async function processIncoming(db,config,events,saveEntry,instant=new Dat
   }
   return keys;
 }
-export async function sendAssistantReply(config,phone,text,{fetchImpl=globalThis.fetch}={}){
+function validButtons(buttons){
+  return Array.isArray(buttons)&&buttons.length===3&&
+    buttons.every(b=>typeof b?.id==='string'&&BUTTON_ID.test(b.id)&&typeof b.title==='string'&&b.title.trim()===b.title&&b.title.length>0&&[...b.title].length<=20)&&
+    new Set(buttons.map(b=>b.id)).size===3&&
+    new Set(buttons.map(b=>b.id.split(':')[1])).size===1&&
+    ['confirm','edit','cancel'].every(action=>buttons.some(b=>b.id.endsWith(':'+action)));
+}
+function encodeReply(phone,language,reply){
+  const text=typeof reply==='string'?reply:reply?.text;
+  const buttons=typeof reply==='string'?undefined:reply?.buttons;
+  if(typeof text!=='string'||!text.trim()||(buttons!==undefined&&(!validButtons(buttons)||text.length>1024)))throw new Error('Invalid assistant reply');
+  const payload={phone,language,text:buttons===undefined?text.slice(0,1300):text,...(buttons?{buttons}:{})};
+  // Keep the existing 2000-character encrypted backup/DB field. Never truncate a confirmation.
+  let serialized=JSON.stringify(payload);
+  if(serialized.length>2000&&buttons===undefined){
+    payload.text=payload.text.slice(0,850);serialized=JSON.stringify(payload);
+  }
+  if(serialized.length>2000)throw new Error('Assistant reply exceeds queue limit');
+  return serialized;
+}
+export function buildAssistantMessage(phone,text,buttons){
+  if(!PHONE.test(phone)||typeof text!=='string'||!text.trim())throw new Error('Invalid assistant message');
+  const base={messaging_product:'whatsapp',to:phone.slice(1)};
+  if(buttons===undefined)return {...base,type:'text',text:{preview_url:false,body:text}};
+  if(!validButtons(buttons)||text.length>1024)throw new Error('Invalid interactive message');
+  return {...base,type:'interactive',interactive:{type:'button',body:{text},
+    action:{buttons:buttons.map(b=>({type:'reply',reply:{id:b.id,title:b.title}}))}}};
+}
+export async function sendAssistantReply(config,phone,text,{fetchImpl=globalThis.fetch,buttons}={}){
   if(!enabled(config)||phone!==config.whatsappPilotPhone||!PHONE.test(phone)||!/^v\d+\.\d+$/.test(config.whatsappGraphVersion)||!/^\d{1,40}$/.test(config.whatsappPhoneId))throw new Error('Assistant not ready');
   const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
     method:'POST',headers:{authorization:'Bearer '+config.whatsappToken,'content-type':'application/json'},
-    body:JSON.stringify({messaging_product:'whatsapp',to:phone.slice(1),type:'text',text:{preview_url:false,body:text}}),
+    body:JSON.stringify(buildAssistantMessage(phone,text,buttons)),
     signal:AbortSignal.timeout(4000),redirect:'error'});
   if(!response.ok)throw new Error('Reply delivery uncertain');
   const result=await response.json();
@@ -247,14 +338,22 @@ export async function deliverAssistantReplies(db,config,{keys,sender,instant=new
       const row=await c.one("SELECT * FROM whatsapp_incoming WHERE message_id=? AND state='pending'",[key]);if(!row)return null;
       let p=null;try{p=JSON.parse(row.reply_text);}catch{}
       const u=p?await employee(c,config,p.phone):null;
-      if(!u||u.id!==row.user_id||row.created_at<cutoff){
+      let current=true;
+      if(p?.buttons!==undefined){
+        const session=u?await c.one('SELECT pending_json,expires_at FROM whatsapp_sessions WHERE user_id=?',[u.id]):null;
+        let s=null;try{s=JSON.parse(session?.pending_json||'null');}catch{}
+        current=validButtons(p.buttons)&&session?.expires_at>instant.toISOString()&&s?.step==='confirm'&&
+          p.buttons.every(b=>b.id.startsWith('adm:'+s.nonce+':'));
+      }
+      // Discard older queued code-based replies and language/phone changes; do not resend a stale summary.
+      if(!u||u.id!==row.user_id||row.created_at<cutoff||p.language!==u.preferred_language||!current){
         await c.execute("UPDATE whatsapp_incoming SET state='expired',reply_text='' WHERE message_id=?",[key]);return null;
       }
       await c.execute("UPDATE whatsapp_incoming SET state='sending' WHERE message_id=?",[key]);return p;
     });
     if(!job)continue;
     let state='sent';
-    try{await (sender??((phone,text)=>sendAssistantReply(config,phone,text)))(job.phone,job.text);}
+    try{await (sender??((phone,text,buttons)=>sendAssistantReply(config,phone,text,{buttons})))(job.phone,job.text,job.buttons);}
     catch{state='uncertain';} // do not automatically repeat an ambiguous provider send
     await db.execute("UPDATE whatsapp_incoming SET state=?,reply_text='' WHERE message_id=? AND state='sending'",[state,key]);
   }

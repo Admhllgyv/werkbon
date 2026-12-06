@@ -106,9 +106,12 @@ kaydetmeden aktarım bildirimi göndermez; aynı kaynak kimliği tekrar eklenmez
 Aynı çalışan için çakışan çalışma aralıkları ve güncel olmayan onaylar engellenir.
 Gün aşan vardiya günlere bölünerek girilir; yanlışlıkla tek güne dönüştürülmez.
 
-WhatsApp 2.4 pilotu, tek bir açıkça seçilmiş ve izin vermiş çalışan numarasından gelen
-imzalı metin mesajlarını saat veya izin önerisine dönüştürür. Çalışan her kaydı tek seferlik
-kodla doğrular; tamamlanan çalışma ve izin yine APK'da yönetici onayı bekler.
+WhatsApp 2.5 pilotu, tek bir açıkça seçilmiş ve izin vermiş çalışan numarasından gelen
+imzalı metin mesajlarını saat veya izin önerisine dönüştürür. Çalışan güncel özetin altındaki
+Onayla / Düzenle / İptal düğmelerini kullanır; görünür onay kodu yoktur. Her yeni özet için
+önceki düğmeler geçersizleşir. Düzenle ile başlangıç, bitiş, mola ve uygun olduğunda proje
+veya izin tarihleri değiştirilebilir. Tamamlanan çalışma ve izin yine APK'da yönetici onayı bekler.
+Canlı Meta düğme teslimi ayrı pilot testinde doğrulanmalıdır. Eski bekleyen kodlar kabul edilmez.
 Varsayılan olarak kapalıdır. Test aşamasında ADM_OUTBOUND_ENABLED=0 kalmalıdır.
 WHATSAPP_PILOT_PHONE, test çalışanın ülke kodlu telefonudur; ADM_WHATSAPP_ASSISTANT_ENABLED=1
 yalnızca ayrı test ortamında, güncel Meta tokenı ve doğrulanmış mesaj teslimi sonrasında açılır.
