@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
+import { DEFAULT_REMINDER_SCHEDULE } from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
@@ -129,7 +130,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await mutate(req, false, c => c.execute('DELETE FROM sessions WHERE hash=?', [tokenHash(sessionToken(req))]));
     res.clearCookie('adm_session', { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' }).json({ ok: true });
   });
-  read('get', '/api/me', false, async (_req, user) => ({ user: await userJson(db, user), settings: { whatsappConfigured: whatsappReady(), timezone: 'Europe/Amsterdam', workdays: typeof user.work_days === 'string' ? JSON.parse(user.work_days) : user.work_days, startReminder: '07:00', endReminder: '17:00', retryMinutes: 30, automaticCalling: false, ocrAvailable: await ocrAvailable(config) } }));
+  read('get', '/api/me', false, async (_req, user) => ({ user: await userJson(db, user), settings: { whatsappConfigured: whatsappReady(), timezone: 'Europe/Amsterdam', workdays: typeof user.work_days === 'string' ? JSON.parse(user.work_days) : user.work_days, startReminder: DEFAULT_REMINDER_SCHEDULE.start[0], endReminder: DEFAULT_REMINDER_SCHEDULE.end[0], reminderSchedule: DEFAULT_REMINDER_SCHEDULE, retryMinutes: 30, automaticCalling: false, ocrAvailable: await ocrAvailable(config) } }));
   write('put', '/api/profile', schemas.profile, false, async (_req, payload, c, user) => {
     const language = payload.preferredLanguage ?? user.preferred_language ?? 'tr';
     if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422, 'Dil seçimi geçersiz.');

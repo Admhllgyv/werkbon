@@ -140,8 +140,8 @@ resimde işlemin beklemede göründüğünü belirtir; bankanın şu anki durumu
 Web uygulamasının içinde sürekli çalışan bir zamanlayıcı yoktur. Hostinger'ın
 **Advanced → Cron Jobs** bölümü, `cron.mjs` dosyasını **her beş dakikada** çalıştırır.
 
-- Sabah: 07:00 ilk soru, 07:30 tekrar, 08:00 yönetici panelinde eksik kayıt uyarısı.
-- Akşam: 17:00 ilk soru, 17:30 tekrar, 18:00 yönetici panelinde eksik kayıt uyarısı.
+- Sabah: 06:30 ilk soru, 07:00 tekrar, 09:05 yönetici panelinde eksik kayıt uyarısı.
+- Akşam: 15:15 ilk soru, 15:45 tekrar, 16:15 yönetici panelinde eksik kayıt uyarısı. Otomatik arama yapılmaz.
 - Saatini önceden giren, çalışmadığını işaretleyen veya erteleyen kişiye gereksiz soru gönderilmez.
 - Saatler `Europe/Amsterdam` diliminde değerlendirilir; yaz/kış saati test edilmiştir.
 - Aynı cron iki kez çalışsa da aynı hatırlatma yeniden gönderilmez.

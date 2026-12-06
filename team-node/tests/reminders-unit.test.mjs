@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { currentStage, localParts, localTime, instantDate, reminderJson } from '../src/reminders.mjs';
+import { DEFAULT_REMINDER_SCHEDULE, normalizeReminderSchedule, inSendingWindow } from '../src/reminder-schedule.mjs';
 import { buildTemplate, sendWhatsApp, verifySignature, extractStatuses } from '../src/whatsapp.mjs';
 
 const config = {
@@ -23,16 +24,38 @@ test('UTC host midnight is classified into the correct Amsterdam work day', () =
   assert.equal(localParts(new Date('2026-12-06T22:30:00Z')).day, '2026-12-06');
 });
 
-test('stage boundaries choose one current question or owner alert without catching up messages', () => {
+test('all six local-clock boundaries select only the current question or alert', () => {
   const day = '2026-12-07';
-  assert.equal(currentStage(day, 'start', localTime(day, 6, 59)), null);
-  for (const [hour, minute, stage, dueMinute] of [[7, 0, 1, 0], [7, 29, 1, 0], [7, 30, 2, 30], [7, 59, 2, 30], [8, 0, 3, 0], [18, 30, 3, 0]]) {
-    const result = currentStage(day, 'start', localTime(day, hour, minute));
-    assert.equal(result.stage, stage);
-    assert.equal(result.dueAt, localTime(day, stage === 3 ? 8 : 7, dueMinute).toISOString());
+  const cases = [
+    ['start',6,29,null], ['start',6,30,1,6,30], ['start',6,59,1,6,30],
+    ['start',7,0,2,7,0], ['start',9,4,2,7,0], ['start',9,5,3,9,5],
+    ['start',18,30,3,9,5],
+    ['end',15,14,null], ['end',15,15,1,15,15], ['end',15,44,1,15,15],
+    ['end',15,45,2,15,45], ['end',16,14,2,15,45], ['end',16,15,3,16,15],
+  ];
+  for (const [phase,hour,minute,stage,dueHour,dueMinute] of cases) {
+    const result = currentStage(day, phase, localTime(day, hour, minute));
+    assert.deepEqual(result, stage === null ? null : {stage,dueAt:localTime(day,dueHour,dueMinute).toISOString()});
   }
-  assert.equal(currentStage(day, 'end', localTime(day, 16, 59)), null);
-  assert.equal(currentStage(day, 'end', localTime(day, 17)).stage, 1);
+});
+
+test('schedule validates six clocks and keeps overrides independent of defaults', () => {
+  const custom = {start:['06:45','07:15','09:30'],end:['15:00','16:00','17:00']};
+  const day = '2026-12-07';
+  assert.equal(currentStage(day,'start',localTime(day,6,44),null,custom),null);
+  assert.equal(currentStage(day,'start',localTime(day,9,29),null,custom).stage,2);
+  assert.equal(currentStage(day,'start',localTime(day,9,30),null,custom).stage,3);
+  const copy = normalizeReminderSchedule();
+  copy.start[0] = '06:45';
+  assert.equal(DEFAULT_REMINDER_SCHEDULE.start[0], '06:30');
+  for (const bad of [null,{}, {start:['6:30','07:00','09:05'],end:custom.end},
+    {start:['06:30','06:30','09:05'],end:custom.end},
+    {start:['05:59','07:00','09:05'],end:custom.end},
+    {start:custom.start,end:['09:00','16:00','17:00']},
+    {start:custom.start,end:['15:00','16:00','21:00']}]) assert.throws(()=>normalizeReminderSchedule(bad));
+  assert.equal(inSendingWindow({hour:5,minute:59}),false);
+  assert.equal(inSendingWindow({hour:6,minute:0}),true);
+  assert.equal(inSendingWindow({hour:21,minute:0}),false);
 });
 
 test('snooze has a new thirty-minute stage baseline', () => {

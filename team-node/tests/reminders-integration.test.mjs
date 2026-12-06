@@ -28,7 +28,7 @@ async function fixture(t) {
 
 test('scheduled questions and escalation remain idempotent on repeated cron runs', options, async t => {
   const f = await fixture(t);
-  for (const [hour, minute] of [[7, 0], [7, 0], [7, 30], [8, 0]]) await tick(f.db, { instant: when(hour, minute), sender: f.sender });
+  for (const [hour, minute] of [[6, 30], [6, 30], [7, 0], [9, 5]]) await tick(f.db, { instant: when(hour, minute), sender: f.sender });
   assert.equal(f.sent.length, 2);
   const rows = await f.rows();
   assert.equal(rows.length, 3);
@@ -37,7 +37,7 @@ test('scheduled questions and escalation remain idempotent on repeated cron runs
 
 test('concurrent cron jobs atomically claim each reminder once', options, async t => {
   const f = await fixture(t);
-  await Promise.all(Array.from({ length: 5 }, () => tick(f.db, { instant: when(7), sender: f.sender })));
+  await Promise.all(Array.from({ length: 5 }, () => tick(f.db, { instant: when(6, 30), sender: f.sender })));
   assert.equal(f.sent.length, 1);
   assert.equal((await f.rows()).length, 1);
   assert.equal((await f.rows())[0].status, 'accepted');
@@ -46,28 +46,28 @@ test('concurrent cron jobs atomically claim each reminder once', options, async 
 test('complete manually entered shifts suppress morning and evening questions', options, async t => {
   const f = await fixture(t);
   await f.work('16:30');
-  await tick(f.db, { instant: when(7), sender: f.sender });
-  await tick(f.db, { instant: when(17), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
+  await tick(f.db, { instant: when(15, 15), sender: f.sender });
   assert.deepEqual(f.sent, []);
   assert.deepEqual(await f.rows(), []);
 });
 
 test('a saved answer between planning and delivery cancels the queued question', options, async t => {
   const f = await fixture(t);
-  await plan(f.db, when(7));
+  await plan(f.db, when(6, 30));
   await f.work();
-  await deliver(f.db, { instant: when(7), sender: f.sender });
+  await deliver(f.db, { instant: when(6, 30), sender: f.sender });
   assert.equal(f.sent.length, 0);
   assert.equal((await f.rows())[0].status, 'cancelled');
 });
 
 test('cancelObsolete cancels a visible missing-hours alert after an answer', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(8), sender: f.sender });
+  await tick(f.db, { instant: when(9, 5), sender: f.sender });
   await f.work();
   await f.db.transaction(async c => {
     await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
-    await cancelObsolete(c, f.uid, DAY, when(8, 1));
+    await cancelObsolete(c, f.uid, DAY, when(9, 6));
   });
   assert.equal((await f.rows())[0].status, 'cancelled');
   assert.equal((await listReminders(f.db)).alerts.length, 0);
@@ -76,12 +76,12 @@ test('cancelObsolete cancels a visible missing-hours alert after an answer', opt
 test('a day off and inactive user suppress both phases', options, async t => {
   const f = await fixture(t);
   await f.db.execute('INSERT INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [f.uid, DAY, nowIso()]);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   await tick(f.db, { instant: when(18), sender: f.sender });
   assert.equal((await f.rows()).length, 0);
   await f.db.execute('DELETE FROM absences WHERE user_id=?', [f.uid]);
   await f.db.execute('UPDATE users SET active=0 WHERE id=?', [f.uid]);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   assert.equal(f.sent.length, 0);
 });
 
@@ -105,20 +105,20 @@ test('snooze resets the questions and owner escalation to the requested baseline
   assert.deepEqual((await f.rows()).map(row => row.stage), [1, 2, 3]);
 });
 
-test('early evening snooze cannot trigger an end question before seventeen', options, async t => {
+test('early evening snooze cannot trigger an end question before 15:15', options, async t => {
   const f = await fixture(t);
   await f.work();
   await f.db.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [f.uid, DAY, 'end', when(9, 30).toISOString()]);
   await tick(f.db, { instant: when(9, 30), sender: f.sender });
   assert.equal(f.sent.length, 0);
-  await tick(f.db, { instant: when(17), sender: f.sender });
+  await tick(f.db, { instant: when(15, 15), sender: f.sender });
   assert.equal(f.sent.length, 1);
   assert.equal(f.sent[0].phase, 'end');
 });
 
 test('a new snooze cycle after the first question produces a new idempotent question', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   await f.db.execute('INSERT INTO snoozes(user_id,work_date,phase,until_at) VALUES(?,?,?,?)', [f.uid, DAY, 'start', when(8).toISOString()]);
   await tick(f.db, { instant: when(8), sender: f.sender });
   await tick(f.db, { instant: when(8), sender: f.sender });
@@ -128,26 +128,26 @@ test('a new snooze cycle after the first question produces a new idempotent ques
 
 test('quiet hours and unscheduled weekends do not send, scheduled Sundays do', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7, 0, '2026-12-06'), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30, '2026-12-06'), sender: f.sender });
   await tick(f.db, { instant: when(22), sender: f.sender });
   assert.equal(f.sent.length, 0);
   await f.db.execute('UPDATE users SET work_days=? WHERE id=?', ['[6]', f.uid]);
-  await tick(f.db, { instant: when(7, 0, '2026-12-06'), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30, '2026-12-06'), sender: f.sender });
   assert.equal(f.sent.length, 1);
 });
 
-test('summer clock schedules seven locally at five UTC', options, async t => {
+test('summer clock schedules 06:30 locally at 04:30 UTC', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: new Date('2026-07-06T04:59:00Z'), sender: f.sender });
+  await tick(f.db, { instant: new Date('2026-07-06T04:29:00Z'), sender: f.sender });
   assert.equal(f.sent.length, 0);
-  await tick(f.db, { instant: new Date('2026-07-06T05:00:00Z'), sender: f.sender });
+  await tick(f.db, { instant: new Date('2026-07-06T04:30:00Z'), sender: f.sender });
   assert.equal(f.sent.length, 1);
-  assert.equal((await f.rows())[0].due_at, '2026-07-06T05:00:00.000Z');
+  assert.equal((await f.rows())[0].due_at, '2026-07-06T04:30:00.000Z');
 });
 
 test('unconfigured WhatsApp is reported waiting_setup without a claimed delivery', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7) });
+  await tick(f.db, { instant: when(6, 30) });
   assert.equal((await f.rows())[0].status, 'waiting_setup');
   assert.equal((await f.rows())[0].message_id, null);
 });
@@ -155,14 +155,14 @@ test('unconfigured WhatsApp is reported waiting_setup without a claimed delivery
 test('employee opt-out prevents calls and uncertain send is never retried automatically', options, async t => {
   const f = await fixture(t);
   await f.db.execute('UPDATE users SET whatsapp_opt_in=0 WHERE id=?', [f.uid]);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   assert.equal(f.sent.length, 0);
   assert.equal((await f.rows())[0].status, 'no_consent');
   await f.db.execute('UPDATE users SET whatsapp_opt_in=1 WHERE id=?', [f.uid]);
   let attempts = 0;
   const fail = async () => { attempts++; throw new Error('test-only timeout'); };
-  await tick(f.db, { instant: when(7, 1), sender: fail });
-  await tick(f.db, { instant: when(7, 2), sender: fail });
+  await tick(f.db, { instant: when(6, 31), sender: fail });
+  await tick(f.db, { instant: when(6, 32), sender: fail });
   assert.equal(attempts, 1);
   assert.equal((await f.rows())[0].status, 'uncertain');
   const alerts = (await listReminders(f.db)).alerts;
@@ -172,8 +172,8 @@ test('employee opt-out prevents calls and uncertain send is never retried automa
 
 test('abandoned in-flight claims require review, including outside sending hours', options, async t => {
   const f = await fixture(t);
-  await plan(f.db, when(7));
-  await f.db.execute("UPDATE reminders SET status='dispatching',updated_at=?", [when(7).toISOString()]);
+  await plan(f.db, when(6, 30));
+  await f.db.execute("UPDATE reminders SET status='dispatching',updated_at=?", [when(6, 30).toISOString()]);
   await tick(f.db, { instant: when(22), sender: f.sender });
   assert.equal((await f.rows())[0].status, 'uncertain');
   assert.equal(f.sent.length, 0);
@@ -181,8 +181,8 @@ test('abandoned in-flight claims require review, including outside sending hours
 
 test('yesterday unsent questions are cancelled instead of sent at startup', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7) });
-  await tick(f.db, { instant: when(7, 0, '2026-12-08'), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30) });
+  await tick(f.db, { instant: when(6, 30, '2026-12-08'), sender: f.sender });
   assert.equal(f.sent.length, 1);
   const rows = await f.rows();
   assert.equal(rows.find(row => row.work_date === DAY).status, 'cancelled');
@@ -192,10 +192,10 @@ test('bounded cron batch leaves remaining pending work for the next run', option
   const f = await fixture(t);
   const old = await f.db.one('SELECT * FROM users WHERE id=?', [f.uid]);
   for (const name of ['test2', 'test3']) await f.db.execute('INSERT INTO users(id,username,name,password_hash,role,phone,whatsapp_opt_in,work_days,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [newId(), name, name, old.password_hash, 'employee', '+32470000002', 1, '[0,1,2,3,4]', nowIso()]);
-  await tick(f.db, { instant: when(7), sender: f.sender, maxDeliveries: 1 });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender, maxDeliveries: 1 });
   assert.equal(f.sent.length, 1);
   assert.equal((await f.rows()).filter(row => row.status === 'pending').length, 2);
-  await tick(f.db, { instant: when(7), sender: f.sender, maxDeliveries: 1 });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender, maxDeliveries: 1 });
   assert.equal(f.sent.length, 2);
 });
 
@@ -209,18 +209,18 @@ test('soft runtime budget finishes an in-flight call and leaves the next questio
     await new Promise(resolve => setTimeout(resolve, 300));
     return `budget-test-${calls}`;
   };
-  const result = await tick(f.db, { instant: when(7), sender, maxDurationMs: 200 });
+  const result = await tick(f.db, { instant: when(6, 30), sender, maxDurationMs: 200 });
   assert.equal(result.budgetExceeded, true);
   assert.equal(calls, 1);
   assert.equal((await f.rows()).filter(row => row.status === 'accepted').length, 1);
   assert.equal((await f.rows()).filter(row => row.status === 'pending').length, 1);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   assert.equal(f.sent.length, 1);
 });
 
 test('webhook delivery events are idempotent and cannot regress read to sent or failed', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   const message = (await f.rows())[0].message_id;
   const statuses = [
     { id: message, state: 'read', timestamp: '123' },
@@ -241,16 +241,16 @@ test('a webhook arriving before the provider response survives message-id bindin
     await applyStatuses(f.db, [{ id: 'early-message', state: 'delivered', timestamp: '123' }]);
     return 'early-message';
   };
-  await tick(f.db, { instant: when(7), sender });
+  await tick(f.db, { instant: when(6, 30), sender });
   assert.equal(calls, 1);
   assert.equal((await f.rows())[0].status, 'delivered');
-  await tick(f.db, { instant: when(7, 1), sender });
+  await tick(f.db, { instant: when(6, 31), sender });
   assert.equal(calls, 1);
 });
 
 test('late sent event cannot erase a delivery failure but delivered evidence can resolve it', options, async t => {
   const f = await fixture(t);
-  await tick(f.db, { instant: when(7), sender: f.sender });
+  await tick(f.db, { instant: when(6, 30), sender: f.sender });
   const id = (await f.rows())[0].message_id;
   await applyStatuses(f.db, [{ id, state: 'failed', timestamp: '123' }]);
   await applyStatuses(f.db, [{ id, state: 'sent', timestamp: '122' }]);
@@ -265,8 +265,31 @@ test('unapproved employee-language reminder waits for setup without a provider c
   Object.assign(f.config,{outboundEnabled:true,whatsappToken:'fake',whatsappPhoneId:'123456789',whatsappGraphVersion:'v27.0',
     whatsappTemplate:'adm_test',whatsappLanguage:'tr',publicUrl:'https://example.test'});
   await f.db.execute("UPDATE users SET preferred_language='ro' WHERE id=?",[f.uid]);
-  const result=await tick(f.db,{instant:when(7)});
+  const result=await tick(f.db,{instant:when(6, 30)});
   assert.equal(result.accepted,0);assert.equal(result.uncertain,0);
   assert.equal((await f.rows())[0].status,'waiting_setup');
   assert.equal((await f.rows())[0].message_id,null);
+});
+
+
+test('morning escalation waits until 09:05 and never sends an extra message', options, async t => {
+  const f = await fixture(t);
+  for (const [h,m] of [[6,29],[6,30],[7,0],[8,0],[9,4]]) await tick(f.db,{instant:when(h,m),sender:f.sender});
+  assert.equal(f.sent.length,2);
+  assert.equal((await listReminders(f.db)).alerts.length,0);
+  await tick(f.db,{instant:when(9,5),sender:f.sender});
+  await tick(f.db,{instant:when(9,6),sender:f.sender});
+  assert.equal(f.sent.length,2);
+  assert.equal((await listReminders(f.db)).alerts.length,1);
+});
+
+test('afternoon questions use 15:15 and 15:45, then owner alert at 16:15', options, async t => {
+  const f = await fixture(t);
+  await f.work();
+  for (const [h,m] of [[15,14],[15,15],[15,44],[15,45],[16,14]]) await tick(f.db,{instant:when(h,m),sender:f.sender});
+  assert.deepEqual(f.sent.map(x=>x.phase),['end','end']);
+  assert.equal((await listReminders(f.db)).alerts.length,0);
+  await tick(f.db,{instant:when(16,15),sender:f.sender});
+  assert.equal(f.sent.length,2);
+  assert.equal((await listReminders(f.db)).alerts.length,1);
 });

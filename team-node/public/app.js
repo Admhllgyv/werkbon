@@ -659,9 +659,14 @@ function renderReminders(main) {
     'WhatsApp hatırlatması, çalışanın saatini bildireceği güvenli sayfayı açar. Kayıt girildiğinde bekleyen hatırlatma iptal olur.':
     'WhatsApp bağlantısı kurulmadı. Aşağıdaki kayıtlar gönderilmiş mesaj anlamına gelmez; canlı gönderim kapalıdır.';
   main.append(notice(info,state.settings.whatsappConfigured?'':'amber'));
+  const reminderTimes=phase=>{
+    const values=state.settings.reminderSchedule?.[phase];
+    return Array.isArray(values)&&values.length===3&&values.every(value=>typeof value==='string'&&/^\d{2}:\d{2}$/.test(value))
+      ? values.join(' / ') : 'Sunucu sürümünü güncelleyin';
+  };
   const rules=el('section',{class:'card card-pad mt-16'},el('h2',{},'Hatırlatma düzeni'),
-    reminderRow('Sabah','İlk mesaj · tekrar · yönetici uyarısı','clock','07.00 / 07.30 / 08.00'),
-    reminderRow('Akşam','İlk mesaj · tekrar · yönetici uyarısı','calendar','17.00 / 17.30 / 18.00'),
+    reminderRow('Sabah','İlk mesaj · tekrar · yönetici uyarısı','clock',reminderTimes('start')),
+    reminderRow('Akşam','İlk mesaj · tekrar · yönetici uyarısı','calendar',reminderTimes('end')),
     el('p',{class:'inline-meta'},'Saat dilimi: Belçika / Hollanda. Çalışılmayan günlerde ve erteleme süresince mesaj gönderilmez.'));
   main.append(rules,el('div',{class:'section-label'},'İlgilenmeni bekleyen kayıtlar',el('small',{},alerts.length+' uyarı')));
   const alertCard=el('section',{class:'card'});

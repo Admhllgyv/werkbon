@@ -2,9 +2,10 @@
 import { newId, nowIso } from './auth.mjs';
 import { sendWhatsApp, reconcileReceivedStatuses, reminderTemplate } from './whatsapp.mjs';
 import { performance } from 'node:perf_hooks';
+import { DEFAULT_REMINDER_SCHEDULE, normalizeReminderSchedule, clockMinutes, inSendingWindow } from './reminder-schedule.mjs';
 
 export const ZONE = 'Europe/Amsterdam';
-export const PHASES = Object.freeze({ start: 7, end: 17 });
+export const PHASES = DEFAULT_REMINDER_SCHEDULE;
 const ACTIVE = "('pending','waiting_setup','no_consent')";
 const CANCELLABLE = "('pending','waiting_setup','no_consent','alert')";
 const formatter = new Intl.DateTimeFormat('en-GB', {
@@ -33,7 +34,7 @@ function validDay(day) {
   return parsed;
 }
 
-/** Our reminder hours (07:00 and 17:00) never fall in the DST missing/duplicate hour. */
+/** Supported reminder times never fall in the DST missing/duplicate hour. */
 export function localTime(day, hour, minute = 0) {
   const date = validDay(day);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) throw new TypeError('Saat geçersiz.');
@@ -73,20 +74,32 @@ export async function phaseMissing(c, user, day, phase, instant) {
   return entries.length === 0 || entries.some(row => !row.end);
 }
 
-export function currentStage(day, phase, instant, base = null) {
+function scheduledLocalTime(day, clock) {
+  const minutes = clockMinutes(clock);
+  return localTime(day, Math.floor(minutes / 60), minutes % 60);
+}
+
+export function currentStage(day, phase, instant, base = null, schedule = DEFAULT_REMINDER_SCHEDULE) {
   requirePhase(phase);
-  const due = base ? instantDate(base) : localTime(day, PHASES[phase]);
-  const elapsed = instantDate(instant).getTime() - due.getTime();
-  if (elapsed < 0) return null;
-  const stage = elapsed < 1_800_000 ? 1 : elapsed < 3_600_000 ? 2 : 3;
-  return { stage, dueAt: new Date(due.getTime() + (stage - 1) * 1_800_000).toISOString() };
+  const times = normalizeReminderSchedule(schedule)[phase];
+  // Explicit snooze starts a fresh 30-minute retry cycle; the normal
+  // workday has three independently specified times.
+  const due = base
+    ? [0, 30, 60].map(offset => new Date(instantDate(base).getTime() + offset * 60_000))
+    : times.map(clock => scheduledLocalTime(day, clock));
+  const now = instantDate(instant);
+  for (let index = due.length - 1; index >= 0; index--) {
+    if (now >= due[index]) return { stage: index + 1, dueAt: due[index].toISOString() };
+  }
+  return null;
 }
 
 export async function scheduleFor(c, userId, day, phase, instant) {
   const row = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [userId, day, phase]);
-  const normal = localTime(day, PHASES[phase]);
-  const base = row ? new Date(Math.max(instantDate(row.until_at).getTime(), normal.getTime())) : null;
-  return { current: currentStage(day, phase, instant, base), cycle: row?.until_at ?? 'initial' };
+  requirePhase(phase);
+  const normal = scheduledLocalTime(day, PHASES[phase][0]);
+  const base = row && instantDate(row.until_at) > normal ? instantDate(row.until_at) : null;
+  return { current: currentStage(day, phase, instant, base), cycle: base ? row.until_at : 'initial' };
 }
 
 async function lock(c) {
@@ -106,14 +119,15 @@ export async function cancelObsolete(c, userId, day, instant = new Date()) {
 
 export async function plan(db, instant = new Date()) {
   const time = instantDate(instant);
-  const { day, hour } = localParts(time);
+  const parts = localParts(time);
+  const { day } = parts;
   const stamp = time.toISOString();
   return db.transaction(async c => {
     await lock(c);
     // Abandoned in-flight requests require review even outside the sending window.
     await c.execute("UPDATE reminders SET status='uncertain',detail='Kesilen gönderimin durumu doğrulanmalı.',updated_at=? WHERE status='dispatching' AND updated_at<?", [stamp, new Date(time.getTime() - 120_000).toISOString()]);
     await c.execute(`UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE work_date<? AND status IN ${ACTIVE}`, [stamp, day]);
-    if (hour < 7 || hour >= 21) {
+    if (!inSendingWindow(parts)) {
       await c.execute(`UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE work_date=? AND status IN ${ACTIVE}`, [stamp, day]);
       return;
     }
@@ -167,13 +181,14 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
   const start = clock();
   const local = localParts(start);
   const result = { examined: 0, accepted: 0, uncertain: 0, budgetExceeded: false };
-  if (local.hour < 7 || local.hour >= 21) return result;
+  if (!inSendingWindow(local)) return result;
   const ids = await db.query(`SELECT id FROM reminders WHERE work_date=? AND stage<3 AND status IN ${ACTIVE} ORDER BY due_at,id LIMIT ?`, [local.day, maxDeliveries]);
   for (const item of ids) {
     if (performance.now() >= deadline) { result.budgetExceeded = true; break; }
     const time = clock();
-    const { day, hour } = localParts(time);
-    if (day !== local.day || hour < 7 || hour >= 21) break;
+    const parts = localParts(time);
+    const { day } = parts;
+    if (day !== local.day || !inSendingWindow(parts)) break;
     result.examined++;
     const claimed = await db.transaction(async c => {
       await lock(c);
@@ -209,7 +224,7 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         const parts = localParts(timeNow);
         const user = await c.one('SELECT * FROM users WHERE id=?', [claimed.row.user_id]);
         const { current, cycle } = await scheduleFor(c, claimed.row.user_id, day, claimed.row.phase, timeNow);
-        if (parts.day !== day || parts.hour < 7 || parts.hour >= 21 || !await phaseMissing(c, user, day, claimed.row.phase, timeNow)
+        if (parts.day !== day || !inSendingWindow(parts) || !await phaseMissing(c, user, day, claimed.row.phase, timeNow)
           || !user?.phone || !Number(user?.whatsapp_opt_in) || !current || current.stage !== Number(claimed.row.stage) || cycle !== claimed.row.cycle) {
           await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=? AND status='dispatching'", [timeNow.toISOString(), item.id]);
           return null;
