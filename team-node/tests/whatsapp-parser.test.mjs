@@ -55,3 +55,12 @@ test('full clock ranges are not calendar dates, but explicit dates remain guarde
   assert.equal(workDay('2026-12-03 07:00-15:45 çalıştım',today),null);
   assert.equal(workDay('Yarın 07:00-15:45 çalıştım',today),null);
 });
+
+import {workLocation} from '../src/whatsapp-parser.mjs';
+test('explicit multilingual city and company labels preserve worker text and never guess a split',()=>{
+  assert.deepEqual(workLocation('Dün 07:00 çalıştım; şehir: Groningen; firma: FVDL'),{statement:'Dün 07:00 çalıştım',city:'Groningen',company:'FVDL'});
+  assert.deepEqual(workLocation('Oraș: Gent; companie: Test'),{statement:'',city:'Gent',company:'Test'});
+  assert.deepEqual(workLocation('Groningen FVDL'),{statement:'Groningen FVDL'});
+  assert.equal(workLocation('şehir: Gent; city: Brugge').invalid,true);
+  assert.equal(workLocation('firma: ').invalid,true);
+});

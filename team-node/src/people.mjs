@@ -115,7 +115,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     const overlap=await c.one("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[user.id,p.endDate,p.startDate]);
     if(overlap)fail(409,'Bu tarihlerde zaten bir izin talebi bulunuyor.');
     const hasWork=await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' LIMIT 1",[user.id,p.startDate,p.endDate]);
-    if(hasWork && p.kind==='off')fail(409,'Bu dönemde çalışma kaydı var. İzin talebi açmadan önce kontrol edin.');
+    if((hasWork||await c.one("SELECT id FROM whatsapp_work_requests WHERE user_id=? AND work_date BETWEEN ? AND ? AND status IN ('open','submitted') LIMIT 1",[user.id,p.startDate,p.endDate])) && p.kind==='off')fail(409,'Bu dönemde çalışma kaydı var. İzin talebi açmadan önce kontrol edin.');
     const id=newId(),stamp=nowIso();
     await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [id,p.clientId,user.id,p.startDate,p.endDate,p.kind,p.note,'submitted',stamp,stamp]);
@@ -153,7 +153,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     if(p.decision==='approved'){
       const site=await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' LIMIT 1",[row.user_id,row.start_date,row.end_date]);
       const apk=await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[row.user_id,row.start_date,row.end_date]);
-      if(site||apk)fail(409,'İzin döneminde çalışma var. Çakışmayı önce Werkbon’da çözün.');
+      if(site||apk||await c.one("SELECT id FROM whatsapp_work_requests WHERE user_id=? AND work_date BETWEEN ? AND ? AND status IN ('open','submitted') LIMIT 1",[row.user_id,row.start_date,row.end_date]))fail(409,'İzin döneminde çalışma var. Çakışmayı önce Werkbon’da çözün.');
     }
     await c.execute('UPDATE leave_requests SET status=?,decision_note=?,decided_by=?,decided_at=?,revision=revision+1,updated_at=? WHERE id=?',
       [p.decision,p.reason,admin.id,nowIso(),nowIso(),row.id]);
@@ -180,7 +180,7 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     const work=await projectWeekRows(c,user.id,p.projectId,p.weekStart);
     if(!work.length)fail(409,'Bu proje ve hafta için onaylanmış saat henüz yok.');
     const all=await c.query("SELECT id,status FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,p.projectId,p.weekStart,plusDays(p.weekStart,6)]);
-    if(all.some(r=>!['approved','imported'].includes(r.status)))fail(409,'İmza için önce o haftanın saatleri onaylanmalı.');
+    if(all.some(r=>!['approved','imported'].includes(r.status))||await c.one("SELECT id FROM whatsapp_work_requests WHERE user_id=? AND work_date BETWEEN ? AND ? AND status IN ('open','submitted') LIMIT 1",[user.id,p.weekStart,plusDays(p.weekStart,6)]))fail(409,'İmza için önce o haftanın saatleri onaylanmalı.');
     const old=await c.one('SELECT * FROM week_signatures WHERE user_id=? AND project_id=? AND week_start=?',[user.id,p.projectId,p.weekStart]);
     if((old?.revision??null)!==p.revision)fail(409,'İmza değişmiş; yeniden açın.');
     const png=await imageAsPng(p.imageBase64),sha=createHash('sha256').update(png).digest('hex');

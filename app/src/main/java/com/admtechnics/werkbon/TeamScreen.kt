@@ -49,6 +49,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     var page by remember { mutableStateOf(initialPage) }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var selectedIsReceipt by remember { mutableStateOf(false) }
+    var selectedRequest by remember { mutableStateOf<JSONObject?>(null) }
     var recoverHistory by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
 
@@ -251,7 +252,19 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
             if (page == 5 && historyError.isNotBlank()) Text(historyError, color = MaterialTheme.colorScheme.error)
             val entries = response.rows("entries")
             val receipts = response.rows("receipts")
-            if (entries.isEmpty() && receipts.isEmpty() && !busy) AdmCard {
+            val unmapped = response.rows("unmapped")
+            if(unmapped.isNotEmpty()) {
+                AdmSection(if(page==5) "İptal edilen WhatsApp kayıtları" else "WhatsApp · Proje eşleştirme",Icons.Default.Chat)
+                unmapped.forEach { row ->
+                    AdmCard(padding=0.dp) {
+                        val status=when(row.optString("status")){"open"->"Bitiş bekleniyor";"cancelled"->"İptal";else->"Proje seçin"}
+                        AdmListRow(row.optString("workerName")+" · "+row.optString("workDate"),
+                            row.optString("city")+" · "+row.optString("company")+"\n"+row.optString("start")+"–"+(if(row.isNull("end")) "…" else row.optString("end"))+" · "+status,
+                            Icons.Default.Chat,onClick={selectedRequest=row})
+                    }
+                }
+            }
+            if (entries.isEmpty() && receipts.isEmpty() && unmapped.isEmpty() && !busy) AdmCard {
                 AdmEmpty(when(page) { 0 -> "Bekleyen kayıt yok"; 5 -> "İade veya iptal yok"; else -> "Aktarılacak kayıt yok" }, "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
             }
             entries.forEach { row ->
@@ -304,6 +317,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
 
     val record = selected
     val session = connection
+    val request = selectedRequest
+    if(request!=null&&session!=null) TeamWhatsAppProjectReview(session,request,{selectedRequest=null},{message->
+        selectedRequest=null;notice=message;refresh++
+    })
     if (record != null && session != null) {
         val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
         if (!selectedIsReceipt && record.optString("status") in setOf("submitted", "rejected", "cancelled"))

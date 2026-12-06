@@ -54,7 +54,8 @@ function readSyntheticRecords(bytes) {
 }
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
-  const archiveTables=content[0]?.schemaVersion===3?TABLES.filter(t=>t!=='reminder_schedules'):TABLES;
+  const version=content[0]?.schemaVersion;
+  const archiveTables=TABLES.filter(t=>(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -268,4 +269,17 @@ integration('schedule settings survive encrypted backup and old v3 archives stil
   assert.equal(restored.schemaVersion,3);
   assert.equal(Number((await oldTarget.db.one('SELECT COUNT(*) AS n FROM reminder_schedules')).n),0);
   assert.ok(await oldTarget.db.one('SELECT id FROM users WHERE id=?',[f.uid]));
+});
+
+
+integration('unmapped work requests survive backup without restoring chat authorization',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  await f.db.execute("INSERT INTO whatsapp_work_requests(id,user_id,work_date,city,company,`start`,`end`,break_minutes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'submitted',?,?)",
+    [id,f.uid,'2026-12-07','Synthetic City','Synthetic Company','07:00','15:45',45,stamp,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.whatsapp_work_requests,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  const row=await target.db.one('SELECT * FROM whatsapp_work_requests WHERE id=?',[id]);
+  assert.equal(row.status,'submitted');assert.equal(row.company,'Synthetic Company');assert.equal(row.entry_id,null);
+  assert.equal((await target.db.one('SELECT COUNT(*) AS n FROM entries')).n,1);
 });

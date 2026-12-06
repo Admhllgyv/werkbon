@@ -9,6 +9,7 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveRem
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
+import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -152,7 +153,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   read('get', '/api/projects', false, async () => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1 ORDER BY p.city,p.name,p.id') }));
   read('get', '/api/entries', false, async (_req, user) => ({ entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? ORDER BY work_date DESC,`start` DESC LIMIT 1000', [user.id], entryJson) }));
 
-  async function saveEntry(req, payload, c, user) {
+  async function saveEntry(req, payload, c, user, excludeRequestId='', auditActor=user.id) {
     validDate(payload.workDate);
     const begin = minute(payload.start), finish = payload.end ? minute(payload.end) : null;
     if (!['draft', 'submitted'].includes(payload.status)) fail(422, 'Kayıt durumu geçersiz.');
@@ -177,7 +178,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         return { entry: await entryJson(c, duplicate) };
       }
     }
-    await checkWorkOverlap(c,workerId,payload.workDate,payload.start,payload.end,req.params.id||'');
+    await checkWorkOverlap(c,workerId,payload.workDate,payload.start,payload.end,req.params.id||'',excludeRequestId);
     const receiptIds = [...new Set(payload.receiptIds)];
     for (const rid of receiptIds) {
       const receipt = await c.one('SELECT * FROM receipts WHERE id=? AND user_id=?', [rid, workerId]);
@@ -194,7 +195,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     for (const rid of receiptIds) await c.execute('INSERT INTO entry_receipts(entry_id,receipt_id) VALUES(?,?)', [eid, rid]);
     await cancelObsolete(c, workerId, payload.workDate);
     if (old && old.work_date !== payload.workDate) await cancelObsolete(c, workerId, old.work_date);
-    await db.audit(c, user.id, 'entry_saved', eid, { status: payload.status });
+    await db.audit(c, auditActor, 'entry_saved', eid, { status: payload.status });
     return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [eid])) };
   }
   write('post', '/api/entries', schemas.entry, false, saveEntry);
@@ -209,7 +210,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('put', '/api/entries/:id', schemas.entry, false, saveEntry);
   write('post', '/api/absence', schemas.day, false, async (_req, p, c, u) => {
     validDate(p.workDate);
-    if (await c.one("SELECT 1 FROM entries WHERE user_id=? AND work_date=? AND status<>'cancelled'", [u.id, p.workDate])) fail(409, 'Çalışma kaydı olan gün çalışılmıyor olarak işaretlenemez.');
+    if (await activeRequest(c,u.id,p.workDate)||await c.one("SELECT 1 FROM entries WHERE user_id=? AND work_date=? AND status<>'cancelled'", [u.id, p.workDate])) fail(409, 'Çalışma kaydı olan gün çalışılmıyor olarak işaretlenemez.');
     await c.execute('INSERT IGNORE INTO absences(user_id,work_date,created_at) VALUES(?,?,?)', [u.id, p.workDate, nowIso()]);
     await cancelObsolete(c, u.id, p.workDate); await db.audit(c, u.id, 'day_off', p.workDate);
     return { ok: true };
@@ -484,12 +485,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       projectCity:r.project_city,projectId:r.project_id,status:r.status,rejectionReason:r.rejection_reason,kind:'site'
     });
     records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));
-    return { rateCents:link ? link.rate_cents : null, records };
+    return { rateCents:link ? link.rate_cents : null, records, unmapped:await listRequests(db,{userId:user.id}) };
   });
 
-  read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts }));
+  read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts, unmapped:await listRequests(db) }));
+  write('post','/api/admin/whatsapp-work/:id/map',schemas.mapWhatsAppWork,true,async(req,p,c,admin)=>mapRequest(c,db,admin,req.params.id,p,saveEntry));
+  write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
   read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));
-  read('get','/api/admin/entry-review-history',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status IN ('rejected','cancelled') ORDER BY updated_at DESC,id LIMIT 200",[],entryJson)}));
+  read('get','/api/admin/entry-review-history',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status IN ('rejected','cancelled') ORDER BY updated_at DESC,id LIMIT 200",[],entryJson),unmapped:await listRequests(db,{history:true})}));
   write('put','/api/admin/entries/:id',schemas.adminEntryEdit,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
     if(row.status!=='submitted'||row.revision!==p.revision)fail(409,'Kayıt değişti veya onay sürecinden çıktı. Yenileyin.');

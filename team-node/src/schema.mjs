@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -113,6 +113,16 @@ export const SCHEMA = [
     scope_id VARCHAR(32) PRIMARY KEY, previous_json TEXT, schedule_json TEXT,
     effective_from CHAR(10) NOT NULL, revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
     CHECK(revision>=1))`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_work_requests (
+    id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, work_date CHAR(10) NOT NULL,
+    city VARCHAR(100) NOT NULL, company VARCHAR(200) NOT NULL, project_hint VARCHAR(200) NOT NULL DEFAULT '',
+    \`start\` CHAR(5) NOT NULL, \`end\` CHAR(5), break_minutes INT NOT NULL,
+    status VARCHAR(16) NOT NULL, revision INT NOT NULL DEFAULT 1, entry_id VARCHAR(32) UNIQUE,
+    decision_note VARCHAR(500) NOT NULL DEFAULT '', created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id), INDEX whatsapp_work_day(user_id,work_date,status),
+    CHECK(status IN ('open','submitted','mapped','cancelled')), CHECK(revision>=1), CHECK(break_minutes BETWEEN 0 AND 720),
+    CHECK((status='mapped' AND entry_id IS NOT NULL) OR (status<>'mapped' AND entry_id IS NULL)),
+    CHECK((status='open' AND \`end\` IS NULL) OR (status IN ('submitted','mapped') AND \`end\` IS NOT NULL) OR status='cancelled'))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

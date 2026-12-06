@@ -390,8 +390,10 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   }
   assert.equal(replies.length,0,'unknown recipient, wrong phone ID and stale sample ignored');
   assert.equal((await send('Dün saat 7 de işe başladım')).status,200);
-  assert.match(replies.at(-1),/Proje kodunu/);
-  assert.equal((await send('TEST')).status,200);
+  assert.match(replies.at(-1),/şehri yaz/);
+  assert.equal((await send('Groningen')).status,200);
+  assert.match(replies.at(-1),/firmayı yaz/);
+  assert.equal((await send('FVDL')).status,200);
   const startCode=confirmation();assert.ok(startCode);
   assert.equal(await count('entries'),0);
   assert.deepEqual(buttons.at(-1).map(b=>b.title),['Onayla','Düzenle','İptal']);
@@ -404,10 +406,12 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   const afterStart=replies.length;
   assert.equal((await tap(startCode,{id:'confirmed-start'})).status,200);
   assert.equal(replies.length,afterStart);
-  let row=await f.db.one('SELECT * FROM entries');
-  assert.equal(row.status,'draft');assert.equal(row.work_date,day);assert.equal(row.start,'07:00');
-  assert.equal(row.project_id,f.pid);
-  assert.equal((await pending()).entries.length,0);
+  let row=await f.db.one('SELECT * FROM whatsapp_work_requests');
+  assert.equal(row.status,'open');assert.equal(row.work_date,day);assert.equal(row.start,'07:00');
+  assert.equal(row.city,'Groningen');assert.equal(row.company,'FVDL');
+  assert.equal(await count('entries'),0);assert.equal((await pending()).entries.length,0);
+  assert.equal((await pending()).unmapped[0].id,row.id);
+  assert.equal((await f.request('GET','/api/worker-report',undefined,f.employee)).data.unmapped[0].id,row.id);
   assert.equal((await send('Dün 15:45 bitirdim mola 45')).status,200);
   const endCode=confirmation();assert.ok(endCode);
   assert.equal((await tap(action('edit'))).status,200);
@@ -419,11 +423,21 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   assert.equal((await send('30')).status,200);
   const editedCode=confirmation();assert.ok(editedCode);assert.notEqual(editedCode,endCode);
   assert.equal((await tap(endCode)).status,200);
-  assert.equal((await f.db.one('SELECT status FROM entries')).status,'draft');
+  assert.equal((await f.db.one('SELECT status FROM whatsapp_work_requests')).status,'open');
   assert.equal((await tap(editedCode)).status,200);
-  row=await f.db.one('SELECT * FROM entries');
+  row=await f.db.one('SELECT * FROM whatsapp_work_requests');
   assert.equal(row.status,'submitted');assert.equal(row.end,'15:45');assert.equal(row.break_minutes,30);
-  assert.equal(await count('entries'),1);
+  assert.equal(await count('entries'),0);
+  assert.equal((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries.length,0);
+  const mapUrl='/api/admin/whatsapp-work/'+row.id+'/map',mapPayload={revision:row.revision,projectId:f.pid};
+  assert.equal((await f.request('POST',mapUrl,mapPayload,f.employee)).status,403);
+  assert.equal((await f.request('POST',mapUrl,{...mapPayload,projectId:'missing'},f.admin)).status,422);
+  const mapped=await f.request('POST',mapUrl,mapPayload,f.admin);
+  assert.equal(mapped.status,200,JSON.stringify(mapped.data));
+  assert.equal((await f.request('POST',mapUrl,mapPayload,f.admin)).data.entry.id,mapped.data.entry.id);
+  assert.equal((await pending()).unmapped.length,0);
+  row=await f.db.one('SELECT * FROM entries');
+  assert.equal(row.status,'submitted');assert.equal(await count('entries'),1);
   assert.equal((await pending()).entries[0].id,row.id);
   const approved=await f.request('POST','/api/admin/entries/'+row.id+'/approve',{revision:row.revision},f.admin);
   assert.equal(approved.status,200);
@@ -449,7 +463,7 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   assert.equal((await send(sentence)).status,200);
   assert.equal((await tap(confirmation())).status,200);
   assert.match(replies.at(-1),/çakışıyor/);assert.equal(await count('leave_requests'),1);
-  assert.equal((await send('Dün saat 8 de işe başladım')).status,200);
+  assert.equal((await send('Dün saat 8 de işe başladım; şehir: Groningen; firma: FVDL')).status,200);
   assert.ok(confirmation());
   assert.equal((await tap(confirmation())).status,200);
   assert.equal(await count('entries'),1,'overlapping hours must not be added');
@@ -529,7 +543,7 @@ integration('WhatsApp status is admin-only and never discloses credentials or em
   const json=JSON.stringify(status.data);
   for(const value of [phone,secret,'status-test-token','status-test-verify','123456789'])assert.equal(json.includes(value),false,value);
 });
-integration('WhatsApp full shift resolves explicit project and still requires confirmation',async t=>{
+integration('WhatsApp full shift stores city and company without guessing project identity',async t=>{
   const replies=[],buttons=[],secret='full-shift-secret',phone='+32470000001',phoneId='123456789';
   const f=await fixture(t,{config:{publicUrl:'https://ekip.example.test',whatsappAssistantEnabled:true,whatsappPilotPhone:phone,
     whatsappPhoneId:phoneId,whatsappToken:'fake',whatsappGraphVersion:'v27.0',whatsappAppSecret:secret,whatsappVerifyToken:'fake'},assistantSender:async(_,text,actions)=>{replies.push(text);buttons.push(actions);}});
@@ -542,14 +556,23 @@ integration('WhatsApp full shift resolves explicit project and still requires co
     const sign='sha256='+createHmac('sha256',secret).update(JSON.stringify(data)).digest('hex');
     assert.equal((await f.request('POST','/webhooks/whatsapp',data,undefined,{'X-Hub-Signature-256':sign})).status,200);
   }
-  await send('Dün 07:00-15:45 çalıştım mola 45 proje UNKNOWN');
-  assert.match(replies.at(-1),/Proje kodunu/);
-  await send('TEST');
+  // Two matching projects deliberately share the city.
+  const second=await f.request('POST','/api/admin/projects',{code:'ALT',name:'Other project',city:'Groningen'},f.admin);
+  assert.equal(second.status,200);
+  await send('Dün 07:00-15:45 çalıştım mola 45 proje UNKNOWN; şehir: Groningen; firma: FVDL');
+  assert.match(replies.at(-1),/Projeyi yönetici eşleştirecek/);
   assert.match(replies.at(-1),/07:00/);assert.match(replies.at(-1),/15:45/);
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
   await send('',buttons.at(-1).find(b=>b.id.endsWith(':confirm')).id);
-  const entry=await f.db.one('SELECT * FROM entries');
-  assert.equal(entry.status,'submitted');assert.equal(entry.start,'07:00');assert.equal(entry.end,'15:45');assert.equal(entry.project_id,f.pid);
+  const request=await f.db.one('SELECT * FROM whatsapp_work_requests');
+  assert.equal(request.status,'submitted');assert.equal(request.start,'07:00');assert.equal(request.end,'15:45');
+  assert.equal(request.city,'Groningen');assert.equal(request.company,'FVDL');assert.equal(request.project_hint,'UNKNOWN');
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'overlap-new',workDate:request.work_date,start:'08:00',end:'09:00',breakMinutes:0}),f.employee)).status,409);
+  const result=await f.request('POST','/api/admin/whatsapp-work/'+request.id+'/cancel',{revision:request.revision,reason:'Wrong company'},f.admin);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal((await f.request('GET','/api/admin/entry-review-history',undefined,f.admin)).data.unmapped[0].status,'cancelled');
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'replacement-new',workDate:request.work_date,start:'08:00',end:'09:00',breakMinutes:0}),f.employee)).status,200);
 });
 
 

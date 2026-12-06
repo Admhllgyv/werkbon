@@ -113,3 +113,23 @@ export function fullShift(input){
   if(!start||!end||start>=end)return null;
   return {start,end};
 }
+
+
+// Keep city and company as supplied facts. Never infer their boundary from unlabelled text.
+const placeLabels={
+  city:['sehir','city','stad','plaats','oras','ville','stadt','град'],
+  company:['firma','sirket','company','customer','bedrijf','klant','companie','client','entreprise','societe','kunde','unternehmen','фирма','клиент']
+};
+export function workLocation(input){
+  const fields={},rest=[];
+  for(const part of String(input??'').split(/[;\n]/)){
+    const match=part.trim().match(/^([^:=]{1,25})\s*[:=]\s*(.*)$/u);
+    const key=match&&Object.keys(placeLabels).find(k=>placeLabels[k].includes(normalize(match[1])));
+    if(!key){if(part.trim())rest.push(part.trim());continue;}
+    const value=match[2].trim();
+    if(Object.hasOwn(fields,key)||!value||value.length>(key==='city'?100:200)||!/\p{L}/u.test(value)||/[\u0000-\u001f\u007f]/u.test(value))
+      return {invalid:true,statement:''};
+    fields[key]=value;
+  }
+  return {statement:rest.join('; '),...fields};
+}

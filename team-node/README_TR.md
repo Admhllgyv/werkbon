@@ -241,3 +241,7 @@ ve kurulum ZIP'ine konmamıştır.
 
 ### 2.5: Standart ve çalışan bazında hatırlatma düzeni
 APK yönetici API'si (Bearer + yönetici yetkisi) altı saati kaydeder. Özel saat seçilmezse çalışan standart düzeni kullanır. Değişiklik ertesi yerel günden itibaren geçerlidir; aynı gün yinelenen mesajları önler. Çakışan veya 06:00–20:59 dışında saatler kabul edilmez. Şema 4 yeni tabloyu ekler; şifreli v3 arşivleri boş veritabanına geri yüklenebilir. Dağıtımdan önce SQL ve şifreli yedek alın. Otomatik arama yoktur.
+
+
+### 2.5 — Şehir ve firma ile WhatsApp kaydı
+Yeni çalışma kaydında çalışan şehir ve firma adını belirtir; proje kodu gerekmez. İster ayrı ayrı yazabilir, ister "Dün 07:00-15:45 çalıştım mola 45; şehir: Groningen; firma: FVDL" biçiminde gönderebilir. Sabah onaylanan başlangıç ayrı bir kalıcı kayıt olarak tutulur, akşam tamamlanır. Proje eşleştirmesi Ekip → Onaylar ve kayıtlar bölümünde yönetici tarafından açıkça seçilir. Eşleştirme yalnızca bekleyen çalışma oluşturur; onay ayrı işlemdir. İptal geçmişi saklanır. Eşleştirilmemiş saatler ücret/fatura/imza hesabına girmez; çakışma ve hatırlatma kontrollerine dahildir. Şema 6 yeni tabloyu ekler, v3–v5 arşivleri desteklenir. Tek pilot ve WhatsApp izin kısıtları değişmez.

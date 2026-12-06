@@ -3,7 +3,8 @@ import {createHash,randomBytes} from 'node:crypto';
 import {newId} from './auth.mjs';
 import {minute,todayAmsterdam,body,schemas} from './api-support.mjs';
 import {normalLeave,plusDays} from './people.mjs';
-import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,explicitProject,fullShift} from './whatsapp-parser.mjs';
+import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,explicitProject,fullShift,workLocation} from './whatsapp-parser.mjs';
+import {place,activeRequest,storeWorkRequest} from './whatsapp-work.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
@@ -73,10 +74,6 @@ async function findProject(c,input){
   const partial=rows.filter(p=>[p.city,p.name].some(v=>normalize(v).includes(q)));
   return partial.length===1?partial[0]:null;
 }
-async function recent(c,u,day){
-  const r=await c.one("SELECT project_id FROM (SELECT project_id,work_date,\`start\` FROM entries WHERE user_id=? AND status NOT IN ('rejected','cancelled') AND work_date<=? UNION ALL SELECT project_id,work_date,\`start\` FROM apk_work WHERE user_id=? AND work_date<=?) recent ORDER BY work_date DESC,\`start\` DESC,project_id LIMIT 1",[u.id,day,u.id,day]);
-  return project(c,r?.project_id);
-}
 async function askProject(c,copy,config){
   const rows=await c.query('SELECT code,city,name FROM projects WHERE active=1 ORDER BY city,name,id LIMIT 5');
   return [copy.askProject,...rows.map(label),config.publicUrl].join('\n');
@@ -87,8 +84,10 @@ function clock(time){
 }
 function display(s,copy,p){
   const lines=s.kind==='leave'?[copy.leave,copy.start+': '+s.startDate,copy.end+': '+s.endDate]:
-    [copy.work,copy.day+': '+s.day,copy.project+': '+label(p),copy.start+': '+s.start,
-      ...(s.end?[copy.end+': '+s.end,copy.pause+': '+s.breakMinutes]:[]),...(s.existingId?[]:[copy.change])];
+    [copy.work,copy.day+': '+s.day,
+      ...(s.intake?[copy.city+': '+s.city,copy.company+': '+s.company,copy.managerMaps]:[copy.project+': '+label(p)]),
+      ...(s.intake&&s.projectHint?[copy.project+': '+s.projectHint]:[]),copy.start+': '+s.start,
+      ...(s.end?[copy.end+': '+s.end,copy.pause+': '+s.breakMinutes]:[]),...(!s.intake&&!s.existingId?[copy.change]:[])];
   const text=[...lines,'',copy.confirmHelp].join('\n');
   const buttons=['confirm','edit','cancel'].map(action=>({id:buttonId(s.nonce,action),title:copy[action]}));
   return {text,buttons};
@@ -96,7 +95,8 @@ function display(s,copy,p){
 function editableFields(s,copy){
   const fields=[['start',copy.start]];
   if(s.kind==='end')fields.push(['end',copy.end],['pause',copy.pause]);
-  if(!s.existingId)fields.push(['project',copy.project]);
+  if(s.intake)fields.push(['city',copy.city],['company',copy.company]);
+  else if(!s.existingId)fields.push(['project',copy.project]);
   return fields;
 }
 function editMenu(s,copy){
@@ -110,8 +110,8 @@ async function beginEdit(c,u,s,copy,instant){
 }
 async function currentPreview(c,u,s,copy,config,instant){
   if(!/^[a-f0-9]{32}$/.test(s.nonce||''))return advance(c,u,s,copy,config,instant);
-  const p=s.kind==='leave'?null:await project(c,s.projectId);
-  if(s.kind!=='leave'&&!p)return advance(c,u,s,copy,config,instant);
+  const p=s.kind==='leave'||s.intake?null:await project(c,s.projectId);
+  if(s.kind!=='leave'&&!s.intake&&!p)return advance(c,u,s,copy,config,instant);
   return display(s,copy,p);
 }
 async function advance(c,u,s,copy,config,instant){
@@ -124,8 +124,13 @@ async function advance(c,u,s,copy,config,instant){
     if(s.kind==='end'&&minute(s.end)<=minute(s.start)+s.breakMinutes){
       s.end=null;s.step='end';await persist(c,u,s,instant);return copy.invalid+'\n'+copy.askEnd;
     }
-    p=await project(c,s.projectId);
-    if(!p){s.projectId=null;s.step='project';await persist(c,u,s,instant);return askProject(c,copy,config);}
+    if(s.intake){
+      if(!place(s.city,100)){s.step='city';await persist(c,u,s,instant);return copy.askCity;}
+      if(!place(s.company,200)){s.step='company';await persist(c,u,s,instant);return copy.askCompany;}
+    }else{
+      p=await project(c,s.projectId);
+      if(!p){s.projectId=null;s.step='project';await persist(c,u,s,instant);return askProject(c,copy,config);}
+    }
   }
   s.step='confirm';s.nonce=token();delete s.code;
   await persist(c,u,s,instant);
@@ -139,7 +144,7 @@ async function submit(c,db,u,s,key,saveEntry,instant){
     if(s.startDate<today)throw conflict();
     if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[u.id,s.endDate,s.startDate]))throw conflict();
     if(await c.one("SELECT id FROM entries WHERE user_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' LIMIT 1",[u.id,s.startDate,s.endDate]))throw conflict();
-    if(await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[u.id,s.startDate,s.endDate]))throw conflict();
+    if(await activeRequest(c,u.id,s.startDate,s.endDate)||await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[u.id,s.startDate,s.endDate]))throw conflict();
     const id=newId(),stamp=instant.toISOString();
     await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       [id,'wa:'+key,u.id,s.startDate,s.endDate,'leave','','submitted','whatsapp',stamp,stamp]);
@@ -149,6 +154,7 @@ async function submit(c,db,u,s,key,saveEntry,instant){
   if(s.day>today||s.day<plusDays(today,-1))throw conflict();
   if(s.day===today&&(minute(s.start)>clock(instant.getTime())||(s.end&&minute(s.end)>clock(instant.getTime()))))throw conflict();
   if(await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[u.id,s.day,s.day]))throw conflict();
+  if(s.intake){await storeWorkRequest(c,db,u,s,instant);return;}
   const local=await c.query('SELECT \`start\`,\`end\` FROM apk_work WHERE user_id=? AND work_date=?',[u.id,s.day]);
   for(const r of local)if(minute(s.start)<minute(r.end)&&minute(r.start)<(s.end?minute(s.end):1440))throw conflict();
   let old=null,receiptIds=[];
@@ -170,6 +176,8 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     try{s=JSON.parse(pending.pending_json);}catch{}
     if(s?.phone!==u.phone||s?.language!==u.preferred_language)s=null;
   }
+  // Old unconfirmed project proposals cannot bypass the new mapping workflow.
+  if(s&&s.kind!=='leave'&&!s.existingId&&!s.intake){await clear(c,u);s=null;}
   if(s&&Number(s.lastEvent)>event.time)return null;
   if(event.buttonId){
     const matched=BUTTON_ID.exec(event.buttonId);
@@ -190,10 +198,10 @@ async function converse(c,db,config,u,event,saveEntry,instant){
         }
         await c.execute('RELEASE SAVEPOINT assistant_write');
         await clear(c,u);
-        return copy[s.kind==='leave'?'savedLeave':s.kind==='start'?'savedStart':'savedEnd'];
+        return copy[s.kind==='leave'?'savedLeave':s.intake?(s.kind==='start'?'savedOpen':'savedUnmapped'):(s.kind==='start'?'savedStart':'savedEnd')];
       }
       const change=text.trim().match(/^(?:proje|project|proiect|projet|projekt|проект)\s+(.+)$/iu);
-      if(change&&s.kind!=='leave'&&!s.existingId){
+      if(change&&s.kind!=='leave'&&!s.intake&&!s.existingId){
         const p=await findProject(c,change[1]);if(!p)return copy.noProject;
         s.projectId=p.id;return advance(c,u,s,copy,config,instant);
       }
@@ -204,13 +212,21 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     }
     if(s.step==='edit_select'){
       const fields=editableFields(s,copy);
-      const field=/^[1-4]$/.test(n)?fields[Number(n)-1]?.[0]:null;
+      const field=/^[1-5]$/.test(n)?fields[Number(n)-1]?.[0]:null;
       if(!field)return editMenu(s,copy);
       s.step='edit_'+field;await persist(c,u,s,instant);
       if(field==='project')return askProject(c,copy,config);
+      if(field==='city'||field==='company')return copy[field==='city'?'askCity':'askCompany'];
       return copy[field==='start'?'askStart':field==='end'?'askEnd':'askPause'];
     }
-    if(s.step==='edit_pause'){
+    if(s.intake&&['city','company','edit_city','edit_company'].includes(s.step)){
+      const field=s.step.replace('edit_',''),values=workLocation(text);
+      if(values.invalid)return copy.invalid+'\n'+copy[field==='city'?'askCity':'askCompany'];
+      const value=place(values[field]??(values.city||values.company?null:values.statement),field==='city'?100:200);
+      if(!value)return copy.invalid+'\n'+copy[field==='city'?'askCity':'askCompany'];
+      s[field]=value;
+      if(values.city&&values.company){s.city=values.city;s.company=values.company;}
+    }else if(s.step==='edit_pause'){
       const pause=/^\d{1,3}$/.test(n)?Number(n):breakFrom(text);
       if(pause===null||pause>720||isAmbiguous(text)||!s.end||minute(s.end)<=minute(s.start)+pause)return copy.invalid+'\n'+copy.askPause;
       s.breakMinutes=pause;
@@ -241,13 +257,14 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     }else{await clear(c,u);return copy.help;}
     return advance(c,u,s,copy,config,instant);
   }
-  const named=explicitProject(text);
-  // Remove only the final explicit project clause before parsing time/date. Project codes
-  // and names can themselves contain digits or date-like words.
-  const statement=named?text.replace(/(?:^|\s)(?:proje|project|proiect|projet|projekt|проект)\s*[:=]?\s+([^;\n]{1,200})$/iu,'').trim():text;
+  const location=workLocation(text);
+  if(location.invalid)return copy.invalid;
+  const named=explicitProject(location.statement);
+  // A new work request stores a reference hint, never a project assignment.
+  const statement=named?location.statement.replace(/(?:^|\s)(?:proje|project|proiect|projet|projekt|проект)\s*[:=]?\s+([^;\n]{1,200})$/iu,'').trim():location.statement;
   const shift=fullShift(statement);
   let kind=shift?'end':intentOf(statement);
-  const only=/^\d{1,2}(?::\d{2})?$/.test(n)?parseTime(text,true):null;
+  const only=/^\d{1,2}(?::\d{2})?$/.test(normalize(statement))?parseTime(statement,true):null;
   if(!kind&&!only)return copy.help+'\n'+config.publicUrl;
   if(kind==='leave'){
     const dates=leaveDates(text,today);
@@ -257,17 +274,23 @@ async function converse(c,db,config,u,event,saveEntry,instant){
   }
   const day=workDay(statement,today);
   if(!day)return copy.invalid+'\n'+config.publicUrl;
-  const open=await c.query("SELECT * FROM entries WHERE user_id=? AND work_date=? AND status='draft' AND \`end\` IS NULL ORDER BY \`start\` LIMIT 2",[u.id,day]);
-  if(!kind)kind=open.length?'end':'start';
-  if(open.length>1||(kind==='start'&&open.length))return copy.conflict+'\n'+config.publicUrl;
-  const old=kind==='end'?open[0]:null,time=shift?shift.end:(only||parseTime(statement));
-  if(shift&&old&&old.start!==shift.start)return copy.conflict+'\n'+config.publicUrl;
+  const legacy=await c.query("SELECT * FROM entries WHERE user_id=? AND work_date=? AND status='draft' AND \`end\` IS NULL ORDER BY \`start\` LIMIT 2",[u.id,day]);
+  const requests=await c.query("SELECT * FROM whatsapp_work_requests WHERE user_id=? AND work_date=? AND status='open' ORDER BY \`start\` LIMIT 2",[u.id,day]);
+  const openCount=legacy.length+requests.length;
+  if(!kind)kind=openCount?'end':'start';
+  if(openCount>1||(kind==='start'&&openCount))return copy.conflict+'\n'+config.publicUrl;
+  const old=kind==='end'?legacy[0]:null,intake=kind==='end'?requests[0]:null;
+  const previous=old||intake,time=shift?shift.end:(only||parseTime(statement));
+  if(shift&&previous&&previous.start!==shift.start)return copy.conflict+'\n'+config.publicUrl;
   if(time&&day===today&&minute(time)>clock(event.time))return copy.invalid+'\n'+copy[kind==='start'?'askStart':'askEnd'];
-  const p=old?await project(c,old.project_id):named?await findProject(c,named):await recent(c,u,day);
-  if(old&&(!p||(named&&(await findProject(c,named))?.id!==old.project_id)))return copy.conflict+'\n'+config.publicUrl;
-  s={kind,day,lastEvent:event.time,start:kind==='start'?time:shift?.start??old?.start??null,end:kind==='end'?time:null,
-    breakMinutes:breakFrom(statement)??(old?Number(old.break_minutes):45),projectId:p?.id??null,
-    existingId:old?.id??null,revision:old?Number(old.revision):null};
+  // Finish already-confirmed legacy drafts without altering their project identity.
+  const p=old?await project(c,old.project_id):null;
+  if(old&&(!p||location.city||location.company||(named&&(await findProject(c,named))?.id!==old.project_id)))return copy.conflict+'\n'+config.publicUrl;
+  s={kind,day,lastEvent:event.time,start:kind==='start'?time:shift?.start??previous?.start??null,end:kind==='end'?time:null,
+    breakMinutes:breakFrom(statement)??(previous?Number(previous.break_minutes):45),projectId:p?.id??null,
+    existingId:old?.id??null,revision:previous?Number(previous.revision):null,
+    intake:!old,intakeId:intake?.id??null,city:location.city??intake?.city??null,company:location.company??intake?.company??null,
+    projectHint:named??intake?.project_hint??''};
   return advance(c,u,s,copy,config,instant);
 }
 // All writes, including the dedupe key and pending response, commit together.

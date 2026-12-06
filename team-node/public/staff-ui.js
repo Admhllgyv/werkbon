@@ -465,6 +465,7 @@ function staffCalendarStatus(day,holidays){
   const off=(state.calendar?.absences||[]).includes(day);
   const weekend=[0,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
   if(records.length)return 'worked';
+  if((state.report?.unmapped||[]).some(r=>r.workDate===day&&r.status!=='cancelled'))return 'worked';
   if(leave)return 'leave';
   if(requested)return 'pending';
   if(off)return 'off';
@@ -575,6 +576,8 @@ function staffDayDialog(day,holidays=[]){
   showModal(staffDate(day,{day:'numeric',month:'long',weekday:'long'}),body=>{
     for(const holiday of holidays)body.append(notice(holiday.code+' · '+holiday.label));
     const rows=(state.report?.records||[]).filter(r=>r.workDate===day);
+    const unmapped=(state.report?.unmapped||[]).filter(r=>r.workDate===day);
+    if(unmapped.length)body.append(staffIntake(unmapped));
     for(const r of rows)body.append(el('article',{class:'entry'},el('strong',{},r.projectCity+' · '+r.projectName),
       el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r))),
       badge(r.status)));
@@ -583,7 +586,7 @@ function staffDayDialog(day,holidays=[]){
     const off=(state.calendar?.absences||[]).includes(day);
     const actions=el('div',{class:'stack mt-18'});
     if(!leave&&!off&&day<=todayISO())actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
-    if(!rows.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
+    if(!rows.some(r=>r.status!=='cancelled')&&!unmapped.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
@@ -623,6 +626,23 @@ function staffEarnings(rows){
   if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
   return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
 }
+const intakeCopy={
+  tr:['WhatsApp kayıtları','Bitiş bekleniyor','Proje eşleştirmesi bekleniyor'],
+  nl:['WhatsApp-registraties','Wacht op eindtijd','Wacht op projectkoppeling'],
+  ro:['Înregistrări WhatsApp','Așteaptă ora de sfârșit','Așteaptă proiectul'],
+  en:['WhatsApp records','Awaiting finish time','Awaiting project matching'],
+  fr:['Heures WhatsApp','Fin en attente','Projet en attente'],
+  de:['WhatsApp-Zeiten','Endzeit fehlt','Projektzuordnung offen'],
+  bg:['WhatsApp записи','Чака краен час','Чака проект']
+};
+function staffIntake(rows){
+  const copy=intakeCopy[staffLocale()]||intakeCopy.en;
+  return el('section',{class:'card card-pad'},el('h2',{},copy[0]),...rows.map(r=>
+    el('article',{class:'entry'},el('div',{class:'entry-head'},el('strong',{},staffDate(r.workDate)+' · '+r.city+' · '+r.company),
+      el('span',{class:'badge'},r.status==='cancelled'?st('cancelled'):r.status==='open'?copy[1]:copy[2])),
+      el('p',{},r.start+' – '+(r.end||'…')+' · '+r.breakMinutes+' min'),
+      r.decisionNote?notice(r.decisionNote,'amber'):null)));
+}
 function staffHours(main){
   main.append(staffPageHeading(st('hours'),staffRangeLabel(state.rangeStart,state.rangeEnd)));
   const rows=(state.report?.records||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
@@ -634,8 +654,10 @@ function staffHours(main){
   main.append(filter,staffSummary(rows),
     el('div',{class:'staff-actions'},button(st('addHours'),()=>entryDialog(null,state.date),'primary','plus'),
       button(st('receipts'),()=>{state.page='receipts';render();},'','receipt')));
+  const unmapped=(state.report?.unmapped||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
+  if(unmapped.length)main.append(staffIntake(unmapped));
   const groups=[...new Set(rows.map(r=>r.workDate))].sort().reverse();
-  if(!groups.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
+  if(!groups.length&&!unmapped.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
   for(const day of groups){
     const box=el('section',{class:'card'});
     for(const r of rows.filter(x=>x.workDate===day)){

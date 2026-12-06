@@ -77,7 +77,8 @@ test('v4 entry CHECK upgrades without deleting saved data and can restart safely
   const [[version]]=await db.pool.query('SELECT VERSION() AS version');
   const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
   await db.pool.query("ALTER TABLE entries "+drop+" entries_status_allowed, ADD CONSTRAINT legacy_entry_status CHECK(status IN ('draft','submitted','rejected','approved','imported'))");
-  await db.execute('DELETE FROM schema_versions WHERE version=5');
+  await db.execute('DELETE FROM schema_versions WHERE version>=5');
+  await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(4,'2026-12-01T00:00:00.000Z')");
   const uid=await db.createAdmin('migration-owner','Synthetic owner','Migration-test-password-2026');
   await db.execute("INSERT INTO projects(id,code,name) VALUES('p','TEST','Test')");
   await db.execute("INSERT INTO entries(id,client_id,user_id,work_date,project_id,`start`,`end`,break_minutes,note,status,created_at,updated_at) VALUES('entry','client',?,'2026-12-01','p','07:00','15:45',45,'keep me','submitted','2026-12-01','2026-12-01')",[uid]);

@@ -1,3 +1,4 @@
+import {validateWorkRequest} from './whatsapp-work.mjs';
 /** Encrypted, streaming backups. No plaintext temporary archive or production secrets in metadata. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -39,12 +40,13 @@ const COLUMNS = Object.freeze({
   whatsapp_incoming: ['message_id','user_id','state','reply_text','created_at'],
   whatsapp_sessions: ['user_id','pending_kind','pending_json','expires_at'],
   reminder_schedules: ['scope_id','previous_json','schedule_json','effective_from','revision','updated_at'],
+  whatsapp_work_requests: ['id','user_id','work_date','city','company','project_hint','start','end','break_minutes','status','revision','entry_id','decision_note','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -94,6 +96,9 @@ function decodeRow(record) {
   }
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
+  }
+  if (record.table === 'whatsapp_work_requests') {
+    try { validateWorkRequest(row); } catch { bad('Yedekte WhatsApp çalışma kaydı geçersiz.'); }
   }
   if (record.table === 'reminder_schedules') {
     try { validateScheduleRow(row); } catch { bad('Yedekte hatırlatma ayarı geçersiz.'); }
@@ -219,9 +224,9 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        if (record.schemaVersion === 3) archiveTables = TABLES.filter(table=>table!=='reminder_schedules');
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');
