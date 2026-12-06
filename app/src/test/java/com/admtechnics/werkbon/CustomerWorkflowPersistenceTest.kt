@@ -44,4 +44,62 @@ class CustomerWorkflowPersistenceTest {
         val optedOut = loaded.copy(customers = listOf(loaded.customers.single().copy(proformaRequired = false)))
         assertEquals("Onay gerekmiyor", proformaStatusLabel(optedOut, optedOut.proformas.single()))
     }
+    @Test fun yearlyAgreementsAreIndependentForBeAndNlAndPreserveSavedFinancialSnapshots() {
+        val be=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE",btw="BE1004539918",rate=46.61)
+        val nl=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL",btw="NL857297582B02",rate=46.61)
+        val project=Project("E260315","Groningen",be.name)
+        val statement=Proforma("saved-pf","E260315 - Groningen","06/12/2026",
+            listOf(ProformaItem("Uren",8.0,46.61)),year=2026,week=48,subtotal=372.88,customerVat=be.btw)
+        val invoice=SentInvoice("saved-invoice","06/12/2026",be.name,"E260315 - Groningen",372.88)
+        val state=Store.defaults().copy(customers=listOf(be,nl),projects=listOf(project),proformas=listOf(statement),sentInvoices=listOf(invoice))
+        val updated=state.copy(customers=listOf(be.copy(agreements=listOf(CustomerAgreement(2026,46.61),
+            CustomerAgreement(2027,49.25,"New agreement"))),nl))
+        Store.save(context,updated)
+        val loaded=Store.load(context)
+        assertEquals(updated,loaded)
+        assertEquals(46.61,billingRate(loaded.customers[0],2026),0.0)
+        assertEquals(49.25,billingRate(loaded.customers[0],2027),0.0)
+        assertEquals(48.0,billingRate(loaded.customers[1],2027),0.0)
+        assertEquals(statement,loaded.proformas.single())
+        assertEquals(invoice,loaded.sentInvoices.single())
+        val rows=listOf(WorkEntry(0,"E260315 - Groningen","Adem",420,45,945))
+        assertEquals(394.0,estimateWork(loaded,rows,2027).amount,.001)
+    }
+
+    @Test fun missingLegacyAgreementFieldMigratesButExplicitDeletionSurvivesReload() {
+        val old=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE",btw="BE1004539918",rate=41.0)
+        val original=Store.defaults().copy(customers=listOf(old))
+        Store.save(context,original)
+        val json=JSONObject(DataFiles.readText(context,"werkbon_data.json")!!)
+        json.getJSONArray("customers").getJSONObject(0).remove("agreements")
+        DataFiles.writeText(context,"werkbon_data.json",json.toString())
+        val migrated=Store.load(context)
+        assertEquals(listOf(CustomerAgreement(2026,46.61),CustomerAgreement(2027,48.0)),migrated.customers.single().agreements)
+        Store.save(context,migrated.copy(customers=listOf(old.copy(agreements=emptyList()))))
+        val deleted=Store.load(context).customers.single()
+        assertTrue(deleted.agreements.isEmpty())
+        assertEquals(41.0,billingRate(deleted,2027),0.0)
+    }
+
+    @Test fun invalidAgreementOrDuplicateYearCannotBePersistedOrSilentlyRestored() {
+        assertThrows(IllegalArgumentException::class.java) { CustomerAgreement(2027,46.611) }
+        assertThrows(IllegalArgumentException::class.java) { CustomerAgreement(2027,Double.NaN) }
+        assertThrows(IllegalArgumentException::class.java) { CustomerAgreement(2027,-1.0) }
+        assertThrows(IllegalArgumentException::class.java) { CustomerAgreement(2101,48.0) }
+        assertEquals(46.61,parseAgreementPrice("46,61"),0.0)
+        assertThrows(IllegalArgumentException::class.java) { parseAgreementPrice("46,611") }
+        val state=Store.defaults().copy(customers=listOf(customer.copy(agreements=listOf(CustomerAgreement(2027,48.0)))))
+        Store.save(context,state)
+        val before=DataFiles.readText(context,"werkbon_data.json")
+        assertThrows(IllegalArgumentException::class.java) {
+            Store.save(context,state.copy(customers=listOf(customer.copy(agreements=listOf(CustomerAgreement(2027,48.0),CustomerAgreement(2027,49.0))))))
+        }
+        assertEquals(before,DataFiles.readText(context,"werkbon_data.json"))
+        val json=JSONObject(before!!)
+        val agreements=json.getJSONArray("customers").getJSONObject(0).getJSONArray("agreements")
+        agreements.put(JSONObject().put("year",2027).put("hourlyRate",50))
+        DataFiles.writeText(context,"werkbon_data.json",json.toString())
+        assertThrows(IllegalArgumentException::class.java) { Store.load(context) }
+    }
+
 }

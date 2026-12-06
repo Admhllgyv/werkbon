@@ -32,7 +32,8 @@ class BackupRegressionTest {
     }
     private fun fixture(): AppState {
         val state = Store.defaults().copy(compName = "Restore fixture", compLogoPath = File(context.filesDir, "logos/logo.img").path,
-            customers = listOf(Customer("GOZEN", btw = "BE123", proformaRequired = false)),
+            customers = listOf(Customer("GOZEN", btw = "BE123", proformaRequired = false,
+                agreements = listOf(CustomerAgreement(2026,32.0,"Test agreement"),CustomerAgreement(2027,34.5)))),
             projects = listOf(Project("E260001", "Work", "GOZEN", "Hasselt")))
         Store.save(context, state)
         DataFiles.write(context, "logos/logo.img") { it.write(logo) }

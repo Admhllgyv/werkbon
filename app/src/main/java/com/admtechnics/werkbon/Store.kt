@@ -15,7 +15,8 @@ data class Customer(
     val country: String = "BE",
     val btw: String, 
     val rate: Double = 46.61,
-    val proformaRequired: Boolean = true
+    val proformaRequired: Boolean = true,
+    val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name)
 )
 data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
@@ -154,6 +155,7 @@ object Store {
                 .put("btw", c.btw)
                 .put("rate", c.rate)
                 .put("proformaRequired", c.proformaRequired)
+                .put("agreements", customerAgreementsJson(c.agreements))
             )
         }
         o.put("customers", cua)
@@ -214,7 +216,9 @@ object Store {
                 rate = x.number("rate", 46.61),
                 proformaRequired = if (x.has("proformaRequired")) x.get("proformaRequired").let {
                     require(it is Boolean) { "Müşterinin proforma ayarı okunamadı." }; it
-                } else true
+                } else true,
+                agreements = if (x.has("agreements")) parseCustomerAgreements(x.getJSONArray("agreements"))
+                    else legacyCustomerAgreements(x.getString("name"))
             ))
         }
 

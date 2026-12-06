@@ -40,12 +40,10 @@ fun orderedProjectLabels(state: AppState, labels: List<String>): List<String> {
     }
 }
 
-/** Match the established FVDL billing agreement used by invoices and proformas. */
-fun billingRate(customer: Customer, year: Int): Double = when {
-    customer.name.contains("FRIED VAN DE LAAR", ignoreCase = true) && year == 2026 -> 46.61
-    customer.name.contains("FRIED VAN DE LAAR", ignoreCase = true) && year == 2027 -> 48.0
-    else -> customer.rate
-}
+/** The work/ISO-week year, not the current calendar year, selects the customer's agreement.
+ * Saved proforma items and sent invoice totals remain independent snapshots. */
+fun billingRate(customer: Customer, year: Int): Double =
+    validatedCustomerAgreements(customer.agreements).singleOrNull { it.year == year }?.hourlyRate ?: customer.rate
 
 data class WorkEstimate(val amount: Double, val missingLabels: List<String>, val hours: Double)
 

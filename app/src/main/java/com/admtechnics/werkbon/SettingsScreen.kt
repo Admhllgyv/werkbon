@@ -59,7 +59,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 AdmDivider()
                 AdmListRow("Çalışanlar", "Ücretler, hesaplar, WhatsApp ve senkronizasyon", Icons.Default.Groups, onClick = { section = 5 })
                 AdmDivider()
-                AdmListRow("Müşteri firmaları", "Müşteri bilgileri, ücret ve proforma koşulları", Icons.Default.Business, onClick = { section = 4 })
+                AdmListRow("Müşteri firmaları", "Müşteri bilgileri, yıllık anlaşmalar ve proforma", Icons.Default.Business, onClick = { section = 4 })
                 AdmDivider()
                 AdmListRow("Gider kategorileri", "Malzeme, ulaşım ve diğer giderler", Icons.Default.Category, onClick = { section = 6 })
                 AdmDivider()
@@ -97,15 +97,18 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     AdmAction("Yeni müşteri ekle", { editingCustomer = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
                     AdmField("", customerSearch, { customerSearch = it }, icon = Icons.Default.Search, placeholder = "Firma adı veya BTW ara…")
                     AdmCard(padding = 0.dp) {
-                        val filtered = state.customers.withIndex().filter { it.value.name.contains(customerSearch, true) || it.value.btw.contains(customerSearch, true) }
+                        val filtered = state.customers.withIndex().filter {
+                            it.value.name.contains(customerSearch, true) || it.value.btw.contains(customerSearch, true) || it.value.city.contains(customerSearch, true)
+                        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.value.name })
                         if (filtered.isEmpty()) AdmEmpty("Müşteri bulunamadı", "Yeni bir müşteri ekleyebilir veya aramanızı değiştirebilirsiniz.", Icons.Default.Business)
                         filtered.forEachIndexed { index, item ->
                             if (index > 0) AdmDivider()
-                            AdmListRow(item.value.name, "${item.value.btw} · ${item.value.city} · ${money(item.value.rate)} / sa", Icons.Default.Business,
+                            val year = currentBillingYear()
+                            AdmListRow(item.value.name, "${item.value.btw} · ${item.value.city}\n$year · ${money(billingRate(item.value, year))} / sa", Icons.Default.Business,
                                 onClick = { editingCustomer = item.index })
                         }
                     }
-                    Text("Müşteri kartından saatlik ücret ve proforma koşulu düzenlenir. FVDL: 2026'da €46,61; 2027'de €48,00.",
+                    Text("Ücretler ve yıllık anlaşmalar müşteri kartında düzenlenir. Çalışma yılına göre doğru ücret kullanılır.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 5 -> {
@@ -311,9 +314,10 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                            onSave: (Customer) -> Unit, onDelete: (() -> Unit)?) {
     val ctx = LocalContext.current
     var draft by remember(original) { mutableStateOf(original ?: Customer(name = "", btw = "")) }
-    var rate by remember(original) { mutableStateOf(original?.rate?.let { fmt(it) }.orEmpty()) }
+    var rate by remember(original) { mutableStateOf(original?.rate?.let { fmt(it) } ?: fmt(draft.rate)) }
+    var agreements by remember(original) { mutableStateOf(draft.agreements.map(AgreementDraft::from)) }
     var error by remember { mutableStateOf("") }
-    AdmSheet(if (original == null) "Yeni müşteri" else "Müşteri düzenle", onDismiss, "Adres ve vergi bilgileri") {
+    AdmSheet(if (original == null) "Yeni müşteri" else "Müşteri düzenle", onDismiss, "Adres, ücret ve anlaşmalar") {
         AdmCard {
             AdmField("Firma adı", draft.name, { draft = draft.copy(name = it); error = "" }, icon = Icons.Default.Business)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -327,8 +331,10 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
             Picker("Adres ülkesi", draft.country, listOf("BE", "NL", "DE", "FR", "LU", "TR"), { draft = draft.copy(country = it) }, Modifier.fillMaxWidth())
             Text("Adres ülkesi ile BTW ülke kodu farklı olabilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AdmField("BTW numarası", draft.btw, { draft = draft.copy(btw = it) }, icon = Icons.Default.Numbers)
-            AdmField("Saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
+            AdmField("Standart saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
+            Text("O yıl için ayrı anlaşma yoksa standart ücret kullanılır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        CustomerAgreementFields(agreements, rate) { updated -> agreements = updated; error = "" }
         AdmCard {
             Row(Modifier.fillMaxWidth().toggleable(value = draft.proformaRequired, role = Role.Checkbox,
                 onValueChange = { draft = draft.copy(proformaRequired = it) }),
@@ -350,8 +356,16 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                 parsed == null || !parsed.isFinite() || parsed < 0 -> "Geçerli bir saatlik ücret girin."
                 else -> ""
             }
-            if (error.isBlank()) onSave(draft.copy(name = draft.name.trim(), street = draft.street.trim(), houseNumber = draft.houseNumber.trim(),
-                zipCode = draft.zipCode.trim(), city = draft.city.trim(), btw = draft.btw.trim(), rate = parsed!!))
+            if (error.isBlank()) {
+                try {
+                    val validAgreements = validatedCustomerAgreements(agreements.map { it.toAgreement() }).sortedBy { it.year }
+                    onSave(draft.copy(name = draft.name.trim(), street = draft.street.trim(), houseNumber = draft.houseNumber.trim(),
+                        zipCode = draft.zipCode.trim(), city = draft.city.trim(), btw = draft.btw.trim(), rate = parsed!!,
+                        agreements = validAgreements))
+                } catch (e: IllegalArgumentException) {
+                    error = e.message ?: "Anlaşma bilgilerini kontrol edin."
+                }
+            }
         }, Modifier.fillMaxWidth(), Icons.Default.Check)
         if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Müşteriyi sil", color = MaterialTheme.colorScheme.error) }
     }

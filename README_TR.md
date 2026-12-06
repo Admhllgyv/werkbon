@@ -134,3 +134,7 @@ GitHub iş akışı aynı test ve derleme görevlerini çalıştırır. İlk der
 - [WorkManager: tekrarlayan işler ve sistem kısıtları](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
 - [Android Auto Backup: kapsam, kota ve yedekleme kuralları](https://developer.android.com/identity/data/autobackup)
 - [Android dosya / klasör seçimi ve kalıcı erişim](https://developer.android.com/training/data-storage/shared/documents-files)
+
+
+### Müşteri firmaları — yıllık ücret anlaşmaları
+Ayarlar → Müşteri firmaları → firma kartı içinde standart ücret, proforma koşulu ve yıllık ücret anlaşmaları düzenlenir. Bir çalışma yılına (ISO hafta yılı) bir anlaşma bedeli tanımlanır; bu bedel faturanın, proformanın ve tahmini iş tutarının hesaplanmasında kullanılır. Ayrı anlaşma bulunmayan yılda standart ücret kullanılır. İsteğe bağlı sözleşme referansı/notu eklenebilir. FVDL'nin önceki 2026 €46,61 / 2027 €48,00 kuralı, eski tam adlı müşteri kartlarında düzenlenebilir anlaşmalara dönüşür. BE ve NL kartları bağımsızdır. Değişiklikler Müşteriyi kaydet ile uygulanır, mevcut fatura ve proforma kayıtları yeniden fiyatlandırılmaz. Mevcut uygulama yedeği anlaşmaları da içerir.
