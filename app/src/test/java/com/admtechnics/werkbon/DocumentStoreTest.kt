@@ -76,6 +76,16 @@ class DocumentStoreTest {
         snapshot.appendText("changed after generation")
         assertNull(DocumentStore.file(context, document))
     }
+    @Test fun werkbonWithSameRecordIdNeverImpersonatesTheProformaOriginal() {
+        val work = record(pdf("unrelated work report"), DocumentType.WERKBON, "shared-id")
+        val proforma = Proforma("shared-id", work.projectLabel, "04/12/2026", emptyList())
+        assertNull(originalProformaPdf(context, proforma))
+        val correct = record(pdf("correct original"), DocumentType.PROFORMA, "shared-id")
+        assertEquals(DocumentStore.file(context, correct), originalProformaPdf(context, proforma))
+        record(pdf("another genuine proforma"), DocumentType.PROFORMA, "shared-id")
+        assertNull(originalProformaPdf(context, proforma))
+    }
+
     @Test fun originalLookupPrefersVerifiedSnapshotAndChecksLegacyFallbackBytes() {
         val source = pdf("original")
         val bytes = source.readBytes()

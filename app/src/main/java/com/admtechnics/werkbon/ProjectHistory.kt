@@ -71,7 +71,11 @@ fun linkInvoicedProforma(state: AppState, invoice: SentInvoice, subtotal: Double
 fun originalProformaPdf(ctx: Context, record: Proforma): File? {
     val safeId = record.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
     if (safeId != record.id || safeId.isBlank()) return null
-    val associated = DocumentStore.load(ctx).filter { it.recordId == record.id }
+    // A work report is a different document type even if a legacy record ID collides.
+    // Keep ambiguity protection for multiple genuine proforma/statement originals.
+    val associated = DocumentStore.load(ctx).filter {
+        it.recordId == record.id && it.type in setOf(DocumentType.PROFORMA, DocumentType.WORK_STATEMENT)
+    }
     if (associated.size > 1) return null
     val generated = associated.singleOrNull()
     generated?.let { DocumentStore.file(ctx, it) }?.let { return it }

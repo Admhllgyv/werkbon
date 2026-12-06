@@ -1,7 +1,7 @@
 # ADM TECHNICS Ekip — Hostinger kurulumu
 
 Bu paket, çalışanların saat ve fişlerini göndereceği mobil portalın Hostinger sürümüdür.
-Node.js 24 + Express + MySQL/MariaDB kullanır. Werkbon 2.4 ile eşleşen çalışan portalıdır. Eski API'leri korur; yeni Ekip takvimi, çalışan geçmişi ve imza özelliklerini test etmek için 2.4 APK kullanın.
+Node.js 24 + Express + MySQL/MariaDB kullanır. Bu dal Werkbon 2.5.0-rc1 test APK'sı ile eşleşir; yeni hatırlatma, inceleme ve WhatsApp proje eşleştirme API'leri için aynı derlemenin APK ve sunucu paketini kullanın.
 
 **Durum:** Kod ve yerel test paketi hazırdır. Bu belge, Hostinger'da canlı yayın veya
 WhatsApp hesabı bağlantısının tamamlandığını ifade etmez. Gerçek çalışan hesapları,
@@ -25,7 +25,7 @@ ADM TECHNICS'in tanıtım sitesi ayrı kalır; mevcut sitenin dosyalarına bu pa
 | --- | --- |
 | Kaynak | Mevcut Git deposunu içe aktar / GitHub |
 | Depo | `Admhllgyv/werkbon` |
-| Dal (Branch) | `werkbon-2.4-calendar-weekly-signatures` |
+| Dal (Branch) | `werkbon-2.5-adm-apk-3` (yalnızca test; canlıya otomatik dağıtmayın) |
 | Kök dizin (Root directory) | `team-node` |
 | Framework | `Express` |
 | Runtime | `Node.js` |
@@ -47,7 +47,7 @@ sonrasında panelde Redeploy ile uygulayın. Böylece devam eden kod geliştirme
 
 ### ZIP ile alternatif kurulum
 
-`ADM_Ekip_Hostinger_2_4.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
+`ADM_Ekip_Hostinger_2_5_RC1.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
 `package.json`, `package-lock.json`, `server.mjs`, `src`, `public` ve `scripts`
 bulunur. Bu yöntemde kök dizin `.` olur. Aynı Express/Node/build/entry ayarları geçerlidir.
 `node_modules` ve kişisel veriler pakete dahil değildir; bağımlılıklar Hostinger'da kurulur.

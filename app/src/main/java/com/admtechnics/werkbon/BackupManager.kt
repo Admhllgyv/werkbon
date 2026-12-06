@@ -36,6 +36,9 @@ object BackupManager {
     private const val PERIODIC_WORK = "werkbon-full-backup-periodic-v1"
     private const val CHANGED_WORK = "werkbon-full-backup-change-v1"
     private const val URGENT_WORK = "werkbon-full-backup-urgent-v1"
+    // New persisted agreement and archive fields require a pre-upgrade snapshot even
+    // for installations that already made the original 2.1 migration backup.
+    private const val PRE_UPGRADE_BACKUP_VERSION = 25
     private const val MAX_LOCAL_COUNT = 20
     private const val MAX_LOCAL_BYTES = 750L * 1024 * 1024
     private val operationLock = ReentrantLock(true)
@@ -64,9 +67,9 @@ object BackupManager {
         try {
             if (File(ctx.filesDir, "werkbon_data.json").exists() || File(ctx.filesDir, "werkbon_data.json.bak").exists()) {
                 validateCurrentData(ctx)
-                if (prefs(ctx).getInt("initialized_version", 0) < 21) {
-                    createBackup(ctx, isAuto = false, reason = "2.1 güncellemesi öncesi")
-                    check(prefs(ctx).edit().putInt("initialized_version", 21).commit()) { "Yedekleme ayarı kaydedilemedi." }
+                if (prefs(ctx).getInt("initialized_version", 0) < PRE_UPGRADE_BACKUP_VERSION) {
+                    createBackup(ctx, isAuto = false, reason = "2.5 güncellemesi öncesi")
+                    check(prefs(ctx).edit().putInt("initialized_version", PRE_UPGRADE_BACKUP_VERSION).commit()) { "Yedekleme ayarı kaydedilemedi." }
                 }
             }
         } catch (e: Exception) {

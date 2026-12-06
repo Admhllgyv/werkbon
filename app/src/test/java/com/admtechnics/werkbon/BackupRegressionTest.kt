@@ -266,6 +266,26 @@ class BackupRegressionTest {
         } finally { manager.cancelAllWork().result.get(10,java.util.concurrent.TimeUnit.SECONDS) }
     }
 
+    @Test fun version25UpgradeMakesFreshVerifiedSnapshotOfLegacyBytesBeforeSaving() {
+        fixture()
+        val dataFile = File(context.filesDir, "werkbon_data.json")
+        val legacy = JSONObject(dataFile.readText())
+        val customer = legacy.getJSONArray("customers").getJSONObject(0)
+        customer.remove("agreements")
+        DataFiles.writeText(context, "werkbon_data.json", legacy.toString())
+        val originalBytes = dataFile.readBytes()
+        val prefs = context.getSharedPreferences("werkbon_backup_status_v1", Context.MODE_PRIVATE)
+        prefs.edit().putInt("initialized_version", 21).commit()
+        BackupManager.initialize(context)
+        val snapshot = BackupManager.localBackups(context).single()
+        assertArrayEquals(originalBytes, readZip(snapshot).getValue("payload/werkbon_data.json"))
+        assertArrayEquals(originalBytes, dataFile.readBytes())
+        assertEquals(25, prefs.getInt("initialized_version", 0))
+        assertFalse(BackupManager.inspectBackup(context, snapshot).legacy)
+        BackupManager.initialize(context)
+        assertEquals(listOf(snapshot), BackupManager.localBackups(context))
+    }
+
     @Test fun invalidInputAndPartialLegacyCannotDiscardAnUnreadableExistingJournal() {
         fixture()
         val pending=File(context.filesDir,"restore_transaction").apply { mkdirs() }
