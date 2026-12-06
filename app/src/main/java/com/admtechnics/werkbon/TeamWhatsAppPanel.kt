@@ -46,7 +46,7 @@ internal fun TeamWhatsAppPanel() {
                 "HTTPS adresi" to "publicHttps", "Access token tanımlı" to "tokenPresent",
                 "Gönderici kimliği biçimi" to "senderIdValid", "Graph API sürümü biçimi" to "graphVersionValid",
                 "Webhook imza anahtarı tanımlı" to "secretPresent", "Webhook doğrulama anahtarı tanımlı" to "verifyTokenPresent",
-                "Test telefonu biçimi" to "pilotPhoneValid"
+                "Test telefonu / liste biçimi" to "pilotPhoneValid"
             ).forEach { (title, key) -> WhatsAppCheck(title, checks.optBoolean(key)) }
             Text("Anahtarın tanımlı olması geçerli olduğu anlamına gelmez. Meta ile gerçek bağlantı ayrıca test edilir.", style = MaterialTheme.typography.bodySmall)
         }
@@ -54,8 +54,17 @@ internal fun TeamWhatsAppPanel() {
             AdmSection("Sekreter pilotu", Icons.Default.Person)
             WhatsAppCheck("Pilot anahtarı açık", data.optBoolean("assistantEnabled"))
             WhatsAppCheck("Gerekli ayarlar tamam", data.optBoolean("assistantConfigured"))
-            WhatsAppCheck("Tek aktif çalışan eşleşti", data.optBoolean("pilotEmployee"))
-            WhatsAppCheck("Çalışan WhatsApp izni verdi", data.optBoolean("pilotConsent"))
+            if (data.has("pilotCount")) {
+                val count = data.optInt("pilotCount")
+                val matched = data.optInt("pilotMatchedCount")
+                val consent = data.optInt("pilotConsentCount")
+                WhatsAppCheck("Aktif çalışan eşleşmesi: $matched / $count", data.optBoolean("pilotEmployee"))
+                WhatsAppCheck("WhatsApp izni: $consent / $count", data.optBoolean("pilotConsent"))
+                Text("Yalnızca seçili numaralar ve izin veren etkin çalışanlar cevap alır.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                WhatsAppCheck("Tek aktif çalışan eşleşti", data.optBoolean("pilotEmployee"))
+                WhatsAppCheck("Çalışan WhatsApp izni verdi", data.optBoolean("pilotConsent"))
+            }
             if (!data.isNull("pilotLanguage")) Text("Çalışan dili: ${data.optString("pilotLanguage").uppercase()}")
             WhatsAppCheck("Otomatik hatırlatma anahtarı açık", data.optBoolean("remindersEnabled"))
             WhatsAppCheck("Hatırlatma ayarları tamam", data.optBoolean("remindersConfigured"))

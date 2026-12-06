@@ -707,3 +707,45 @@ integration('review approval and edit reject hours overlapping synced APK record
   assert.equal((await f.request('POST',url+'/approve',{revision:2},f.admin)).status,200);
   assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'new-overlap',start:'07:30',end:'09:00'}),f.employee)).status,409);
 });
+
+integration('multi-pilot conversations isolate languages and confirmations; unconsented, unknown and inactive workers are ignored',async t=>{
+  const secret='multi-pilot-secret',a='+32470000001',b='+32470000002',unknown='+32470000003',phoneId='123456789',replies=[];
+  const f=await fixture(t,{config:{publicUrl:'https://ekip.example.test',whatsappAssistantEnabled:true,whatsappPilotPhone:a,whatsappPilotPhones:[a,b,unknown].join(','),
+    whatsappPhoneId:phoneId,whatsappToken:'fake',whatsappGraphVersion:'v27.0',whatsappAppSecret:secret,whatsappVerifyToken:'fake'},
+    assistantSender:async(to,text,buttons)=>replies.push({to,text,buttons})});
+  const created=await f.request('POST','/api/admin/users',{username:'second',name:'Second',password:PASSWORD,role:'employee',phone:b,projectIds:[f.pid]},f.admin);
+  assert.equal(created.status,200);const secondId=created.data.user.id,second=await f.login('second');
+  assert.equal((await f.request('PUT','/api/profile',{preferredLanguage:'en'},second)).status,200);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  let seq=0;
+  async function send(from,text,buttonId){
+    const data={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{
+      messaging_product:'whatsapp',metadata:{phone_number_id:phoneId},messages:[{id:'multi-'+(++seq),from:from.slice(1),timestamp:String(Math.floor(Date.now()/1000)),...(buttonId?{type:'interactive',interactive:{type:'button_reply',button_reply:{id:buttonId,title:'untrusted'}}}:{type:'text',text:{body:text}})}]
+    }}]}]};
+    const sign='sha256='+createHmac('sha256',secret).update(JSON.stringify(data)).digest('hex');
+    assert.equal((await f.request('POST','/webhooks/whatsapp',data,undefined,{'X-Hub-Signature-256':sign})).status,200);
+  }
+  await send(b,'Hello');await send(unknown,'Hello');await send('+32470000004','Hello');assert.equal(replies.length,0);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},second)).status,200);
+  await send(a,'Merhaba');assert.match(replies.at(-1).text,/Merhaba/);assert.equal(replies.at(-1).to,a);
+  await send(b,'Hello');assert.match(replies.at(-1).text,/Hello/);assert.equal(replies.at(-1).to,b);
+  await send(a,'Dün 07:00-15:45 çalıştım mola 45; şehir: Groningen; firma: FVDL');
+  const confirmA=replies.at(-1).buttons.find(x=>x.id.endsWith(':confirm')).id;
+  await send(b,'Yesterday 08:00-17:00 worked break 60; city: Antwerp; company: Example');
+  const confirmB=replies.at(-1).buttons.find(x=>x.id.endsWith(':confirm')).id;
+  assert.notEqual(confirmA,confirmB);
+  const count=async()=>Number((await f.db.one('SELECT COUNT(*) AS n FROM whatsapp_work_requests')).n);
+  await send(b,'',confirmA);assert.equal(await count(),0);
+  await send(a,'',confirmA);await send(b,'',confirmB);assert.equal(await count(),2);
+  const rows=await f.db.query('SELECT user_id,city,`start` FROM whatsapp_work_requests');
+  assert.equal(rows.find(r=>r.user_id===f.uid).city,'Groningen');
+  assert.equal(rows.find(r=>r.user_id===secondId).city,'Antwerp');
+  assert.equal(rows.find(r=>r.user_id===secondId).start,'08:00');
+  const status=(await f.request('GET','/api/admin/whatsapp-status',undefined,f.admin)).data;
+  assert.equal(status.pilotCount,3);assert.equal(status.pilotMatchedCount,2);assert.equal(status.pilotConsentCount,2);
+  for(const phone of [a,b,unknown])assert.equal(JSON.stringify(status).includes(phone),false);
+  assert.equal((await f.request('PUT','/api/admin/users/'+secondId,{active:false},f.admin)).status,200);
+  const n=replies.length;await send(b,'Hello');assert.equal(replies.length,n);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.employee)).status,200);
+  await send(a,'Merhaba');assert.equal(replies.length,n);
+});

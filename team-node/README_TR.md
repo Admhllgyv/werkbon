@@ -106,14 +106,14 @@ kaydetmeden aktarım bildirimi göndermez; aynı kaynak kimliği tekrar eklenmez
 Aynı çalışan için çakışan çalışma aralıkları ve güncel olmayan onaylar engellenir.
 Gün aşan vardiya günlere bölünerek girilir; yanlışlıkla tek güne dönüştürülmez.
 
-WhatsApp 2.5 pilotu, tek bir açıkça seçilmiş ve izin vermiş çalışan numarasından gelen
+WhatsApp 2.5 pilotu, açıkça seçilmiş (en fazla beş) ve izin vermiş çalışan numaralarından gelen
 imzalı metin mesajlarını saat veya izin önerisine dönüştürür. Çalışan güncel özetin altındaki
 Onayla / Düzenle / İptal düğmelerini kullanır; görünür onay kodu yoktur. Her yeni özet için
 önceki düğmeler geçersizleşir. Düzenle ile başlangıç, bitiş, mola ve uygun olduğunda proje
 veya izin tarihleri değiştirilebilir. Tamamlanan çalışma ve izin yine APK'da yönetici onayı bekler.
 Canlı Meta düğme teslimi ayrı pilot testinde doğrulanmalıdır. Eski bekleyen kodlar kabul edilmez.
 Varsayılan olarak kapalıdır. Test aşamasında ADM_OUTBOUND_ENABLED=0 kalmalıdır.
-WHATSAPP_PILOT_PHONE, test çalışanın ülke kodlu telefonudur; ADM_WHATSAPP_ASSISTANT_ENABLED=1
+WHATSAPP_PILOT_PHONE, tek test çalışanın ülke kodlu telefonudur. İsteğe bağlı WHATSAPP_PILOT_PHONES, virgülle ayrılmış en fazla beş farklı E.164 numarasıdır ve doluysa eski tek numara ayarının yerine geçer. Geçersiz veya yinelenen numaralar içeren liste sekreteri devre dışı bırakır; her çalışan ayrıca Meta test alıcı listesinde doğrulanmalı, aktif olmalı ve kendi hesabından izin vermelidir. Sohbetler ve onay düğmeleri çalışan bazında ayrıdır. ADM_WHATSAPP_ASSISTANT_ENABLED=1
 yalnızca ayrı test ortamında, güncel Meta tokenı ve doğrulanmış mesaj teslimi sonrasında açılır.
 Fotoğrafla WhatsApp fiş alımı, genel amaçlı AI sohbeti, Checkinatwork ve otomatik arama henüz yoktur.
 Hatırlatmalar için çalışan diline uygun Meta onaylı şablon çevirileri ayrıca tanımlanır.
@@ -244,4 +244,4 @@ APK yönetici API'si (Bearer + yönetici yetkisi) altı saati kaydeder. Özel sa
 
 
 ### 2.5 — Şehir ve firma ile WhatsApp kaydı
-Yeni çalışma kaydında çalışan şehir ve firma adını belirtir; proje kodu gerekmez. İster ayrı ayrı yazabilir, ister "Dün 07:00-15:45 çalıştım mola 45; şehir: Groningen; firma: FVDL" biçiminde gönderebilir. Sabah onaylanan başlangıç ayrı bir kalıcı kayıt olarak tutulur, akşam tamamlanır. Proje eşleştirmesi Ekip → Onaylar ve kayıtlar bölümünde yönetici tarafından açıkça seçilir. Eşleştirme yalnızca bekleyen çalışma oluşturur; onay ayrı işlemdir. İptal geçmişi saklanır. Eşleştirilmemiş saatler ücret/fatura/imza hesabına girmez; çakışma ve hatırlatma kontrollerine dahildir. Şema 6 yeni tabloyu ekler, v3–v5 arşivleri desteklenir. Tek pilot ve WhatsApp izin kısıtları değişmez.
+Yeni çalışma kaydında çalışan şehir ve firma adını belirtir; proje kodu gerekmez. İster ayrı ayrı yazabilir, ister "Dün 07:00-15:45 çalıştım mola 45; şehir: Groningen; firma: FVDL" biçiminde gönderebilir. Sabah onaylanan başlangıç ayrı bir kalıcı kayıt olarak tutulur, akşam tamamlanır. Proje eşleştirmesi Ekip → Onaylar ve kayıtlar bölümünde yönetici tarafından açıkça seçilir. Eşleştirme yalnızca bekleyen çalışma oluşturur; onay ayrı işlemdir. İptal geçmişi saklanır. Eşleştirilmemiş saatler ücret/fatura/imza hesabına girmez; çakışma ve hatırlatma kontrollerine dahildir. Şema 6 yeni tabloyu ekler, v3–v5 arşivleri desteklenir. Çalışan bazında WhatsApp izin kısıtları değişmez; pilot alıcı listesi açıkça yapılandırılır.
