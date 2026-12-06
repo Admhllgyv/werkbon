@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {pilotPhones} from './whatsapp-scope.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -60,6 +61,7 @@ export function configFromEnv(env = process.env) {
     whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
     whatsappDiagnostics: flag(env.ADM_WHATSAPP_DIAGNOSTICS),
     whatsappPilotPhone: env.WHATSAPP_PILOT_PHONE || '',
+    whatsappPilotPhones: env.WHATSAPP_PILOT_PHONES || '',
     whatsappToken: env.WHATSAPP_TOKEN || '',
     whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
     whatsappTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
@@ -85,7 +87,7 @@ export function configFromEnv(env = process.env) {
     backupPassphrase: env.ADM_BACKUP_PASSPHRASE || '',
     backupKeep: integer(env.ADM_BACKUP_KEEP, 30, 2, 365, 'ADM_BACKUP_KEEP'),
     get whatsappAssistantReady() {
-      return Boolean(this.whatsappAssistantEnabled && /^\+[1-9]\d{7,14}$/.test(this.whatsappPilotPhone) &&
+      return Boolean(this.whatsappAssistantEnabled && pilotPhones(this).length>0 &&
         this.whatsappToken && /^\d{1,40}$/.test(this.whatsappPhoneId) &&
         /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.whatsappAppSecret && this.whatsappVerifyToken &&
         this.publicUrl.startsWith('https://'));

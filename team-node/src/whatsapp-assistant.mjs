@@ -6,6 +6,7 @@ import {normalLeave,plusDays} from './people.mjs';
 import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,explicitProject,fullShift,workLocation} from './whatsapp-parser.mjs';
 import {place,activeRequest,storeWorkRequest} from './whatsapp-work.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
+import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
 const BUTTON_ID=/^adm:[a-f0-9]{32}:(confirm|edit|cancel)$/;
@@ -47,8 +48,8 @@ export function extractIncoming(body,phoneId,instant=new Date(),diagnostics){
   return events.sort((a,b)=>a.time-b.time);
 }
 async function employee(c,config,phone){
-  // The initial pilot is limited to one explicitly configured test recipient.
-  if(!PHONE.test(phone)||phone!==config.whatsappPilotPhone)return null;
+  // Test recipients must also match exactly one active consenting employee.
+  if(!pilotPhoneAllowed(config,phone))return null;
   const rows=await c.query('SELECT * FROM users WHERE phone=? LIMIT 2',[phone]);
   return rows.length===1&&rows[0].role==='employee'&&Number(rows[0].active)&&Number(rows[0].whatsapp_opt_in)?rows[0]:null;
 }
@@ -301,7 +302,7 @@ export async function processIncoming(db,config,events,saveEntry,instant=new Dat
     const key=await db.transaction(async c=>{
       await lock(c);
       if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key])){countDiagnostic(diagnostics,'duplicate');return null;}
-      const u=await employee(c,config,event.phone);if(!u){countDiagnostic(diagnostics,event.phone!==config.whatsappPilotPhone?'pilot_mismatch':'employee_not_eligible');return null;}
+      const u=await employee(c,config,event.phone);if(!u){countDiagnostic(diagnostics,!pilotPhoneAllowed(config,event.phone)?'pilot_mismatch':'employee_not_eligible');return null;}
       const reply=await converse(c,db,config,u,event,saveEntry,instant);
       const message=reply?encodeReply(event.phone,u.preferred_language,reply):'';
       await c.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
@@ -342,16 +343,25 @@ export function buildAssistantMessage(phone,text,buttons){
     action:{buttons:buttons.map(b=>({type:'reply',reply:{id:b.id,title:b.title}}))}}};
 }
 export async function sendAssistantReply(config,phone,text,{fetchImpl=globalThis.fetch,buttons}={}){
-  if(!enabled(config)||phone!==config.whatsappPilotPhone||!PHONE.test(phone)||!/^v\d+\.\d+$/.test(config.whatsappGraphVersion)||!/^\d{1,40}$/.test(config.whatsappPhoneId))throw new Error('Assistant not ready');
+  if(!enabled(config)||!pilotPhoneAllowed(config,phone)||!/^v\d+\.\d+$/.test(config.whatsappGraphVersion)||!/^\d{1,40}$/.test(config.whatsappPhoneId))throw new Error('Assistant not ready');
   const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
     method:'POST',headers:{authorization:'Bearer '+config.whatsappToken,'content-type':'application/json'},
     body:JSON.stringify(buildAssistantMessage(phone,text,buttons)),
-    signal:AbortSignal.timeout(4000),redirect:'error'});
-  if(!response.ok)throw new Error('Reply delivery uncertain');
+    signal:AbortSignal.timeout(8000),redirect:'error'});
+  if(!response.ok){
+    let body;try{body=await response.json();}catch{}
+    const error=new Error('Reply delivery uncertain');
+    // Numeric provider codes only. Do not retain response messages or personal identifiers.
+    if(Number.isInteger(response.status)&&response.status>=400&&response.status<=599)error.httpStatus=response.status;
+    for(const [key,value] of [['metaCode',body?.error?.code],['metaSubcode',body?.error?.error_subcode]]){
+      if(Number.isSafeInteger(value)&&value>=0&&value<=999999999)error[key]=value;
+    }
+    throw error;
+  }
   const result=await response.json();
   if(typeof result?.messages?.[0]?.id!=='string'||!result.messages[0].id)throw new Error('Reply delivery uncertain');
 }
-export async function deliverAssistantReplies(db,config,{keys,sender,instant=new Date(),limit=10}={}){
+export async function deliverAssistantReplies(db,config,{keys,sender,instant=new Date(),limit=10,diagnostics}={}){
   if(!enabled(config))return;
   const cutoff=new Date(instant.getTime()-replyMs).toISOString();
   const candidates=keys?keys.slice(0,limit):(await db.query("SELECT message_id FROM whatsapp_incoming WHERE state='pending' AND created_at>=? ORDER BY created_at,message_id LIMIT ?",[cutoff,limit])).map(r=>r.message_id);
@@ -377,7 +387,17 @@ export async function deliverAssistantReplies(db,config,{keys,sender,instant=new
     if(!job)continue;
     let state='sent';
     try{await (sender??((phone,text,buttons)=>sendAssistantReply(config,phone,text,{buttons})))(job.phone,job.text,job.buttons);}
-    catch{state='uncertain';} // do not automatically repeat an ambiguous provider send
+    catch(error){
+      state='uncertain'; // never automatically repeat an ambiguous provider send
+      const safe={};
+      for(const [source,target] of [['httpStatus','reply_http_status'],['metaCode','reply_meta_code'],['metaSubcode','reply_meta_subcode']]){
+        const value=error?.[source];if(Number.isSafeInteger(value)&&value>=0&&value<=999999999)safe[target]=value;
+      }
+      if(error?.name==='TimeoutError'||error?.name==='AbortError')safe.reply_timeout=1;
+      if(diagnostics)Object.assign(diagnostics,safe);
+      else if(config.whatsappDiagnostics)console.info('[ADM WA] '+JSON.stringify({stage:'reply_uncertain',...safe}));
+    }
+    countDiagnostic(diagnostics,state==='sent'?'reply_sent':'reply_uncertain');
     await db.execute("UPDATE whatsapp_incoming SET state=?,reply_text='' WHERE message_id=? AND state='sending'",[state,key]);
   }
 }

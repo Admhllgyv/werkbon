@@ -50,3 +50,16 @@ test('reply sender builds interactive POST and refuses non-pilot or uncertain de
   await assert.rejects(sendAssistantReply(config,'+15550000444','Hi',{fetchImpl:async()=>{throw new Error('Must not call');}}),/not ready/);
   await assert.rejects(sendAssistantReply(config,phone,'Hi',{fetchImpl:async()=>({ok:false})}),/uncertain/);
 });
+
+test('explicit list overrides legacy pilot and provider diagnostics contain only safe numeric codes',async()=>{
+  const other='+15550000444',legacy='+15550000555';
+  const config={whatsappAssistantReady:true,whatsappPilotPhone:legacy,whatsappPilotPhones:phone+','+other,whatsappGraphVersion:'v27.0',whatsappPhoneId:phoneId,whatsappToken:'test-only'};
+  for(const recipient of [phone,other])await sendAssistantReply(config,recipient,'Hi',{fetchImpl:async(_url,options)=>{
+    assert.equal(JSON.parse(options.body).to,recipient.slice(1));return {ok:true,json:async()=>({messages:[{id:'synthetic'}]})};
+  }});
+  await assert.rejects(sendAssistantReply(config,legacy,'Hi',{fetchImpl:async()=>assert.fail('wrong recipient')}),/not ready/);
+  await assert.rejects(sendAssistantReply(config,phone,'Hi',{fetchImpl:async()=>({ok:false,status:400,json:async()=>({error:{code:10,error_subcode:463,message:'private provider details'}})})}),error=>{
+    assert.equal(error.httpStatus,400);assert.equal(error.metaCode,10);assert.equal(error.metaSubcode,463);
+    assert.doesNotMatch(error.message,/private provider details/);return true;
+  });
+});

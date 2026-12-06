@@ -159,7 +159,7 @@ export function registerWhatsAppWebhooks(app, db, config, {saveEntry,assistantSe
         stage='process_incoming';
         const keys=await processIncoming(db,config,events,saveEntry,undefined,diagnostics);
         stage='deliver_reply';
-        await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1});
+        await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1,diagnostics});
         stage='complete';
       }
       response.json({ ok: true });

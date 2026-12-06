@@ -52,3 +52,13 @@ test('language-specific template settings require both a name and a matching lan
   assert.equal(result.whatsappReady,true);
   assert.deepEqual(result.whatsappLocaleTemplates.ro,{name:'adm_ro',language:'ro'});
 });
+
+test('multi-recipient scope is explicit, bounded and fail-closed; old single pilot still works',()=>{
+  const vals={ADM_PUBLIC_URL:'https://example.test',ADM_WHATSAPP_ASSISTANT_ENABLED:'1',WHATSAPP_TOKEN:'fake',WHATSAPP_PHONE_ID:'123456789',WHATSAPP_GRAPH_VERSION:'v27.0',WHATSAPP_APP_SECRET:'test',WHATSAPP_VERIFY_TOKEN:'test',WHATSAPP_PILOT_PHONE:'+32470000001'};
+  assert.equal(configFromEnv(vals).whatsappAssistantReady,true);
+  assert.equal(configFromEnv({...vals,WHATSAPP_PILOT_PHONES:'+32470000002, +32470000003'}).whatsappAssistantReady,true);
+  for(const list of ['invalid','+32470000001,','+32470000001,+32470000001',Array.from({length:6},(_,i)=>'+3247000000'+i).join(',')]){
+    assert.equal(configFromEnv({...vals,WHATSAPP_PILOT_PHONES:list}).whatsappAssistantReady,false);
+  }
+  assert.equal(configFromEnv({...vals,ADM_WHATSAPP_ASSISTANT_ENABLED:'0'}).whatsappAssistantReady,false);
+});
