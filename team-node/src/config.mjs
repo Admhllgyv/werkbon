@@ -58,6 +58,7 @@ export function configFromEnv(env = process.env) {
     ocrLangPath: env.ADM_OCR_LANG_PATH ? path.resolve(env.ADM_OCR_LANG_PATH) : languagePath(),
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
+    whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
     whatsappDiagnostics: flag(env.ADM_WHATSAPP_DIAGNOSTICS),
     whatsappPilotPhone: env.WHATSAPP_PILOT_PHONE || '',
@@ -74,6 +75,16 @@ export function configFromEnv(env = process.env) {
       if(!name&&!language)return [];
       if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
         throw new Error('WhatsApp '+suffix+' şablon adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
+    // Status templates are separate from reminder templates and must be approved for their exact locale.
+    whatsappWorkflowTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_WORKFLOW_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_WORKFLOW_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp durum şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
     // Deliberately require an explicitly configured provider version before enabling sends.

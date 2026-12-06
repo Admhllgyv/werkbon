@@ -99,17 +99,19 @@ export function extractStatuses(body) {
 
 export async function reconcileReceivedStatuses(c, messageId) {
   const order = { accepted: 0, sent: 1, delivered: 2, read: 3 };
-  const current = await c.one('SELECT status FROM reminders WHERE message_id=?', [messageId]);
-  if (!current) return;
-  let state = current.status;
-  const events = await c.query('SELECT state FROM webhook_events WHERE message_id=? ORDER BY received_at,event_id LIMIT 1000', [messageId]);
-  for (const event of events) {
-    const advances = Object.hasOwn(order, event.state) && order[event.state] > (order[state] ?? -1)
-      && !(state === 'failed' && event.state === 'sent');
-    const failure = event.state === 'failed' && !['delivered', 'read'].includes(state);
-    if (advances || failure) state = event.state;
+  // Both identifiers are fixed internal table names, never request inputs.
+  for(const table of ['reminders','workflow_notifications']){
+    const current=await c.one('SELECT status FROM '+table+' WHERE message_id=?',[messageId]);
+    if(!current)continue;
+    let state=current.status;
+    const events=await c.query('SELECT state FROM webhook_events WHERE message_id=? ORDER BY received_at,event_id LIMIT 1000',[messageId]);
+    for(const event of events){
+      const advances=Object.hasOwn(order,event.state)&&order[event.state]>(order[state]??-1)&&!(state==='failed'&&event.state==='sent');
+      const failure=event.state==='failed'&&!['delivered','read'].includes(state);
+      if(advances||failure)state=event.state;
+    }
+    if(state!==current.status)await c.execute('UPDATE '+table+' SET status=?,updated_at=? WHERE message_id=?',[state,nowIso(),messageId]);
   }
-  if (state !== current.status) await c.execute('UPDATE reminders SET status=?,updated_at=? WHERE message_id=?', [state, nowIso(), messageId]);
 }
 
 export async function applyStatuses(db, statuses) {

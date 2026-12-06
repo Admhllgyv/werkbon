@@ -283,3 +283,20 @@ integration('unmapped work requests survive backup without restoring chat author
   assert.equal(row.status,'submitted');assert.equal(row.company,'Synthetic Company');assert.equal(row.entry_id,null);
   assert.equal((await target.db.one('SELECT COUNT(*) AS n FROM entries')).n,1);
 });
+
+integration('v7 encrypted backup retains customer policy and prevents resending pending status messages; v6 still restores',async t=>{
+  const f=await seed(t),stamp=nowIso(),id=HASH('synthetic-status'),key=HASH('Synthetic customer');
+  await f.db.execute('INSERT INTO customer_workflows(customer_key,customer_name,signature_required,signature_reminder,whatsapp_updates,updated_at) VALUES(?,?,?,?,?,?)',[key,'Synthetic customer',1,1,1,stamp]);
+  await f.db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,?)",[id,f.uid,f.eid,1,'approved',HASH('+32470000001'),stamp,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.customer_workflows,1);assert.equal(report.counts.workflow_notifications,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal((await target.db.one('SELECT signature_required FROM customer_workflows WHERE customer_key=?',[key])).signature_required,1);
+  assert.equal((await target.db.one('SELECT status FROM workflow_notifications WHERE id=?',[id])).status,'uncertain');
+  const records=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>!['customer_workflows','workflow_notifications'].includes(r.table));
+  records[0].schemaVersion=6;
+  const legacy=path.join(f.dir,'legacy-v6.admbak');await fs.writeFile(legacy,encryptSyntheticRecords(records));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,6);
+  assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM workflow_notifications')).n),0);
+});

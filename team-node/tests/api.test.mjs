@@ -5,6 +5,8 @@ import { createHmac } from 'node:crypto';
 import { createApp } from '../src/app.mjs';
 import { parseReceipt } from '../src/ocr.mjs';
 import { todayAmsterdam } from '../src/api-support.mjs';
+import {deliverWorkflowNotifications} from '../src/workflow-notifications.mjs';
+import {applyStatuses} from '../src/whatsapp.mjs';
 import { hasTestDb, testDatabase } from './helpers.mjs';
 
 const PASSWORD = 'Test-only-password-123!';
@@ -819,4 +821,62 @@ integration('client signs completed draft and submitted hours without manager ap
   const updated=await f.request('PUT','/api/admin/entries/'+draft.id,{revision:2,workDate:week,projectId:f.pid,start:'07:00',end:'15:30',breakMinutes:45,note:''},f.admin);
   assert.equal(updated.status,200,JSON.stringify(updated.data));
   assert.equal((await f.request('GET',list,undefined,f.employee)).data.signatures[0].valid,false);
+});
+
+integration('customer policy sync is optional for old APKs and status notifications are consented, scoped and idempotent',async t=>{
+  const config={publicUrl:'https://ekip.example.test',outboundEnabled:true,whatsappWorkflowEnabled:true,whatsappPilotPhone:'+32470000001',
+    whatsappToken:'synthetic',whatsappPhoneId:'123456789',whatsappGraphVersion:'v27.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',
+    whatsappWorkflowTemplates:{en:{name:'synthetic_status_en',language:'en'}}};
+  const f=await fixture(t,{config});
+  const base={workers:[{name:'Synthetic worker',userId:f.uid,rateCents:2000}],projects:[{sourceKey:'synthetic-project',code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic customer'}],work:[]};
+  const policy={customerName:'Synthetic customer',signatureRequired:true,signatureReminder:true,whatsappUpdates:true};
+  const sync=body=>f.request('PUT','/api/admin/apk-sync',body,f.admin);
+  assert.equal((await sync({...base,customerWorkflows:[policy]})).status,200);
+  assert.equal((await sync(base)).status,200); // old APK preserves settings
+  assert.equal((await sync({...base,customerWorkflows:[{...policy,whatsappUpdates:'yes'}]})).status,422);
+  assert.equal((await f.request('PUT','/api/profile',{preferredLanguage:'en',whatsappOptIn:true},f.employee)).status,200);
+  const outbox=()=>f.db.query('SELECT * FROM workflow_notifications ORDER BY created_at,id');
+  const a=await f.entry({clientId:'notification-a',workDate:'2026-12-07'});
+  const report=await f.request('GET','/api/worker-report',undefined,f.employee);
+  assert.equal(report.data.records.find(r=>r.sourceId==='team:'+a.id).signatureRequired,true);
+  const returned=await f.request('POST','/api/admin/entries/'+a.id+'/reject',{revision:a.revision,reason:'Synthetic private reason'},f.admin);
+  assert.equal(returned.status,200,JSON.stringify(returned.data));
+  assert.equal((await outbox()).length,1);
+  assert.equal((await f.request('POST','/api/admin/entries/'+a.id+'/reject',{revision:a.revision,reason:'retry'},f.admin)).status,409);
+  const b=await f.entry({clientId:'notification-b',workDate:'2026-12-08'});
+  const approved=await f.request('POST','/api/admin/entries/'+b.id+'/approve',{revision:b.revision},f.admin);
+  assert.equal(approved.status,200);
+  assert.equal((await f.request('POST','/api/admin/entries/'+b.id+'/approve',{revision:b.revision},f.admin)).status,200);
+  assert.equal((await outbox()).length,2);
+  const c=await f.entry({clientId:'notification-c',workDate:'2026-12-09'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+c.id+'/cancel',{revision:c.revision,reason:'Synthetic note'},f.admin)).status,200);
+  await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-10T10:00:00.000Z',updated_at='2026-12-10T10:00:00.000Z'");
+  const payloads=[],instant=new Date('2026-12-10T12:00:00Z');
+  const fetchImpl=async(_url,opts)=>{
+    const payload=JSON.parse(opts.body);payloads.push(payload);
+    const id='synthetic-status-'+payloads.length;
+    await applyStatuses(f.db,[{id,state:'delivered',timestamp:'123'}]);
+    return {ok:true,json:async()=>({messages:[{id}]})};
+  };
+  await Promise.all([deliverWorkflowNotifications(f.db,{instant,fetchImpl}),deliverWorkflowNotifications(f.db,{instant,fetchImpl})]);
+  assert.equal(payloads.length,3);
+  assert.deepEqual(new Set(payloads.map(p=>p.template.components[0].parameters[1].text)),new Set(['Correction required','Manager review complete','Entry cancelled']));
+  assert.ok(payloads.every(p=>p.to==='32470000001'&&p.template.language.code==='en'));
+  assert.doesNotMatch(JSON.stringify(payloads),/Synthetic private reason|Synthetic note/);
+  assert.ok((await outbox()).every(n=>n.status==='delivered'));
+  await deliverWorkflowNotifications(f.db,{instant,fetchImpl});assert.equal(payloads.length,3);
+  const status=(await f.request('GET','/api/admin/whatsapp-status',undefined,f.admin)).data;
+  assert.equal(status.workflowConfigured,true);assert.equal(JSON.stringify(status).includes('+32470000001'),false);
+  assert.equal((await f.request('GET','/api/admin/whatsapp-status',undefined,f.employee)).status,403);
+  const d=await f.entry({clientId:'notification-d',workDate:'2026-12-10'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+d.id+'/reject',{revision:d.revision,reason:'Return'},f.admin)).status,200);
+  await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-10T10:00:00.000Z',updated_at='2026-12-10T10:00:00.000Z' WHERE status='pending'");
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.employee)).status,200);
+  await deliverWorkflowNotifications(f.db,{instant,fetchImpl});assert.equal(payloads.length,3);
+  assert.equal((await outbox()).find(n=>n.entry_id===d.id).status,'cancelled');
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  assert.equal((await sync({...base,customerWorkflows:[{...policy,whatsappUpdates:false}]})).status,200);
+  const e=await f.entry({clientId:'notification-e',workDate:'2026-12-11'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+e.id+'/reject',{revision:e.revision,reason:'Return'},f.admin)).status,200);
+  assert.equal((await outbox()).length,4);
 });

@@ -1,6 +1,7 @@
 import {configFromEnv} from './src/config.mjs';
 import {Database} from './src/db.mjs';
 import {tick} from './src/reminders.mjs';
+import {deliverWorkflowNotifications} from './src/workflow-notifications.mjs';
 import {cleanupAssistant,deliverAssistantReplies} from './src/whatsapp-assistant.mjs';
 
 // Hostinger launches this finite command every five minutes. It must load --env-file explicitly.
@@ -11,6 +12,7 @@ try {
   await cleanupAssistant(db);
   await deliverAssistantReplies(db,config,{limit:5});
   await tick(db,{maxDeliveries:20,maxDurationMs:60000});
+  await deliverWorkflowNotifications(db,{limit:5});
   console.log('ADM hatırlatma kontrolü tamamlandı.');
 } catch (error) {
   console.error('ADM hatırlatma kontrolü başarısız:',error.code || error.name || 'ERROR');

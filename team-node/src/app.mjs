@@ -9,6 +9,7 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveRem
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
+import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -531,7 +532,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const links=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(r=>r.receipt_id);
     await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
     await db.audit(c,admin.id,'entry_cancelled',row.id,{reason,priorStatus:row.status,receiptIds:links});
-    return {entry:await entryJson(c,await c.one('SELECT * FROM entries WHERE id=?',[row.id]))};
+    const updated=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    await enqueueWorkflowNotification(c,config,updated,'cancelled');
+    return {entry:await entryJson(c,updated)};
   });
   write('post', '/api/admin/entries/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'entries', req.params.id, admin);
@@ -541,7 +544,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await validateReviewWork(c,row,{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:row.break_minutes});
     await c.execute("UPDATE entries SET status='approved',approved_by=?,approved_at=?,updated_at=? WHERE id=?", [admin.id, nowIso(), nowIso(), row.id]);
     await db.audit(c, admin.id, 'entry_approved', row.id, { revision: p.revision });
-    return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [row.id])) };
+    const updated=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    await enqueueWorkflowNotification(c,config,updated,'approved');
+    return {entry:await entryJson(c,updated)};
   });
   write('post', '/api/admin/entries/:id/reject', schemas.rejection, true, async (req, p, c, admin) => {
     const row = await owned(c, 'entries', req.params.id, admin);
@@ -549,7 +554,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const reason = nonBlank(p.reason);
     await c.execute("UPDATE entries SET status='rejected',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?", [reason, nowIso(), row.id]);
     await db.audit(c, admin.id, 'entry_rejected', row.id, { reason });
-    return { entry: await entryJson(c, await c.one('SELECT * FROM entries WHERE id=?', [row.id])) };
+    const updated=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    await enqueueWorkflowNotification(c,config,updated,'returned');
+    return {entry:await entryJson(c,updated)};
   });
   write('post', '/api/admin/receipts/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'receipts', req.params.id, admin);
@@ -596,12 +603,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const cutoff=new Date(Date.now()-86400000).toISOString();
     const counts=await db.query('SELECT state,COUNT(*) AS n,MAX(created_at) AS latest FROM whatsapp_incoming WHERE created_at>=? GROUP BY state',[cutoff]);
     const workers=await db.query("SELECT preferred_language,COUNT(*) AS n FROM users WHERE active=1 AND role='employee' AND whatsapp_opt_in=1 GROUP BY preferred_language");
+    const workflowCounts=await db.query('SELECT status,COUNT(*) AS n FROM workflow_notifications WHERE created_at>=? GROUP BY status',[cutoff]);
     return {checks,assistantEnabled:!!config.whatsappAssistantEnabled,assistantConfigured:!!config.whatsappAssistantReady,
       pilotEmployee,pilotConsent:pilotEmployee&&consenting.length===phones.length,
       pilotLanguage:phones.length===1&&pilotEmployee?matched[0].preferred_language:null,
       pilotCount:phones.length,pilotMatchedCount:matched.length,pilotConsentCount:consenting.length,
       remindersEnabled:!!config.outboundEnabled,remindersConfigured:whatsappReady(),
-      languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),
+      workflowEnabled:!!config.whatsappWorkflowEnabled&&!!config.outboundEnabled,workflowConfigured:workflowReady(config),
+      workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
+      languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });

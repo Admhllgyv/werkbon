@@ -88,6 +88,22 @@ internal fun TeamWhatsAppPanel() {
             }
             Text("Kabul edilen mesaj, telefona teslim edildi demek değildir.", style = MaterialTheme.typography.bodySmall)
         }
+        if(data.has("workflowEnabled")) AdmCard {
+            AdmSection("Durum bildirimleri", Icons.Default.Notifications)
+            WhatsAppCheck("Durum gönderimi açık",data.optBoolean("workflowEnabled"))
+            WhatsAppCheck("Durum şablonları ve bağlantı tanımlı",data.optBoolean("workflowConfigured"))
+            val rows=data.optJSONArray("workflowLast24Hours")
+            val labels=mapOf("pending" to "Sırada","waiting_setup" to "Şablon bekliyor","dispatching" to "Gönderiliyor",
+                "accepted" to "Meta isteği kabul etti","sent" to "Gönderildi","delivered" to "Teslim edildi","read" to "Okundu",
+                "failed" to "Başarısız","uncertain" to "Sonuç belirsiz","cancelled" to "İptal edildi","expired" to "Süresi doldu")
+            if(rows==null||rows.length()==0) Text("Son 24 saatte durum bildirimi yok.",style=MaterialTheme.typography.bodySmall)
+            else for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                AdmListRow(labels[row.optString("state")]?:row.optString("state"),"Son 24 saat",Icons.Default.Message,
+                    trailing={Text(row.optInt("count").toString())})
+            }
+            Text("Çalışana sadece tarih, proje kodu, durum ve portal bağlantısı gönderilir. Düzeltme nedeni güvenli sitede görünür.",style=MaterialTheme.typography.bodySmall)
+        }
         AdmCard {
             AdmSection("Hatırlatma dilleri", Icons.Default.Language)
             val rows = data.optJSONArray("languages")
@@ -96,6 +112,7 @@ internal fun TeamWhatsAppPanel() {
                 val language = row.optString("code")
                 val label = mapOf("tr" to "Türkçe", "nl" to "Hollandaca", "ro" to "Romence", "en" to "İngilizce", "fr" to "Fransızca", "de" to "Almanca", "bg" to "Bulgarca")[language] ?: language
                 WhatsAppCheck("$label · ${row.optInt("consentingWorkers")} izinli çalışan", row.optBoolean("templateConfigured"))
+                if(row.has("workflowTemplateConfigured")) WhatsAppCheck("$label · durum şablonu",row.optBoolean("workflowTemplateConfigured"))
             }
             Text("Yeşil durum yalnızca şablon ayarının tanımlandığını gösterir; Meta onayı panelden kontrol edilir.", style = MaterialTheme.typography.bodySmall)
         }
