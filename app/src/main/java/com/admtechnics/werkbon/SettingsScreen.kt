@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,7 @@ import java.util.UUID
 fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
-    var section by remember { mutableStateOf(-1) }
+    var section by rememberSaveable { mutableStateOf(-1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
     var editingWorker by remember { mutableStateOf<Int?>(null) }
     var editingCategory by remember { mutableStateOf<Int?>(null) }
@@ -48,21 +49,21 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingWorker by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
-    BackHandler(enabled = section != -1) { section = -1 }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Firmalar / Müşteriler", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Ekip kayıtları")
+    fun backSection() { section = if (section in 9..11) 5 else -1 }
+    BackHandler(enabled = section != -1) { backSection() }
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri")
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
-                AdmListRow("Firmalar / Müşteriler", "Müşteri bilgilerini yönetin", Icons.Default.Business, onClick = { section = 4 })
-                AdmDivider()
-                AdmListRow("Müşteri ücretleri", "Müşterilere uygulanan saatlik ücretler", Icons.Default.Payments, onClick = { section = 7 })
-                AdmDivider()
-                AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
-            }
-            AdmCard(padding = 0.dp) {
                 AdmListRow("Firma bilgilerim", "Adres, iletişim, banka ve logo", Icons.Default.Badge, onClick = { section = 3 })
                 AdmDivider()
+                AdmListRow("Çalışanlar", "Ücretler, hesaplar, WhatsApp ve senkronizasyon", Icons.Default.Groups, onClick = { section = 5 })
+                AdmDivider()
+                AdmListRow("Müşteri firmaları", "Müşteri bilgileri, ücret ve proforma koşulları", Icons.Default.Business, onClick = { section = 4 })
+                AdmDivider()
                 AdmListRow("Gider kategorileri", "Malzeme, ulaşım ve diğer giderler", Icons.Default.Category, onClick = { section = 6 })
+                AdmDivider()
+                AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
             }
             AdmCard(padding = 0.dp) {
                 AdmListRow("Yedekleme", when {
@@ -81,11 +82,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { section = -1 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Tüm ayarlar", tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, if (section in 9..11) "Çalışan ayarlarına dön" else "Tüm ayarlar", tint = MaterialTheme.colorScheme.primary) }
                 Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
-                9 -> TeamSettings(state)
+                9 -> TeamSettings(state, initialPage = 4)
+                10 -> TeamReminderSchedulePanel()
+                11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
                 1 -> BillitSettings(state, onChange)
                 2 -> BackupScreen { if (onRestored != null) onRestored() else onChange(Store.load(ctx)) }
@@ -98,10 +101,12 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         if (filtered.isEmpty()) AdmEmpty("Müşteri bulunamadı", "Yeni bir müşteri ekleyebilir veya aramanızı değiştirebilirsiniz.", Icons.Default.Business)
                         filtered.forEachIndexed { index, item ->
                             if (index > 0) AdmDivider()
-                            AdmListRow(item.value.name, "${item.value.btw} · ${item.value.city} · ${item.value.country}", Icons.Default.Business,
+                            AdmListRow(item.value.name, "${item.value.btw} · ${item.value.city} · ${money(item.value.rate)} / sa", Icons.Default.Business,
                                 onClick = { editingCustomer = item.index })
                         }
                     }
+                    Text("Müşteri kartından saatlik ücret ve proforma koşulu düzenlenir. FVDL: 2026'da €46,61; 2027'de €48,00.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 5 -> {
                     AdmAction("Çalışan ekle", { editingWorker = -1 }, Modifier.fillMaxWidth(), Icons.Default.PersonAdd)
@@ -112,6 +117,14 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                             AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
                         }
                     }
+                    AdmSection("Çalışan hesapları ve iletişim", Icons.Default.Groups)
+                    AdmCard(padding = 0.dp) {
+                        AdmListRow("Hesaplar ve senkronizasyon", "Web hesabı, telefon, dil ve çalışma günleri", Icons.Default.Sync, onClick = { section = 9 })
+                        AdmDivider()
+                        AdmListRow("WhatsApp hatırlatma saatleri", "Standart düzen ve kişiye özel saatler", Icons.Default.Schedule, onClick = { section = 10 })
+                        AdmDivider()
+                        AdmListRow("WhatsApp sekreteri", "Bağlantı ve mesaj tanılama durumu", Icons.Default.Chat, onClick = { section = 11 })
+                    }
                 }
                 6 -> {
                     AdmAction("Kategori ekle", { editingCategory = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
@@ -121,18 +134,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                             AdmListRow(category, "Gider / malzeme", Icons.Default.Category, onClick = { editingCategory = index })
                         }
                     }
-                }
-                7 -> {
-                    AdmSection("Müşteri ücretleri", Icons.Default.Business)
-                    AdmCard(padding = 0.dp) {
-                        state.customers.forEachIndexed { index, customer ->
-                            if (index > 0) AdmDivider()
-                            AdmListRow(customer.name, "${money(customer.rate)} / saat", Icons.Default.Payments, onClick = { editingCustomer = index })
-                        }
-                    }
-                    Text("FVDL için mevcut yıl anlaşması kullanılır: 2026'da €46,61; 2027'de €48,00.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Çalışan ücretleri ve çalışan hesapları artık Ekip sekmesinden yönetilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 8 -> AdmCard {
                     Image(painterResource(R.drawable.adm_logo), "ADM Technics", Modifier.align(Alignment.CenterHorizontally).width(160.dp).height(90.dp))
@@ -192,7 +193,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         }
     }
     deletingWorker?.let { index ->
-        AdmConfirm("Çalışanı sil", "Çalışan listeden kaldırılacak. Önceki çalışma kayıtları korunur.", "Sil", {
+        AdmConfirm("Çalışanı sil", "Çalışan yerel listeden kaldırılacak. Önceki çalışma kayıtları korunur. Web hesabı ayrı olarak devre dışı bırakılabilir.", "Sil", {
             onChange(state.copy(workers = state.workers.filterIndexed { i, _ -> i != index })); deletingWorker = null
         }, { deletingWorker = null }, true)
     }

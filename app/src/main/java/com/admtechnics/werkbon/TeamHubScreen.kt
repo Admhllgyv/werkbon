@@ -25,9 +25,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
     var month by rememberSaveable(stateSaver = ReportMonthSaver) { mutableStateOf(YearMonth.from(mondayOf(year, week))) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var adding by rememberSaveable { mutableStateOf(false) }
-    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = section != -1) { section = -1 }
 
     AdmScreen {
@@ -40,13 +37,11 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                     0 -> "Onaylar ve kayıtlar"
                     3 -> "İzin talepleri"
                     5 -> "Ekip takvimi"
-                    6 -> "WhatsApp sekreteri"
-                    else -> "Hesaplar ve bağlantı"
+                    else -> "Onaylar ve kayıtlar"
                 }, style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
                 5 -> TeamCalendarPanel(state)
-                6 -> TeamWhatsAppPanel()
                 else -> TeamSettings(state, initialPage = section)
             }
         } else {
@@ -77,21 +72,17 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             }
             Text("Telefonunuzdaki kayıtlı saatler ve güncel ücretlerle hesaplanır; henüz onaylanmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (costs.missingWorkers.isNotEmpty() || missing.isNotEmpty()) Text("Eksik ücret veya proje eşleşmesi var. Gösterilen toplamlar kısmi olabilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            AdmSection("Ekip yönetimi", Icons.Default.Groups)
+            AdmSection("Ekip kayıtları", Icons.Default.Groups)
             AdmCard(padding = 0.dp) {
                 AdmListRow("Onaylar ve kayıtlar", "Gelen saatler, masraf fişleri ve eksik kayıtlar", Icons.Default.Assignment, onClick = { section = 0 })
                 AdmDivider()
                 AdmListRow("İzin talepleri", "Çalışanların izin başvuruları ve yönetici onayı", Icons.Default.CalendarMonth, onClick = { section = 3 })
                 AdmDivider()
                 AdmListRow("Ekip takvimi", "Çalışma günleri, izinler ve BE / NL tatilleri", Icons.Default.DateRange, onClick = { section = 5 })
-                AdmDivider()
-                AdmListRow("WhatsApp sekreteri", "Bağlantı, test çalışanı ve mesaj durumu", Icons.Default.Chat, onClick = { section = 6 })
-                AdmDivider()
-                AdmListRow("Hesaplar ve senkronizasyon", "Web sitesi, çalışan telefonu ve WhatsApp tercihleri", Icons.Default.Sync, onClick = { section = 4 })
             }
-            AdmSection("Çalışanlar", Icons.Default.Groups, "Ekle") { adding = true }
+            AdmSection("Çalışanlar", Icons.Default.Groups)
             val names = (state.workers.map { it.name } + work.map { it.entry.worker }).distinct()
-            if (names.isEmpty()) AdmEmpty("Henüz çalışan yok", "Ekip listesine çalışan ekleyin.", Icons.Default.Groups)
+            if (names.isEmpty()) AdmEmpty("Henüz çalışan yok", "Ayarlar → Çalışanlar bölümünden ekleyin.", Icons.Default.Groups)
             else AdmCard(padding = 0.dp) {
                 names.forEachIndexed { index, name ->
                     val rows = work.filter { it.entry.worker == name }
@@ -117,7 +108,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                         AdmStat("Çalışma", "${hoursText(hours)} sa", Icons.Default.Schedule, Modifier.weight(1f))
                         AdmStat("Tahmini ücret", worker?.let { money(r2(hours * it.rate)) } ?: "—", Icons.Default.Payments, Modifier.weight(1f))
                     }
-                    if (worker != null) AdmAction("Saatlik ücreti düzenle", { selected = null; editing = name }, icon = Icons.Default.Edit, primary = false)
                     if (rows.isEmpty()) AdmEmpty("Bu dönemde çalışma yok", "Başka bir hafta veya ay seçebilirsiniz.", Icons.Default.EventNote)
                     else {
                         ReportTotalsList("Projeler", rows.groupBy { it.entry.project }.mapValues { it.value.sumOf { row -> row.entry.hours() } }, Icons.Default.FolderOpen)
@@ -132,21 +122,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
         }
     }
 
-    if (adding || editing != null) {
-        val original = state.workers.singleOrNull { it.name == editing }
-        WorkerEditor(original, state.workers.filter { it.name != original?.name }, { adding = false; editing = null }, { worker ->
-            val list = if (original == null) state.workers + worker else state.workers.map { if (it.name == original.name) worker else it }
-            onChange(state.copy(workers = list)); adding = false; editing = null
-        }, if (original != null && state.workers.size > 1) ({
-            deleting = original.name; editing = null; adding = false
-        }) else null)
-    }
-    deleting?.let { name ->
-        AdmConfirm("Çalışanı sil", "$name ekip listesinden kaldırılacak. Önceki çalışma kayıtları korunur. Web hesabı ayrı olarak yönetilir.", "Sil", {
-            if (state.workers.size > 1) onChange(state.copy(workers = state.workers.filterNot { it.name == name }))
-            deleting = null
-        }, { deleting = null }, true)
-    }
 }
 
 @Composable

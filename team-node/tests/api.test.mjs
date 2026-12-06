@@ -588,3 +588,26 @@ integration('only APK admins may set standard or worker reminder schedules with 
   assert.equal(reset.status,200);assert.equal(reset.data.workers.find(x=>x.scopeId===f.uid).useDefault,true);
   assert.deepEqual((await get()).standard.schedule,{start:custom.start,end:custom.end});
 });
+
+
+integration('manager can edit employee language and workdays but cannot grant consent or reuse a phone',async t=>{
+  const f=await fixture(t);
+  const path='/api/admin/users/'+f.uid;
+  assert.equal((await f.request('PUT',path,{preferredLanguage:'ro'},f.employee)).status,403);
+  assert.equal((await f.request('PUT',path,{preferredLanguage:'xx'},f.admin)).status,422);
+  const changed=await f.request('PUT',path,{preferredLanguage:'ro',workDays:[0,1,3,5]},f.admin);
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  assert.equal(changed.data.user.preferredLanguage,'ro');
+  assert.deepEqual(changed.data.user.workDays,[0,1,3,5]);
+  assert.equal(changed.data.user.whatsappOptIn,false);
+  assert.equal((await f.request('PUT',path,{whatsappOptIn:true},f.admin)).status,403);
+  const duplicate=await f.request('POST','/api/admin/users',{username:'second-worker',name:'Other',password:PASSWORD,phone:changed.data.user.phone},f.admin);
+  assert.equal(duplicate.status,409);
+  const ownerDuplicate=await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:changed.data.user.phone},f.admin);
+  assert.equal(ownerDuplicate.status,409);
+  const entry=await f.entry();
+  assert.equal((await f.request('PUT',path,{active:false},f.admin)).status,200);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).status,401);
+  assert.ok(await f.db.one('SELECT id FROM entries WHERE id=?',[entry.id]));
+  assert.equal((await f.request('PUT',path,{active:true},f.admin)).status,200);
+});

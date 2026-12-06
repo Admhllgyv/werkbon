@@ -137,7 +137,7 @@ class DesignRenderTest {
     }
     @Test fun customerEditor() {
         launch(6)
-        compose.onNodeWithText("Firmalar / Müşteriler").performClick()
+        compose.onNodeWithText("Müşteri firmaları").performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
         compose.onNodeWithText("Müşteri düzenle").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/14-customer-editor.png")
@@ -193,9 +193,29 @@ class DesignRenderTest {
         captureScreenRoboImage("build/outputs/design/23-company-logo.png")
     }
 
+    @Test fun workerManagementMovesToSettingsAndKeepsEkipReadOnly() {
+        launch(6)
+        val menu = listOf("Firma bilgilerim", "Çalışanlar", "Müşteri firmaları", "Gider kategorileri", "Tema ayarları")
+        val positions = menu.map { label ->
+            compose.onNodeWithText(label).performScrollTo().fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue(positions.zipWithNext().all { (a,b) -> a < b })
+        compose.onNodeWithText("Çalışanlar").performScrollTo().performClick()
+        compose.onNodeWithText("Çalışan ekle").assertIsDisplayed()
+        compose.onNodeWithText("Hesaplar ve senkronizasyon").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("WhatsApp hatırlatma saatleri").performScrollTo().performClick()
+        compose.onNodeWithText("Hatırlatma düzeni").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Çalışan ayarlarına dön").performClick()
+        compose.onNodeWithText("Çalışan ekle").assertIsDisplayed()
+        compose.onNodeWithText("Ekip").performClick()
+        compose.onAllNodesWithText("Hesaplar ve senkronizasyon").assertCountEquals(0)
+        compose.onAllNodesWithText("Çalışan ekle").assertCountEquals(0)
+        compose.onNodeWithText("Onaylar ve kayıtlar").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun existingCustomerCanOptOutOfApproval() {
         launch(6)
-        compose.onNodeWithText("Firmalar / Müşteriler").performClick()
+        compose.onNodeWithText("Müşteri firmaları").performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
         compose.onNodeWithText("Proforma onayı gerekli").performScrollTo().performClick()
         compose.onNodeWithText("Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.").assertIsDisplayed()

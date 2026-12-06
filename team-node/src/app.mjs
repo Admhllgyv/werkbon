@@ -293,6 +293,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if (!/^[A-Za-z0-9._-]{2,64}$/.test(p.username)) fail(422, 'Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli.');
     const name = nonBlank(p.name), phone = requirePhone(p.phone), days = requireDays(p.workDays), hash = await passwordHash(p.password);
     const result = await mutate(req, true, async (c, admin) => {
+      if (phone && await c.one('SELECT id FROM users WHERE phone=? LIMIT 1',[phone])) fail(409,'Bu telefon başka bir hesaba bağlı.');
       const uid = newId();
       await c.execute('INSERT INTO users(id,username,name,password_hash,role,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)', [uid, p.username.toLowerCase(), name, hash, p.role, phone, days, nowIso()]);
       await assign(c, uid, p.projectIds); await db.audit(c, admin.id, 'user_created', uid);
@@ -314,10 +315,13 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       }
       if (p.whatsappOptIn === true && old.id !== admin.id) fail(403, 'Çalışan kendi bildirim tercihini hesabından açmalı.');
       const phone = requirePhone(p.phone ?? old.phone);
+      if (phone && await c.one('SELECT id FROM users WHERE phone=? AND id<>? LIMIT 1',[phone,old.id])) fail(409,'Bu telefon başka bir hesaba bağlı.');
+      const language = p.preferredLanguage ?? old.preferred_language ?? 'tr';
+      if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422,'Dil seçimi geçersiz.');
       let consent = p.whatsappOptIn ?? !!old.whatsapp_opt_in;
       if (phone !== old.phone || !phone) consent = false;
-      await c.execute('UPDATE users SET name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,password_hash=? WHERE id=?', [nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), preparedHash || old.password_hash, old.id]);
-      if (!consent || !active || phone !== old.phone || role !== old.role) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
+      await c.execute('UPDATE users SET name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,preferred_language=?,password_hash=? WHERE id=?', [nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), language, preparedHash || old.password_hash, old.id]);
+      if (!consent || !active || phone !== old.phone || role !== old.role || language !== old.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
       if (p.projectIds) await assign(c, old.id, p.projectIds);
       if (preparedHash || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
       await db.audit(c, admin.id, 'user_updated', old.id);
