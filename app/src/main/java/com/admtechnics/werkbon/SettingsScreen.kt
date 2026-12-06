@@ -342,16 +342,39 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
         }
         CustomerAgreementFields(agreements, rate) { updated -> agreements = updated; error = "" }
         AdmCard {
+            AdmSection("Müşteri iş akışı", Icons.Default.Settings)
             Row(Modifier.fillMaxWidth().toggleable(value = draft.proformaRequired, role = Role.Checkbox,
                 onValueChange = { draft = draft.copy(proformaRequired = it) }),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Checkbox(checked = draft.proformaRequired, onCheckedChange = null)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Proforma onayı gerekli", style = MaterialTheme.typography.titleSmall)
-                    Text(if (draft.proformaRequired) "Bu müşterinin proformaları onay bekler." else "Doğrudan fatura kesilir. Çalışma dökümleri onay beklemez.",
+                    Text(if (draft.proformaRequired) "Bu müşterinin proformaları onay bekler." else "Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            AdmDivider()
+            CustomerWorkflowOption("Werkbon imzası gerekli","Bu müşterinin projelerinde şantiye yetkilisinin imzası istenir.",draft.workflow.signatureRequired){
+                draft=draft.copy(workflow=draft.workflow.copy(signatureRequired=it))
+            }
+            AdmDivider()
+            CustomerWorkflowOption("Bestelling gerekli","Fatura öncesi sipariş referansını ve tutarını kontrol edin. Manuel istisna mümkündür.",draft.workflow.bestellingRequired){
+                draft=draft.copy(workflow=draft.workflow.copy(bestellingRequired=it))
+            }
+            AdmDivider()
+            CustomerWorkflowOption("Bestelling e-posta takibi","Otomatik mail takibi tercihi · posta bağlantısı henüz etkin değil.",draft.workflow.bestellingMailTracking){
+                draft=draft.copy(workflow=draft.workflow.copy(bestellingMailTracking=it))
+            }
+            AdmDivider()
+            CustomerWorkflowOption("İmza hatırlatması","İmza gereken işlerde WhatsApp hatırlatma tercihi.",draft.workflow.signatureReminder){
+                draft=draft.copy(workflow=draft.workflow.copy(signatureReminder=it))
+            }
+            AdmDivider()
+            CustomerWorkflowOption("WhatsApp durum bildirimleri","Düzeltme, imza, Bestellung ve fatura durumu bildirim tercihi.",draft.workflow.whatsappUpdates){
+                draft=draft.copy(workflow=draft.workflow.copy(whatsappUpdates=it))
+            }
+            Text("Yeni imza ve bildirim tercihleri kaydedilir. Site eşitlemesi, posta izleyicisi ve yeni WhatsApp bildirimleri tamamlanmadan otomatik gönderim yapılmaz. Mevcut saat hatırlatma ayarları ayrıdır.",
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         AdmAction("Müşteriyi kaydet", {
@@ -374,6 +397,18 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
             }
         }, Modifier.fillMaxWidth(), Icons.Default.Check)
         if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Müşteriyi sil", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun CustomerWorkflowOption(title:String,detail:String,checked:Boolean,onChange:(Boolean)->Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(value=checked,role=Role.Checkbox,onValueChange=onChange),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Checkbox(checked=checked,onCheckedChange=null)
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(title,style=MaterialTheme.typography.titleSmall)
+            Text(detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

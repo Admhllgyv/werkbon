@@ -102,4 +102,25 @@ class CustomerWorkflowPersistenceTest {
         assertThrows(IllegalArgumentException::class.java) { Store.load(context) }
     }
 
+
+    @Test fun customerWorkflowIsIndependentByCustomerAndSurvivesLegacyMigration() {
+        val f=Customer("FVDL BE",btw="BE1004539918",workflow=CustomerWorkflow(
+            bestellingRequired=true,bestellingMailTracking=true))
+        val n=Customer("FVDL NL",btw="NL857297582B02",workflow=CustomerWorkflow(
+            bestellingRequired=true,whatsappUpdates=false))
+        val g=customer.copy(workflow=CustomerWorkflow(signatureRequired=true,signatureReminder=true))
+        val state=Store.defaults().copy(customers=listOf(f,n,g))
+        Store.save(context,state)
+        assertEquals(state,Store.load(context))
+        val switched=state.copy(customers=listOf(f.copy(workflow=f.workflow.copy(bestellingMailTracking=false)),n,g))
+        Store.save(context,switched)
+        assertEquals(switched,Store.load(context))
+        val json=JSONObject(DataFiles.readText(context,"werkbon_data.json")!!)
+        json.getJSONArray("customers").getJSONObject(0).remove("workflow")
+        DataFiles.writeText(context,"werkbon_data.json",json.toString())
+        val migrated=Store.load(context)
+        assertEquals(CustomerWorkflow(),migrated.customers[0].workflow)
+        assertEquals(n.workflow,migrated.customers[1].workflow)
+        assertEquals(g.workflow,migrated.customers[2].workflow)
+    }
 }

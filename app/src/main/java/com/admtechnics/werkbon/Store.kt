@@ -16,7 +16,8 @@ data class Customer(
     val btw: String, 
     val rate: Double = 46.61,
     val proformaRequired: Boolean = true,
-    val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name)
+    val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name),
+    val workflow: CustomerWorkflow = CustomerWorkflow()
 )
 data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "")
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
@@ -158,6 +159,7 @@ object Store {
                 .put("rate", c.rate)
                 .put("proformaRequired", c.proformaRequired)
                 .put("agreements", customerAgreementsJson(c.agreements))
+                .put("workflow", c.workflow.toJson())
             )
         }
         o.put("customers", cua)
@@ -221,7 +223,8 @@ object Store {
                     require(it is Boolean) { "Müşterinin proforma ayarı okunamadı." }; it
                 } else true,
                 agreements = if (x.has("agreements")) parseCustomerAgreements(x.getJSONArray("agreements"))
-                    else legacyCustomerAgreements(x.getString("name"))
+                    else legacyCustomerAgreements(x.getString("name")),
+                workflow = if (x.has("workflow")) CustomerWorkflow.fromJson(x.getJSONObject("workflow")) else CustomerWorkflow()
             ))
         }
 
