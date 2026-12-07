@@ -8,10 +8,15 @@ import java.io.ByteArrayOutputStream
 
 /** No customer delivery here. Fixed hosts, an idempotency key, exact lookup and full order validation. */
 internal object BillitInvoiceTransport {
-    fun connection(state:AppState,p:PendingBillitInvoice):BillitLiveConnection{
-        require(p.invoice.environment==InvoiceEnvironment.SANDBOX){"Canlı fatura yazma henüz açık değil."}
-        val c=BillitLiveConnection(state.billitApiKey.trim(),state.billitPartyId.trim())
+    fun credentials(ctx:Context,state:AppState,environment:InvoiceEnvironment):BillitLiveConnection=when(environment){
+        InvoiceEnvironment.SANDBOX->BillitLiveConnection(state.billitApiKey.trim(),state.billitPartyId.trim())
+        InvoiceEnvironment.PRODUCTION->BillitLiveCredentials.load(ctx)?:error("Önce Ayarlar'da canlı Billit hesabını doğrulayın.")
+        else->error("Billit ortamı doğrulanamadı.")
+    }
+    fun connection(ctx:Context,state:AppState,p:PendingBillitInvoice):BillitLiveConnection{
+        val c=credentials(ctx,state,p.invoice.environment)
         require(c.partyId==p.partyId){"İşlemin ait olduğu Billit Party ID kullanılmalı."}
+        if(p.invoice.environment==InvoiceEnvironment.PRODUCTION)BillitLiveReadOnly.verify(c,state)
         return c
     }
     fun find(c:BillitLiveConnection,p:PendingBillitInvoice):JSONObject?{
@@ -37,10 +42,15 @@ internal object BillitInvoiceTransport {
         require(id in 1..Int.MAX_VALUE.toLong()){"Billit belge kimliği geçersiz."}
         return id
     }
-    fun postSandbox(c:BillitLiveConnection,p:PendingBillitInvoice,payload:JSONObject):Long{
-        require(p.invoice.environment==InvoiceEnvironment.SANDBOX&&c.partyId==p.partyId&&p.orderId==0L)
+    fun postInvoice(c:BillitLiveConnection,p:PendingBillitInvoice,payload:JSONObject,
+        productionApproved:Boolean,approvedPartyId:String):Long{
+        BillitCreationGate.validate(p.invoice.environment,p.invoice.invoiceNumber,p.invoice.workYear,p.invoice.workWeek,
+            productionApproved,c.partyId,approvedPartyId)
+        require(c.partyId==p.partyId&&p.orderId==0L)
         require(payload.getString("OrderNumber")==p.invoice.invoiceNumber&&payload.getString("ExternalProviderID")==p.key)
-        val conn=URL("https://api.sandbox.billit.be/v1/orders").openConnection() as HttpURLConnection
+        require(payload.getString("OrderType")=="Invoice"&&payload.getString("OrderDirection")=="Income")
+        require(!payload.optBoolean("IsSent",false)){"Teslim işlemi fatura oluşturmadan ayrıdır."}
+        val conn=URL(BillitCreationGate.host(p.invoice.environment)+"/v1/orders").openConnection() as HttpURLConnection
         conn.requestMethod="POST";conn.instanceFollowRedirects=false
         conn.connectTimeout=15000;conn.readTimeout=30000
         conn.setRequestProperty("ApiKey",c.apiKey);conn.setRequestProperty("PartyID",c.partyId)

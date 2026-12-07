@@ -37,7 +37,7 @@ internal fun BillitLivePanel(state:AppState){
     }
     AdmCard{
         AdmSection("Canlı Billit hesabı",Icons.Default.Shield)
-        Text("Salt okunur doğrulama. Test anahtarlarından ayrıdır. Bu aşamada canlı fatura oluşturulmaz veya müşteriye gönderilmez.",style=MaterialTheme.typography.bodySmall)
+        Text("Bu panel yalnızca hesabı doğrular ve mevcut faturaları okur. Test anahtarlarından ayrıdır. Gerçek fatura oluşturma Faturalar ekranında ayrı onay gerektirir.",style=MaterialTheme.typography.bodySmall)
         Text(if(saved)"Bu cihazda şifreli canlı bağlantı var." else "Canlı bağlantı henüz kaydedilmedi.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         AdmField("Canlı API anahtarı",key,{key=it;company=null;results=null},icon=Icons.Default.Key,secret=true,placeholder=if(saved)"Kaydedilmiş anahtarı kullanmak için boş bırak" else "")
         AdmField("Canlı Party ID",party,{party=it;company=null;results=null},icon=Icons.Default.Business,keyboardType=KeyboardType.Number)

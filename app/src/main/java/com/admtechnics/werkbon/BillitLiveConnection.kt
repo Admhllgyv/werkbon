@@ -19,8 +19,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Deliberately separate from sandbox credentials and AppState/ZIP backup.
- * This stage verifies the production account and checks existing orders only.
- * It cannot create, send, edit or delete a Billit invoice.
+ * This connection stores credentials; the read-only API below never writes an invoice.
+ * Creation is handled by the explicitly authorized journal/transport path.
  */
 internal class BillitLiveConnection(val apiKey:String,val partyId:String) {
     init {

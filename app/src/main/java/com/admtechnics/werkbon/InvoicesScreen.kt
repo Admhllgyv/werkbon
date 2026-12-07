@@ -49,6 +49,13 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var reading by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var confirmRevision by remember { mutableStateOf(-1L) }
+    var livePartyId by remember { mutableStateOf("") }
+    var liveMode by remember { mutableStateOf(false) }
+    var liveNumber by remember { mutableStateOf("") }
+    var liveApproved by remember { mutableStateOf(false) }
+    var liveExceptionApproved by remember { mutableStateOf(false) }
+    var liveSignatureChecked by remember { mutableStateOf(false) }
+    var reviewed by remember { mutableStateOf<List<Any?>?>(null) }
     var detailSheet by remember { mutableStateOf(false) }
     var orderSheet by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
@@ -66,6 +73,13 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val journalRevision by BillitInvoiceJournal.changes.collectAsState()
     val pendingResult=remember(journalRevision,state){runCatching{BillitInvoiceJournal.read(ctx)}}
     val blockedByBillit=pendingResult.isFailure||pendingResult.getOrNull()!=null
+    LaunchedEffect(ctx,state.compBtw){
+        livePartyId=withContext(Dispatchers.IO){
+            runCatching{BillitLiveCredentials.load(ctx)?.partyId.orEmpty()}.getOrDefault("")
+        }
+        liveMode=false
+        confirm=false
+    }
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
@@ -108,7 +122,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val customer = customerForProject(state, selectedProject)
     val customerRate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
     val weekEntries = weekData.filter { it.project == selectedProject }
-    val weekExpenses = ExpenseStore.load(ctx)[weekKey].orEmpty().filter { it.project == selectedProject }
+    val expenseSnapshot=ExpenseStore.load(ctx)[weekKey].orEmpty()
+    val weekExpenses = expenseSnapshot.filter { it.project == selectedProject }
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })
     val totalLabor = r2(totalHours * customerRate)
@@ -130,7 +145,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
-    val canSend = !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
+    val canSend = (!liveMode || (livePartyId.isNotBlank()&&BillitCreationGate.numberValid(liveNumber.trim())&&state.sentInvoices.none{it.invoiceNumber.equals(liveNumber.trim(),true)})) && !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
@@ -138,10 +153,20 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val years = ((minOf(2024, selectedYear - 2))..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
     val vatLabel = if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}"
     val vatOptions = listOf("BTW verlegd", "%0", "%6", "%9", "%12", "%21")
+    val productionException=bestellingUnverified||(customer?.proformaRequired==true&&matchedProforma?.reference.isNullOrBlank()&&(order==null||!matchesOrder))
+    val productionSignature=customer?.workflow?.signatureRequired==true
+    val currentReview=listOf(state,selectedProject,selectedYear,selectedWeek,workRevision,weekEntries,expenseSnapshot,
+        subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,
+        liveMode,liveNumber.trim(),livePartyId)
+    val reviewValid=reviewed==currentReview
+    val productionConsent=liveApproved&&(!productionException||liveExceptionApproved)&&(!productionSignature||liveSignatureChecked)
+    fun openReview(){
+        reviewed=currentReview;confirmRevision=workRevision;liveApproved=false;liveExceptionApproved=false;liveSignatureChecked=false;confirm=true
+    }
 
     fun sendInvoice() {
-        if (!canSend || busy) return
-        if(confirmRevision!=workRevision||WeekStore.changes.value!=workRevision){
+        if (!canSend || busy || !reviewValid || (liveMode&&!productionConsent)) return
+        if(confirmRevision!=workRevision||WeekStore.changes.value!=workRevision||ExpenseStore.load(ctx)[weekKey].orEmpty()!=expenseSnapshot){
             confirm=false;message="Saatler güncellendi. Yeni tutarı kontrol edip tekrar onaylayın.";messageError=true
             return
         }
@@ -149,13 +174,18 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         busy = true
         val sequenceNumber = String.format(Locale.ROOT, "%02d", availableProjects.indexOf(selectedProject) + 1)
         val counterStr = String.format(Locale.ROOT, "%03d", state.sentInvoices.size + 1)
-        val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
+        val production=liveMode
+        val invNumber = if(production)liveNumber.trim() else "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
         BillitManager.sendInvoice(ctx, state, canonicalProject, invNumber, grandTotal, btwRate, subtotal,
-            reference.trim(), finalDescription, reverseCharge, { busy = false }, expectedWorkRevision=workRevision) { responseState ->
+            reference.trim(), finalDescription, reverseCharge, { busy = false }, expectedWorkRevision=workRevision,
+            environment=if(production)InvoiceEnvironment.PRODUCTION else InvoiceEnvironment.SANDBOX,
+            approvedProduction=production&&productionConsent,approvedPartyId=if(production)livePartyId else "",
+            selectedWorkYear=selectedYear,selectedWorkWeek=selectedWeek,expectedExpenses=expenseSnapshot) { responseState ->
             // The journal already persisted and verified the merged ledger and proforma.
             latestOnChange(responseState)
-            message = "Fatura Billit sandbox'a kaydedildi: $invNumber"
+            message = if(production)"Canlı fatura Billit'te oluşturuldu ve doğrulandı: $invNumber. Teslimi ayrıca kontrol edin." else "Fatura Billit sandbox'a kaydedildi: $invNumber"
             messageError = false
+            if(production){liveNumber="";liveMode=false;liveApproved=false}
         }
     }
 
@@ -228,8 +258,20 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         if (duplicateOrder) FinanceNotice("Bu sipariş numarası daha önce gönderilmiş. Tekrar gönderilemez.", true)
         if (duplicateWork != null) FinanceNotice("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}." +
             if(duplicateWork.testArchived) " Kayıt test arşivinde; çift gönderim engeli devam ediyor." else "", true)
-        AdmAction(if (busy) "Billit'e gönderiliyor…" else "Faturayı Billit'e gönder", { confirmRevision=workRevision;confirm = true }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
-        Text("Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if(livePartyId.isNotBlank())AdmCard{
+            AdmSection("Fatura ortamı",Icons.Default.Shield)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                AdmAction("Test",{liveMode=false;liveApproved=false},Modifier.weight(1f),primary=!liveMode,enabled=!busy)
+                AdmAction("Canlı",{liveMode=true;liveApproved=false},Modifier.weight(1f),primary=liveMode,enabled=!busy)
+            }
+            if(liveMode){
+                FinanceNotice("Canlı pilot · Party ID $livePartyId. Gerçek fatura oluşur. Billit'in otomatik gönderimi açıksa müşteri ayrıca işlem yapmadan belgeyi alabilir.",true)
+                AdmField("Billit sıradaki fatura numarası",liveNumber,{liveNumber=it},icon=Icons.Default.Tag,placeholder="Billit hesabından doğrulayın")
+                Text("Test sayacı kullanılmaz. Billit'teki sırayı ve eski faturaları kontrol edin.",style=MaterialTheme.typography.bodySmall)
+            }
+        }
+        AdmAction(if (busy) "Billit işlemi devam ediyor…" else if(liveMode)"Canlı faturayı oluştur" else "Faturayı Billit'e gönder", { openReview() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
+        Text(if(liveMode)"Billit canlı · gerçek fatura" else "Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         AdmSection("Fatura geçmişi", Icons.Default.History)
         if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -286,7 +328,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         TextButton(onClick = { orderNumber = ""; orderYear=0;mailSourceKey="";mailProformaId="";mailReviewed=false;reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
     }
 
-    if (confirm) AdmSheet("Faturayı kontrol edin", { confirm = false }, "Billit sandbox'a aktarılacak") {
+    if (confirm) AdmSheet("Faturayı kontrol edin", { confirm = false }, if(liveMode)"CANLI · gerçek fatura oluşturulacak" else "Billit sandbox'a aktarılacak") {
         Text(canonicalProject, style = MaterialTheme.typography.titleMedium)
         Text("$selectedYear · Hafta $selectedWeek", style = MaterialTheme.typography.bodyMedium)
         Text(customer?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
@@ -298,20 +340,40 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         FinanceAmountRow(vatLabel, btwAmount)
         AdmDivider()
         FinanceAmountRow("Toplam", grandTotal, strong = true)
-        AdmAction(if(bestellingUnverified) "Manuel istisna · gönder" else "Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
+        if(!reviewValid)FinanceNotice("Fatura bilgileri değişti. Geri dönüp yeni tutarı tekrar kontrol edin.",true)
+        if(liveMode){
+            Text("Fatura no: "+liveNumber.trim()+" · Party ID "+livePartyId,style=MaterialTheme.typography.titleSmall)
+            Text("Firma: "+state.compName+" · "+state.compBtw,style=MaterialTheme.typography.bodySmall)
+            Text("Müşteri BTW: "+customer?.btw.orEmpty(),style=MaterialTheme.typography.bodySmall)
+            if(productionException)Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(liveExceptionApproved,{liveExceptionApproved=it},enabled=reviewValid)
+                Text("Eksik Bestellung/proforma onayını kontrol ettim; bu manuel istisnaya izin veriyorum.",style=MaterialTheme.typography.bodySmall)
+            }
+            if(productionSignature)Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(liveSignatureChecked,{liveSignatureChecked=it},enabled=reviewValid)
+                Text("Müşterinin istediği imzalı Werkbonu kontrol ettim.",style=MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(liveApproved,{liveApproved=it},enabled=reviewValid)
+                Text("Canlı firmayı, fatura sırasını, tutarları, önceki faturaları ve Billit otomatik gönderim ayarını kontrol ettim. Bu gerçek faturanın oluşturulmasını onaylıyorum.",style=MaterialTheme.typography.bodySmall)
+            }
+        }
+        AdmAction(if(liveMode)"Onayla · gerçek fatura oluştur" else if(bestellingUnverified) "Manuel istisna · gönder" else "Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend&&reviewValid&&(!liveMode||productionConsent))
         AdmAction("Geri dön", { confirm = false }, Modifier.fillMaxWidth(), primary = false)
     }
 
     historyRecord?.let { inv ->
         AdmSheet("Fatura kaydı", { historyRecord = null }, inv.invoiceNumber) {
-            FinanceStatus("Billit'e aktarıldı", completed = true)
+            FinanceStatus(if(inv.environment==InvoiceEnvironment.PRODUCTION)"Billit'te oluşturuldu" else "Billit'e aktarıldı", completed = true)
+            if(inv.billitOrderId>0)Text("Billit ID "+inv.billitOrderId,style=MaterialTheme.typography.bodySmall)
+            if(inv.environment==InvoiceEnvironment.PRODUCTION)FinanceNotice("Oluşturuldu kaydı müşteriye teslim edildiği anlamına gelmez. Teslimi Billit'ten kontrol edin.")
             Text(invoiceEnvironmentLabel(inv.environment),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(inv.customerName, style = MaterialTheme.typography.titleMedium)
             Text(inv.projectName, style = MaterialTheme.typography.bodyMedium)
             Text(inv.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (inv.reference.isNotBlank()) FinanceNotice(inv.reference)
             FinanceAmountRow("Fatura toplamı", inv.amount, strong = true)
-            AdmAction("Yerel kaydı düzenle", {
+            if(inv.billitOrderId==0L&&inv.environment!=InvoiceEnvironment.PRODUCTION)AdmAction("Yerel kaydı düzenle", {
                 editingInvoice = inv; historyRecord = null
                 editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
                 editProjectName = inv.projectName; editAmount = inv.amount.toString()

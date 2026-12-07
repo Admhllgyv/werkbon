@@ -40,12 +40,15 @@ object BillitManager {
         reverseCharge: Boolean = false,
         onFinished: () -> Unit = {},
         expectedWorkRevision: Long? = null,
+        environment: InvoiceEnvironment = InvoiceEnvironment.SANDBOX,
+        approvedProduction: Boolean = false,
+        approvedPartyId: String = "",
+        selectedWorkYear: Int? = null,
+        selectedWorkWeek: Int? = null,
+        expectedExpenses: List<Expense>? = null,
         onSuccess: (AppState) -> Unit
     ) {
-        val apiKey = state.billitApiKey.trim()
-        val partyId = state.billitPartyId.trim()
-
-        if (apiKey.isEmpty() || partyId.isEmpty()) {
+        if (environment==InvoiceEnvironment.SANDBOX&&(state.billitApiKey.isBlank()||state.billitPartyId.isBlank())) {
             Toast.makeText(ctx, "Lütfen Ayarlar'dan Billit API ve Party ID bilgilerini girin.", Toast.LENGTH_LONG).show()
             onFinished()
             return
@@ -65,8 +68,8 @@ object BillitManager {
             return
         }
         val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoiceNumber)
-        val workYear = period?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val workWeek = period?.groupValues?.get(2)?.toIntOrNull() ?: 0
+        val workYear = selectedWorkYear ?: period?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val workWeek = selectedWorkWeek ?: period?.groupValues?.get(2)?.toIntOrNull() ?: 0
         if (duplicateWork(state, projectLabel, workYear, workWeek) != null) {
             Toast.makeText(ctx, "Bu çalışma daha önce faturalanmış.", Toast.LENGTH_LONG).show()
             onFinished()
@@ -84,14 +87,19 @@ object BillitManager {
                 val invoice=SentInvoice(invoiceNumber,
                     java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),
                     customer.name,projectLabel,totalAmount,reference.trim(),workYear,workWeek,proj?.code.orEmpty(),
-                    customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),InvoiceEnvironment.SANDBOX)
-                val pending=PendingBillitInvoice.create(invoice,partyId,subtotalAmount)
-                val connection=BillitInvoiceTransport.connection(state,pending)
-                DataFiles.withLock{
-                    check(Store.load(ctx)==state){"Firma veya fatura ayarları değişti. Tekrar kontrol edin."}
-                    check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision)
-                    BillitInvoiceJournal.reserve(ctx,pending)
+                    customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),environment)
+                val connection=withContext(Dispatchers.IO){
+                    BillitInvoiceTransport.credentials(ctx,state,environment).also{c->
+                        BillitCreationGate.validate(environment,invoiceNumber,workYear,workWeek,approvedProduction,c.partyId,approvedPartyId)
+                        if(environment==InvoiceEnvironment.PRODUCTION){
+                            require(selectedWorkYear!=null&&selectedWorkWeek!=null&&expectedWorkRevision!=null&&expectedExpenses!=null){"Canlı faturanın çalışma dönemi ve tutarı yeniden onaylanmalı."}
+                            BillitLiveReadOnly.verify(c,state)
+                        }
+                    }
                 }
+                val pending=PendingBillitInvoice.create(invoice,connection.partyId,subtotalAmount)
+                require(btwRate in listOf(0.0,6.0,9.0,12.0,21.0)&&(!reverseCharge||btwRate==0.0)&&
+                    kotlin.math.abs(r2(subtotalAmount+r2(subtotalAmount*btwRate/100.0))-totalAmount)<.005){"Fatura vergi ve toplam tutarları uyuşmuyor."}
                 val jsonPayload = JSONObject().apply {
                     put("OrderType", "Invoice")
                     put("OrderDirection", "Income")
@@ -139,18 +147,26 @@ object BillitManager {
                     linesArray.put(lineObj)
                     put("OrderLines", linesArray)
                 }
+                // A failed read-only preflight must not leave a fake pending POST.
+                val existing=withContext(Dispatchers.IO){BillitInvoiceTransport.find(connection,pending)}
+                DataFiles.withLock{
+                    check(Store.load(ctx)==state){"Firma veya fatura ayarları değişti. Tekrar kontrol edin."}
+                    check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision){"Saatler değişti; tutarı yeniden onaylayın."}
+                    check(expectedExpenses==null||ExpenseStore.load(ctx)["$workYear-W$workWeek"].orEmpty()==expectedExpenses){"Giderler değişti; tutarı yeniden onaylayın."}
+                    BillitInvoiceJournal.reserve(ctx,pending)
+                }
                 val (record,verified)=withContext(Dispatchers.IO){
-                    val existing=BillitInvoiceTransport.find(connection,pending)
                     if(existing!=null)pending to existing
                     else{
-                        val id=BillitInvoiceTransport.postSandbox(connection,pending,jsonPayload)
+                        val id=BillitInvoiceTransport.postInvoice(connection,pending,jsonPayload,approvedProduction,approvedPartyId)
                         val accepted=BillitInvoiceJournal.acknowledge(ctx,pending,id)
                         accepted to BillitInvoiceTransport.detail(connection,accepted,id)
                     }
                 }
                 val merged=BillitInvoiceJournal.complete(ctx,record,verified)
                 onSuccess(merged)
-                Toast.makeText(ctx,"Fatura Billit sandbox'a kaydedildi. Sıra: $invoiceNumber",Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx,if(environment==InvoiceEnvironment.PRODUCTION)"Canlı fatura Billit'te doğrulandı: $invoiceNumber. Teslim durumunu ayrıca kontrol edin."
+                    else "Fatura Billit sandbox'a kaydedildi. Sıra: $invoiceNumber",Toast.LENGTH_LONG).show()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 val blocked=runCatching{BillitInvoiceJournal.read(ctx)!=null}.getOrDefault(true)

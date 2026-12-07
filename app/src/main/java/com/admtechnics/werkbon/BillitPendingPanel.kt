@@ -29,7 +29,7 @@ internal fun BillitPendingPanel(p:PendingBillitInvoice,otherBusy:Boolean,onChang
                 TeamCorrectionSync.beginInvoiceRecovery(ctx);acquired=true
                 check(BillitInvoiceJournal.read(ctx)==p)
                 val result=withContext(Dispatchers.IO){
-                    val connection=BillitInvoiceTransport.connection(Store.load(ctx),p)
+                    val connection=BillitInvoiceTransport.connection(ctx,Store.load(ctx),p)
                     BillitInvoiceTransport.find(connection,p)
                 }
                 if(result!=null){
