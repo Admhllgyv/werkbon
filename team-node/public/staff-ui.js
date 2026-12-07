@@ -532,7 +532,7 @@ function staffProjectCustomer(r){
   return r.projectCustomerName||r.customerName||findProject(r.projectId)?.customerName||'';
 }
 function staffWorkBadge(r){
-  return badge(r.status,r.status==='submitted'?st('transferWaiting'):r.automaticImport&&r.status==='approved'?st('transferWaiting'):undefined);
+  return badge(r.status,r.automaticImport&&r.status==='approved'?st('submitted'):undefined);
 }
 function staffDayHolidays(day){
   return (staffHolidays(Number(day.slice(0,4))).get(day)||[]).filter(h=>state.calendarCountry==='both'||h.code===state.calendarCountry);

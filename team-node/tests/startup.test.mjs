@@ -37,7 +37,7 @@ test('real entrypoint bootstraps once, serves portal, and restart does not reset
   assert.equal(page.status,200);const html=await page.text();assert.match(html,/ADM/);
   assert.match(html,/src="\/staff-ui\.js(?:\?[^"]*)?"/);
   assert.ok(html.indexOf('/staff-ui.js')<html.indexOf('/app.js'));
-  for(const [asset,pattern] of [['app.js',/calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly/],['staff-ui.js',/function staffCalendar\(/],['styles.css',/\.calendar-day/],['runtime-check.js',/startup-diagnostic/]]){
+  for(const [asset,pattern] of [['app.js',/calendar:staffCalendar,weekly:staffWeekly,monthly:staffMonthly/],['staff-ui.js',/function staffCalendar\(/],['styles.css',/\.calendar-day/],['runtime-check.js',/startup-diagnostic/]]){
     const response=await fetch('http://127.0.0.1:'+port+'/'+asset);
     assert.equal(response.status,200,asset);
     assert.match(await response.text(),pattern,asset);

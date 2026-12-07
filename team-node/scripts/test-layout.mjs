@@ -6,7 +6,7 @@ const root=new URL('../public/',import.meta.url);
 const fixtureProjects=[{id:'one',code:'E260001',city:'Groningen',name:'Kruidvat Groningen',customerName:'Synthetic customer',signatureRequired:true},{id:'two',code:'E260002',city:'Antwerpen',name:'Antwerpen IPXL',customerName:'Synthetic optional customer',signatureRequired:false}];
 const fixtureRows=[
   {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'a'},
-  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'b'},
+  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'submitted',rateCents:1600,kind:'site',sourceId:'team:b'},
   {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'Antwerpen IPXL',projectCustomerName:'Synthetic optional customer',signatureRequired:false,workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'c'}
 ];
 const server=createServer(async(req,res)=>{
@@ -85,11 +85,18 @@ try{
   }
   const days=await page.locator('.calendar-day').count();
   assert.equal(days,31,'Six-row August calendar');
-  const fit=await page.locator('.staff-calendar-card').evaluate(n=>{
-    const calendar=n.getBoundingClientRect(),nav=document.querySelector('.bottom-nav').getBoundingClientRect();
-    return {bottom:calendar.bottom,limit:nav.top};
+  // Larger touch targets may require vertical scroll on small phones, not a smaller font.
+  const daySizes=await page.locator('.calendar-day').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
+  assert.ok(daySizes.every(h=>h===daySizes[0]&&h>=48),'Calendar cells have equal, larger touch targets');
+  const navBefore=await page.locator('.bottom-nav').boundingBox();
+  await page.locator('.calendar-day').last().scrollIntoViewIfNeeded();
+  const dayVisible=await page.locator('.calendar-day').last().evaluate(n=>{
+    const r=n.getBoundingClientRect(),p=document.querySelector('.staff-page').getBoundingClientRect();
+    return r.top>=p.top-.5&&r.bottom<=p.bottom+.5;
   });
-  assert.ok(fit.bottom<=fit.limit+1,JSON.stringify({viewport,lang,fit}));
+  assert.ok(dayVisible,'Last calendar day is reachable via internal scroll');
+  assert.deepEqual(await page.locator('.bottom-nav').boundingBox(),navBefore,'Bottom nav stays fixed');
+  await page.locator('.staff-page').evaluate(n=>n.scrollTop=0);
   assert.equal(await page.locator('[data-tab="hours"]').count(),0);
   const cells=await page.locator('.calendar-day:has(.calendar-hours:not(:empty))').evaluateAll(nodes=>nodes.map(n=>{
     const d=n.querySelector('.calendar-date-number').getBoundingClientRect(),h=n.querySelector('.calendar-hours').getBoundingClientRect(),r=n.getBoundingClientRect();
@@ -98,6 +105,7 @@ try{
   assert.ok(cells.length>0&&cells.every(c=>c.separate&&c.fit),'Date and hours must not overlap');
   await page.locator('[data-date="2026-08-13"]').click();
   assert.equal(await page.locator('.modal .staff-day-project h2').textContent(),'Groningen Kruidvat');
+  if(lang==='tr')assert.equal(await page.locator('.modal .staff-work .status').textContent(),'Onay bekliyor');
   assert.equal(await page.locator('.modal .staff-sign-trigger').count(),1);
   assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
   await page.locator('.modal .stack .button.primary').click();
