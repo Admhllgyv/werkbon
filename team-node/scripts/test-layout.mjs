@@ -57,8 +57,6 @@ try{
     return Object.fromEntries(['.app-header','.bottom-nav','.staff-heading','.staff-period','.staff-page > .staff-stats','.nav-item','.nav-item svg','.nav-item span','.staff-page > .staff-stats .staff-stat'].map(s=>[s,[...document.querySelectorAll(s)].map(rect)]));
   });
   const first=await geometry();
-  const actionGeometry=()=>page.locator('.staff-actions').first().evaluate(n=>Array.from(n.children,c=>{const r=c.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
-  const calendarActions=await actionGeometry();
   const periodGeometry=()=>page.locator('.staff-period-nav').evaluate(n=>Array.from(n.querySelectorAll('.icon-button,.staff-period-center,.staff-period-center svg'),c=>{
     const r=c.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(v=>Math.round(v*10)/10);
   }));

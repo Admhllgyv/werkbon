@@ -445,7 +445,8 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
       estimated.textContent=net!==null&&net>0&&Number.isFinite(rate)?money(Math.round(net*rate/60)/100):'—';
     };
     [start.input,end.input,pause.input].forEach(n=>{n.addEventListener('input',calculate);n.addEventListener('change',calculate);});calculate();
-    grid.append(returnToDay?null:workDate.wrap,customer.wrap,project.wrap,policyHint,start.wrap,end.wrap,pause.wrap,totalWrap,estimateWrap,note.wrap);
+    if(!returnToDay)grid.append(workDate.wrap);
+    grid.append(customer.wrap,project.wrap,policyHint,start.wrap,end.wrap,pause.wrap,totalWrap,estimateWrap,note.wrap);
     form.append(grid);
     if(entry?.receiptIds?.length) form.append(el('p',{class:'inline-meta'},entry.receiptIds.length+' bağlı fiş korunacak.'));
     const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),entry?.end?st('saveDraft'):st('saveStart'));

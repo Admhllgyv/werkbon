@@ -50,6 +50,7 @@ function validField(value, descriptor) {
     case 'integer': return Number.isSafeInteger(value) && value >= descriptor.min && value <= descriptor.max;
     case 'number': return typeof value === 'number' && Number.isFinite(value);
     case 'boolean': return typeof value === 'boolean';
+    case 'object': return !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === Object.keys(descriptor.schema).length && Object.entries(descriptor.schema).every(([key,field]) => Object.hasOwn(value,key) && validField(value[key],field));
     case 'array': return Array.isArray(value) && value.length <= descriptor.max && (!descriptor.items || value.every(v => validField(v, descriptor.items)));
     default: return false;
   }
