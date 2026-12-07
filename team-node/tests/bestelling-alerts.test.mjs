@@ -8,7 +8,9 @@ test('only recent unambiguous order PDF metadata is eligible',()=>{
   const a={customerNames:[customer],receivedAt:received,filename:'Bestelling.pdf',subject:''};
   assert.equal(mailAlertCandidate(a,instant,from),true);
   assert.equal(mailAlertCandidate({...a,filename:'Invoice.pdf'},instant,from),false);
-  assert.equal(mailAlertCandidate({...a,customerNames:[customer,'Other']},instant,from),false);
+  assert.equal(mailAlertCandidate({...a,customerNames:[customer,'Other']},instant,from),true);
+  assert.equal(mailAlertCandidate({...a,filename:'Werkbon.pdf',subject:'Bestelling'},instant,from),false);
+  assert.equal(mailAlertCandidate({...a,customerNames:[]},instant,from),false);
   assert.equal(mailAlertCandidate({...a,receivedAt:'2026-12-06T09:00:00.000Z'},instant,from),false);
 });
 async function fixture(t){
@@ -50,6 +52,32 @@ integration('disabled policy and missing consent prevent provider calls; revoked
   await planBestellingAlerts(f.db,opts);
   await f.db.transaction(c=>setBestellingPolicies(c,{id:f.uid},[]));
   await deliverBestellingAlerts(f.db,opts);
+  assert.equal(f.sent.length,0);
+  assert.ok((await f.db.query('SELECT status FROM bestelling_mail_alerts')).some(r=>r.status==='cancelled'));
+});
+
+
+integration('shared sender produces one generic order alert, never guesses BE or NL and does not replay a copy',async t=>{
+  const f=await fixture(t),other='Synthetic NL';
+  f.config.bestellingMailSenders.push({customerName:other,senders:['orders@example.test']});
+  await f.db.transaction(c=>setBestellingPolicies(c,{id:f.uid},[customer,other]));
+  await tickBestellingAlerts(f.db,{instant,fetchImpl:f.fetchImpl});
+  assert.equal(f.sent.length,1);
+  assert.deepEqual(f.sent[0].template.components[0].parameters.map(p=>p.text),['Müşteri doğrulanacak','2026-12-07']);
+  assert.deepEqual((await f.db.query('SELECT status FROM bestelling_mail_alerts ORDER BY status')).map(r=>r.status),['accepted','duplicate']);
+  // Reducing the scope cannot turn an already notified exact document into another message.
+  await f.db.transaction(c=>setBestellingPolicies(c,{id:f.uid},[other]));
+  await tickBestellingAlerts(f.db,{instant,fetchImpl:f.fetchImpl});
+  assert.equal(f.sent.length,1);
+});
+
+integration('all shared-sender permissions revoked before delivery cancel the candidate',async t=>{
+  const f=await fixture(t),other='Synthetic NL';
+  f.config.bestellingMailSenders.push({customerName:other,senders:['orders@example.test']});
+  await f.db.transaction(c=>setBestellingPolicies(c,{id:f.uid},[customer,other]));
+  await planBestellingAlerts(f.db,{instant,fetchImpl:f.fetchImpl});
+  await f.db.transaction(c=>setBestellingPolicies(c,{id:f.uid},[]));
+  await deliverBestellingAlerts(f.db,{instant,fetchImpl:f.fetchImpl});
   assert.equal(f.sent.length,0);
   assert.ok((await f.db.query('SELECT status FROM bestelling_mail_alerts')).some(r=>r.status==='cancelled'));
 });

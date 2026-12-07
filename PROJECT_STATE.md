@@ -199,3 +199,7 @@ Added employee portal Timewax as first/default tab only when authenticated grant
 
 ### ADM APK 6 - Timewax day modal regression
 Run 47927475308: Android, Hostinger/Node and team-service succeeded; portal-layout failed because native DOM append received an array of booking card elements and converted it to text rather than inserting the cards. Fixed spread into append; extended browser regression to two bookings in the same day and empty day, retained all prior checks. Changed asset version. Fresh complete CI required before packaging; no deployment or changes to stored data.
+
+
+### ADM APK 6 - real mailbox shape and shared-sender order candidates
+Run 47929772519 passed all five jobs, including Timewax day dialog. Company Gmail read-only inspection confirmed actual FVDL orders in forwarded Pro forma messages alongside unrelated Werkbon/proforma PDFs; no mailbox writes and no real mail data committed. Filter each order-named PDF before the 12-candidate cap, use manual upload for other filenames. Shared exact sender across BE/NL customer policies now queues one generic, localized candidate without guessing a customer card; recheck current policies and dedupe same sender/content. Added mixed-message and shared-sender regressions; fresh CI required. README schema metadata updated. Live OAuth, Meta and Billit production setup not verified. Current BillitManager still sandbox-only; no live invoice sent.

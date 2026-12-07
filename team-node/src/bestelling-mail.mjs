@@ -91,6 +91,13 @@ export function exactSender(headers){
   return pair&&EMAIL.test(pair[1].trim())?pair[1].trim().toLowerCase():null;
 }
 function boundedText(value,max){return String(value||'').replace(/[\x00-\x1f\x7f]+/g,' ').trim().slice(0,max);}
+// An order email can carry a Bestelling, proforma, timesheet and receipts together.
+ // Classify each attachment before applying the candidate count limit. Never use
+ // the subject alone: it describes the whole message, not each attached PDF.
+export function isBestellingFilename(filename){
+  return typeof filename==='string'&&filename.length<=160&&/\.pdf$/i.test(filename)&&
+    /(?:^|[^a-z])(?:bestelling(?:s(?:nr|nummer))?|bestelbon|bestelorder|inkooporder|purchase[ _-]*order)(?:[^a-z]|$)/i.test(filename);
+}
 export function candidateParts(message,rules){
   if(!MESSAGE_ID.test(message?.id||''))return [];
   const sender=exactSender(message.payload?.headers);
@@ -104,7 +111,7 @@ export function candidateParts(message,rules){
   function walk(part,depth){
     if(!part||depth>8||++nodes>200)return;
     const filename=boundedText(part.filename,160),body=part.body||{},partId=String(part.partId??'');
-    if(filename.toLowerCase().endsWith('.pdf')&&String(part.mimeType||'').toLowerCase()==='application/pdf'&&
+    if(isBestellingFilename(filename)&&String(part.mimeType||'').toLowerCase()==='application/pdf'&&
       PART_ID.test(partId)&&Number.isSafeInteger(body.size)&&body.size>0&&body.size<=MAX_PDF&&
       (ATTACHMENT_ID.test(body.attachmentId||'')||typeof body.data==='string')&&!seen.has(partId)){
       seen.add(partId);

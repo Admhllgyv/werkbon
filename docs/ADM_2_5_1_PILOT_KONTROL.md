@@ -29,7 +29,7 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] Gerçek telefon PDF üretimi, paylaşım, tarih seçici, imza çizimi ve APK yaşam döngüsü kontrolü. Industrial Werkbon/Proforma: üst turuncu çizginin eşit logo taşmaları, logo genişliğinde alt çizgi, okunabilir fiş ekleri, çok sayfalı tablolar, imza gerektirmeyen müşteride boş imza alanı olmaması; önceki PDF arşivleri aynı.
 
 ## 4. Ayrı sağlayıcı pilotu (açık izin ve ayar gerekir)
-- [ ] FVDL'nin gerçek posta kutusu sağlayıcısı: Gmail veya Hostinger. Bu sürüm yalnızca Gmail salt okunur OAuth içerir; Hostinger IMAP henüz yok.
+- [ ] FVDL siparişlerinin şirket Gmail hesabına ulaştığı doğrulandı. Bu sürüm Gmail salt okunur OAuth içerir; Hostinger IMAP henüz yok. Ayrı sunucu OAuth bağlantısı doğrulanacak.
 - [ ] Gerçek gönderici adresleri ve müşteri kartı adları yönetici tarafından doğrulanır. OAuth sırları yalnızca özel sunucu ortamında.
 - [ ] Meta onaylı dil şablonları, benzersiz izinli pilot numaraları; önce tek test alıcısı, izinli test mesajı ve webhook teslimat sonucu.
 - [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Bildirim saati 06:00–21:00.
@@ -38,3 +38,5 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] Timewax: ayrı salt okunur Google Calendar OAuth, her kaynak için doğrulanmış çalışma takvimi/işaret, kullanıcı ID eşleştirmesi ve açık izin. ADM_TIMEWAX_ENABLED=0 varsayılan. Testte yalnızca sentetik plan; saat, maaş, fatura veya Timewax kayıtlarına yazma yok.
 
 - [ ] Timewax portalında yalnız yetkili hesaplarda ilk sekme, 4 eşit sekme; diğer hesaplarda eski 3 sekme. Ayrı ay/gün görüntüsü, plan değişikliği ve yetki iptali testi. APK çalışan erişim kutucuğu ve yönetici takviminde ayrı Timewax görünümü; gerçek saatleri değiştirme yok.
+
+- [ ] Aynı FVDL mailinde sipariş, proforma ve Werkbon: yalnız sipariş adlı PDF otomatik aday olsun. Ortak BE/NL göndericisinde tek genel bildirim, manuel kesin eşleşme ve aynı PDF tekrarında bildirim yok.

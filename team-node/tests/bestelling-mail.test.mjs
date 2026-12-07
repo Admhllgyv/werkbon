@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {GMAIL_READONLY,parseMailSenders,exactSender,candidateParts,scanBestellingMail,downloadBestellingPdf} from '../src/bestelling-mail.mjs';
+import {GMAIL_READONLY,parseMailSenders,exactSender,isBestellingFilename,candidateParts,scanBestellingMail,downloadBestellingPdf} from '../src/bestelling-mail.mjs';
 const pdf=Buffer.from('%PDF-1.4\nSynthetic fixture\n%%EOF');
 const names=['Synthetic BE'];
 const rules=parseMailSenders(JSON.stringify([{customerName:names[0],senders:['orders@example.test']},{customerName:'Synthetic NL',senders:['other@example.test']}]));
@@ -47,4 +47,23 @@ test('no provider access when disabled or no enabled exact customer; broader OAu
   assert.deepEqual((await scanBestellingMail(config,['synthetic be'],m)).candidates,[]);
   assert.equal(m.requests.length,0);
   await assert.rejects(scanBestellingMail(config,names,mock(msg,'https://mail.google.com/')),{status:503});
+});
+
+
+test('mixed forwarded order mail filters individual attachments before the candidate limit',async()=>{
+  for(const name of ['Bestelling-BE000001.pdf','Bestelling.pdf','BESTELBON-100.PDF','Purchase order.pdf'])
+    assert.equal(isBestellingFilename(name),true,name);
+  for(const name of ['Werkbon_W472026_E000001.pdf','Site W47.pdf','Factuur-VF1300.pdf','receipt.pdf','Bestelling.txt','mybestelling.pdf'])
+    assert.equal(isBestellingFilename(name),false,name);
+  const attachments=Array.from({length:18},(_,i)=>({partId:String(i+1),mimeType:'application/pdf',
+    filename:i===17?'Bestelling-BE000001.pdf':(i%2?'Werkbon_W472026_'+i+'.pdf':'Site '+i+' W47.pdf'),
+    body:{size:pdf.length,attachmentId:'attachment'+(i+1)}}));
+  const forwarded={...msg,payload:{...msg.payload,headers:[{name:'From',value:'Orders <orders@example.test>'},
+    {name:'Subject',value:'FW: Pro forma W47 / Bestelling'}],parts:attachments}};
+  assert.deepEqual(candidateParts(forwarded,rules).map(c=>c.filename),['Bestelling-BE000001.pdf']);
+  const m=mock(forwarded);
+  const result=await scanBestellingMail(config,names,m);
+  assert.equal(result.candidates.length,1);assert.equal(result.candidates[0].partId,'18');assert.equal(result.truncated,false);
+  await assert.rejects(downloadBestellingPdf(config,names,'message1','1',m),{status:404});
+  assert.deepEqual(await downloadBestellingPdf(config,names,'message1','18',m),pdf);
 });

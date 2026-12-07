@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto';
 import {tokenHash,nowIso} from './auth.mjs';
 import {fail} from './api-support.mjs';
-import {mailboxConfigured,scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
+import {mailboxConfigured,scanBestellingMail,downloadBestellingPdf,isBestellingFilename} from './bestelling-mail.mjs';
 import {instantDate,localParts} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
@@ -54,20 +54,26 @@ async function policies(c,config,u){
   return rows.filter(r=>names.has(r.customer_name)&&tokenHash(r.customer_name)===r.customer_key);
 }
 export function mailAlertCandidate(source,instant,from){
-  if(!source||!Array.isArray(source.customerNames)||source.customerNames.length!==1||!iso(source.receivedAt)||!iso(from))return false;
+  if(!source||!Array.isArray(source.customerNames)||!source.customerNames.length||source.customerNames.length>20||source.customerNames.some(n=>!name(n))||new Set(source.customerNames).size!==source.customerNames.length||!iso(source.receivedAt)||!iso(from))return false;
   const received=Date.parse(source.receivedAt),now=instant.getTime();
   if(received<Date.parse(from)||received<now-2*DAY_MS||received>now)return false;
-  // Only obvious order-related names/subjects; not ordinary invoices, receipts or unrelated PDF attachments.
-  // Source metadata is untrusted: the message always says candidate, not confirmed bestelling.
-  const text=[source.subject,source.filename].join(' ');
-  return /(?:^|[^a-z])(?:bestelling(?:s(?:nr|nummer))?|bestelbon|bestelorder|inkooporder|purchase[ _-]*order)(?:[^a-z]|$)/i.test(text);
+  // Metadata is untrusted: the alert is only a candidate, never financial approval.
+  return isBestellingFilename(source.filename);
 }
 function sourceId(source){return tokenHash(JSON.stringify(['bestelling-mail-alert-v1',source.messageId,source.partId]));}
 function allowSender(config,customer,senderHash){
   const rule=config.bestellingMailSenders.find(r=>r.customerName===customer);
   return !!rule&&rule.senders.some(s=>tokenHash(s)===senderHash);
 }
+// One office can send orders for several exact BE/NL customer cards. Do not
+// guess which card applies. The durable scope is the sender, not a chosen card.
+function senderScopeKey(senderHash){return tokenHash(JSON.stringify(['bestelling-sender-scope-v2',senderHash]));}
+const genericCustomerLabel={tr:'Müşteri doğrulanacak',nl:'Klant nog te bepalen',ro:'Client de verificat',en:'Customer to verify',fr:'Client à vérifier',de:'Kunde zu prüfen',bg:'Клиент за проверка'};
 async function enabledPolicy(c,config,u,key,senderHash){
+  if(key===senderScopeKey(senderHash)){
+    const eligible=(await policies(c,config,u)).filter(r=>allowSender(config,r.customer_name,senderHash));
+    return eligible.length?{customer_name:genericCustomerLabel[u.preferred_language]||genericCustomerLabel.en}:null;
+  }
   const row=await c.one('SELECT * FROM bestelling_mail_policies WHERE user_id=? AND customer_key=?',[u.id,key]);
   return row&&tokenHash(row.customer_name)===key&&allowSender(config,row.customer_name,senderHash)?row:null;
 }
@@ -93,15 +99,16 @@ export async function planBestellingAlerts(db,{instant=new Date(),fetchImpl=glob
     const id=sourceId(source);
     if(await db.one('SELECT id FROM bestelling_mail_alerts WHERE id=?',[id]))continue;
     result.examined++;
-    const customer=source.customerNames[0],key=tokenHash(customer),senderHash=tokenHash(source.sender);
-    const pdf=await downloadBestellingPdf(config,[customer],source.messageId,source.partId,{fetchImpl});
+    const senderHash=tokenHash(source.sender);
+    const key=source.customerNames.length===1?tokenHash(source.customerNames[0]):senderScopeKey(senderHash);
+    const pdf=await downloadBestellingPdf(config,source.customerNames,source.messageId,source.partId,{fetchImpl});
     const digest=createHash('sha256').update(pdf).digest('hex');
     const inserted=await db.transaction(async c=>{
       await lock(c);
       if(!alertConfigured(config)||await c.one('SELECT id FROM bestelling_mail_alerts WHERE id=?',[id]))return null;
       const latest=await owner(c,config);
       if(!latest||latest.id!==u.id||latest.phone!==u.phone||!await enabledPolicy(c,config,latest,key,senderHash))return null;
-      const duplicate=!!await c.one("SELECT id FROM bestelling_mail_alerts WHERE customer_key=? AND content_sha256=? AND status<>'duplicate' LIMIT 1",[key,digest]);
+      const duplicate=!!await c.one("SELECT id FROM bestelling_mail_alerts WHERE (customer_key=? OR sender_hash=?) AND content_sha256=? AND status<>'duplicate' LIMIT 1",[key,senderHash,digest]);
       const status=duplicate?'duplicate':'pending';
       await c.execute('INSERT INTO bestelling_mail_alerts(id,user_id,customer_key,content_sha256,sender_hash,recipient_hash,received_at,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
         [id,u.id,key,digest,senderHash,tokenHash(u.phone),source.receivedAt,status,stamp,stamp]);
