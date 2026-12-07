@@ -66,6 +66,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 siteUsers = api.json("/api/admin/users").rows("users")
                 return@LaunchedEffect
             }
+            if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if(!recoverHistory) {
@@ -309,7 +310,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 }
             }
             if (page == 1) TextButton(onClick = { recoverHistory = !recoverHistory; refresh++ }, enabled = !busy) {
-                Text(if (recoverHistory) "Yalnızca aktarılacakları göster" else "Aktarılan kayıtları ve geçmişi göster")
+                Text(if (recoverHistory) "Yalnızca aktarılacakları göster" else "Aktarılan kayıtları düzenle / geçmişi göster")
             }
         } else {
             val alerts = pending.rows("alerts")
@@ -350,7 +351,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     })
     if (record != null && session != null) {
         val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
-        if (!selectedIsReceipt && record.optString("status") in setOf("draft", "submitted", "rejected", "cancelled"))
+        if (!selectedIsReceipt && record.optString("status") in setOf("draft", "submitted", "rejected", "cancelled", "imported"))
             TeamPendingWorkReview(state, session, record, { selected = null }, done)
         else TeamReviewSheet(state, session, record, selectedIsReceipt, onDismiss = { selected = null }, onDone = done)
     }

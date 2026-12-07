@@ -34,6 +34,29 @@ class TeamImportTest {
         out.toByteArray()
     }
 
+    @Test fun correctionReplacesExactSourceAcrossWeeksAndIsIdempotent() {
+        val date=TeamImport.date("2026-12-04")
+        val key=TeamImport.work(ctx,work(),worker,project).weekKey
+        val before=TeamCorrectionSync.Located(date,WeekStore.load(ctx).getValue(key).single())
+        val after=TeamCorrectionSync.Located(date.plusDays(3),before.row.copy(day=0,end=16*60))
+        TeamCorrectionSync.applyLocal(ctx,before,after)
+        TeamCorrectionSync.applyLocal(ctx,before,after)
+        assertTrue(WeekStore.load(ctx).getValue(key).isEmpty())
+        assertEquals(listOf(after.row),WeekStore.load(ctx).getValue(after.key))
+        TeamCorrectionSync.applyLocal(ctx,after,null)
+        TeamCorrectionSync.applyLocal(ctx,after,null)
+        assertTrue(WeekStore.load(ctx).getValue(after.key).isEmpty())
+    }
+
+    @Test fun correctionRefusesChangedSource() {
+        val key=TeamImport.work(ctx,work(),worker,project).weekKey
+        val row=WeekStore.load(ctx).getValue(key).single()
+        val date=TeamImport.date("2026-12-04")
+        val old=TeamCorrectionSync.Located(date,row.copy(end=row.end-15))
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.applyLocal(ctx,old,null)}
+        assertEquals(listOf(row),WeekStore.load(ctx).getValue(key))
+    }
+
     @Test fun repeatedDownloadAfterLostAcknowledgmentDoesNotDuplicateOrOverwrite() {
         val first = TeamImport.work(ctx, work(), worker, project)
         assertTrue(first.added)

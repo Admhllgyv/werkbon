@@ -243,7 +243,7 @@ class DesignRenderTest {
         compose.onNodeWithText("Ekip").performClick()
         compose.onAllNodesWithText("Hesaplar ve senkronizasyon").assertCountEquals(0)
         compose.onAllNodesWithText("Çalışan ekle").assertCountEquals(0)
-        compose.onNodeWithText("Onaylar ve kayıtlar").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun existingCustomerCanOptOutOfApproval() {

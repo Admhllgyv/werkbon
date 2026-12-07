@@ -252,7 +252,12 @@ fun WerkbonScreen(state: AppState, title: String) {
     fun saveEntries(list: List<WorkEntry>): Boolean {
         return try {
             DataFiles.withLock {
+                TeamCorrectionSync.requireClear(ctx)
                 val current = LinkedHashMap(WeekStore.load(ctx))
+                val previousTeam=entries.filter{it.sourceId.startsWith("team:")}
+                check(previousTeam==list.filter{it.sourceId.startsWith("team:")}) {
+                    "Ekipten gelen saatleri Ekip > Gelen kayıtlar > Aktarım > Aktarılan kayıtları düzenle bölümünden değiştirin."
+                }
                 check(current[weekKey].orEmpty()==entries) {
                     weeks=current
                     "Bu haftanın saatleri başka bir işlemde değişti. Güncel listeyi kontrol edip tekrar deneyin."
@@ -336,7 +341,7 @@ fun WerkbonScreen(state: AppState, title: String) {
         syncScope.launch {
             try {
                 val (file, signatureSummary) = withContext(Dispatchers.IO) {
-                    val (allWeeks,currentState)=DataFiles.withLock { WeekStore.load(ctx) to Store.load(ctx) }
+                    val (allWeeks,currentState)=DataFiles.withLock { TeamCorrectionSync.requireClear(ctx); WeekStore.load(ctx) to Store.load(ctx) }
                     val snapshot=allWeeks[selectedKey].orEmpty()
                     val bundle=if(includeSignatures) {
                         val session=TeamCredentials.load(ctx)?:error("Önce ekip bağlantısını kurun.")
@@ -349,6 +354,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                     val coverage=if(includeSignatures)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
                     PdfMaker.admContextHolder = ctx
                     val record = DataFiles.withLock {
+                        TeamCorrectionSync.requireClear(ctx)
                         val latestWeeks=WeekStore.load(ctx)
                         val latest=latestWeeks[selectedKey].orEmpty()
                         check(latest==snapshot&&(!includeSignatures||latestWeeks==allWeeks&&Store.load(ctx)==currentState)) {

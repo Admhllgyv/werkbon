@@ -67,7 +67,7 @@ internal object TeamCatalogSync {
             (0 until rows.length()).map { rows.getJSONObject(it) }
         }.orEmpty()
         val bindings = projectBindings(api)
-        val outgoing = payload(ctx,state,users,links,bindings)
+        val outgoing = DataFiles.withLock { TeamCorrectionSync.requireClear(ctx);payload(ctx,state,users,links,bindings) }
         val answer = api.json("/api/admin/apk-sync", "PUT", outgoing)
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")

@@ -56,7 +56,8 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
     val id=TeamApi.id(row.getString("id"))
     val status=row.getString("status")
     val pending=status=="submitted"
-    val canEdit=status in setOf("draft","submitted","rejected")
+    val imported=status=="imported"
+    val canEdit=status in setOf("draft","submitted","rejected","imported")
     val editable=canEdit&&projects.isNotEmpty()
     val dirty=draft!=ReviewDraft.from(row)
     val projectLabel=projects.singleOrNull { it.id==draft.project }?.label
@@ -86,7 +87,7 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
     }
     AdmSheet("Çalışma kontrolü",{if(!busy)onDismiss()},row.optString("workerName")) {
         AdmCard {
-            AdmListRow(row.optString("workerName"),when(status){"cancelled"->"İptal edildi";"rejected"->"Düzeltme istendi";"draft"->"Taslak";else->"Aktarım bekliyor"},Icons.Default.PersonOutline)
+            AdmListRow(row.optString("workerName"),when(status){"cancelled"->"İptal edildi";"rejected"->"Düzeltme istendi";"draft"->"Taslak";"imported"->"Werkbon'a aktarıldı";else->"Aktarım bekliyor"},Icons.Default.PersonOutline)
             if(!canEdit){
                 Text(row.getString("workDate")+" · "+row.optString("projectCity")+" · "+row.optString("projectName"))
                 Text(row.getString("start")+"–"+row.optString("end","…")+" · "+row.getInt("breakMinutes")+" dk mola")
@@ -123,13 +124,19 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
                 if(pause!=null&&pause>=0&&draft.end-draft.start>=pause)Text("Net çalışma: "+hoursText((draft.end-draft.start-pause)/60.0)+" sa",style=MaterialTheme.typography.titleSmall)
                 AdmField("Not",draft.note,{if(!busy)draft=draft.copy(note=it)},multiline=true)
                 if(dirty) Text("Değişiklikler henüz kaydedilmedi. Kaydedildiğinde aktarım yeniden kontrol edilir.",style=MaterialTheme.typography.bodySmall)
-                AdmAction(if(pending) "Düzenlemeyi kaydet" else "Kaydet ve gönder",{
+                AdmAction(if(pending||imported) "Düzenlemeyi kaydet" else "Kaydet ve gönder",{
                     perform {
                         require(projectLabel!=null){"Etkin bir proje seçin."}
-                        row=TeamApi(session).json("/api/admin/entries/$id","PUT",draft.payload(row.getInt("revision"))).getJSONObject("entry")
-                        draft=ReviewDraft.from(row);notice="Değişiklik kaydedildi. Aktarım kontrolü bekliyor."
+                        val payload=draft.payload(row.getInt("revision"))
+                        if(imported){
+                            TeamCorrectionSync.change(ctx,session,row,payload.put("action","edit").put("reason",""))
+                            onDone("Saatler düzeltildi. Eski kayıt geçmişte korundu; etkilenen imzaları kontrol edin.")
+                        }else{
+                            row=TeamApi(session).json("/api/admin/entries/$id","PUT",payload).getJSONObject("entry")
+                            draft=ReviewDraft.from(row);notice="Değişiklik kaydedildi. Aktarım kontrolü bekliyor."
+                        }
                     }
-                },icon=Icons.Default.Save,primary=false,enabled=(dirty||!pending)&&editable&&!busy)
+                },icon=Icons.Default.Save,primary=false,enabled=(dirty||(!pending&&!imported))&&editable&&!busy)
                 if(pending) AdmAction("Elle kontrol et ve aktar",{
                     perform{
                         require(!dirty){"Önce değişiklikleri kaydedin."}
@@ -156,7 +163,7 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
         }
         if(status!="cancelled") AdmCard {
             Text("Kayıt işlemleri",style=MaterialTheme.typography.titleSmall)
-            if(pending)AdmAction("Düzeltmeye gönder",{decision="reject";reason=""},icon=Icons.Default.Edit,primary=false,enabled=!busy&&!dirty)
+            if(pending||imported)AdmAction("Düzeltmeye gönder",{decision="reject";reason=""},icon=Icons.Default.Edit,primary=false,enabled=!busy&&!dirty)
             AdmAction("Kaydı sil / iptal et",{decision="cancel";reason=""},icon=Icons.Default.Close,primary=false,enabled=!busy&&!dirty)
             if(decision.isNotBlank()){
                 Text(if(decision=="cancel")"İptal edilen saatler aktarılmaz. Geçmiş ve fişler korunur." else "Çalışan açıklamayı görebilir ve saatleri yeniden gönderebilir.",style=MaterialTheme.typography.bodySmall)
@@ -166,7 +173,9 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
                     AdmAction(if(decision=="cancel")"İptali onayla" else "Gönder",{
                         perform{
                             require(reason.trim().length in 1..500){"Açıklama 1–500 karakter olmalı."}
-                            TeamApi(session).json("/api/admin/entries/$id/$decision","POST",JSONObject().put("revision",row.getInt("revision")).put("reason",reason.trim()))
+                            val payload=JSONObject().put("revision",row.getInt("revision")).put("reason",reason.trim())
+                            if(imported)TeamCorrectionSync.change(ctx,session,row,payload.put("action",decision))
+                            else TeamApi(session).json("/api/admin/entries/$id/$decision","POST",payload)
                             onDone(if(decision=="cancel")"Kayıt iptal edildi. Geçmiş korundu." else "Düzeltme isteği çalışanın hesabına kaydedildi.")
                         }
                     },Modifier.weight(1f),Icons.Default.Check,enabled=reason.isNotBlank()&&!busy)

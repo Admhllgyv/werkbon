@@ -17,18 +17,18 @@ internal object TeamImport {
         return date
     }
     fun weekKey(date: LocalDate): String = "${date.get(IsoFields.WEEK_BASED_YEAR)}-W${date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
-    private fun minutes(value: String): Int {
+    internal fun minutes(value: String): Int {
         require(Regex("\\d{2}:\\d{2}").matches(value)) { "Saat biçimi HH:mm olmalı." }
         val time = runCatching { LocalTime.parse(value) }.getOrNull() ?: throw IllegalArgumentException("Saat geçersiz.")
         return time.hour * 60 + time.minute
     }
-    private fun projectLabel(state: AppState, project: Project): String {
+    internal fun projectLabel(state: AppState, project: Project): String {
         require(state.projects.count { it == project } == 1) { "Yerel proje eşleşmesi belirsiz." }
         val label = "${project.code} - ${project.name}"
         require(state.projects.count { "${it.code} - ${it.name}" == label } == 1) { "Aynı kod ve adlı iki proje var; önce proje kayıtlarını ayırın." }
         return label
     }
-    private fun checkInvoice(state: AppState, project: String, date: LocalDate) {
+    internal fun checkInvoice(state: AppState, project: String, date: LocalDate) {
         val year = date.get(IsoFields.WEEK_BASED_YEAR)
         val week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         // Historical invoice identity still matters if its customer was later renamed or removed.

@@ -25,7 +25,8 @@ internal object BackupArchive {
     const val MAX_FILE_BYTES = 128L * 1024 * 1024
     const val MAX_JSON_BYTES = 16L * 1024 * 1024
     private const val MAX_ENTRIES = 20_000
-    val jsonFiles = listOf("werkbon_data.json", "werkbon_weeks.json", "werkbon_expenses.json", "werkbon_documents.json")
+    private val requiredJsonFiles = listOf("werkbon_data.json", "werkbon_weeks.json", "werkbon_expenses.json", "werkbon_documents.json")
+    val jsonFiles = requiredJsonFiles + TeamCorrectionSync.FILE
     private val directories = setOf("receipts", "proforma_pdfs", "documents", "pdfs", "logos")
 
     fun allowed(path: String, logo: String = ""): Boolean {
@@ -191,6 +192,7 @@ internal object BackupArchive {
         WeekStore.load(ctx)
         ExpenseStore.load(ctx)
         DocumentStore.load(ctx)
+        TeamCorrectionSync.validate(ctx)
     }
 
     fun prepare(ctx: Context, input: File, stage: File): PreparedRestore {
@@ -235,7 +237,7 @@ internal object BackupArchive {
                 check(copied == expectedSize && sha256(target) == hash) { "Yedek bozulmuş: $path" }
             }
             check(all.size == paths.size + 1 && all.all { it.name == "manifest.json" || (it.name.startsWith("payload/") && it.name.removePrefix("payload/") in paths) }) { "Manifest dışında dosya bulundu." }
-            check(jsonFiles.all { it in paths }) { "Tam ZIP yedeğinde dört veri dosyası da bulunmalı." }
+            check(requiredJsonFiles.all { it in paths }) { "Tam ZIP yedeğinde dört veri dosyası da bulunmalı." }
             val app = JSONObject(File(payload, "werkbon_data.json").readText())
             app.put("compLogoPath", if (logo.isNotBlank() && File(payload, logo).isFile) File(ctx.filesDir, logo).absolutePath else "")
             durableText(File(payload, "werkbon_data.json"), app.toString())

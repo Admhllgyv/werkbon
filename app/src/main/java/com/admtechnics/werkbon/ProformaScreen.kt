@@ -74,6 +74,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         creating = true
         try {
             DataFiles.withLock {
+            TeamCorrectionSync.requireClear(ctx)
             val cached = existing?.let { originalProformaPdf(ctx, it) }
             if (cached != null) {
                 activePdf = cached

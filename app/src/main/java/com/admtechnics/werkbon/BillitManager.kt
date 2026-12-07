@@ -69,6 +69,11 @@ object BillitManager {
             onFinished()
             return
         }
+        try { TeamCorrectionSync.beginInvoice(ctx) }
+        catch(e:Exception) {
+            Toast.makeText(ctx,e.message?:"Saat düzeltmesi devam ediyor.",Toast.LENGTH_LONG).show()
+            onFinished();return
+        }
         thread {
             try {
 
@@ -172,7 +177,9 @@ object BillitManager {
                     Toast.makeText(ctx, "Bağlantı sonucu belirsiz. Tekrar göndermeden Billit listesini kontrol edin: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             } finally {
-                (ctx as? MainActivity)?.runOnUiThread { onFinished() }
+                val activity=ctx as? MainActivity
+                if(activity!=null)activity.runOnUiThread { TeamCorrectionSync.endInvoice();onFinished() }
+                else TeamCorrectionSync.endInvoice()
             }
         }
     }
