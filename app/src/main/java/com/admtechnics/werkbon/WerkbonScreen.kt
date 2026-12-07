@@ -69,7 +69,9 @@ object WeekStore {
             json.put(key, rows)
         }
         DataFiles.withLock {
+            val touched=ProjectActivity.changedLabels(load(ctx),weeks){it.project}
             DataFiles.writeText(ctx, WEEKS_FILE, json.toString())
+            ProjectActivity.record(ctx,touched)
             revision.value=revision.value+1
         }
     }
@@ -253,7 +255,7 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
     val weekKey = "$year-W$week"
     val entries = weeks[weekKey].orEmpty()
     val expenses = remember(weekKey, expenseRevision) { ExpenseStore.load(ctx)[weekKey].orEmpty() }
-    val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
+    val projects = orderedProjectLabels(state, state.projects.filterNot{it.archived}.map { "${it.code} - ${it.name}" })
     val workers = state.workers.map { it.name }
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     fun saveEntries(list: List<WorkEntry>): Boolean {

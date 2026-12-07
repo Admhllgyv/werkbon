@@ -1234,3 +1234,21 @@ integration('Timewax requires an explicit grant, isolates resource plans and can
   assert.equal((await f.request('GET','/api/timewax'+q,undefined,f.employee)).status,403);
   assert.equal(calls.length,before);
 });
+
+
+integration('explicit archived project stays linked and retains history on every full catalog sync',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-project-catalog';
+  const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic'};
+  const before=await f.entry();
+  const put=projects=>f.request('PUT',url,{strictProjectIdentity:true,catalogComplete:true,projects,customerWorkflows:[]},f.admin);
+  assert.equal((await put([a])).status,200);
+  assert.equal((await put([{...a,active:false}])).status,200);
+  assert.equal((await put([{...a,active:false}])).status,200);
+  assert.equal(Number((await f.db.one('SELECT active FROM projects WHERE id=?',[f.pid])).active),0);
+  assert.ok(await f.db.one('SELECT id FROM entries WHERE id=?',[before.id]));
+  assert.equal((await f.request('GET','/api/projects',undefined,f.employee)).data.projects.length,0);
+  assert.ok((await f.request('GET','/api/worker-report',undefined,f.employee)).data.records.some(r=>r.sourceId==='team:'+before.id));
+  assert.equal((await put([{...a,active:'false'}])).status,422);
+  assert.equal((await put([{...a,active:true}])).status,200);
+  assert.equal((await f.request('GET','/api/projects',undefined,f.employee)).data.projects[0].id,f.pid);
+});

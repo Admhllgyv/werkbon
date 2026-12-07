@@ -81,7 +81,11 @@ object ExpenseStore {
             for (entry in entries) rows.put(expenseJson(entry))
             json.put(key, rows)
         }
-        DataFiles.writeText(ctx, FILE_NAME, json.toString())
+        DataFiles.withLock {
+            val touched=ProjectActivity.changedLabels(load(ctx),weeks){it.project}
+            DataFiles.writeText(ctx, FILE_NAME, json.toString())
+            ProjectActivity.record(ctx,touched)
+        }
     }
 }
 
@@ -229,7 +233,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     val workDate = remember(key, day) { runCatching {
         mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
     }.getOrNull() }
-    val allProjects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
+    val allProjects = orderedProjectLabels(state, state.projects.filterNot{it.archived}.map { "${it.code} - ${it.name}" })
     val todayProjects=WeekStore.load(ctx)[key].orEmpty().filter{it.day==day}.mapNotNull{e->resolveProject(state,e.project)?.let{p->"${p.code} - ${p.name}"}}.distinct().filter{it in allProjects}
     val projects=todayProjects+allProjects.filterNot{it in todayProjects}
     val cats = state.categories
@@ -344,7 +348,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     draft?.let { expense ->
         val exists = items.any { it.id == expense.id }
         AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { draft = null }, dayTr.getOrElse(day) { "Gider" }) {
-            ExpenseCard(expense, projects, cats, { draft = it }, { takePhoto() },
+            ExpenseCard(expense, (projects+expense.project).distinct(), cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
                 workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy)

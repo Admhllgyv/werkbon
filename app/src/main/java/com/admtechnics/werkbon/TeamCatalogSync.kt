@@ -111,7 +111,7 @@ internal object TeamCatalogSync {
         for (p in state.projects) {
             val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
             projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
-                .put("name",p.name).put("city",p.city).put("customerName",p.customerName))
+                .put("name",p.name).put("city",p.city).put("customerName",p.customerName).put("active",!p.archived))
         }
         val customerWorkflows=JSONArray()
         for(customer in state.customers){

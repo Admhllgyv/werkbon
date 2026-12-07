@@ -34,7 +34,10 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     val customerNames = state.customers.map { it.name }.distinct()
     val workRevision by WeekStore.changes.collectAsState()
     val weeks = remember(workRevision) { WeekStore.load(ctx) }
-    val expenses = remember { ExpenseStore.load(ctx) }
+    val activityRevision by ProjectActivity.changes.collectAsState()
+    val expenses = remember(activityRevision) { ExpenseStore.load(ctx) }
+    val activityResult=remember(activityRevision){runCatching{ProjectActivity.load(ctx)}}
+    val activity=activityResult.getOrDefault(emptyMap())
 
     AdmScreen {
         AdmCard {
@@ -49,26 +52,35 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 val name = newName.trim(); val code = newCode.trim()
                 if (state.projects.any { it.code.equals(code, true) && it.name.equals(name, true) }) error = "Bu proje zaten kayıtlı."
                 else {
-                    onChange(state.copy(projects = state.projects + Project(code, name, selectedCustomer, newCity.trim())))
+                    onChange(state.copy(projects = state.projects + Project(code, name, selectedCustomer, newCity.trim(),createdAt=System.currentTimeMillis())))
                     newName = ""; newCode = ""; newCity = ""; selectedCustomer = ""; error = ""
                 }
-            }, icon = Icons.Default.Check, enabled = newName.isNotBlank() && newCode.isNotBlank())
+            }, icon = Icons.Default.Check, enabled = newName.isNotBlank() && newCode.isNotBlank() && newCity.isNotBlank() && selectedCustomer in customerNames)
         }
         AdmSection("Mevcut projeler", Icons.Default.FolderOpen)
         AdmField("", query, { query = it }, icon = Icons.Default.Search, placeholder = "Şehir, proje veya müşteri ara…")
-        val order = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" }).withIndex().associate { it.value to it.index }
-        val filtered = state.projects.withIndex().filter { "${it.value.code} ${it.value.name} ${it.value.city} ${it.value.customerName}".contains(query, ignoreCase = true) }
-            .sortedBy { order["${it.value.code} - ${it.value.name}"] ?: Int.MAX_VALUE }
-        if (filtered.isEmpty()) AdmEmpty(if (query.isBlank()) "İlk projenizi ekleyin" else "Sonuç bulunamadı", if (query.isBlank()) "Çalışma ve giderler projeler altında tutulur." else "Başka bir şehir, proje adı veya koduyla arayın.", Icons.Default.FolderOpen)
-        else AdmCard(padding = 0.dp) {
-            filtered.forEachIndexed { index, item ->
-                val project = item.value
-                val subtitle = listOf(project.city, project.customerName.ifBlank { "Firma seçilmedi" }).filter { it.isNotBlank() }.joinToString(" · ")
-                AdmListRow("${project.code} · ${project.name}", subtitle, Icons.Default.FolderOpen,
-                    trailing = { Icon(Icons.Default.ChevronRight, "Proje ayrıntıları") }, onClick = { selectedIndex = item.index })
-                if (index < filtered.lastIndex) AdmDivider()
+        Text("Son kullanılan veya yeni eklenen projeler en üstte.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(activityResult.isFailure)FinanceNotice("Proje sıralama bilgisi okunamadı; kayıtlı çalışma tarihleri kullanılıyor.",true)
+        val ranked=ProjectActivity.ranked(state,activity,reportWork(weeks),reportExpenses(expenses))
+        val filtered=ranked.filter{"${it.code} ${it.name} ${it.city} ${it.customerName}".contains(query,true)}
+        val active=filtered.filterNot{it.archived}
+        val archived=filtered.filter{it.archived}
+        @Composable fun Rows(items:List<Project>){
+            AdmCard(padding=0.dp){
+                items.forEachIndexed{index,p->
+                    val subtitle=listOf(p.city,p.customerName.ifBlank{"Firma seçilmedi"}).filter{it.isNotBlank()}.joinToString(" · ")
+                    AdmListRow(p.code+" · "+p.name,subtitle,Icons.Default.FolderOpen,onClick={selectedIndex=state.projects.indexOf(p)})
+                    if(index<items.lastIndex)AdmDivider()
+                }
             }
         }
+        if(active.isEmpty())AdmEmpty("Proje bulunamadı","Yeni proje ekleyin veya aramayı değiştirin.",Icons.Default.FolderOpen)
+        else Rows(active)
+        if(archived.isNotEmpty()){
+            AdmSection("Arşivlenen projeler",Icons.Default.Inventory2)
+            Rows(archived)
+        }
+
     }
 
     selectedIndex?.let { index ->
@@ -89,6 +101,7 @@ private fun ProjectDetails(
 ) {
     val ctx = LocalContext.current
     var edit by rememberSaveable(project) { mutableStateOf(false) }
+    var confirmArchive by remember{mutableStateOf(false)}
     var name by rememberSaveable(project) { mutableStateOf(project.name) }
     var code by rememberSaveable(project) { mutableStateOf(project.code) }
     var city by rememberSaveable(project) { mutableStateOf(project.city) }
@@ -146,13 +159,25 @@ private fun ProjectDetails(
             if (codeUsed) Text("Geçmiş kayıtların eşleşmesi için proje kodu korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AdmAction("Değişiklikleri kaydet", {
-                val updated = Project(code.trim(), name.trim(), customer, city.trim())
+                val updated = project.copy(code=code.trim(),name=name.trim(),customerName=customer,city=city.trim())
                 if (state.projects.any { it !== project && it.code.equals(updated.code, true) && it.name.equals(updated.name, true) }) error = "Aynı kod ve adda başka bir proje var."
                 else onSave(updated)
             }, icon = Icons.Default.Check, enabled = name.isNotBlank() && code.isNotBlank())
             AdmAction("Ayrıntılara dön", { edit = false }, icon = Icons.Default.ArrowBack, primary = false)
         } else {
+            AdmSummaryBand(expandToContent=true){
+                Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("Tüm kayıtlar · ADM katkısı",color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.bodySmall)
+                    Text(if(missingRevenue.isEmpty()&&wages.missingWorkers.isEmpty())money(r2(labor-wages.total)) else "—",color=MaterialTheme.colorScheme.inversePrimary,style=MaterialTheme.typography.headlineSmall)
+                    HorizontalDivider(color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.18f))
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        AdmHeroMetric("Çalışma",hoursText(work.sumOf{it.entry.hours()})+" sa",Modifier.weight(1f))
+                        AdmHeroMetric("Ciro",money(labor),Modifier.weight(1f))
+                    }
+                }
+            }
             AdmListRow(project.customerName.ifBlank { "Firma seçilmedi" }, project.city.ifBlank { "Proje şehri girilmedi" }, Icons.Default.Business)
+            if(project.archived)FinanceNotice("Arşivde · Yeni çalışma ve fiş seçimlerinde görünmez. Geçmiş kayıtlar korunur.")
             if (!uniqueLabel) FinanceNotice("Aynı kod ve adda birden çok proje var. Geçmiş kayıtlar güvenle ayrılamadığı için otomatik eşleştirilmedi.", true)
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
@@ -198,7 +223,8 @@ private fun ProjectDetails(
                     })
                 AdmDivider()
             }
-            if (codeUsed) Text("Bu projeye bağlı geçmiş kayıtlar var. Belgelerin ve hesapların doğru projeyle eşleşmesi için proje silinemez; adı, şehri ve müşteri bağlantısı düzenlenebilir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AdmAction(if(project.archived)"Projeyi yeniden etkinleştir" else "Projeyi arşivle",{confirmArchive=true},icon=Icons.Default.Inventory2,primary=false)
+            if (codeUsed) Text("Bu projeye bağlı geçmiş kayıtlar var. Arşivleme ile yeni seçimlerden kalkar; geçmiş saatler, fişler ve belgeler korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(), enabled = !codeUsed) {
                 val tint = if (codeUsed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = tint)
@@ -318,6 +344,7 @@ private fun ProjectDetails(
         }
     }
     activePdf?.let { file -> PdfActionDialog(file) { activePdf = null } }
+    if(confirmArchive)AdmConfirm(if(project.archived)"Projeyi etkinleştir" else "Projeyi arşivle",if(project.archived)"Proje yeniden yeni çalışma seçimlerinde görünecek." else "Yeni çalışma ve fiş seçimlerinden kalkar. Portal eşitlendiğinde yeni kayıt girişi de kapanır. Geçmiş kayıtlar silinmez.",if(project.archived)"Etkinleştir" else "Arşivle",{confirmArchive=false;onSave(project.copy(archived=!project.archived))},{confirmArchive=false},destructive=!project.archived)
     if (confirmDelete && !codeUsed) AdmConfirm("Proje silinsin mi?", "${project.code} · ${project.name} proje listesinden kaldırılacak. Bu projeye bağlı geçmiş kayıt bulunmuyor.", "Projeyi sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
 }
 

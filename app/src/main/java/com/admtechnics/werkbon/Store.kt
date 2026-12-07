@@ -19,7 +19,7 @@ data class Customer(
     val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name),
     val workflow: CustomerWorkflow = CustomerWorkflow()
 )
-data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "")
+data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "", val archived: Boolean = false, val createdAt: Long = 0L)
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false)
 
@@ -141,7 +141,7 @@ object Store {
         o.put("workers", wa)
         
         val pa = JSONArray()
-        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName).put("city", p.city))
+        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName).put("city", p.city).put("archived",p.archived).put("createdAt",p.createdAt))
         o.put("projects", pa)
         
         val ca = JSONArray()
@@ -201,7 +201,7 @@ object Store {
         val pa = o.array("projects", required = true)
         for (i in 0 until pa.length()) {
             val x = pa.getJSONObject(i)
-            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", ""), x.optString("city", "")))
+            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", ""), x.optString("city", ""),if(x.has("archived"))x.getBoolean("archived") else false,x.optLong("createdAt",0L).also{require(it>=0)}))
         }
         
         val cats = ArrayList<String>()

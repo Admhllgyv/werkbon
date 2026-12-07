@@ -464,7 +464,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         } else {
           await c.execute('UPDATE apk_project_links SET customer_name=?,updated_at=? WHERE source_key=?', [p.customerName,stamp,p.sourceKey]);
         }
-        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
+        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=? WHERE id=?', [p.code,p.name,p.city,p.active===false?0:1,id]);
         projectIds.set(p.sourceKey,id);
       }
     if(completeCatalog){
@@ -504,7 +504,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       if(!p||typeof p!=='object')fail(422,'Proje bilgisi geçersiz.');
       const sourceKey=clean(p.sourceKey,64);
       if(!/^[a-f0-9]{64}$/.test(sourceKey))fail(422,'Proje kimliği geçersiz.');
-      return {sourceKey,code:clean(p.code,80),name:clean(p.name,200),city:clean(p.city,100,true),customerName:clean(p.customerName,200,true)};
+      if(p.active!==undefined&&typeof p.active!=='boolean')fail(422,'Proje aktiflik bilgisi geçersiz.');
+      return {sourceKey,code:clean(p.code,80),name:clean(p.name,200),city:clean(p.city,100,true),customerName:clean(p.customerName,200,true),active:p.active!==false};
     });
     const identities=projects.map(p=>JSON.stringify([p.code,p.customerName,p.name].map(v=>v.toUpperCase())));
     if(new Set(projects.map(p=>p.sourceKey)).size!==projects.length||new Set(identities).size!==projects.length)fail(422,'Proje kimliği tekrarlı.');
@@ -545,9 +546,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents };
     });
     const projects = input.projects.map(p => {
-      if (!p) fail(422, 'Proje bilgisi geçersiz.');
+      if (!p||p.active!==undefined&&typeof p.active!=='boolean') fail(422, 'Proje bilgisi geçersiz.');
       return { sourceKey:label(p.sourceKey, 128), code:label(p.code, 80),
-        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200) };
+        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200), active:p.active!==false };
     });
     const work = input.work.map(w => {
       if (!w || !Number.isInteger(w.breakMinutes) || w.breakMinutes < 0 || w.breakMinutes > 720) fail(422, 'Mola geçersiz.');
