@@ -961,3 +961,37 @@ integration('PDF v2 exposes exact current signed periods, skips superseded evide
   assert.equal(after.find(r=>r.id===current.id).valid,false);assert.equal(after.find(r=>r.id===current.id).imageBase64,null);
   assert.equal(after.find(r=>r.id===cross.id).valid,true);
 });
+
+
+integration('approval-free import reserves an exact revision and completes only after revision checked local acknowledgement',async t=>{
+  const f=await fixture(t),key='c'.repeat(64);
+  const a=await f.entry({clientId:'auto-claim-first',workDate:'2026-01-05',start:'07:00',end:'15:45',breakMinutes:45});
+  const prepare=(row,p={},token=f.admin)=>f.request('POST','/api/admin/entries/'+row.id+'/prepare-import',{revision:row.revision,workerId:f.uid,workerName:'Synthetic worker',projectKey:key,...p},token);
+  const complete=(row,p={},token=f.admin)=>f.request('POST','/api/admin/entries/'+row.id+'/complete-import',{revision:row.revision,...p},token);
+  assert.equal((await prepare(a)).status,409,'No guessing before bindings exist');
+  const bound=await f.request('PUT','/api/admin/apk-sync',{workers:[{name:'Synthetic worker',userId:f.uid,rateCents:2000}],projects:[{sourceKey:key,code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic customer'}],work:[]},f.admin);
+  assert.equal(bound.status,200,JSON.stringify(bound.data));
+  assert.equal((await prepare(a,{},f.employee)).status,403);
+  assert.equal((await prepare(a,{revision:a.revision+1})).status,409);
+  assert.equal((await prepare(a,{workerName:'Wrong worker'})).status,409);
+  assert.equal((await prepare(a,{projectKey:'d'.repeat(64)})).status,409);
+  assert.equal((await complete(a)).status,409);
+  const attempts=await Promise.all([prepare(a),prepare(a)]);
+  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
+  const ready=attempts.find(r=>r.status===200).data.entry;
+  assert.equal(ready.automaticImport,true);assert.equal(ready.status,'approved');
+  const reserved=await f.db.one('SELECT * FROM entries WHERE id=?',[a.id]);
+  assert.equal(reserved.approved_by,null);
+  assert.equal((await f.request('POST','/api/admin/import-ack',{entryIds:[a.id]},f.admin)).status,409);
+  assert.equal((await complete(ready,{revision:ready.revision+1})).status,409);
+  assert.equal((await complete(ready,{},f.employee)).status,403);
+  assert.equal((await f.request('PUT','/api/admin/entries/'+a.id,{revision:a.revision,workDate:a.workDate,projectId:f.pid,start:'07:00',end:'15:00',breakMinutes:45,note:''},f.admin)).status,409);
+  const ack=await complete(ready);assert.equal(ack.status,200,JSON.stringify(ack.data));assert.equal(ack.data.entry.status,'imported');
+  assert.equal((await complete(ready)).status,200);
+  assert.equal(Number((await f.db.one("SELECT COUNT(*) AS n FROM audit WHERE entity_id=? AND action='entry_auto_import_completed'",[a.id])).n),1);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+  const draft=await f.entry({clientId:'auto-claim-draft',workDate:'2026-01-06',status:'draft',end:null,breakMinutes:0});
+  assert.equal((await prepare(draft)).status,409);
+  const future=await f.entry({clientId:'auto-claim-future',workDate:'2099-01-01'});
+  assert.equal((await prepare(future)).status,422);
+});

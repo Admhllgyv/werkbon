@@ -86,7 +86,7 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
     }
     AdmSheet("Çalışma kontrolü",{if(!busy)onDismiss()},row.optString("workerName")) {
         AdmCard {
-            AdmListRow(row.optString("workerName"),when(status){"cancelled"->"İptal edildi";"rejected"->"Düzeltme istendi";"draft"->"Taslak";else->"Onay bekliyor"},Icons.Default.PersonOutline)
+            AdmListRow(row.optString("workerName"),when(status){"cancelled"->"İptal edildi";"rejected"->"Düzeltme istendi";"draft"->"Taslak";else->"Aktarım bekliyor"},Icons.Default.PersonOutline)
             if(!canEdit){
                 Text(row.getString("workDate")+" · "+row.optString("projectCity")+" · "+row.optString("projectName"))
                 Text(row.getString("start")+"–"+row.optString("end","…")+" · "+row.getInt("breakMinutes")+" dk mola")
@@ -122,15 +122,15 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
                 val pause=draft.pause.toIntOrNull()
                 if(pause!=null&&pause>=0&&draft.end-draft.start>=pause)Text("Net çalışma: "+hoursText((draft.end-draft.start-pause)/60.0)+" sa",style=MaterialTheme.typography.titleSmall)
                 AdmField("Not",draft.note,{if(!busy)draft=draft.copy(note=it)},multiline=true)
-                if(dirty) Text("Değişiklikler henüz kaydedilmedi. Önce kaydedin, ardından onaylayın.",style=MaterialTheme.typography.bodySmall)
-                AdmAction(if(pending) "Düzenlemeyi kaydet" else "Kaydet ve onaya gönder",{
+                if(dirty) Text("Değişiklikler henüz kaydedilmedi. Kaydedildiğinde aktarım yeniden kontrol edilir.",style=MaterialTheme.typography.bodySmall)
+                AdmAction(if(pending) "Düzenlemeyi kaydet" else "Kaydet ve gönder",{
                     perform {
                         require(projectLabel!=null){"Etkin bir proje seçin."}
                         row=TeamApi(session).json("/api/admin/entries/$id","PUT",draft.payload(row.getInt("revision"))).getJSONObject("entry")
-                        draft=ReviewDraft.from(row);notice="Değişiklik kaydedildi. Henüz onaylanmadı."
+                        draft=ReviewDraft.from(row);notice="Değişiklik kaydedildi. Aktarım kontrolü bekliyor."
                     }
                 },icon=Icons.Default.Save,primary=false,enabled=(dirty||!pending)&&editable&&!busy)
-                if(pending) AdmAction("Onayla",{
+                if(pending) AdmAction("Elle kontrol et ve aktar",{
                     perform{
                         require(!dirty){"Önce değişiklikleri kaydedin."}
                         val worker=TeamWorkSync.worker(ctx,session,row,state)
@@ -215,7 +215,7 @@ internal fun TeamNewWorkSheet(session:TeamConnection,onDismiss:()->Unit,onDone:(
     }
     AdmSheet("Çalışma ekle",{if(!busy)onDismiss()},"Yönetici girişi") {
         AdmCard {
-            Text("Yeni kayıt çalışanın hesabına ve onay listesine eklenir. Fatura veya ödeme otomatik oluşmaz.",style=MaterialTheme.typography.bodySmall)
+            Text("Yeni kayıt çalışanın hesabına ve aktarım listesine eklenir. Fatura veya ödeme otomatik oluşmaz.",style=MaterialTheme.typography.bodySmall)
             if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(!loading&&(users.isEmpty()||projects.isEmpty())) {
                 Text("Etkin çalışan hesabı ve proje gerekli.")
@@ -254,7 +254,7 @@ internal fun TeamNewWorkSheet(session:TeamConnection,onDismiss:()->Unit,onDone:(
                         require(users.any{it.id==workerId}&&projects.any{it.id==draft.project}){"Çalışan ve proje seçin."}
                         val payload=draft.payload(1).apply{remove("revision");put("workerId",workerId);put("clientId",clientId)}
                         TeamApi(session).json("/api/admin/entries","POST",payload)
-                        onDone("Çalışma eklendi. Onay listesinde kontrol edebilirsiniz.")
+                        onDone("Çalışma eklendi. Aktarım kontrolü yapılacak.")
                     }catch(e:CancellationException){throw e}
                     catch(e:Exception){error=e.message?:"Çalışma eklenemedi."}
                     finally{busy=false}

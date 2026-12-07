@@ -90,7 +90,7 @@ internal object TeamWorkSync {
             val warnings = mutableListOf<String>()
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
-                if (row.optString("status") != "approved") continue
+                if (row.optString("status") != "approved"||row.optBoolean("automaticImport")) continue
                 val worker = worker(ctx, session, row, state)
                 val project = project(ctx, session, row, state)
                 if (worker == null || project == null) { unmatched++; continue }

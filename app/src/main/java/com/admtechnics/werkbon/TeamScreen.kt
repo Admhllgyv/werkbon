@@ -67,17 +67,28 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 return@LaunchedEffect
             }
             pending = api.json("/api/admin/pending")
+            approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
+            if(!recoverHistory) {
+                val automatic=TeamAutomaticWork.reconcile(ctx,saved,pending,approved)
+                notice=listOfNotNull(
+                    "${automatic.added} çalışma onay gerektirmeden Werkbon'a aktarıldı.".takeIf { automatic.added>0 },
+                    "${automatic.recovered} mevcut çalışma için aktarım kontrolü yapıldı.".takeIf { automatic.recovered>0 },
+                    "${automatic.unmatched} kayıt için kesin çalışan/proje eşleştirmesi gerekiyor.".takeIf { automatic.unmatched>0 },
+                    automatic.warnings.firstOrNull()
+                ).joinToString(" ")
+                pending=api.json("/api/admin/pending")
+                approved=api.json("/api/admin/export")
+            }
             try { drafts=api.json("/api/admin/entry-drafts").rows("entries");draftsError="" }
             catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
             try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
             catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
-            approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if (!recoverHistory) {
                 val sync = TeamWorkSync.reconcile(ctx, saved, approved)
-                if (sync.added > 0) notice = "${sync.added} onaylı çalışma otomatik olarak Werkbon'a işlendi."
+                if (sync.added > 0) notice = listOf(notice,"${sync.added} önceden onaylanmış çalışma Werkbon'a işlendi.").filter { it.isNotBlank() }.joinToString(" ")
                 if (sync.unmatched > 0 || sync.warnings.isNotEmpty()) {
                     notice = listOfNotNull(
-                        "${sync.added} çalışma içeri alındı.".takeIf { sync.added > 0 },
+                        notice.takeIf { it.isNotBlank() },
                         "${sync.unmatched} kayıt için çalışan/proje eşleştirmesi gerekiyor.".takeIf { sync.unmatched > 0 },
                         sync.warnings.firstOrNull()
                     ).joinToString(" ")
@@ -97,7 +108,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     } else if (connection == null) {
         AdmCard {
             AdmSection("Ekip bağlantısı", Icons.Default.Groups)
-            Text("Çalışanlar saat ve fişlerini gönderir. Kontrol ettiğiniz kayıtlar burada onaylanır ve Werkbon'a alınır.")
+            Text("Eşleşen tamamlanmış saatler otomatik aktarılır. Fişler ve istisnalar ayrı kontrol edilir.")
             Text("Bu bölüm için ekip sunucusu kurulmuş olmalıdır. Bağlantı kurulana kadar mevcut kayıtlarınızı kullanmaya devam edebilirsiniz.", style = MaterialTheme.typography.bodySmall)
             AdmField("Ekip sunucusu", url, { url = it }, icon = Icons.Default.Language, keyboardType = KeyboardType.Uri, placeholder = "https://ekip.firmaniz.be")
             AdmField("Yönetici kullanıcı adı", username, { username = it }, icon = Icons.Default.Person)
@@ -221,7 +232,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 // Fixed grid tracks instead of content-width chips: selection never shifts the other filters.
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdmAction("Bekleyen", { page = 0 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 0)
-                    AdmAction("Onaylı", { page = 1 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 1)
+                    AdmAction("Aktarım", { page = 1 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 1)
                     AdmAction("Eksikler", { page = 2 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 2)
                 }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,6 +295,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                         "${row.optString("projectCity")} · ${row.optString("projectCode")} ${row.optString("projectName")}\n${row.optString("start")}–${row.optString("end")} · ${row.optInt("breakMinutes")} dk mola",
                         Icons.Default.Schedule, onClick = { selected = row; selectedIsReceipt = false })
                     if(page==0&&row.optString("status")=="draft") Text("Taslak · Çalışan henüz göndermedi",modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp),style=MaterialTheme.typography.bodySmall)
+                    if(row.optBoolean("automaticImport"))Text(if(row.optString("status")=="imported")"Otomatik aktarıldı" else "Aktarım tamamlanamadı · kontrol edin",modifier=Modifier.padding(horizontal=12.dp,vertical=6.dp),style=MaterialTheme.typography.bodySmall)
                     if (page == 5) Text((if (row.optString("status") == "cancelled") "İptal edildi" else "Düzeltme istendi") +
                         " · " + row.optString("rejectionReason"), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.bodySmall)
@@ -297,7 +309,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 }
             }
             if (page == 1) TextButton(onClick = { recoverHistory = !recoverHistory; refresh++ }, enabled = !busy) {
-                Text(if (recoverHistory) "Yalnızca yeni onayları göster" else "Eski yedekte eksik kalan onayları getir")
+                Text(if (recoverHistory) "Yalnızca aktarılacakları göster" else "Aktarılan kayıtları ve geçmişi göster")
             }
         } else {
             val alerts = pending.rows("alerts")
@@ -365,7 +377,7 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
         catch (e: Exception) { loadedImageError = e.message ?: "Fiş görseli alınamadı." }
     }
     AdmSheet(if (isReceipt) "Fiş kontrolü" else "Çalışma kontrolü", onDismiss,
-        if (approved) "Onaylı · Werkbon eşleştirmesi" else "Henüz ana kayıtlara işlenmedi") {
+        if (record.optBoolean("automaticImport")) "Otomatik aktarım · kaynak kontrolü" else if (approved) "Onaylı · Werkbon eşleştirmesi" else "Henüz ana kayıtlara işlenmedi") {
         if (isReceipt) {
             val bitmap = remember(imageBytes) { imageBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
             if (bitmap != null) Image(bitmap.asImageBitmap(), "Gönderilen fiş", Modifier.fillMaxWidth().heightIn(max = 300.dp))
@@ -387,6 +399,11 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
                     busy = true; error = ""
                     try {
                         val project = projects.getOrNull(labels.indexOf(projectLabel)) ?: throw IllegalArgumentException("Yerel projeyi seçin.")
+                        if(!isReceipt&&record.optBoolean("automaticImport")) {
+                            val result=TeamAutomaticWork.recoverExplicit(ctx,session,record,workerName,project)
+                            onDone(if(result.added) "${result.weekKey}: çalışma Werkbon'a aktarıldı." else "Mevcut çalışma doğrulandı; tekrar eklenmedi.")
+                            return@launch
+                        }
                         val result = withContext(Dispatchers.IO) {
                             if (isReceipt) TeamImport.receipt(ctx, record, project, category, imageBytes ?: throw IllegalArgumentException("Fiş fotoğrafı alınmadan aktarım yapılamaz."))
                             else TeamImport.work(ctx, record, state.workers.singleOrNull { it.name == workerName } ?: throw IllegalArgumentException("Çalışanı seçin."), project).also {

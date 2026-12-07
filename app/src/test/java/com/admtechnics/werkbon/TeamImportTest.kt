@@ -47,6 +47,23 @@ class TeamImportTest {
         assertEquals("team:work-1", saved.sourceId)
     }
 
+    @Test fun automaticImportRecoversOnlyExactSourceAndNeverOverwritesLocalEdit() {
+        val raw=work().put("automaticImport",true).put("revision",1)
+        assertThrows(IllegalStateException::class.java) { TeamImport.automaticWork(ctx,raw,worker,project,false) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+        val first=TeamImport.automaticWork(ctx,raw,worker,project,true)
+        assertTrue(first.added)
+        assertFalse(TeamImport.automaticWork(ctx,raw,worker,project,false).added)
+        val weeks=WeekStore.load(ctx).toMutableMap()
+        weeks[first.weekKey]=weeks.getValue(first.weekKey).map { it.copy(end=16*60) }
+        WeekStore.save(ctx,weeks)
+        assertThrows(IllegalStateException::class.java) { TeamImport.automaticWork(ctx,raw,worker,project,false) }
+        assertEquals(16*60,WeekStore.load(ctx).getValue(first.weekKey).single().end)
+        WeekStore.save(ctx,emptyMap())
+        assertThrows(IllegalStateException::class.java) { TeamImport.automaticWork(ctx,raw,worker,project,false) }
+        assertTrue(WeekStore.load(ctx).isEmpty())
+    }
+
     @Test fun actualDateUsesIsoWeekYearAcrossNewYear() {
         val imported = TeamImport.work(ctx, work(date = "2027-01-01"), worker, project)
         assertEquals("2026-W53", imported.weekKey)

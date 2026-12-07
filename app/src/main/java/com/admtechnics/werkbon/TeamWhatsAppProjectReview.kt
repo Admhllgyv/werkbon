@@ -53,7 +53,7 @@ internal fun TeamWhatsAppProjectReview(session:TeamConnection,row:JSONObject,onD
             AdmListRow(row.getString("city"),row.getString("company"),Icons.Default.Business)
             if(row.optString("projectHint").isNotBlank())Text("Çalışanın proje bilgisi: "+row.optString("projectHint"),style=MaterialTheme.typography.bodySmall)
             Text(row.optString("start")+"–"+(if(row.isNull("end"))"…" else row.optString("end"))+" · "+row.optInt("breakMinutes")+" dk mola")
-            Text(when(status){"open"->"Çalışanın bitiş bildirimi bekleniyor.";"cancelled"->"İptal edildi · "+row.optString("decisionNote");else->"Doğru projeyi seçin. Bu işlem onay veya Werkbon aktarımı değildir."},style=MaterialTheme.typography.bodySmall)
+            Text(when(status){"open"->"Çalışanın bitiş bildirimi bekleniyor.";"cancelled"->"İptal edildi · "+row.optString("decisionNote");else->"Doğru projeyi seçin. Kesin eşleşmeden sonra saatler otomatik aktarım için kontrol edilir."},style=MaterialTheme.typography.bodySmall)
         }
         if(canMap&&!cancelling){
             AdmField("Proje ara",search,{search=it},icon=Icons.Default.Search,placeholder="Şehir, firma, kod veya proje adı")
@@ -80,7 +80,7 @@ internal fun TeamWhatsAppProjectReview(session:TeamConnection,row:JSONObject,onD
                 perform{
                     require(chosen!=null){"Proje seçin."}
                     TeamApi(session).json("/api/admin/whatsapp-work/$id/map","POST",JSONObject().put("revision",row.getInt("revision")).put("projectId",selected))
-                    onDone("Proje eşleştirildi. Kayıt Bekleyen bölümünde yönetici onayı bekliyor.")
+                    onDone("Proje eşleştirildi. Saatler otomatik aktarım için kontrol edilecek.")
                 }
             },icon=Icons.Default.Check,enabled=chosen!=null&&!busy&&!loading)
         }

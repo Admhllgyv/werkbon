@@ -55,6 +55,30 @@ internal object TeamImport {
         val conflict=rows.firstOrNull { it.day==date.dayOfWeek.value-1 && it.worker==worker.name && it.start<end && start<it.end }
         check(conflict==null) { "Telefonda aynı çalışanın çakışan kaydı var. Onaydan önce Werkbon kaydını kontrol edin." }
     }
+    /** Automatic claims may retry ACK only against an exact, uniquely persisted source. */
+    fun automaticWork(ctx:Context,raw:JSONObject,worker:Worker,project:Project,allowInsert:Boolean):Result = DataFiles.withLock {
+        require(raw.optBoolean("automaticImport")&&raw.optString("status") in setOf("approved","imported")) { "Otomatik aktarım kaydı hazır değil." }
+        val state=Store.load(ctx)
+        require(state.workers.count { it.name==worker.name }==1) { "Yerel çalışan eşleşmesi belirsiz." }
+        val date=date(raw.getString("workDate"))
+        val key=weekKey(date)
+        val label=projectLabel(state,project)
+        val source="team:${TeamApi.id(raw.getString("id"))}"
+        val start=minutes(raw.getString("start"));val end=minutes(raw.getString("end"));val pause=raw.getInt("breakMinutes")
+        require(end>start&&pause>=0&&pause<end-start) { "Çalışma saati geçersiz." }
+        val wanted=WorkEntry(date.dayOfWeek.value-1,label,worker.name,start,pause,end,source)
+        val existing=WeekStore.load(ctx).flatMap { (week,rows)-> rows.filter { it.sourceId==source }.map { week to it } }
+        if(existing.isNotEmpty()){
+            check(existing.size==1&&existing.single().first==key&&existing.single().second==wanted) {
+                "Bu kaynak telefonda değiştirilmiş. Otomatik aktarım üzerine yazmaz; Ekip kaydını kontrol edin."
+            }
+            return@withLock Result(false,key)
+        }
+        check(allowInsert&&raw.getString("status")=="approved") {
+            "Önceki aktarımın telefondaki sonucu belirsiz. Kaydı kontrol edip Aktarım bölümünden açıkça tekrar işleyin."
+        }
+        work(ctx,raw,worker,project)
+    }
     fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project): Result = DataFiles.withLock {
         require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
         val source = "team:${TeamApi.id(raw.getString("id"))}"

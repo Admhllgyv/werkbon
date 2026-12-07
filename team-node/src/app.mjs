@@ -13,7 +13,7 @@ import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './work
 import { registerPeopleApis } from './people.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
-import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
+import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const DUMMY_HASH = 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -536,6 +536,38 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await enqueueWorkflowNotification(c,config,updated,'cancelled');
     return {entry:await entryJson(c,updated)};
   });
+  // Reserve the exact submitted revision after the new APK checks its ledger and confirmed bindings.
+  write('post','/api/admin/entries/:id/prepare-import',schemas.autoImportPrepare,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'entries',req.params.id,admin);
+    if(row.status!=='submitted'||row.revision!==p.revision||!row.end)
+      fail(409,'Kayıt değişti veya aktarım için hazır değil.');
+    if(row.work_date>todayAmsterdam())fail(422,'Gelecekteki çalışma otomatik aktarılmaz.');
+    if(row.user_id!==p.workerId||! /^[a-f0-9]{64}$/.test(p.projectKey))
+      fail(409,'Çalışan veya proje bağlantısı değişti.');
+    const worker=await c.one('SELECT l.source_worker FROM apk_worker_links l JOIN users u ON u.id=l.user_id WHERE l.user_id=? AND u.active=1',[row.user_id]);
+    const project=await c.one('SELECT l.project_id FROM apk_project_links l JOIN projects p ON p.id=l.project_id WHERE l.source_key=? AND p.active=1',[p.projectKey]);
+    if(!worker||worker.source_worker!==p.workerName||!project||project.project_id!==row.project_id)
+      fail(409,'Kesin çalışan/proje bağlantısı olmadan otomatik aktarım yapılamaz.');
+    await validateReviewWork(c,row,{workDate:row.work_date,projectId:row.project_id,start:row.start,end:row.end,breakMinutes:Number(row.break_minutes)});
+    if(await c.one('SELECT 1 FROM entry_receipts e JOIN receipts r ON r.id=e.receipt_id WHERE e.entry_id=? AND r.confirmed=0 LIMIT 1',[row.id]))
+      fail(422,'Bağlı fişleri önce doğrulayın.');
+    const stamp=nowIso();
+    await c.execute("UPDATE entries SET status='approved',approved_by=NULL,approved_at=?,updated_at=? WHERE id=?",[stamp,stamp,row.id]);
+    await db.audit(c,admin.id,'entry_auto_import_prepared',row.id,{revision:p.revision});
+    return {entry:await entryJson(c,await c.one('SELECT * FROM entries WHERE id=?',[row.id]))};
+  });
+  write('post','/api/admin/entries/:id/complete-import',schemas.revision,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'entries',req.params.id,admin);
+    if(row.revision!==p.revision||!automaticImport(row))
+      fail(409,'Aktarım sürümü değişti; kaydı yeniden kontrol edin.');
+    if(row.status==='imported')return {entry:await entryJson(c,row)};
+    const stamp=nowIso();
+    await c.execute("UPDATE entries SET status='imported',imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?",[stamp,stamp,row.id]);
+    const updated=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    await db.audit(c,admin.id,'entry_auto_import_completed',row.id,{revision:p.revision});
+    await enqueueWorkflowNotification(c,config,updated,'approved');
+    return {entry:await entryJson(c,updated)};
+  });
   write('post', '/api/admin/entries/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'entries', req.params.id, admin);
     if (row.revision !== p.revision) fail(409, 'Kayıt değişti. Yeniden kontrol edin.');
@@ -575,6 +607,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     for (const [table, ids] of [['entries', p.entryIds], ['receipts', p.receiptIds]]) for (const id of new Set(ids)) {
       const row = await owned(c, table, id, admin);
       if (!['approved', 'imported'].includes(row.status)) fail(409, 'Onaylanmamış kayıt aktarılmış işaretlenemez.');
+      if(table==='entries'&&automaticImport(row))fail(409,'Otomatik aktarım için güncel APK sürümü ve kayıt sürümü gerekli.');
       await c.execute(`UPDATE ${table} SET status='imported',imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?`, [nowIso(), nowIso(), id]);
       await db.audit(c, admin.id, 'import_ack', id);
     }

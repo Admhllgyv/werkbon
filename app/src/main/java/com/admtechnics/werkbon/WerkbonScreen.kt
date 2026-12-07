@@ -252,7 +252,12 @@ fun WerkbonScreen(state: AppState, title: String) {
     fun saveEntries(list: List<WorkEntry>): Boolean {
         return try {
             DataFiles.withLock {
-                val current = LinkedHashMap(WeekStore.load(ctx)); current[weekKey] = list
+                val current = LinkedHashMap(WeekStore.load(ctx))
+                check(current[weekKey].orEmpty()==entries) {
+                    weeks=current
+                    "Bu haftanın saatleri başka bir işlemde değişti. Güncel listeyi kontrol edip tekrar deneyin."
+                }
+                current[weekKey] = list
                 WeekStore.save(ctx, current); weeks = current
             }
             // Keep the portal synchronized after every successful Werkbon edit.

@@ -1,5 +1,6 @@
 /** Transactional, opt-in status outbox. Never send a replay from a restored or uncertain claim. */
 import {tokenHash,nowIso} from './auth.mjs';
+import {automaticImport} from './api-support.mjs';
 import {customerWorkflowForProject} from './customer-workflows.mjs';
 import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
 import {localParts,instantDate} from './reminders.mjs';
@@ -14,6 +15,10 @@ const COPY=Object.freeze({
   fr:['Correction nécessaire','Vérification terminée','Enregistrement annulé'],
   de:['Korrektur erforderlich','Prüfung abgeschlossen','Eintrag storniert'],
   bg:['Необходима е корекция','Проверено от администратора','Записът е отменен']
+});
+const AUTO_COPY=Object.freeze({
+  tr:'Saatler Werkbon’a aktarıldı',nl:'Uren overgezet naar Werkbon',ro:'Orele au fost transferate în Werkbon',
+  en:'Hours transferred to Werkbon',fr:'Heures transférées dans Werkbon',de:'Stunden in Werkbon übernommen',bg:'Часовете са прехвърлени в Werkbon'
 });
 const EVENTS=['returned','approved','cancelled'];
 const ACTIVE="('pending','waiting_setup')";
@@ -40,7 +45,7 @@ export function workflowReady(config){
   return Object.keys(COPY).some(code=>workflowTemplate(config,{preferred_language:code}));
 }
 function validEvent(row,event){
-  return event==='returned'?row.status==='rejected':event==='approved'?['approved','imported'].includes(row.status):
+  return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
 }
 async function eligible(c,config,row){
@@ -74,7 +79,7 @@ export function buildWorkflowTemplate(config,user,row,projectCode,event){
   const reference=[row.work_date,label].filter(Boolean).join(' · ');
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-      [reference,COPY[locale][EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]}};
+      [reference,event==='approved'&&automaticImport(row)?AUTO_COPY[locale]:COPY[locale][EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]}};
 }
 async function send(config,payload,fetchImpl){
   const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{

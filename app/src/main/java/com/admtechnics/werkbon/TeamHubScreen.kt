@@ -34,10 +34,10 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Ekip ana sayfası", tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(when(section) {
-                    0 -> "Onaylar ve kayıtlar"
+                    0 -> "Gelen kayıtlar"
                     3 -> "İzin talepleri"
                     5 -> "Ekip takvimi"
-                    else -> "Onaylar ve kayıtlar"
+                    else -> "Gelen kayıtlar"
                 }, style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
@@ -70,11 +70,11 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                     }
                 }
             }
-            Text("Telefonunuzdaki kayıtlı saatler ve güncel ücretlerle hesaplanır; henüz onaylanmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Telefonunuzdaki kayıtlı saatler ve güncel ücretlerle hesaplanır; aktarılmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (costs.missingWorkers.isNotEmpty() || missing.isNotEmpty()) Text("Eksik ücret veya proje eşleşmesi var. Gösterilen toplamlar kısmi olabilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AdmSection("Ekip kayıtları", Icons.Default.Groups)
             AdmCard(padding = 0.dp) {
-                AdmListRow("Onaylar ve kayıtlar", "Gelen saatler, masraf fişleri ve eksik kayıtlar", Icons.Default.Assignment, onClick = { section = 0 })
+                AdmListRow("Gelen kayıtlar", "Otomatik saat aktarımı, masraf fişleri ve istisnalar", Icons.Default.Assignment, onClick = { section = 0 })
                 AdmDivider()
                 AdmListRow("İzin talepleri", "Çalışanların izin başvuruları ve yönetici onayı", Icons.Default.CalendarMonth, onClick = { section = 3 })
                 AdmDivider()

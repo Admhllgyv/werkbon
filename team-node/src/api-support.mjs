@@ -18,6 +18,7 @@ export const schemas = {
   entry: { clientId: text(8, 100), workDate: text(10, 10), projectId: id, start: text(5, 5), end: text(0, 5, { default: null, nullable: true }), breakMinutes: integer(0, 720, { default: 0 }), note: text(0, 2000, { default: '' }), receiptIds: array(20, { default: [], items: id }), status: text(1, 20, { default: 'draft' }), revision: { ...revision, default: null, nullable: true } },
   mapWhatsAppWork: { revision, projectId: id },
   adminEntryCreate: { workerId: id, clientId: text(8,100), workDate: text(10,10), projectId: id, start: text(5,5), end: text(5,5), breakMinutes: integer(0,720), note: text(0,2000) },
+  autoImportPrepare: { revision, workerId:id, workerName:text(1,100), projectKey:text(64,64) },
   adminEntryEdit: { revision, workDate: text(10,10), projectId: id, start: text(5,5), end: text(5,5), breakMinutes: integer(0,720), note: text(0,2000) },
   day: { workDate: text(10, 10) },
   snooze: { workDate: text(10, 10), phase: text(1, 10), minutes: integer(1, 120) },
@@ -115,10 +116,14 @@ function jsonDays(value) { return typeof value === 'string' ? JSON.parse(value) 
 export async function userJson(c, u) {
   return { id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, preferredLanguage: u.preferred_language || 'tr', phone: u.phone, whatsappOptIn: !!u.whatsapp_opt_in, workDays: jsonDays(u.work_days), projectIds: (await c.query('SELECT project_id FROM assignments WHERE user_id=? ORDER BY project_id', [u.id])).map(r => r.project_id) };
 }
+// System transfer reservation, not human approval.
+export function automaticImport(row) {
+  return ['approved','imported'].includes(row.status)&&row.approved_by==null&&!!row.approved_at;
+}
 export async function entryJson(c, row) {
   const user = await c.one('SELECT name FROM users WHERE id=?', [row.user_id]);
   const project = await c.one('SELECT * FROM projects WHERE id=?', [row.project_id]);
-  return { id: row.id, clientId: row.client_id, workerId: row.user_id, workerName: user.name, workDate: row.work_date, projectId: row.project_id, projectCode: project.code, projectName: project.name, projectCity: project.city, start: row.start, end: row.end, breakMinutes: row.break_minutes, note: row.note, status: row.status, revision: row.revision, rejectionReason: row.rejection_reason, createdAt: row.created_at, updatedAt: row.updated_at, approvedAt: row.approved_at, importedAt: row.imported_at, receiptIds: (await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=? ORDER BY receipt_id', [row.id])).map(r => r.receipt_id) };
+  return { id: row.id, clientId: row.client_id, workerId: row.user_id, workerName: user.name, workDate: row.work_date, projectId: row.project_id, projectCode: project.code, projectName: project.name, projectCity: project.city, start: row.start, end: row.end, breakMinutes: row.break_minutes, note: row.note, status: row.status, automaticImport: automaticImport(row), revision: row.revision, rejectionReason: row.rejection_reason, createdAt: row.created_at, updatedAt: row.updated_at, approvedAt: row.approved_at, importedAt: row.imported_at, receiptIds: (await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=? ORDER BY receipt_id', [row.id])).map(r => r.receipt_id) };
 }
 export async function receiptJson(c, row) {
   const user = await c.one('SELECT name FROM users WHERE id=?', [row.user_id]);
