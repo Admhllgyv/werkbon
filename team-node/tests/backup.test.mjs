@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -387,4 +387,19 @@ integration('v11 bestelling policy and alert journal restore without replay; v10
   const old=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(old.db,oldPath)).schemaVersion,10);
   assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM bestelling_mail_alerts')).n),0);
+});
+
+
+integration('v12 Timewax grants survive encrypted restore; v11 backups have no implicit grants',async t=>{
+  const f=await seed(t);
+  await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,HASH('synthetic source'),nowIso()]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_access,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,12);
+  assert.equal((await target.db.one('SELECT source_hash FROM timewax_access WHERE user_id=?',[f.uid])).source_hash,HASH('synthetic source'));
+  const rows=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='timewax_access');rows[0].schemaVersion=11;
+  const old=path.join(f.dir,'v11.admbak');await fs.writeFile(old,encryptSyntheticRecords(rows));
+  const legacy=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(legacy.db,old)).schemaVersion,11);
+  assert.equal(Number((await legacy.db.one('SELECT COUNT(*) AS n FROM timewax_access')).n),0);
 });

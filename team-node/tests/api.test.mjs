@@ -23,7 +23,7 @@ async function fixture(t, options = {}) {
     if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
     return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
   });
-  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch });
+  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch, timewaxFetch: options.timewaxFetch });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -1189,4 +1189,48 @@ integration('APK customer assignment editor uses exact customer groups, preserve
   const cleared=await save(await get(),[]);
   assert.equal(cleared.status,200);assert.deepEqual(await visible(),new Set());
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM entries WHERE id=?',[entry.id])).count),1);
+});
+
+
+integration('Timewax requires an explicit grant, isolates resource plans and cannot write hours',async t=>{
+  const calls=[];
+  const f=await fixture(t,{timewaxFetch:async(url,options)=>{
+    calls.push({url:String(url),method:options.method});
+    if(String(url)==='https://oauth2.googleapis.com/token')return Response.json({access_token:'synthetic',token_type:'Bearer',scope:'https://www.googleapis.com/auth/calendar.events.readonly'});
+    assert.match(String(url),/calendar\/v3\/calendars\/work%40group.calendar.google.com\/events/);
+    return Response.json({items:[
+      {id:'a',summary:'[ADM-TIMEWAX-A] Groningen site',start:{dateTime:'2026-12-07T07:00:00+01:00'},end:{dateTime:'2026-12-07T15:45:00+01:00'},description:'not disclosed'},
+      {id:'b',summary:'Private appointment',start:{date:'2026-12-07'},end:{date:'2026-12-08'}},
+      {id:'c',summary:'[ADM-TIMEWAX-B] Other resource',start:{date:'2026-12-07'},end:{date:'2026-12-08'}}
+    ]});
+  }});
+  Object.assign(f.config,{timewaxEnabled:true,timewaxGoogleClientId:'test',timewaxGoogleClientSecret:'test',timewaxGoogleRefreshToken:'test',
+    timewaxMappings:[{userId:f.uid,calendarId:'work@group.calendar.google.com',titlePrefix:'[ADM-TIMEWAX-A] '}]});
+  const q='?start=2026-12-01&end=2026-12-31',access='/api/admin/timewax-access';
+  const grant=(enabled,expectedEnabled,token=f.admin)=>f.request('PUT',access,{changes:[{userId:f.uid,enabled,expectedEnabled}]},token);
+  assert.equal((await f.request('GET','/api/timewax'+q,undefined,f.employee)).status,403);
+  assert.equal(calls.length,0);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.settings.timewaxAvailable,false);
+  assert.equal((await grant(true,false,f.employee)).status,403);
+  assert.equal((await f.request('GET',access,undefined,f.employee)).status,403);
+  assert.equal((await grant(true,false)).status,200);
+  assert.equal((await grant(true,false)).status,409);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.settings.timewaxAvailable,true);
+  assert.equal((await f.request('GET','/api/timewax'+q+'&workerId='+f.ownerId,undefined,f.employee)).status,422);
+  assert.equal((await f.request('GET','/api/timewax?start=2026-01-01&end=2026-12-31',undefined,f.employee)).status,422);
+  const result=await f.request('GET','/api/timewax'+q,undefined,f.employee);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.deepEqual(result.data.events,[{title:'Groningen site',startDate:'2026-12-07',endDate:'2026-12-07',endAtDate:'2026-12-07',startTime:'07:00',endTime:'15:45',allDay:false}]);
+  assert.doesNotMatch(JSON.stringify(result.data),/Private appointment|Other resource|calendar.google.com|not disclosed/);
+  assert.equal((await f.request('GET','/api/admin/timewax'+q+'&workerId='+f.uid,undefined,f.admin)).status,200);
+  assert.equal((await f.request('GET','/api/admin/timewax'+q+'&workerId='+f.uid,undefined,f.employee)).status,403);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM apk_work')).n),0);
+  assert.ok(calls.every(c=>c.url==='https://oauth2.googleapis.com/token'?c.method==='POST':c.method==='GET'));
+  f.config.timewaxMappings[0].titlePrefix='[ADM-NEW-SOURCE] ';
+  assert.equal((await f.request('GET','/api/timewax'+q,undefined,f.employee)).status,403);
+  assert.equal((await grant(false,true)).status,200);
+  const before=calls.length;
+  assert.equal((await f.request('GET','/api/timewax'+q,undefined,f.employee)).status,403);
+  assert.equal(calls.length,before);
 });

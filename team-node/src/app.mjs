@@ -12,6 +12,7 @@ import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
+import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -41,7 +42,7 @@ function sessionToken(req) {
   return sessionCookie(req);
 }
 
-export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch }) {
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch, timewaxFetch=globalThis.fetch }) {
   const app = express();
   app.disable('x-powered-by');
   // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
@@ -167,8 +168,32 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
       workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
       startReminder:schedule.start[0],endReminder:schedule.end[0],reminderSchedule:schedule,retryMinutes:30,
-      automaticCalling:false,ocrAvailable:await ocrAvailable(config)}};
+      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user)}};
   });
+  // Recheck authentication and access after provider I/O.
+  async function timewaxView(req,adminOnly){
+    const viewer=await getUser(req,db,adminOnly);
+    if(!adminOnly&&Object.hasOwn(req.query,'workerId'))fail(422,'Timewax hesabı değiştirilemez.');
+    const id=adminOnly?req.query.workerId:viewer.id;
+    if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))fail(422,'Timewax hesabı geçersiz.');
+    const authorize=async()=>{
+      const currentViewer=await getUser(req,db,adminOnly);
+      if(currentViewer.id!==viewer.id)fail(403,'Timewax oturumu değişti.');
+      const worker=await db.one('SELECT * FROM users WHERE id=?',[id]);
+      if(!worker||adminOnly&&(worker.role!=='employee'&&worker.id!==viewer.id)||!await timewaxAvailable(db,config,worker))
+        fail(403,'Bu hesap için Timewax erişimi açık değil.');
+    };
+    await authorize();
+    const result=await readTimewaxPlanning(config,id,req.query.start,req.query.end,timewaxFetch);
+    await authorize();
+    return result;
+  }
+  read('get','/api/timewax',false,req=>timewaxView(req,false));
+  read('get','/api/admin/timewax',true,req=>timewaxView(req,true));
+  read('get','/api/admin/timewax-access',true,(_req,user)=>timewaxAccounts(db,config,user.id));
+  write('put','/api/admin/timewax-access',{changes:{type:'array',max:100,items:{type:'object',schema:{
+    userId:{type:'string',min:32,max:32},enabled:{type:'boolean'},expectedEnabled:{type:'boolean'}
+  }}}},true,(_req,p,c,admin)=>updateTimewaxAccess(c,db,config,admin,p.changes));
   write('put', '/api/profile', schemas.profile, false, async (_req, payload, c, user) => {
     const language = payload.preferredLanguage ?? user.preferred_language ?? 'tr';
     if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422, 'Dil seçimi geçersiz.');

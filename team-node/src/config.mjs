@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseMailSenders} from './bestelling-mail.mjs';
+import {parseTimewaxMappings} from './timewax.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -61,6 +62,11 @@ export function configFromEnv(env = process.env) {
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
+    timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),
+    timewaxGoogleClientId: env.ADM_TIMEWAX_GOOGLE_CLIENT_ID||'',
+    timewaxGoogleClientSecret: env.ADM_TIMEWAX_GOOGLE_CLIENT_SECRET||'',
+    timewaxGoogleRefreshToken: env.ADM_TIMEWAX_GOOGLE_REFRESH_TOKEN||'',
+    timewaxMappings: parseTimewaxMappings(env.ADM_TIMEWAX_MAPPINGS||''),
     bestellingMailEnabled: flag(env.ADM_BESTELLING_MAIL_ENABLED),
     bestellingAlertsEnabled: flag(env.ADM_BESTELLING_ALERTS_ENABLED),
     bestellingOwnerUsername: (env.ADM_BESTELLING_OWNER_USERNAME||'').trim().toLowerCase(),

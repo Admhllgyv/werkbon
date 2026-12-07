@@ -1,13 +1,13 @@
 # ADM Technics — 2.5.1-rc1 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 11. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
+Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 12. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
 
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
 - [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
 - [ ] Canlı Hostinger otomatik deploy kapalı; cron durdurulmuş; tutarlı eski sürüm yedeği almak için yazmaları durdur.
 - [ ] Mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş test DB'de restore dene. Canlı DB'ye test restore yapma.
-- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 11'e yükseltilen DB eski sunucuyla açılamaz; geri dönüş için eski sürüm + yükseltme öncesi yedek veya ayrıca planlanmış veri göçü gerekir. Yükseltmeden sonraki kayıtları kaybetme riski nedeniyle otomatik geri dönüş yok.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 12'e yükseltilen DB eski sunucuyla açılamaz; geri dönüş için eski sürüm + yükseltme öncesi yedek veya ayrıca planlanmış veri göçü gerekir. Yükseltmeden sonraki kayıtları kaybetme riski nedeniyle otomatik geri dönüş yok.
 
 ## 2. İzole pilot kurulum
 - [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.
@@ -34,3 +34,5 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] Meta onaylı dil şablonları, benzersiz izinli pilot numaraları; önce tek test alıcısı, izinli test mesajı ve webhook teslimat sonucu.
 - [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Bildirim saati 06:00–21:00.
 - [ ] Başka çalışanlara açmadan önce pilot kabulü. Gerçek fatura gönderimi manuel. Tüm gerçek bağlantılar ve dağıtım ayrı doğrulama gerektirir.
+
+- [ ] Timewax: ayrı salt okunur Google Calendar OAuth, her kaynak için doğrulanmış çalışma takvimi/işaret, kullanıcı ID eşleştirmesi ve açık izin. ADM_TIMEWAX_ENABLED=0 varsayılan. Testte yalnızca sentetik plan; saat, maaş, fatura veya Timewax kayıtlarına yazma yok.
