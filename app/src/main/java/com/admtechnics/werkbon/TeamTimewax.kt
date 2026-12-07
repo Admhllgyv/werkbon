@@ -40,7 +40,7 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
 }
 
 @Composable
-internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit){
+internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit,onlyUserId:String?=null){
     val scope=rememberCoroutineScope()
     val endpoint="/api/admin/timewax-access"
     var accounts by remember(session){mutableStateOf<List<TimewaxAccount>?>(null)}
@@ -55,7 +55,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
         try{
             val data=TeamApi(session).json(endpoint)
             configured=data.getBoolean("configured")
-            accounts=TimewaxAccount.parse(data)
+            accounts=TimewaxAccount.parse(data).filter{onlyUserId==null||it.id==onlyUserId}
         }catch(e:CancellationException){throw e}
         catch(e:Exception){error=e.message?:"Timewax ayarları alınamadı."}
         finally{loading=false}
@@ -108,7 +108,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                         saving=true;error=""
                         try{
                             val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
-                            accounts=TimewaxAccount.parse(result)
+                            accounts=TimewaxAccount.parse(result).filter{onlyUserId==null||it.id==onlyUserId}
                             draft=emptyMap()
                             onSaved("Timewax erişimleri güncellendi.")
                         }catch(e:CancellationException){throw e}

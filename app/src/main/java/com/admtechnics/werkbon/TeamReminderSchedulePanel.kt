@@ -69,7 +69,7 @@ private fun scheduleSummary(clocks: List<Int>): String =
         clocks.drop(3).joinToString(" / ", transform = ::reminderClock)
 
 @Composable
-internal fun TeamReminderSchedulePanel() {
+internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
     var settings by remember { mutableStateOf<ScheduleSettings?>(null) }
@@ -97,7 +97,7 @@ internal fun TeamReminderSchedulePanel() {
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
     settings?.let { data ->
-        AdmCard(padding = 0.dp) {
+        if(onlyUserId==null)AdmCard(padding = 0.dp) {
             AdmListRow(data.standard.name, scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
                 onClick = { if (!loading) selected = data.standard })
             if (data.standard.effective != data.standard.clocks)
@@ -106,8 +106,9 @@ internal fun TeamReminderSchedulePanel() {
         }
         AdmSection("Kişiye özel saatler", Icons.Default.Groups)
         AdmCard(padding = 0.dp) {
-            if (data.workers.isEmpty()) AdmEmpty("Çalışan hesabı yok", "Önce web hesabı oluşturun.", Icons.Default.Groups)
-            data.workers.forEachIndexed { index, worker ->
+            val workers=data.workers.filter{onlyUserId==null||it.scopeId==onlyUserId}
+            if (workers.isEmpty()) AdmEmpty("Çalışan hesabı yok", "Önce web hesabı oluşturun.", Icons.Default.Groups)
+            workers.forEachIndexed { index, worker ->
                 if (index > 0) AdmDivider()
                 AdmListRow(worker.name, (if (!worker.active) "Kapalı hesap · " else "") +
                     (if (worker.useDefault) "Standart düzen" else "Kişiye özel düzen"), Icons.Default.PersonOutline,

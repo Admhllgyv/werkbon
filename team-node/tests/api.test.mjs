@@ -1271,3 +1271,19 @@ integration('inactive linked staff history remains syncable, new dated rates do 
   assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',{workers:[worker]},f.admin)).status,200);
   assert.equal(Number((await f.db.one('SELECT active FROM users WHERE id=?',[f.uid])).active),0);
 });
+
+
+integration('only exact previously linked identity can be deactivated from worker card',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-worker-deactivate';
+  const w={userId:f.uid,name:'Synthetic worker',rateCents:2000};
+  assert.equal((await f.request('PUT',url,{userId:f.uid,name:w.name},f.employee)).status,403);
+  assert.equal((await f.request('PUT',url,{userId:f.uid,name:w.name},f.admin)).status,409);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',{workers:[w]},f.admin)).status,200);
+  assert.equal((await f.request('PUT',url,{userId:f.uid,name:'Other'},f.admin)).status,409);
+  const users=await f.request('GET','/api/admin/users',undefined,f.admin);
+  assert.equal(users.data.users.find(u=>u.id===f.uid).apkSourceWorker,w.name);
+  assert.equal((await f.request('PUT',url,{userId:f.uid,name:w.name},f.admin)).status,200);
+  assert.equal((await f.request('PUT',url,{userId:f.uid,name:w.name},f.admin)).status,200);
+  assert.ok(await f.db.one('SELECT user_id FROM apk_worker_links WHERE user_id=?',[f.uid]));
+  assert.equal(Number((await f.db.one('SELECT active FROM users WHERE id=?',[f.uid])).active),0);
+});

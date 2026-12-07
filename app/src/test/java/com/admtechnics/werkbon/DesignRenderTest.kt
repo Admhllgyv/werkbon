@@ -260,6 +260,19 @@ class DesignRenderTest {
         compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun singleWorkerCardShowsPersonalPayAccessAndWorkDefaults(){
+        launch(6)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText(fixture.workers.first().name).performClick()
+        compose.onNodeWithText("Kişisel bilgiler").assertExists()
+        compose.onNodeWithText("Ücret ve maliyet").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Web hesabı").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Timewax erişimi").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Çalışma düzeni").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pasife al").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Kişisel bilgiler").performScrollTo()
+        captureScreenRoboImage("build/outputs/design/25-worker-card.png")
+    }
     @Test fun existingCustomerCanOptOutOfApproval() {
         launch(6)
         compose.onNodeWithText("Müşteri firmaları").performClick()

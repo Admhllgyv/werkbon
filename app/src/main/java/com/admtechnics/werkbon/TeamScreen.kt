@@ -25,7 +25,7 @@ private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.
 }.orEmpty()
 
 @Composable
-internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false) {
+internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false, focusWorker:String?=null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountMode = initialPage == 4
@@ -43,7 +43,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var showAccountForm by remember { mutableStateOf(false) }
-    var newWorker by remember { mutableStateOf("") }
+    var newWorker by remember { mutableStateOf(focusWorker.orEmpty()) }
     var newUsername by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -147,15 +147,18 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             }
             if (accountMode) {
             Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
-            for (worker in state.workers) {
-                val choices = siteUsers.filter { it.optBoolean("active", true) }
+            for (worker in state.workers.filter{focusWorker==null||it.name==focusWorker}) {
                 val assigned = workerLinks[worker.name].orEmpty()
+                val choices = siteUsers.filter { u->(u.optBoolean("active",true)||u.optString("id")==assigned)&&
+                    (u.optString("apkSourceWorker").isBlank()||u.optString("apkSourceWorker")==worker.name)&&
+                    (u.optString("role")=="employee"||WorkerPay.kind(worker,java.time.LocalDate.now())==WorkerPayKind.OWNER||u.optString("id")==assigned)&&
+                    workerLinks.none{(name,id)->name!=worker.name&&id==u.optString("id")} }
                 val display = choices.firstOrNull { it.optString("id") == assigned }?.optString("name")
                     ?: "Site hesabını seç"
                 val options = listOf("Site hesabını seç") + choices.map {
                     it.optString("name") + " (" + it.optString("username") + ")"
                 }
-                Picker(worker.name + " · saatlik " + money(worker.rate), display.let {
+                Picker(worker.name + " · " + WorkerPay.kind(worker,java.time.LocalDate.now()).label, display.let {
                     if (assigned.isBlank()) "Site hesabını seç"
                     else choices.firstOrNull { u -> u.optString("id") == assigned }?.let { u ->
                         u.optString("name") + " (" + u.optString("username") + ")"
@@ -177,7 +180,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 Text(if (showAccountForm) "Yeni hesap formunu kapat" else "Yeni çalışan hesabı oluştur (APK)")
             }
             if (showAccountForm) {
-                Picker("Werkbon çalışanı", newWorker, state.workers.map { it.name }, { newWorker = it })
+                Picker("Werkbon çalışanı", newWorker, state.workers.filter{it.profile.active&&(focusWorker==null||it.name==focusWorker)&&workerLinks[it.name].orEmpty().isBlank()}.map { it.name }, { newWorker = it })
                 AdmField("Çalışan kullanıcı adı", newUsername, { newUsername = it },
                     icon = Icons.Default.Person, placeholder = "Örnek: yusuf")
                 AdmField("İlk giriş şifresi (en az 12 karakter)", newPassword, { newPassword = it },
@@ -189,6 +192,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                         try {
                             val worker = state.workers.singleOrNull { it.name == newWorker }
                                 ?: throw IllegalArgumentException("Önce çalışanı seçin.")
+                            require(worker.profile.active&&workerLinks[worker.name].orEmpty().isBlank()&&siteUsers.none{it.optString("apkSourceWorker")==worker.name}){"Çalışanın mevcut bağlantısını kullanın; ikinci hesap oluşturmayın."}
                             require(newUsername.matches(Regex("[A-Za-z0-9._-]{2,64}"))) {
                                 "Kullanıcı adı en az 2 karakter olmalı; yalnızca harf, rakam, nokta, alt çizgi veya tire kullanılabilir."
                             }
@@ -253,7 +257,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (accountMode) {
-            AdmCard {
+            if(focusWorker==null)AdmCard {
                 AdmSection("Çalışan web hesapları", Icons.Default.PersonOutline)
                 Text("Telefon, dil, çalışma günleri, müşteri erişimleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
                 var showTimewaxAccess by remember { mutableStateOf(false) }
@@ -262,7 +266,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     AdmEmpty("Henüz çalışan hesabı yok", "Yukarıdaki formdan web hesabı oluşturabilirsiniz.", Icons.Default.PersonAdd)
                 var editingUser by remember { mutableStateOf<String?>(null) }
                 var accessUser by remember { mutableStateOf<String?>(null) }
-                siteUsers.filter { it.optString("role") == "employee" }.forEach { user ->
+                siteUsers.filter { it.optString("role") == "employee"&&it.optString("apkSourceWorker").isBlank() }.forEach { user ->
                     val id = user.optString("id")
                     val phone = user.optString("phone")
                     AdmListRow(user.optString("name"),

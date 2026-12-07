@@ -344,7 +344,20 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     res.type(file.mime_type).set('Cache-Control', 'no-store').send(file.data);
   });
 
-  read('get', '/api/admin/users', true, async () => ({ users: await mapRows(db, 'SELECT * FROM users ORDER BY name,id', [], userJson) }));
+  read('get', '/api/admin/users', true, async () => ({ users: await mapRows(db, 'SELECT u.*,l.source_worker AS apk_source_worker FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id ORDER BY u.name,u.id', [], async(c,u)=>({...await userJson(c,u),apkSourceWorker:u.apk_source_worker||''})) }));
+  // A local person may be archived only against its exact previously bound account.
+  // Never infer identity from display name; keep historic account links and work.
+  write('put','/api/admin/apk-worker-deactivate',{userId:{type:'string',min:1,max:100},name:{type:'string',min:1,max:100}},true,async(_req,p,c,admin)=>{
+    const row=await c.one('SELECT u.id,u.role,u.active,l.source_worker FROM users u JOIN apk_worker_links l ON l.user_id=u.id WHERE u.id=?',[p.userId]);
+    if(!row||row.source_worker!==p.name)fail(409,'Çalışan hesabı eşleşmesi doğrulanamadı.');
+    if(row.role==='admin'&&row.active&&Number((await c.one("SELECT COUNT(*) AS count FROM users WHERE role='admin' AND active=1")).count)<=1)
+      fail(409,'Son etkin yönetici kaldırılamaz.');
+    await c.execute('UPDATE users SET active=0 WHERE id=?',[row.id]);
+    await c.execute('DELETE FROM sessions WHERE user_id=?',[row.id]);
+    await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[row.id]);
+    await db.audit(c,admin.id,'apk_worker_deactivated',row.id);
+    return {ok:true,userId:row.id,active:false};
+  });
   app.post('/api/admin/users', async (req, res) => {
     await getUser(req, db, true);
     const p = body(req.body, schemas.user);

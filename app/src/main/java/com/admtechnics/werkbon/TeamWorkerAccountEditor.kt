@@ -22,7 +22,7 @@ private val accountDays = listOf("Pazartesi","Salı","Çarşamba","Perşembe","C
 
 @Composable
 internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, users: List<JSONObject>,
-                                     onDismiss: () -> Unit, onSaved: (String) -> Unit) {
+                                     onDismiss: () -> Unit, onSaved: (String) -> Unit, allowEnable:Boolean=true) {
     val id = user.getString("id")
     val scope = rememberCoroutineScope()
     var phone by remember(id) { mutableStateOf(user.optString("phone")) }
@@ -31,7 +31,10 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
         val array = user.optJSONArray("workDays")
         mutableStateOf(if (array == null) emptySet<Int>() else (0 until array.length()).map { array.getInt(it) }.toSet())
     }
-    var enabled by remember(id) { mutableStateOf(user.optBoolean("active", true)) }
+    var enabled by remember(id) { mutableStateOf(user.optBoolean("active", true)&&allowEnable) }
+    var newPassword by remember(id){mutableStateOf("")}
+    var resetPassword by remember(id){mutableStateOf(false)}
+    var withdrawConsent by remember(id){mutableStateOf(false)}
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     AdmSheet("Çalışan web hesabı", { if (!busy) onDismiss() }, user.optString("name")) {
@@ -44,6 +47,10 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
             Text(if (user.optBoolean("whatsappOptIn")) "Çalışan WhatsApp izni vermiş." else "Çalışan WhatsApp izni vermemiş.",
                 style = MaterialTheme.typography.bodySmall)
             Text("Numara değiştiğinde izin sıfırlanır. Çalışan iznini kendi hesabından verir.", style = MaterialTheme.typography.bodySmall)
+            if(user.optBoolean("whatsappOptIn"))Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(withdrawConsent,{withdrawConsent=it},enabled=!busy)
+                Text("WhatsApp iletişim iznini kapat")
+            }
         }
         AdmCard {
             AdmSection("Çalışma günleri", Icons.Default.CalendarToday)
@@ -63,9 +70,15 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                     Text("Web hesabı etkin", style = MaterialTheme.typography.titleSmall)
                     Text("Kapatılırsa oturum sonlanır; geçmiş kayıtlar silinmez.", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !busy)
+                Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !busy&&allowEnable)
             }
             if (!enabled) Text("Bu hesap giriş yapamaz ve hatırlatma alamaz. APK çalışan kaydı ayrı yönetilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if(!allowEnable)Text("Önce yerel çalışanı etkinleştirin. Portal erişimi ayrı açılır.",style=MaterialTheme.typography.bodySmall)
+            AdmAction(if(resetPassword)"Şifre alanını kapat" else "Şifre oluştur / sıfırla",{resetPassword=!resetPassword;newPassword=""},icon=Icons.Default.Lock,primary=false,enabled=!busy)
+            if(resetPassword){
+                AdmField("Yeni şifre (en az 12 karakter)",newPassword,{newPassword=it},icon=Icons.Default.Lock,secret=true,keyboardType=KeyboardType.Password)
+                Text("Kaydettiğinizde eski oturumlar sonlandırılır. Şifre APK verilerine ve yedeklere yazılmaz.",style=MaterialTheme.typography.bodySmall)
+            }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -81,7 +94,10 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                         require(language in accountLanguages) { "İletişim dilini seçin." }
                         val payload = JSONObject().put("phone", clean).put("preferredLanguage", language)
                             .put("workDays", JSONArray(workDays.sorted())).put("active", enabled)
+                        if(withdrawConsent)payload.put("whatsappOptIn",false)
+                        if(resetPassword){require(newPassword.length>=12&&newPassword.length<=200){"Yeni şifre 12–200 karakter olmalı."};payload.put("password",newPassword)}
                         TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload)
+                        newPassword=""
                         onSaved(if (enabled) "Çalışan hesabı güncellendi." else "Web hesabı kapatıldı. Geçmiş kayıtlar korundu.")
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { error = e.message ?: "Çalışan hesabı kaydedilemedi." }

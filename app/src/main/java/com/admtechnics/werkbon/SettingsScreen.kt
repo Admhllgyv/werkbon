@@ -45,15 +45,17 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var section by rememberSaveable { mutableStateOf(-1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
     var editingWorker by remember { mutableStateOf<Int?>(null) }
+    var profileName by rememberSaveable{mutableStateOf<String?>(null)}
+    var reminderUser by rememberSaveable{mutableStateOf<String?>(null)}
+    var showInactive by rememberSaveable{mutableStateOf(false)}
     var editingCategory by remember { mutableStateOf<Int?>(null) }
     var deletingCustomer by remember { mutableStateOf<Int?>(null) }
-    var deletingWorker by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
     var fromConnections by rememberSaveable{mutableStateOf(false)}
-    fun backSection() { section = when { section in 14..15 -> 13; section in 9..11 -> if(fromConnections)13 else 5; section == 12 -> 1; else -> -1 } }
+    fun backSection() { section = when { section==16->{profileName=null;5}; section==17->{reminderUser=null;16}; section in 14..15 -> 13; section==9&&profileName!=null->16; section in 9..11 -> if(fromConnections)13 else 5; section == 12 -> 1; else -> -1 } }
     BackHandler(enabled = section != -1) { backSection() }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları","Bağlantılar","Timewax bağlantısı","Bestelling e-postaları")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları","Bağlantılar","Timewax bağlantısı","Bestelling e-postaları","Çalışan kartı","Kişisel hatırlatma saatleri")
 
     AdmScreen {
         if (section == -1) {
@@ -88,7 +90,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section in 9..11 -> if(fromConnections)"Bağlantılara dön" else "Çalışan ayarlarına dön"; section in 14..15 -> "Bağlantılara dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
-                Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
+                Text(if(section==16)profileName?:"Çalışan kartı" else sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
                 13 -> {
@@ -129,7 +131,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         AdmAction("Posta durumunu yenile",{scope.launch{BestellingInbox.refresh(ctx)}},icon=Icons.Default.Refresh,enabled=!mail.busy)
                     }
                 }
-                9 -> TeamSettings(state, initialPage = 4)
+                16 -> state.workers.singleOrNull{it.name==profileName}?.let{person->
+                    WorkerProfileCard(state,person,onSave={updated->onChange(state.copy(workers=state.workers.map{if(it.name==updated.name)updated else it}))},onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17})
+                }
+                17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it)}
+                9 -> TeamSettings(state, initialPage = 4,focusWorker=profileName)
                 10 -> TeamReminderSchedulePanel()
                 11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
@@ -165,11 +171,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     AdmAction("Çalışan ekle", { editingWorker = -1 }, Modifier.fillMaxWidth(), Icons.Default.PersonAdd)
                     AdmCard(padding = 0.dp) {
                         if (state.workers.isEmpty()) AdmEmpty("Henüz çalışan yok", "İlk çalışanınızı ekleyin.", Icons.Default.Groups)
-                        state.workers.forEachIndexed { index, worker ->
+                        val people=state.workers.filter{it.profile.active||showInactive}.sortedBy{!it.profile.active}
+                        people.forEachIndexed { index, worker ->
                             if (index > 0) AdmDivider()
-                            AdmListRow(worker.name, WorkerPay.kind(worker,java.time.LocalDate.now()).label+" · "+(WorkerPay.at(worker,java.time.LocalDate.now())?.let{t->if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"}?:money(worker.rate)+" / saat"), Icons.Default.PersonOutline, onClick = { editingWorker = index })
+                            AdmListRow(worker.name, (if(worker.profile.active)"Aktif · " else "Pasif · ")+WorkerPay.kind(worker,java.time.LocalDate.now()).label+" · "+(WorkerPay.at(worker,java.time.LocalDate.now())?.let{t->if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"}?:money(worker.rate)+" / saat"), Icons.Default.PersonOutline, onClick = { profileName=worker.name;section=16 })
                         }
                     }
+                    if(state.workers.any{!it.profile.active})AdmAction(if(showInactive)"Pasif çalışanları gizle" else "Pasif çalışanları göster ("+state.workers.count{!it.profile.active}+")",{showInactive=!showInactive},icon=Icons.Default.Inventory2,primary=false)
                     AdmSection("Çalışan hesapları ve iletişim", Icons.Default.Groups)
                     AdmCard(padding = 0.dp) {
                         AdmListRow("Hesaplar ve senkronizasyon", "Web hesabı, telefon, dil ve çalışma günleri", Icons.Default.Sync, onClick = { fromConnections=false;section = 9 })
@@ -244,11 +252,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     deletingCustomer = null
                 }, { deletingCustomer = null }, destructive = !used)
         }
-    }
-    deletingWorker?.let { index ->
-        AdmConfirm("Çalışanı sil", "Çalışan yerel listeden kaldırılacak. Önceki çalışma kayıtları korunur. Web hesabı ayrı olarak devre dışı bırakılabilir.", "Sil", {
-            onChange(state.copy(workers = state.workers.filterIndexed { i, _ -> i != index })); deletingWorker = null
-        }, { deletingWorker = null }, true)
     }
     deletingCategory?.let { index ->
         AdmConfirm("Kategoriyi sil", "Kategori listeden kaldırılacak. Önceki gider kayıtları korunur.", "Sil", {
