@@ -143,3 +143,7 @@ Earlier approval/correction and foreground sync CI runs 47737296474 and 47737618
 
 ### 2.5.1 APK Bestellung inbox
 Foreground five-minute poll and shared Proforma/Faturalar candidate sheet, exact customer/VAT/project/week/amount matching, explicit year or unique inferred candidate, manual source/year confirmation and current subtotal validation. No automatic financial approval or invoice send. Gmail credentials and actual sender list still required. Owner WhatsApp and closed-APK scanning not yet implemented. Fixed missing updated_at in synthetic signature fixture. CI pending.
+
+
+### 2.5.1 closed-APK Bestellung candidate notifications
+Previous run 47738958044 passed all five jobs. Added server cron candidate alerts, durable exact-source and same-customer identical PDF dedupe, explicit owner consent and pilot configuration. APK publishes tracked customer names including empty list on refresh. Alerts are candidate-only, not financial approval. Recent two-day scan, explicit activation cutoff, sending window 06:00–21:00, no automatic uncertain retry. Schema 11 encrypted backup support. New synthetic tests; CI pending. Actual Gmail/Meta credentials, template, cron deployment and real end-to-end testing remain. Changed PDF copies can still alert separately. No production action.

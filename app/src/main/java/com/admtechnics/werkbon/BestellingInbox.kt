@@ -92,7 +92,7 @@ internal object BestellingMailMatching {
 internal object BestellingInbox {
     const val INTERVAL_MS=300_000L
     data class Snapshot(val configured:Boolean=false,val busy:Boolean=false,val candidates:List<BestellingMailCandidate> = emptyList(),
-        val checkedAt:Long=0,val truncated:Boolean=false,val message:String="")
+        val checkedAt:Long=0,val truncated:Boolean=false,val message:String="",val alertsConfigured:Boolean=false)
     private val mutable=MutableStateFlow(Snapshot())
     val snapshot:StateFlow<Snapshot> = mutable
     private val mutex=Mutex()
@@ -103,13 +103,18 @@ internal object BestellingInbox {
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
             val names=BestellingMailMatching.tracked(Store.load(ctx))
-            if(session==null||names.isEmpty()){clear();lastSession=null;lastNames=emptyList();return@withContext}
+            if(session==null){clear();lastSession=null;lastNames=emptyList();return@withContext}
             val old=if(lastSession==session&&lastNames==names)mutable.value else Snapshot()
             lastSession=session;lastNames=names
             mutable.value=old.copy(busy=true,message="")
             try {
                 val api=TeamApi(session)
                 val namesJson=JSONArray(names)
+                // Publish even an empty list, so turning off the last customer stops server monitoring.
+                val policy=api.json("/api/admin/bestelling-mail/policies","PUT",JSONObject().put("customerNames",namesJson))
+                check(policy.optBoolean("ok"))
+                val alerts=policy.optBoolean("alertsConfigured")
+                if(names.isEmpty()){clear();return@withContext}
                 val result=api.json("/api/admin/bestelling-mail/scan","POST",JSONObject().put("customerNames",namesJson))
                 if(!result.getBoolean("configured")){
                     mutable.value=Snapshot(message="Bestelling posta bağlantısı henüz etkin değil.")
@@ -130,7 +135,7 @@ internal object BestellingInbox {
                     catch(e:Exception){BestellingMailCandidate(source,null,"PDF okunamadı; eki manuel kontrol edin.")}
                 }
                 if(TeamCredentials.load(ctx)!=session||BestellingMailMatching.tracked(Store.load(ctx))!=names){clear();return@withContext}
-                mutable.value=Snapshot(configured=true,candidates=candidates,checkedAt=System.currentTimeMillis(),truncated=result.getBoolean("truncated"))
+                mutable.value=Snapshot(configured=true,candidates=candidates,checkedAt=System.currentTimeMillis(),truncated=result.getBoolean("truncated"),alertsConfigured=alerts)
             }catch(e:CancellationException){clear();throw e}
             catch(e:Exception){mutable.value=Snapshot(message="Bestelling posta kontrolü tamamlanamadı. Bağlantıyı kontrol edin.")}
         }

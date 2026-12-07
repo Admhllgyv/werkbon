@@ -1070,3 +1070,14 @@ integration('Bestelling mailbox is admin APK only and disabled by default',async
   assert.equal(response.status,200);assert.deepEqual(response.data,{enabled:false,configured:false,candidates:[],truncated:false});
   assert.equal(calls,0);
 });
+
+integration('Bestelling alert policy is admin-only and empty snapshot removes tracking',async t=>{
+  const f=await fixture(t),url='/api/admin/bestelling-mail/policies';
+  assert.equal((await f.request('PUT',url,{customerNames:['Synthetic BE']},f.employee)).status,403);
+  assert.equal((await f.request('PUT',url,{customerNames:['Synthetic BE','synthetic be']},f.admin)).status,422);
+  const a=await f.request('PUT',url,{customerNames:['Synthetic BE']},f.admin);
+  assert.equal(a.status,200);assert.equal(a.data.ok,true);
+  assert.equal((await f.db.query('SELECT customer_name FROM bestelling_mail_policies')).length,1);
+  assert.equal((await f.request('PUT',url,{customerNames:[]},f.admin)).status,200);
+  assert.equal((await f.db.query('SELECT customer_name FROM bestelling_mail_policies')).length,0);
+});

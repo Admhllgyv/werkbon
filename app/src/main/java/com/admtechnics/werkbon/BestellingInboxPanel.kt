@@ -27,6 +27,7 @@ internal fun BestellingInboxPanel(state:AppState,enabled:Boolean,onSelect:((Best
         },Icons.Default.Email,onClick={if(enabled)open=true})
     if(open)AdmSheet("Bestelling e-postaları",{open=false},"Otomatik eşleşme · manuel kaynak kontrolü") {
         FinanceNotice("E-posta gönderen adresi tek başına kimlik doğrulaması değildir. PDF kaynağını ve çalışma yılını kontrol edin. Fatura otomatik gönderilmez.")
+        FinanceNotice(if(snapshot.alertsConfigured)"Sunucu bildirim ayarları mevcut; teslimat ayrıca doğrulanmalıdır." else "Kapalı APK bildirimi henüz yapılandırılmadı.")
         if(snapshot.message.isNotBlank())FinanceNotice(snapshot.message,true)
         if(snapshot.truncated)FinanceNotice("Son 45 günlük arama sınırına ulaşıldı; tüm postalar gösterilmiyor.",true)
         AdmAction(if(snapshot.busy)"Kontrol ediliyor…" else "Postayı yenile",{scope.launch{BestellingInbox.refresh(ctx)}},
