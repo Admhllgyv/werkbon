@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
@@ -100,6 +101,8 @@ private fun ProjectDetails(
     var activePdf by remember { mutableStateOf<File?>(null) }
     var documentRevision by remember { mutableStateOf(0) }
     var chooseWerkbon by rememberSaveable { mutableStateOf(false) }
+    val historyScope=rememberCoroutineScope()
+    var historyPdfBusy by remember { mutableStateOf(false) }
     val fullName = "${project.code} - ${project.name}"
     val uniqueCode = state.projects.count { it.code.trim().equals(project.code.trim(), true) } == 1
     val uniqueLabel = state.projects.count { "${it.code} - ${it.name}" == fullName } == 1
@@ -288,23 +291,27 @@ private fun ProjectDetails(
             else FinanceNotice("Bu eski kaydın orijinal PDF dosyası bulunamadı. Yeni PDF oluşturmak için Proforma ekranında ilgili dönemi seçebilirsiniz.")
         }
     }
-    if (chooseWerkbon) AdmSheet("Werkbon haftası", { chooseWerkbon = false }, "Seçilen haftanın güncel kayıtlarından yeni PDF oluşturulur") {
+    if (chooseWerkbon) AdmSheet("Werkbon haftası", { if (!historyPdfBusy) chooseWerkbon = false }, "Seçilen haftanın güncel kayıtlarından yeni PDF oluşturulur") {
+        if(historyPdfBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
         val choices = (work.map { Triple(it.year, it.week, it.entry.project) } + costs.map { row -> Triple(row.date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR), row.date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR), row.expense.project) })
             .distinct().sortedWith(compareByDescending<Triple<Int, Int, String>> { it.first }.thenByDescending { it.second }.thenBy { it.third })
         AdmCard(padding = 0.dp) {
             choices.forEachIndexed { index, (year, week, label) ->
                 AdmListRow("$year · Hafta $week", label, Icons.Default.CalendarToday, onClick = {
-                    try {
-                        val document = DataFiles.withLock {
-                            PdfMaker.admContextHolder = ctx
-                            val key = "$year-W$week"
-                            val source = PdfMaker.makePdf(ctx, state, label, WeekStore.load(ctx)[key].orEmpty(), ExpenseStore.load(ctx)[key].orEmpty(), year, week, File(ctx.cacheDir, "werkbon_generation")).file
-                            try { DocumentStore.record(ctx, DocumentType.WERKBON, project.code, label, year, week, source) }
-                            finally { source.delete() }
+                    if (!historyPdfBusy) {
+                        historyPdfBusy = true
+                        historyScope.launch {
+                            try {
+                                val (file,warning)=WerkbonDocumentGeneration.create(ctx,label,year,week,project.code)
+                                activePdf=file
+                                documentRevision++; chooseWerkbon=false
+                                if(warning!=null)Toast.makeText(ctx,warning,Toast.LENGTH_LONG).show()
+                            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                            catch(e:Exception) {
+                                Toast.makeText(ctx,"PDF oluşturulamadı veya arşivlenemedi: ${e.message}",Toast.LENGTH_LONG).show()
+                            } finally { historyPdfBusy=false }
                         }
-                        activePdf = DocumentStore.file(ctx, document) ?: error("PDF arşivde bulunamadı.")
-                        documentRevision++; chooseWerkbon = false
-                    } catch (e: Exception) { Toast.makeText(ctx, "PDF oluşturulamadı veya arşivlenemedi: ${e.message}", Toast.LENGTH_LONG).show() }
+                    }
                 })
                 if (index < choices.lastIndex) AdmDivider()
             }
