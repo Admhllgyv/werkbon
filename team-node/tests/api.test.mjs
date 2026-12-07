@@ -114,13 +114,13 @@ integration('parallel same clientId submissions are idempotent', async t => {
   assert.equal(results[0].data.entry.id, results[1].data.entry.id);
 });
 
-integration('staff see all active project codes but cannot access private manager APIs', async t => {
+integration('staff see only assigned projects and cannot access private manager APIs', async t => {
   const f = await fixture(t);
   for (const url of ['/api/admin/pending', '/api/admin/users', '/api/admin/export', '/api/admin/reminders']) assert.equal((await f.request('GET', url, undefined, f.employee)).status, 403);
   const other = (await f.request('POST', '/api/admin/projects', { code: 'OTHER', name: 'Other' }, f.admin)).data.project;
-  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ projectId: other.id }), f.employee)).status, 200);
+  assert.equal((await f.request('POST', '/api/entries', f.entryBody({ projectId: other.id }), f.employee)).status, 403);
   const projects = (await f.request('GET', '/api/projects', undefined, f.employee)).data.projects;
-  assert.deepEqual(new Set(projects.map(p=>p.id)), new Set([f.pid,other.id]));
+  assert.deepEqual(new Set(projects.map(p=>p.id)), new Set([f.pid]));
 });
 
 integration('APK-only snapshot sync protects payroll, preserves approvals and serves private worker reports', async t => {
@@ -1093,8 +1093,9 @@ integration('APK project-only catalog refreshes choices and signature policy ind
   const before=await f.entry();
   assert.equal((await f.request('PUT',url,payload([a,b]),f.employee)).status,403);
   const result=await put([a,b]);assert.equal(result.status,200,JSON.stringify(result.data));
-  const get=async()=>(await f.request('GET','/api/projects',undefined,f.employee)).data.projects;
+  const get=async(token=f.admin)=>(await f.request('GET','/api/projects',undefined,token)).data.projects;
   const list=await get();assert.equal(list.length,2);
+  assert.deepEqual((await get(f.employee)).map(p=>p.code),['TEST']);
   assert.equal(list.find(p=>p.code==='TEST').signatureRequired,false);
   assert.equal(list.find(p=>p.code==='SITEB').signatureRequired,true);
   assert.equal(list.find(p=>p.code==='SITEB').customerName,b.customerName);
@@ -1105,4 +1106,31 @@ integration('APK project-only catalog refreshes choices and signature policy ind
   assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'retired-project',workDate:'2026-12-01'}),f.employee)).status,422);
   assert.equal((await put([a,b])).status,200);
   assert.equal((await get()).find(p=>p.code==='TEST').id,f.pid);
+});
+
+integration('customer grant covers new same-customer catalog projects but not another customer',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-project-catalog';
+  const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic FVDL'};
+  const b={sourceKey:'b'.repeat(64),code:'SAME',name:'Other site',city:'Ninove',customerName:a.customerName};
+  const c={sourceKey:'c'.repeat(64),code:'OTHER',name:'Other customer site',city:'Luik',customerName:'Synthetic Gozen'};
+  const result=await f.request('PUT',url,{strictProjectIdentity:true,catalogComplete:true,projects:[a,b,c],customerWorkflows:[]},f.admin);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  const projects=(await f.request('GET','/api/projects',undefined,f.employee)).data.projects;
+  assert.deepEqual(new Set(projects.map(p=>p.code)),new Set(['TEST','SAME']));
+  const all=(await f.request('GET','/api/projects',undefined,f.admin)).data.projects;
+  const blocked=all.find(p=>p.code==='OTHER');
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({projectId:blocked.id}),f.employee)).status,403);
+  await f.entry({projectId:projects.find(p=>p.code==='SAME').id});
+});
+integration('worker can change and cancel own approved leave using current revision',async t=>{
+  const f=await fixture(t),payload={clientId:'leave-approval-edit',startDate:'2026-12-30',endDate:'2026-12-31',kind:'leave',note:''};
+  const made=await f.request('POST','/api/leave',payload,f.employee);assert.equal(made.status,200,JSON.stringify(made.data));
+  const id=made.data.request.id;
+  const decision=await f.request('POST','/api/admin/leave/'+id+'/decide',{revision:1,decision:'approved',reason:''},f.admin);assert.equal(decision.status,200);
+  const edit=await f.request('PUT','/api/leave/'+id,{...payload,endDate:'2026-12-30',revision:2},f.employee);
+  assert.equal(edit.status,200,JSON.stringify(edit.data));assert.equal(edit.data.request.status,'submitted');
+  assert.equal((await f.request('POST','/api/admin/leave/'+id+'/decide',{revision:3,decision:'approved',reason:''},f.admin)).status,200);
+  assert.equal((await f.request('DELETE','/api/leave/'+id,{revision:3},f.employee)).status,409);
+  assert.equal((await f.request('DELETE','/api/leave/'+id,{revision:4},f.employee)).status,200);
+  assert.equal((await f.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'cancelled');
 });

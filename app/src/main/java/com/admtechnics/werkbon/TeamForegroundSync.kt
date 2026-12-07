@@ -20,12 +20,14 @@ internal object TeamForegroundSync {
     private val mutex=Mutex()
     private var dirtyCatalog=false
     private var catalogSession:String?=null
+    private var lastCatalogAt=0L
 
     suspend fun refresh(ctx:Context)=mutex.withLock{
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
             if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;return@withContext}
-            if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url}
+            if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L}
+            if(System.currentTimeMillis()-lastCatalogAt>=300_000L)dirtyCatalog=true
             val before=WeekStore.changes.value
             try {
                 if(TeamCorrectionSync.pending(ctx)) {
@@ -39,7 +41,7 @@ internal object TeamForegroundSync {
                 if(summary.added>0||summary.recovered>0)dirtyCatalog=true
                 if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
                     val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
-                    if(published!=null)dirtyCatalog=false
+                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis()}
                 }
                 mutableStatus.value=Status(true,System.currentTimeMillis(),summary.unmatched,summary.warnings.firstOrNull().orEmpty())
                 if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1

@@ -266,19 +266,20 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
     normalLeave(p.startDate,p.endDate,p.kind);
     const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);
     if(!row)fail(404,'İzin bulunamadı.');
-    if(row.status!=='submitted'||row.revision!==p.revision)fail(409,'Yalnızca bekleyen izin düzenlenebilir.');
+    if(!['submitted','approved','rejected'].includes(row.status)||row.revision!==p.revision)fail(409,'İzin değişmiş veya iptal edilmiş.');
     if(row.client_id!==p.clientId)fail(409,'Talep kimliği değiştirilemez.');
     if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND id!=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[user.id,row.id,p.endDate,p.startDate]))fail(409,'Bu tarihlerde başka izin var.');
-    await c.execute('UPDATE leave_requests SET start_date=?,end_date=?,kind=?,note=?,revision=revision+1,updated_at=? WHERE id=?',[p.startDate,p.endDate,p.kind,p.note,nowIso(),row.id]);
-    await db.audit(c,user.id,'leave_changed',row.id);
+    // Changed approved leave returns to review, preserving the previous decision in audit.
+    await c.execute("UPDATE leave_requests SET start_date=?,end_date=?,kind=?,note=?,status='submitted',decision_note='',decided_by=NULL,decided_at=NULL,revision=revision+1,updated_at=? WHERE id=?",[p.startDate,p.endDate,p.kind,p.note,nowIso(),row.id]);
+    await db.audit(c,user.id,'leave_changed',row.id,{previousStatus:row.status,previousStart:row.start_date,previousEnd:row.end_date,previousKind:row.kind,previousDecision:row.decision_note,previousDecidedBy:row.decided_by});
     return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
   });
   write('delete','/api/leave/:id',schemas.leaveCancel,false,async(req,p,c,user)=>{
     const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);
     if(!row)fail(404,'İzin bulunamadı.');
-    if(row.revision!==p.revision||row.status!=='submitted') fail(409,'Yalnızca bekleyen izin iptal edilebilir.');
+    if(row.revision!==p.revision||!['submitted','approved','rejected'].includes(row.status)) fail(409,'İzin değişmiş veya zaten iptal edilmiş.');
     await c.execute("UPDATE leave_requests SET status='cancelled',revision=revision+1,updated_at=? WHERE id=?",[nowIso(),row.id]);
-    await db.audit(c,user.id,'leave_cancelled',row.id);
+    await db.audit(c,user.id,'leave_cancelled',row.id,{previousStatus:row.status,previousStart:row.start_date,previousEnd:row.end_date});
     return {ok:true};
   });
   read('get','/api/admin/leave',true,async()=>{

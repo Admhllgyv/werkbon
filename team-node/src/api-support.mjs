@@ -134,12 +134,16 @@ export async function receiptJson(c, row) {
   const bank = !!evidence.bankTransaction;
   return { id: row.id, workerId: row.user_id, workerName: user.name, amount: row.amount_cents === null ? null : row.amount_cents / 100, receiptDate: row.receipt_date, projectId: row.project_id, projectCode: project?.code || '', projectName: project?.name || '', projectCity: project?.city || '', category: row.category, ocrText: row.ocr_text, needsReview: !!row.needs_review, confirmed: !!row.confirmed, bankTransaction: bank, bankPending: !!evidence.bankPending, bankIncoming: !!evidence.bankIncoming, warnings: bank ? (evidence.warnings || []) : [], status: row.status, revision: row.revision, mimeType: row.mime_type, createdAt: row.created_at, updatedAt: row.updated_at };
 }
+export async function employeeProjectAllowed(c,workerId,projectId) {
+  const grant=await c.one("SELECT 1 FROM assignments a LEFT JOIN apk_project_links granted ON granted.project_id=a.project_id LEFT JOIN apk_project_links target ON target.project_id=? WHERE a.user_id=? AND (a.project_id=? OR (granted.customer_name<>'' AND BINARY granted.customer_name=BINARY target.customer_name)) LIMIT 1",[projectId,workerId,projectId]);
+  return !!grant;
+}
 export async function allowedProject(c, user, projectId, workerId = user.id) {
   const project = await c.one('SELECT * FROM projects WHERE id=? AND active=1', [projectId]);
   if (!project) fail(422, 'Proje bulunamadı.');
-  // APK is the project catalog owner; every active project is selectable by staff.
-  // Ownership of work entries is still enforced separately by `owned()`.
-
+  // Existing assignment anchors grant the exact customer, including future APK projects.
+  // No automatic inference from the employee's name or recent history.
+  if(user.role!=='admin'&&!await employeeProjectAllowed(c,workerId,projectId))fail(403,'Bu müşteri veya proje hesabınıza tanımlı değil.');
   return project;
 }
 export async function owned(c, table, id, user) {

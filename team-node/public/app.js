@@ -216,13 +216,13 @@ function checkbox(label,checked,description='') {
   const wrap=el('label',{class:'checkbox-row'},input,el('div',{},el('span',{},label),description?el('p',{class:'muted'},description):null));
   return {input,wrap};
 }
-function projectOptions(existing=null) {
-  const available=sortedProjects(state.projects);
+function projectOptions(existing=null,customer=null) {
+  const available=sortedProjects(state.projects.filter(p=>customer===null||staffCustomerKey(p)===customer));
   const items=available.map(p=>({value:p.id,label:staffProjectTitle(p),p}));
   // Distinguish genuinely identical labels without exposing codes in ordinary choices.
   const counts=new Map();
   for(const item of items){const key=item.label.toLocaleLowerCase();counts.set(key,(counts.get(key)||0)+1);}
-  const options=items.map(({value,label,p})=>({value,label:counts.get(label.toLocaleLowerCase())>1?[label,p.customerName,p.code].filter(Boolean).join(' · '):label}));
+  const options=items.map(({value,label,p})=>({value,label:counts.get(label.toLocaleLowerCase())>1?[label,p.code!==p.customerName?p.code:''].filter(Boolean).join(' · '):label}));
   if(existing?.projectId&&!options.some(o=>o.value===existing.projectId)){
     options.push({value:existing.projectId,label:staffProjectTitle(existing)+' · '+st('historicalProject')});
   }
@@ -398,10 +398,22 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const clientId=entry?.clientId||newClientId();
     const workDate=field(st('workDay'),'workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
+    if(returnToDay)body.append(el('p',{class:'staff-fixed-day'},staffDate(date,{day:'numeric',month:'long',weekday:'long'})));
     // A previous site is not today's assignment. Require an explicit project choice for new work.
     const defaultProject=entry?.projectId || '';
-    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:projectOptions(entry)});
+    const existingProject=findProject(defaultProject);
+    const oldCustomer=existingProject?staffCustomerKey(existingProject):(entry?.projectCustomerName||entry?.customerName||'');
+    const customerOptions=[...new Set(state.projects.map(staffCustomerKey))].sort((a,b)=>a.localeCompare(b,staffLocale()));
+    if(oldCustomer&&!customerOptions.includes(oldCustomer))customerOptions.push(oldCustomer);
+    const customer=field(st('customerChoice'),'customer','select',oldCustomer,{required:true,wide:true,options:[{value:'',label:st('chooseCustomer')},...customerOptions.map(value=>({value,label:value===STAFF_UNLINKED_CUSTOMER?st('unlinkedCustomer'):value}))]});
+    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:oldCustomer?projectOptions(entry,oldCustomer):[{value:'',label:st('chooseProject')}]});
     project.input.value=defaultProject;
+    project.input.disabled=!oldCustomer;
+    customer.input.addEventListener('change',()=>{
+      const key=customer.input.value;
+      project.input.replaceChildren(...(key?projectOptions(null,key):[{value:'',label:st('chooseProject')}]).map(o=>el('option',{value:o.value},o.label)));
+      project.input.value='';project.input.disabled=!key;updatePolicy();
+    });
     const policyHint=el('div',{class:'staff-project-policy wide','aria-live':'polite'});
     const updatePolicy=()=>{
       const selected=findProject(project.input.value);
@@ -417,17 +429,23 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     project.input.addEventListener('change',updatePolicy);updatePolicy();
     const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
     const end=field(st('end'),'end','time',entry?entry.end||'':'15:45',{attrs:{step:60}});
-    const pause=field(st('break')+' (min)','breakMinutes','number',entry?.breakMinutes??45,{required:true,attrs:{min:0,max:600,step:5}});
+    const previousBreak=Number(entry?.breakMinutes??45);
+    const breakChoices=[...new Set([...Array.from({length:145},(_,i)=>i*5),previousBreak])].filter(v=>Number.isInteger(v)&&v>=0&&v<=720).sort((a,b)=>a-b);
+    const pause=field(st('break')+' (min)','breakMinutes','select',previousBreak,{required:true,options:breakChoices.map(value=>({value,label:value+' min'}))});
     const total=el('strong',{},'—');
     const totalBox=el('div',{class:'computed-total'},el('span',{},st('netWork')),total);
     const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},st('total')),totalBox);
     const note=field(st('optionalNote'),'note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000}});
+    const estimated=el('strong',{},'—');
+    const estimateWrap=el('div',{class:'field wide'},el('span',{class:'field-label'},st('earnings')),el('div',{class:'computed-total'},estimated));
     const calculate=()=>{
-      const a=minutes(start.input.value),b=minutes(end.input.value);
-      total.textContent=a!==null&&b!==null?duration(b-a-Number(pause.input.value)):st('open');
+      const a=minutes(start.input.value),b=minutes(end.input.value),net=a!==null&&b!==null?b-a-Number(pause.input.value):null;
+      total.textContent=net!==null&&net>0?duration(net):st('open');
+      const rate=state.report?.rateCents;
+      estimated.textContent=net!==null&&net>0&&Number.isFinite(rate)?money(Math.round(net*rate/60)/100):'—';
     };
-    [start.input,end.input,pause.input].forEach(n=>n.addEventListener('input',calculate));calculate();
-    grid.append(workDate.wrap,project.wrap,policyHint,start.wrap,end.wrap,pause.wrap,totalWrap,note.wrap);
+    [start.input,end.input,pause.input].forEach(n=>{n.addEventListener('input',calculate);n.addEventListener('change',calculate);});calculate();
+    grid.append(returnToDay?null:workDate.wrap,customer.wrap,project.wrap,policyHint,start.wrap,end.wrap,pause.wrap,totalWrap,estimateWrap,note.wrap);
     form.append(grid);
     if(entry?.receiptIds?.length) form.append(el('p',{class:'inline-meta'},entry.receiptIds.length+' bağlı fiş korunacak.'));
     const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),entry?.end?st('saveDraft'):st('saveStart'));
@@ -437,13 +455,13 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const actions=el('div',{class:'modal-actions'},admin?null:save,submit);
     form.append(el('p',{class:'inline-meta'},admin?st('editWork'):st('saveStart')+' / '+st('send')),error,actions);
     form.addEventListener('submit',async evt=>{
-      evt.preventDefault();if(!form.reportValidity())return;
+      evt.preventDefault();if(!form.reportValidity()||!customer.input.value||!project.input.value)return;
       const startOnly=!admin&&evt.submitter?.dataset.action==='start-only';
       const status=admin?'submitted':startOnly?'draft':(evt.submitter?.dataset.action||'submitted');
       const a=minutes(start.input.value),b=startOnly?null:minutes(end.input.value),breakMinutes=Number(pause.input.value);
       if(status==='submitted'&&b===null){formError(error,st('missingEnd'));end.input.focus();return;}
       if(b!==null&&(a===null||b<=a||breakMinutes>=b-a)){formError(error,st('badWork'));return;}
-      const payload={clientId,workDate:workDate.input.value,projectId:project.input.value,start:start.input.value,end:startOnly?null:end.input.value||null,breakMinutes,note:note.input.value.trim(),receiptIds:entry?.receiptIds||[],status};
+      const payload={clientId,workDate:returnToDay?date:workDate.input.value,projectId:project.input.value,start:start.input.value,end:startOnly?null:end.input.value||null,breakMinutes,note:note.input.value.trim(),receiptIds:entry?.receiptIds||[],status};
       if(entry)payload.revision=entry.revision;
       save.disabled=true;submit.disabled=true;
       try {
@@ -507,13 +525,13 @@ function renderHistory(main) {
 }
 function stat(label,value) { return el('div',{class:'stat'},el('p',{},label),el('strong',{},value)); }
 
-function renderReceipts(main) {
+function renderReceipts(main,day=null) {
   main.append(pageHeading(st('receipts'),st('receiptIntro')));
   if(state.settings.ocrAvailable===false)main.append(el('div',{class:'mb-20'},notice(st('receiptNoOcr'),'amber')));
   main.append(el('section',{class:'card'},el('div',{class:'upload-area'},el('div',{class:'upload-icon'},icon('camera')),
     el('div',{},el('h2',{},st('receipts')),el('p',{},st('receiptHint')))),
-    el('div',{class:'upload-actions button-row'},button(st('cameraPhoto'),()=>chooseReceipt(true),'primary','camera'),button(st('choosePhoto'),()=>chooseReceipt(false),'','photo'))));
-  const receipts=ownReceipts().slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+    el('div',{class:'upload-actions button-row'},button(st('cameraPhoto'),()=>chooseReceipt(true,day),'primary','camera'),button(st('choosePhoto'),()=>chooseReceipt(false,day),'','photo'))));
+  const receipts=ownReceipts().filter(r=>!day||r.receiptDate===day||(!r.receiptDate&&r.createdAt?.slice(0,10)===day)).slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
   main.append(el('div',{class:'stats-strip'},stat(st('receiptTotal'),money(receipts.filter(r=>['approved','imported'].includes(r.status)&&r.confirmed&&Number.isFinite(r.amount)).reduce((n,r)=>n+r.amount,0)))));
   main.append(el('div',{class:'section-label'},st('receipts'),el('small',{},receipts.length)));
   if(!receipts.length){main.append(el('section',{class:'card'},empty(st('receiptEmpty'),st('receiptHint'),'receipt')));return;}
@@ -532,7 +550,7 @@ function receiptTile(r,admin=false) {
     button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin),'small', 'receipt')));
   return card;
 }
-function chooseReceipt(camera=false) {
+function chooseReceipt(camera=false,day=null) {
   const input=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'file-input',capture:camera?'environment':null});
   document.body.append(input);
   input.addEventListener('change',async()=>{
@@ -543,7 +561,7 @@ function chooseReceipt(camera=false) {
     try {
       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
       const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
-      await refresh();receiptDialog(data.receipt,false);
+      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false);
     }catch(e){closeModal();toast(e.message,true);}
   },{once:true});
   input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();

@@ -485,3 +485,17 @@ summary { cursor:pointer; min-height:32px; }
  .staff-layout .calendar-day:has(.calendar-hours:not(:empty)):not(:has(.country-marker b)){grid-template-rows:18px 15px 0px}
  .staff-layout .calendar-day:has(.country-marker b):not(:has(.calendar-hours:not(:empty))){grid-template-rows:18px 0px 11px}
 }
+
+/* Approved calendar-first prototype: fixed weekly contour and project palette. */
+.staff-layout .calendar-week-row{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:inherit;position:relative;border-radius:10px;min-width:0}
+.staff-layout .calendar-week-row.selected-week{outline:2px solid #163b53;outline-offset:2px;z-index:1}
+.staff-layout .calendar-week-row.current-week:not(.selected-week){outline:1px dashed #7a8fa0;outline-offset:2px}
+.staff-layout .calendar-day.project-colored{background:var(--project-bg);color:var(--project-ink);border-color:var(--project-border)}
+.staff-layout .calendar-day.today-mark{box-shadow:inset 0 0 0 2px #163b53}
+.staff-layout .staff-week-project-heading{margin-top:14px;align-items:center;flex-wrap:wrap;gap:4px}
+.staff-layout .staff-week-project{padding:10px;margin-bottom:8px;min-width:0}
+.staff-week-project-info{display:flex;align-items:center;gap:10px;min-width:0}
+.staff-week-project-info>div{flex:1;min-width:0}.staff-week-project-info h2{font-size:.98rem;margin:0;overflow-wrap:anywhere}
+.staff-project-swatch{flex:none;width:24px;height:24px;border-radius:7px;background:var(--project-bg);border:1px solid var(--project-border)}
+.staff-fixed-day{margin:0 0 12px;color:var(--muted);font-weight:600}.staff-day-leave{padding:12px;margin-bottom:10px}
+.staff-layout .staff-week-project .staff-sign-coverage{margin-top:8px}.staff-layout .staff-week-project .staff-sign-trigger{margin-top:6px}

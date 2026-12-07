@@ -53,6 +53,12 @@ internal object TeamCatalogSync {
             // A draft still is not permission to change linked workers or publish rates.
             if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val links = TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map { it.name })
+            val confirmedRates=JSONArray()
+            latest.workers.forEach { worker ->
+                val userId=links[worker.name].orEmpty()
+                if(userId.isNotBlank())confirmedRates.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(worker.rate)))
+            }
+            if(confirmedRates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",confirmedRates))
             if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val answer = publish(ctx,session,latest,links)
             "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"

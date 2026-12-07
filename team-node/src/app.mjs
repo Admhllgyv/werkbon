@@ -16,7 +16,7 @@ import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
-import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
+import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, employeeProjectAllowed, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const DUMMY_HASH = 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -179,10 +179,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await db.audit(c, user.id, 'profile_updated', user.id, {language, consent:optIn});
     return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
   });
-  read('get', '/api/projects', false, async () => {
+  read('get', '/api/projects', false, async (_req,user) => {
     const projects=await db.query("SELECT p.*,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id");
     const policies=await projectWorkflowMap(db);
-    return {projects:projects.map(p=>({...p,signatureRequired:policies.get(p.id)?Boolean(Number(policies.get(p.id).signature_required)):null}))};
+    const visible=[];
+    for(const p of projects)if(user.role==='admin'||await employeeProjectAllowed(db,user.id,p.id))visible.push(p);
+    return {projects:visible.map(p=>({...p,signatureRequired:policies.get(p.id)?Boolean(Number(policies.get(p.id).signature_required)):null}))};
   });
   read('get', '/api/entries', false, async (_req, user) => ({ entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? ORDER BY work_date DESC,`start` DESC LIMIT 1000', [user.id], entryJson) }));
 
@@ -302,7 +304,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const old = await owned(c, 'receipts', req.params.id, user);
     if (['approved', 'imported'].includes(old.status)) fail(409, 'Onaylanmış fiş değiştirilemez.');
     if (old.revision !== p.revision) fail(409, 'Fiş değişti. Güncel fişi yeniden açın.');
-    await allowedProject(c, user, p.projectId, old.user_id);
+    if(old.project_id!==p.projectId)await allowedProject(c, user, p.projectId, old.user_id);
     await c.execute("UPDATE receipts SET amount_cents=?,receipt_date=?,project_id=?,category=?,confirmed=1,needs_review=0,status='submitted',revision=revision+1,updated_at=? WHERE id=?", [cents, p.receiptDate, p.projectId, category, nowIso(), old.id]);
     await db.audit(c, user.id, 'receipt_confirmed', old.id);
     return { receipt: await receiptJson(c, await c.one('SELECT * FROM receipts WHERE id=?', [old.id])) };
@@ -434,6 +436,20 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return projectIds;
   }
   // Project publication is independent of wage/worker mapping and never deletes APK work.
+  write('put','/api/admin/apk-worker-rates',{workers:{type:'array',max:100,items:{type:'object',schema:{name:{type:'string',min:1,max:100},userId:{type:'string',min:1,max:100},rateCents:{type:'integer',min:0,max:10000000}}}}},true,async(_req,p,c,admin)=>{
+    const seen=new Set(),names=new Set(),stamp=nowIso();
+    for(const w of p.workers){
+      if(seen.has(w.userId)||names.has(w.name)||!w.name.trim()||w.name!==w.name.trim())fail(422,'Çalışan bağlantısı tekrarlı veya geçersiz.');
+      seen.add(w.userId);names.add(w.name);
+      if(!await c.one('SELECT id FROM users WHERE id=? AND active=1',[w.userId]))fail(422,'Çalışan hesabı bulunamadı.');
+      const old=await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[w.userId]);
+      const other=await c.one('SELECT user_id FROM apk_worker_links WHERE source_worker=?',[w.name]);
+      if(old&&old.source_worker!==w.name||other&&other.user_id!==w.userId)fail(409,'Çalışan bağlantısı değişmiş.');
+      await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',[w.userId,w.name,w.rateCents,stamp]);
+    }
+    await db.audit(c,admin.id,'apk_worker_rates_updated',admin.id,{workers:p.workers.length});
+    return {ok:true,workers:p.workers.length};
+  });
   app.put('/api/admin/apk-project-catalog',async(req,res)=>{
     const input=req.body;
     if(!input||typeof input!=='object'||Array.isArray(input)||!Array.isArray(input.projects)||input.projects.length>1000||
