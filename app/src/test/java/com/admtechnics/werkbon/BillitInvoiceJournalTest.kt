@@ -1,0 +1,77 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.zip.ZipFile
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+class BillitInvoiceJournalTest{
+    private val ctx:Context get()=ApplicationProvider.getApplicationContext()
+    private val invoice=SentInvoice("2026W48-01-001","03/12/2026","Synthetic","P001 - Site",121.0,"BE000001 / P001",2026,48,"P001","BE0123456789",InvoiceEnvironment.SANDBOX)
+    private fun pending()=PendingBillitInvoice.create(invoice,"12",100.0)
+    private fun order(p:PendingBillitInvoice)=JSONObject().put("OrderID",5).put("CompanyID",12)
+        .put("OrderNumber",p.invoice.invoiceNumber).put("OrderType","Invoice").put("OrderDirection","Income")
+        .put("ExternalProviderID",p.key).put("Currency","EUR").put("Reference",p.invoice.reference)
+        .put("TotalExcl",100.0).put("TotalIncl",121.0).put("CounterParty",JSONObject().put("VATNumber","BE0123456789"))
+    @Before fun seed(){
+        ctx.filesDir.listFiles().orEmpty().forEach{it.deleteRecursively()}
+        Store.save(ctx,Store.defaults().copy(customers=listOf(Customer("Synthetic",btw="BE0123456789")),
+            projects=listOf(Project("P001","Site","Synthetic")),sentInvoices=emptyList(),proformas=emptyList(),
+            billitApiKey="synthetic-key",billitPartyId="12"))
+    }
+    @Test fun reservationSurvivesProcessBoundaryAndCannotBeReplaced(){
+        val p=pending();BillitInvoiceJournal.reserve(ctx,p)
+        assertEquals(p,BillitInvoiceJournal.read(ctx))
+        assertFalse(DataFiles.readText(ctx,BillitInvoiceJournal.FILE)!!.contains("synthetic-key"))
+        assertThrows(IllegalStateException::class.java){BillitInvoiceJournal.reserve(ctx,p)}
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.beginInvoice(ctx)}
+        val accepted=BillitInvoiceJournal.acknowledge(ctx,p,5)
+        assertEquals(5L,BillitInvoiceJournal.read(ctx)!!.orderId)
+        assertThrows(IllegalStateException::class.java){BillitInvoiceJournal.releaseMissingSandbox(ctx,accepted)}
+    }
+    @Test fun mismatchedAccountOrderVatOrAmountNeverCompletes(){
+        val p=pending();BillitInvoiceJournal.reserve(ctx,p)
+        for(change in listOf("CompanyID" to 13,"OrderNumber" to "other","ExternalProviderID" to "other","TotalIncl" to 120,"Currency" to "USD","Reference" to "other")){
+            assertThrows(IllegalArgumentException::class.java){BillitInvoiceJournal.complete(ctx,p,order(p).put(change.first,change.second))}
+        }
+        assertThrows(IllegalArgumentException::class.java){BillitInvoiceJournal.complete(ctx,p,order(p).put("CounterParty",JSONObject().put("VATNumber","NL012345678B01")))}
+        assertEquals(p,BillitInvoiceJournal.read(ctx));assertTrue(Store.load(ctx).sentInvoices.isEmpty())
+        val result=BillitInvoiceJournal.complete(ctx,p,order(p))
+        val row=result.sentInvoices.single()
+        assertEquals(5L,row.billitOrderId);assertEquals(p.key,row.billitExternalKey)
+        assertEquals(result,Store.load(ctx));assertNull(BillitInvoiceJournal.read(ctx))
+        assertThrows(IllegalStateException::class.java){BillitInvoiceJournal.reserve(ctx,p)}
+    }
+    @Test fun keyIsStableAcrossInvoiceNumberChangesAndDistinctAcrossEnvironmentAndPeriod(){
+        val p=pending()
+        assertEquals(p.key,PendingBillitInvoice.create(invoice.copy(invoiceNumber="another"),"12",100.0).key)
+        assertNotEquals(p.key,PendingBillitInvoice.create(invoice.copy(environment=InvoiceEnvironment.PRODUCTION),"12",100.0).key)
+        assertNotEquals(p.key,PendingBillitInvoice.create(invoice.copy(workWeek=49),"12",100.0).key)
+        assertNotEquals(p.key,PendingBillitInvoice.create(invoice,"13",100.0).key)
+        assertEquals(123L,BillitInvoiceTransport.parseCreatedId("123\n"))
+        assertThrows(IllegalStateException::class.java){BillitInvoiceTransport.parseCreatedId("{}")}
+        assertThrows(IllegalArgumentException::class.java){BillitInvoiceTransport.parseCreatedId("0")}
+    }
+    @Test fun backupCarriesUnresolvedIntentAndOlderRestoreCannotEraseIt(){
+        val older=BackupManager.createBackup(ctx)
+        val p=pending();BillitInvoiceJournal.reserve(ctx,p)
+        val newer=BackupManager.createBackup(ctx)
+        ZipFile(newer).use{zip->assertNotNull(zip.getEntry("payload/"+BillitInvoiceJournal.FILE))}
+        assertThrows(IllegalStateException::class.java){BackupManager.restoreData(ctx,older)}
+        assertEquals(p,BillitInvoiceJournal.read(ctx))
+        BillitInvoiceJournal.complete(ctx,p,order(p))
+        BackupManager.restoreData(ctx,newer)
+        assertEquals(p,BillitInvoiceJournal.read(ctx))
+        assertTrue(Store.load(ctx).sentInvoices.isEmpty())
+        BillitInvoiceJournal.complete(ctx,p,order(p))
+        assertEquals(1,Store.load(ctx).sentInvoices.size)
+    }
+}

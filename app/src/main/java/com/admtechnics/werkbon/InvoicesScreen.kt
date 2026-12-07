@@ -63,6 +63,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val scope = rememberCoroutineScope()
     val latestState by rememberUpdatedState(state)
     val latestOnChange by rememberUpdatedState(onChange)
+    val journalRevision by BillitInvoiceJournal.changes.collectAsState()
+    val pendingResult=remember(journalRevision,state){runCatching{BillitInvoiceJournal.read(ctx)}}
+    val blockedByBillit=pendingResult.isFailure||pendingResult.getOrNull()!=null
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) {
@@ -127,7 +130,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
-    val canSend = !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
+    val canSend = !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
@@ -149,19 +152,16 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
         BillitManager.sendInvoice(ctx, state, canonicalProject, invNumber, grandTotal, btwRate, subtotal,
             reference.trim(), finalDescription, reverseCharge, { busy = false }, expectedWorkRevision=workRevision) { responseState ->
-            // Settings or another screen may have changed while the HTTP request was running.
-            // Only merge the new invoice/status into the most recently persisted application state.
-            val latest = Store.load(ctx)
-            val invoice = responseState.sentInvoices.lastOrNull { it.invoiceNumber == invNumber }
-            val updatedInvoices = if (invoice != null && latest.sentInvoices.none { it.invoiceNumber == invNumber }) latest.sentInvoices + invoice else latest.sentInvoices
-            val merged = latest.copy(sentInvoices = updatedInvoices)
-            latestOnChange(if (invoice != null) linkInvoicedProforma(merged, invoice, subtotal) else merged)
+            // The journal already persisted and verified the merged ledger and proforma.
+            latestOnChange(responseState)
             message = "Fatura Billit sandbox'a kaydedildi: $invNumber"
             messageError = false
         }
     }
 
     AdmScreen {
+        if(pendingResult.isFailure)FinanceNotice("Billit işlem kaydı okunamadı. Tekrar gönderim güvenlik nedeniyle kapalı; kayıtları silmeden kurtarma gerekli.",true)
+        pendingResult.getOrNull()?.let{record->BillitPendingPanel(record,busy,latestOnChange)}
         AdmCard {
             AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
             AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", { pdfPicker.launch(arrayOf("application/pdf")) }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)

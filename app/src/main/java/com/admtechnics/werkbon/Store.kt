@@ -35,7 +35,9 @@ data class SentInvoice(
     val workProjectCode: String = "",
     val workCustomerVat: String = "",
     val environment: InvoiceEnvironment = InvoiceEnvironment.UNKNOWN,
-    val testArchived: Boolean = false
+    val testArchived: Boolean = false,
+    val billitOrderId: Long = 0,
+    val billitExternalKey: String = ""
 )
 
 data class AppState(
@@ -179,7 +181,7 @@ object Store {
 
         val sia = JSONArray()
         for (inv in s.sentInvoices) {
-            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat).put("environment", inv.environment.name).put("testArchived", inv.testArchived))
+            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat).put("environment", inv.environment.name).put("testArchived", inv.testArchived).put("billitOrderId",inv.billitOrderId).put("billitExternalKey",inv.billitExternalKey))
         }
         o.put("sentInvoices", sia)
 
@@ -249,7 +251,7 @@ object Store {
             val x = sia.getJSONObject(i)
             sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.number("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat"),
                 if (x.has("environment")) InvoiceEnvironment.valueOf(x.getString("environment")) else InvoiceEnvironment.UNKNOWN,
-                x.archiveFlag()))
+                x.archiveFlag(), x.optLong("billitOrderId",0), x.optString("billitExternalKey","")))
         }
 
         return AppState(

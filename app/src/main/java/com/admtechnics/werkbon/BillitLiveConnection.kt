@@ -96,8 +96,8 @@ internal object BillitLiveReadOnly {
     }
     internal fun orders(body:JSONObject,property:String,value:String):List<BillitExistingOrder>{
         val items=body.getJSONArray("Items")
-        val next=body.opt("NextPageLink")
-        require(items.length()<=20&&(next==null||next==JSONObject.NULL||next=="")){"Billit arama sonucu eksik; manuel kontrol gerekli."}
+        val next=body.keys().asSequence().filter{it.equals("NextPageLink",true)}.map{body.opt(it)}.toList()
+        require(items.length()<=20&&next.all{it==null||it==JSONObject.NULL||it==""}){"Billit arama sonucu eksik; manuel kontrol gerekli."}
         return (0 until items.length()).map{i->
             val row=items.getJSONObject(i)
             val actual=row.getString(property)
@@ -108,9 +108,14 @@ internal object BillitLiveReadOnly {
             BillitExistingOrder(id,row.getString("OrderNumber"),row.optString("Reference",""),sent)
         }.also{require(it.map{r->r.id}.distinct().size==it.size)}
     }
-    private fun get(c:BillitLiveConnection,path:String):JSONObject {
-        require(path=="/v1/account/accountInformation"||path.startsWith("/v1/orders?"))
-        val conn=URL(BASE+path).openConnection() as HttpURLConnection
+    internal fun get(c:BillitLiveConnection,path:String,environment:InvoiceEnvironment=InvoiceEnvironment.PRODUCTION):JSONObject {
+        require(path=="/v1/account/accountInformation"||path.startsWith("/v1/orders?")||path.matches(Regex("/v1/orders/[1-9][0-9]{0,9}")))
+        val host=when(environment){
+            InvoiceEnvironment.PRODUCTION->BASE
+            InvoiceEnvironment.SANDBOX->"https://api.sandbox.billit.be"
+            else->error("Billit ortamı doğrulanamadı.")
+        }
+        val conn=URL(host+path).openConnection() as HttpURLConnection
         conn.requestMethod="GET";conn.instanceFollowRedirects=false
         conn.connectTimeout=15000;conn.readTimeout=30000
         conn.setRequestProperty("ApiKey",c.apiKey);conn.setRequestProperty("PartyID",c.partyId)

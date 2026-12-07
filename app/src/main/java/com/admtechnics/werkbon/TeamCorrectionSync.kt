@@ -43,8 +43,18 @@ internal object TeamCorrectionSync {
     fun requireClear(ctx:Context) { check(!pending(ctx)) { "Ekip bölümündeki yarım kalan saat düzeltmesini tamamlayın." } }
     fun beginInvoice(ctx:Context,expectedWorkRevision:Long?=null) = DataFiles.withLock {
         requireFinancialStable(ctx)
+        BillitInvoiceJournal.requireClear(ctx)
         check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision) { "Saatler güncellendi. Fatura tutarını yeniden kontrol edin." }
         invoiceInFlight=true
+    }
+    fun beginInvoiceRecovery(ctx:Context)=DataFiles.withLock{
+        requireFinancialStable(ctx)
+        check(BillitInvoiceJournal.read(ctx)!=null){"Yarım kalan Billit işlemi yok."}
+        invoiceInFlight=true
+    }
+    fun requireInvoiceRestoreSafe(ctx:Context)=DataFiles.withLock{
+        check(!invoiceInFlight){"Billit işlemi devam ediyor; yedek geri yükleme yapılamaz."}
+        BillitInvoiceJournal.requireClear(ctx)
     }
     fun endInvoice()=DataFiles.withLock { invoiceInFlight=false }
     private fun requireNoInvoice() { check(!invoiceInFlight) { "Fatura işlemi devam ediyor; saat değiştirilemez." } }

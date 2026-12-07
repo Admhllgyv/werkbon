@@ -240,6 +240,7 @@ object BackupManager {
 
     /** Staged validation + durable rollback journal. No live file is changed during validation. */
     fun restoreData(ctx: Context, backupFile: File) = operationLock.withLock {
+        TeamCorrectionSync.requireInvoiceRestoreSafe(ctx)
         active.add(key(ctx)); publish(ctx)
         val verification = File(ctx.filesDir, "backup_inspect/restore-${UUID.randomUUID()}").apply { mkdirs() }
         val transaction = File(ctx.filesDir, "restore_transaction")
@@ -266,6 +267,7 @@ object BackupManager {
             runCatching { createBackup(ctx, false, "Geri yükleme öncesi") }
             active.add(key(ctx)); publish(ctx)
             DataFiles.withLock {
+                TeamCorrectionSync.requireInvoiceRestoreSafe(ctx)
                 val current = if (incoming.legacy) emptyList() else currentTransactionFiles(ctx)
                 val paths = (incoming.paths + current + incoming.paths.flatMap { listOf(it + ".bak", it + ".new") }.filter { File(ctx.filesDir, it).exists() }).distinct().sorted()
                 val records = paths.map { path -> JSONObject().put("path", path).put("existed", File(ctx.filesDir, path).exists()) }

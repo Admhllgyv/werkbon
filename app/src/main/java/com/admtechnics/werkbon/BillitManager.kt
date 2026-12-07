@@ -4,10 +4,12 @@ import android.content.Context
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 
 object BillitManager {
 
@@ -75,13 +77,27 @@ object BillitManager {
             Toast.makeText(ctx,e.message?:"Saat düzeltmesi devam ediyor.",Toast.LENGTH_LONG).show()
             onFinished();return
         }
-        thread {
+        // The entire financial intent is durable before any remote write. Only one
+        // new invoice can be reserved; completion is persisted on the main thread.
+        CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate).launch {
             try {
-
+                val invoice=SentInvoice(invoiceNumber,
+                    java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),
+                    customer.name,projectLabel,totalAmount,reference.trim(),workYear,workWeek,proj?.code.orEmpty(),
+                    customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),InvoiceEnvironment.SANDBOX)
+                val pending=PendingBillitInvoice.create(invoice,partyId,subtotalAmount)
+                val connection=BillitInvoiceTransport.connection(state,pending)
+                DataFiles.withLock{
+                    check(Store.load(ctx)==state){"Firma veya fatura ayarları değişti. Tekrar kontrol edin."}
+                    check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision)
+                    BillitInvoiceJournal.reserve(ctx,pending)
+                }
                 val jsonPayload = JSONObject().apply {
                     put("OrderType", "Invoice")
                     put("OrderDirection", "Income")
                     put("OrderNumber", invoiceNumber)
+                    put("ExternalProviderID", pending.key)
+                    put("Currency", "EUR")
                     if (reference.isNotBlank()) put("Reference", reference)
                     if (reverseCharge && btwRate == 0.0) put("VentilationCode", "21")
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
@@ -123,65 +139,24 @@ object BillitManager {
                     linesArray.put(lineObj)
                     put("OrderLines", linesArray)
                 }
-
-                // SANDBOX (TEST) ADRESİ
-                val url = URL("https://api.sandbox.billit.be/v1/orders")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                conn.setRequestProperty("Accept", "application/json")
-                
-                // ÇALIŞAN BAŞLIKLAR
-                conn.setRequestProperty("ApiKey", apiKey)
-                conn.setRequestProperty("PartyID", partyId)
-                
-                conn.connectTimeout = 15000
-                conn.readTimeout = 30000
-                conn.doOutput = true
-
-                val os = conn.outputStream
-                val writer = OutputStreamWriter(os, "UTF-8")
-                writer.write(jsonPayload.toString())
-                writer.flush()
-                writer.close()
-
-                val responseCode = conn.responseCode
-
-                if (responseCode in 200..299) {
-                    val newInvoice = SentInvoice(
-                        invoiceNumber = invoiceNumber,
-                        date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
-                        customerName = customer.name,
-                        projectName = projectLabel,
-                        amount = totalAmount,
-                        reference = reference,
-                        workYear = workYear,
-                        workWeek = workWeek,
-                        workProjectCode = proj?.code.orEmpty(),
-                        workCustomerVat = customer.btw.filter { it.isLetterOrDigit() }.uppercase(),
-                        environment = InvoiceEnvironment.SANDBOX
-                    )
-                    val newState = state.copy(sentInvoices = state.sentInvoices + newInvoice)
-                    
-                    (ctx as? MainActivity)?.runOnUiThread {
-                        onSuccess(newState)
-                        Toast.makeText(ctx, "Fatura Billit'e aktarıldı. Sıra: $invoiceNumber", Toast.LENGTH_LONG).show()
-                    }
-                } else {
-                    val errorStream = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                    (ctx as? MainActivity)?.runOnUiThread {
-                        Toast.makeText(ctx, "Billit Hatası ($responseCode): $errorStream", Toast.LENGTH_LONG).show()
+                val (record,verified)=withContext(Dispatchers.IO){
+                    val existing=BillitInvoiceTransport.find(connection,pending)
+                    if(existing!=null)pending to existing
+                    else{
+                        val id=BillitInvoiceTransport.postSandbox(connection,pending,jsonPayload)
+                        val accepted=BillitInvoiceJournal.acknowledge(ctx,pending,id)
+                        accepted to BillitInvoiceTransport.detail(connection,accepted,id)
                     }
                 }
-            } catch (e: Exception) {
-                (ctx as? MainActivity)?.runOnUiThread {
-                    Toast.makeText(ctx, "Bağlantı sonucu belirsiz. Tekrar göndermeden Billit listesini kontrol edin: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                val activity=ctx as? MainActivity
-                if(activity!=null)activity.runOnUiThread { TeamCorrectionSync.endInvoice();onFinished() }
-                else TeamCorrectionSync.endInvoice()
-            }
+                val merged=BillitInvoiceJournal.complete(ctx,record,verified)
+                onSuccess(merged)
+                Toast.makeText(ctx,"Fatura Billit sandbox'a kaydedildi. Sıra: $invoiceNumber",Toast.LENGTH_LONG).show()
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                val blocked=runCatching{BillitInvoiceJournal.read(ctx)!=null}.getOrDefault(true)
+                Toast.makeText(ctx,if(blocked)"Billit sonucu doğrulanamadı. Faturalar ekranından yarım kalan işlemi kontrol edin; tekrar gönderim engellendi."
+                    else "Fatura işlemi başlatılamadı: "+(e.message?:"Kontrol gerekli."),Toast.LENGTH_LONG).show()
+            }finally{TeamCorrectionSync.endInvoice();onFinished()}
         }
     }
 }
