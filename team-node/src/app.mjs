@@ -11,7 +11,7 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
-import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot } from './work-corrections.mjs';
+import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
@@ -519,6 +519,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('post','/api/admin/entries/:id/prepare-correction',schemas.workCorrection,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
     return {correction:await prepareCorrection(c,db,admin,row,p)};
+  });
+  read('get','/api/admin/work-corrections/:id',true,async(req)=>{
+    const row=await db.one('SELECT * FROM work_corrections WHERE id=?',[req.params.id]);
+    if(!row)fail(404,'Düzeltme bulunamadı.');
+    return {correction:decodeCorrection(row)};
   });
   write('post','/api/admin/work-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>
     completeCorrection(c,db,config,admin,req.params.id,p.revision));

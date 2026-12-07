@@ -89,11 +89,12 @@ export async function completeCorrection(c,db,config,admin,id,revision){
     fail(409,'Eski çalışma kaydı değişti; düzeltme korunuyor.');
   await checkOldSnapshot(c,original);await validateChange(c,entry,change);
   const stamp=nowIso();
-  // Remove only the transport copy; the immutable original and receipt files stay available.
+  // The APK has atomically replaced/withdrawn the exact local source before acknowledging.
+  // Remove the old transport copy; the updated site record remains authoritative until the next catalog sync.
   await c.execute('DELETE FROM apk_work WHERE source_id=?',['team:'+entry.id]);
   if(change.action==='edit'){
-    await c.execute("UPDATE entries SET work_date=?,project_id=?,\`start\`=?,\`end\`=?,break_minutes=?,note=?,status='submitted',rejection_reason='',revision=revision+1,approved_by=NULL,approved_at=NULL,imported_at=NULL,updated_at=? WHERE id=?",
-      [change.workDate,change.projectId,change.start,change.end,change.breakMinutes,change.note,stamp,entry.id]);
+    await c.execute("UPDATE entries SET work_date=?,project_id=?,\`start\`=?,\`end\`=?,break_minutes=?,note=?,status='imported',rejection_reason='',revision=revision+1,approved_by=NULL,approved_at=?,imported_at=?,updated_at=? WHERE id=?",
+      [change.workDate,change.projectId,change.start,change.end,change.breakMinutes,change.note,stamp,stamp,stamp,entry.id]);
   }else{
     await c.execute("UPDATE entries SET status=?,rejection_reason=?,revision=revision+1,approved_by=NULL,approved_at=NULL,imported_at=NULL,updated_at=? WHERE id=?",
       [change.action==='reject'?'rejected':'cancelled',change.reason,stamp,entry.id]);
@@ -109,7 +110,7 @@ export async function completeCorrection(c,db,config,admin,id,revision){
   await cancelObsolete(c,entry.user_id,entry.work_date);
   if(change.action==='edit'&&change.workDate!==entry.work_date)await cancelObsolete(c,entry.user_id,change.workDate);
   const updated=await c.one('SELECT * FROM entries WHERE id=?',[entry.id]);
-  if(change.action!=='edit')await enqueueWorkflowNotification(c,config,updated,change.action==='reject'?'returned':'cancelled');
+  await enqueueWorkflowNotification(c,config,updated,change.action==='edit'?'approved':change.action==='reject'?'returned':'cancelled');
   return {correction:{...correction,state:'completed',updatedAt:stamp},entry:await entryJson(c,updated)};
 }
 /** Prevent delayed full APK snapshots or old backups from resurrecting corrected sources. */

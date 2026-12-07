@@ -325,3 +325,27 @@ integration('v8 period signatures retain immutable snapshots and PNG bytes; v7 b
   assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,7);
   assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM period_signatures')).n),0);
 });
+
+
+integration('v9 correction journal survives encrypted backup and v8 archives stay restorable',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  const original={id:f.eid,workerId:f.uid,projectId:f.pid,workDate:'2026-12-06',start:'07:00',end:'17:00',breakMinutes:30,note:'Synthetic work note',revision:1};
+  const change={action:'reject',revision:1,reason:'Synthetic return'};
+  await f.db.execute('INSERT INTO work_corrections(id,entry_id,entry_revision,action,original_json,change_json,state,actor_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    [id,f.eid,1,'reject',JSON.stringify(original),JSON.stringify(change),'prepared',f.uid,stamp,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.work_corrections,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  const row=await target.db.one('SELECT * FROM work_corrections WHERE id=?',[id]);
+  assert.equal(row.state,'prepared');assert.deepEqual(JSON.parse(row.original_json),original);
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const corrupted=structuredClone(records);const badRow=corrupted.find(r=>r.table==='work_corrections');
+  badRow.values[4]=badRow.values[4].replace(f.eid,'wrong-id');
+  const badPath=path.join(f.dir,'bad-correction.admbak');await fs.writeFile(badPath,encryptSyntheticRecords(corrupted));
+  await assert.rejects(verifyBackup(badPath,SECRET),/düzeltmesi/);
+  const oldRecords=records.filter(r=>r.table!=='work_corrections');oldRecords[0].schemaVersion=8;
+  const legacy=path.join(f.dir,'v8.admbak');await fs.writeFile(legacy,encryptSyntheticRecords(oldRecords));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,8);
+  assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM work_corrections')).n),0);
+});

@@ -1027,12 +1027,16 @@ integration('imported work corrections preserve evidence, reopen exact revision 
   assert.equal((await complete(op.id,99)).status,409);
   const completed=await complete(op.id,imported.revision);
   assert.equal(completed.status,200,JSON.stringify(completed.data));
-  assert.equal(completed.data.entry.status,'submitted');assert.equal(completed.data.entry.end,'15:30');
+  assert.equal(completed.data.entry.status,'imported');assert.equal(completed.data.entry.end,'15:30');
   assert.equal(completed.data.entry.revision,imported.revision+1);
   assert.equal(await f.db.one('SELECT * FROM apk_work WHERE source_id=?',[oldWork.sourceId]),null);
   assert.equal((await sync([oldWork])).status,409);
   assert.equal((await complete(op.id,imported.revision)).status,200);
-  const revised=await claim(imported.revision+1);
+  const revised=completed.data.entry;
+  const saved=await f.request('GET','/api/admin/work-corrections/'+op.id,undefined,f.admin);
+  assert.equal(saved.data.correction.state,'completed');
+  assert.equal((await f.request('GET','/api/admin/work-corrections/'+op.id,undefined,f.employee)).status,403);
+  assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
   const newWork={...oldWork,end:'15:30'};
   assert.equal((await sync([newWork])).status,200);
   assert.equal((await sync([oldWork])).status,409);
