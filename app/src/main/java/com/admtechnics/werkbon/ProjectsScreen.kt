@@ -154,7 +154,7 @@ private fun ProjectDetails(
             if (codeUsed) AdmListRow(project.code, "Kayıtlarda kullanılan proje kodu", Icons.Default.Tag)
             else AdmField("Proje kodu", code, { code = it; error = "" }, icon = Icons.Default.Tag)
             AdmField("Proje şehri", city, { city = it }, icon = Icons.Default.LocationOn, placeholder = "Örn. Groningen")
-            Text("Şehir girilince listeler şehir adına göre sıralanır. Boşsa proje adı kullanılır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Şehir arama ve alfabetik seçimlerde kullanılır. Projeler listesi son kayıt işlemine göre sıralanır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Picker("Firma / müşteri", customer.ifBlank { "Müşteri seçin" }, state.customers.map { it.name }.distinct(), { customer = it }, Modifier.fillMaxWidth())
             if (codeUsed) Text("Geçmiş kayıtların eşleşmesi için proje kodu korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -179,17 +179,11 @@ private fun ProjectDetails(
             AdmListRow(project.customerName.ifBlank { "Firma seçilmedi" }, project.city.ifBlank { "Proje şehri girilmedi" }, Icons.Default.Business)
             if(project.archived)FinanceNotice("Arşivde · Yeni çalışma ve fiş seçimlerinde görünmez. Geçmiş kayıtlar korunur.")
             if (!uniqueLabel) FinanceNotice("Aynı kod ve adda birden çok proje var. Geçmiş kayıtlar güvenle ayrılamadığı için otomatik eşleştirilmedi.", true)
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdmStat("Toplam çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
-                AdmStat("Fiş ve gider", money(expenseTotal), Icons.Default.ReceiptLong, Modifier.weight(1f).fillMaxHeight())
-            }
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdmStat(if (missingRevenue.isEmpty()) "İşçilik geliri" else "Kısmi işçilik geliri", money(labor), Icons.Default.Payments, Modifier.weight(1f).fillMaxHeight())
-                AdmStat(if (wages.missingWorkers.isEmpty()) "Çalışan ücretleri" else "Bilinen ücretler", money(wages.total), Icons.Default.Groups, Modifier.weight(1f).fillMaxHeight())
-            }
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdmStat("Tahmini fatura · KDV hariç", if (missingRevenue.isEmpty()) money(r2(labor + expenseTotal)) else "—", Icons.Default.Receipt, Modifier.weight(1f).fillMaxHeight())
-                AdmStat("İşçilikten kalan", if (missingRevenue.isEmpty() && wages.missingWorkers.isEmpty()) money(r2(labor - wages.total)) else "—", Icons.Default.AccountBalanceWallet, Modifier.weight(1f).fillMaxHeight())
+            AdmCard{
+                FinanceAmountRow(if(wages.missingWorkers.isEmpty())"Çalışan alacakları" else "Bilinen çalışan alacakları",wages.total)
+                FinanceAmountRow("Fiş toplamı · ayrı bilgi",expenseTotal)
+                if(missingRevenue.isEmpty())FinanceAmountRow("Tahmini fatura · KDV hariç",r2(labor+expenseTotal),strong=true)
+                else Text("Tahmini fatura hesaplanamadı.",style=MaterialTheme.typography.bodySmall)
             }
             Text("Tutarlar kayıtlı saatler ve çalışma tarihinde geçerli ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (missingRevenue.isNotEmpty() || wages.missingWorkers.isNotEmpty()) Text("Eksik müşteri veya çalışan ücreti olduğu için bazı tutarlar kısmi gösteriliyor; kalan tutar hesaplanmadı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

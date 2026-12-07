@@ -85,13 +85,13 @@ class DesignRenderTest {
     @Test fun summary()=capture(1,"05-summary")
     private fun assertTeamTotalsVisible() {
         val band=compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
-        for(label in listOf("Kayıtlı çalışan","Kayıtlı çalışma","Çalışan ücreti","Tahmini iş tutarı")) {
+        for(label in listOf("Aktif saha çalışanı","Kayıtlı çalışma","İşçilik cirosu","ADM katkısı")) {
             val node=compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
             val bounds=node.boundsInRoot
             assertTrue("$label is clipped by team band",bounds.height>0f && bounds.top>=band.top-.5f && bounds.bottom<=band.bottom+.5f)
         }
-        compose.onNodeWithText(money(workforceCosts(fixture,reportWork(WeekStore.load(ApplicationProvider.getApplicationContext<Context>()))
-            .filter { it.year==2026 && it.week==48 }.map { it.entry }).total)).assertIsDisplayed()
+        val work=reportWork(WeekStore.load(ApplicationProvider.getApplicationContext<Context>())).filter{it.year==2026&&it.week==48}
+        compose.onNodeWithText(money(reportAmount(fixture,work)-datedWorkforceCosts(fixture,work).total)).assertIsDisplayed()
         compose.onNodeWithText(money(reportAmount(fixture,reportWork(WeekStore.load(ApplicationProvider.getApplicationContext<Context>()))
             .filter { it.year==2026 && it.week==48 }))).assertIsDisplayed()
     }
@@ -177,26 +177,40 @@ class DesignRenderTest {
         compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun dashboardAndWerkbonSummaryHaveEqualBounds() {
-        launch(7)
-        val dashboard = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("Werkbon").performClick()
-        compose.waitForIdle()
-        val work = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
-        assertEquals(dashboard.height, work.height, .1f)
-        assertEquals(dashboard.top, work.top, .1f)
+    private fun assertApprovedHomeAndWerkbonChrome(){
+        fun bounds(tag:String)=compose.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val header=bounds("adm-app-header");val nav=bounds("adm-app-nav")
+        val home=bounds("weekly-summary")
+        compose.onNodeWithText("Timewax").assertIsDisplayed()
+        compose.onNodeWithText("Ekip portalı").assertIsDisplayed()
+        compose.onNodeWithText("Haftalık durum").assertIsDisplayed()
+        compose.onNodeWithText("ADM'ye kalan").assertIsDisplayed()
+        compose.onNodeWithText("Werkbon").performClick();compose.waitForIdle()
+        val work=bounds("weekly-summary")
+        assertEquals("Common header is identical across pages",header,bounds("adm-app-header"))
+        assertEquals("Common navigation is identical across pages",nav,bounds("adm-app-nav"))
+        assertTrue("Approved Home hero has revenue rows; Werkbon has a compact hours hero",home.height>work.height)
+        assertTrue("Home has two quick links above the period control",home.top>work.top)
+        compose.onNodeWithText("Haftalık toplam").assertIsDisplayed()
     }
-
+    @Test fun dashboardAndWerkbonShareChromeAndFollowApprovedDistinctHeroLayouts(){
+        launch(7);assertApprovedHomeAndWerkbonChrome()
+        val widths=(0..7).map{compose.onNodeWithTag("adm-nav-"+it,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.width}
+        assertTrue("Eight visible equal navigation tracks",widths.all{it>0&&kotlin.math.abs(it-widths.first())<=1f})
+    }
     @Test @Config(qualifiers="tr-rTR-w360dp-h800dp-port-notnight-mdpi")
-    fun summaryAlignmentAlsoHoldsWithLargeText() {
-        launch(7, 1.3f)
-        val dashboard = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("Werkbon").performClick()
-        compose.waitForIdle()
-        val work = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
-        assertEquals(dashboard.height, work.height, .1f)
-        assertEquals(dashboard.top, work.top, .1f)
+    fun summaryAlignmentAlsoHoldsWithLargeText(){
+        launch(7,1.3f);assertApprovedHomeAndWerkbonChrome()
         captureScreenRoboImage("build/outputs/design/20-werkbon-large-text.png")
+    }
+    @Test fun approvedHomeActionsAndOperationsAreReachable(){
+        launch(7)
+        compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
+        compose.onNodeWithText("İzin talepleri").assertExists()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithText("Ekip").performClick()
+        compose.onNodeWithText("İmzalar").performScrollTo().performClick()
+        compose.onNodeWithText("İmzalar").assertExists()
     }
 
     @Test fun themeControlsAreInsideTheirSectionAndChromeCanBeChanged() {

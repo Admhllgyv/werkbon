@@ -146,19 +146,20 @@ internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:
 }
 
 @Composable
-internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAccount>){
+internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAccount>,periodFirst:LocalDate?=null,periodLast:LocalDate?=null){
     require(accounts.isNotEmpty())
     var workerId by rememberSaveable{mutableStateOf(accounts.first().id)}
     val account=accounts.firstOrNull{it.id==workerId}?:accounts.first()
     val labels=accounts.map{a->if(accounts.count{it.name==a.name}>1)a.name+" · "+a.id.takeLast(6) else a.name}
     var month by rememberSaveable(stateSaver=ReportMonthSaver){mutableStateOf(YearMonth.now())}
     var reload by remember{mutableStateOf(0)}
-    val first=month.atDay(1);val last=month.atEndOfMonth()
-    var bookings by remember(account.id,month,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
-    var loading by remember(account.id,month,reload){mutableStateOf(true)}
-    var error by remember(account.id,month,reload){mutableStateOf("")}
-    var selected by remember(account.id,month,reload){mutableStateOf<LocalDate?>(null)}
-    LaunchedEffect(session,account.id,month,reload){
+    val first=periodFirst?:month.atDay(1);val last=periodLast?:month.atEndOfMonth()
+    require(!last.isBefore(first)&&java.time.temporal.ChronoUnit.DAYS.between(first,last)<=34)
+    var bookings by remember(account.id,first,last,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
+    var loading by remember(account.id,first,last,reload){mutableStateOf(true)}
+    var error by remember(account.id,first,last,reload){mutableStateOf("")}
+    var selected by remember(account.id,first,last,reload){mutableStateOf<LocalDate?>(null)}
+    LaunchedEffect(session,account.id,first,last,reload){
         try{
             val data=TeamApi(session).json("/api/admin/timewax?workerId="+TeamApi.id(account.id)+"&start=$first&end=$last")
             bookings=TimewaxBooking.parse(data,first,last)
@@ -167,7 +168,7 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         finally{loading=false}
     }
     Picker("Timewax çalışanı",labels[accounts.indexOf(account)],labels,{label->workerId=accounts[labels.indexOf(label)].id})
-    ReportMonthPicker(month){month=it}
+    if(periodFirst==null)ReportMonthPicker(month){month=it}
     AdmCard{
         AdmSection("Timewax · Salt okunur",Icons.Default.CalendarToday)
         Text("FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nden yönet.",style=MaterialTheme.typography.bodySmall)
@@ -183,19 +184,20 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
                 }
             }
             val offset=first.dayOfWeek.value-1
-            repeat((offset+month.lengthOfMonth()+6)/7){week->
+            val dayCount=java.time.temporal.ChronoUnit.DAYS.between(first,last).toInt()+1
+            repeat((offset+dayCount+6)/7){week->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
                     repeat(7){col->
                         val n=week*7+col-offset+1
-                        if(n !in 1..month.lengthOfMonth())Spacer(Modifier.weight(1f).height(72.dp))
+                        if(n !in 1..dayCount)Spacer(Modifier.weight(1f).height(72.dp))
                         else{
-                            val day=month.atDay(n);val count=rows.count{it.on(day)}
+                            val day=first.plusDays((n-1).toLong());val count=rows.count{it.on(day)}
                             Surface(Modifier.weight(1f).heightIn(min=72.dp).clickable{selected=day},
                                 shape=RoundedCornerShape(8.dp),
                                 color=if(count>0)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                 border=BorderStroke(if(day==LocalDate.now())2.dp else 1.dp,if(day==LocalDate.now())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)){
                                 Column(Modifier.padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                                    Text(n.toString(),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
+                                    Text(day.dayOfMonth.toString(),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
                                     if(count>0)Text("$count plan",fontSize=9.sp,color=MaterialTheme.colorScheme.primary)
                                 }
                             }
@@ -206,7 +208,7 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         }
         AdmCard{
             AdmSection("Planlanan işler",Icons.Default.Schedule)
-            if(rows.isEmpty())Text("Bu ay plan kaydı yok.",style=MaterialTheme.typography.bodySmall)
+            if(rows.isEmpty())Text("Bu dönem plan kaydı yok.",style=MaterialTheme.typography.bodySmall)
             else rows.forEach{r->AdmListRow(r.title,r.period,Icons.Default.CalendarToday)}
         }
         selected?.let{day->

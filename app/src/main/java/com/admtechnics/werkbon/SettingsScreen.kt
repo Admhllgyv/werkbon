@@ -36,6 +36,7 @@ import androidx.core.content.FileProvider
 import com.admtechnics.werkbon.ui.theme.*
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null) {
@@ -49,9 +50,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingWorker by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
-    fun backSection() { section = when { section in 9..11 -> 5; section == 12 -> 1; else -> -1 } }
+    var fromConnections by rememberSaveable{mutableStateOf(false)}
+    fun backSection() { section = when { section in 14..15 -> 13; section in 9..11 -> if(fromConnections)13 else 5; section == 12 -> 1; else -> -1 } }
     BackHandler(enabled = section != -1) { backSection() }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları","Bağlantılar","Timewax bağlantısı","Bestelling e-postaları")
+
     AdmScreen {
         if (section == -1) {
             AdmCard(padding = 0.dp) {
@@ -66,6 +69,8 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 AdmListRow("Tema ayarları", "Uygulama rengi ve görünümü", Icons.Default.Palette, onClick = { section = 0 })
             }
             AdmCard(padding = 0.dp) {
+                AdmListRow("Bağlantılar","Portal, Timewax, posta ve WhatsApp",Icons.Default.Link,onClick={section=13;fromConnections=true})
+                AdmDivider()
                 AdmListRow("Yedekleme", when {
                     backupStatus.localError.isNotBlank() || backupStatus.externalError.isNotBlank() -> "Yedekleme durumunu kontrol edin"
                     backupStatus.running -> "Yedek hazırlanıyor…"
@@ -82,10 +87,48 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section in 9..11 -> "Çalışan ayarlarına dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section in 9..11 -> if(fromConnections)"Bağlantılara dön" else "Çalışan ayarlarına dön"; section in 14..15 -> "Bağlantılara dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
                 Text(sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
+                13 -> {
+                    val session=remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()}
+                    val mail by BestellingInbox.snapshot.collectAsState()
+                    val sync by TeamForegroundSync.status.collectAsState()
+                    AdmCard(padding=0.dp){
+                        AdmListRow("Ekip portalı",session?.url?:"Bağlı değil",Icons.Default.Language,onClick={fromConnections=true;section=9})
+                        AdmDivider()
+                        AdmListRow("Timewax","Salt okunur planlama ve kişi erişimleri",Icons.Default.CalendarToday,onClick={section=14})
+                        AdmDivider()
+                        AdmListRow("Bestelling e-postaları",if(mail.configured)"Posta bağlantısı tanımlı" else "Bağlantı doğrulanmadı",Icons.Default.Mail,onClick={section=15})
+                        AdmDivider()
+                        AdmListRow("WhatsApp sekreteri","Yönetici bildirimleri ve mesajlar",Icons.Default.Chat,onClick={fromConnections=true;section=11})
+                        AdmDivider()
+                        AdmListRow("Senkronizasyon",if(sync.checkedAt>0)"Son sunucu kontrolü mevcut" else "Bağlantı doğrulanmadı",Icons.Default.Sync,onClick={fromConnections=true;section=9})
+                    }
+                }
+                14 -> {
+                    val session=remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()}
+                    var edit by remember{mutableStateOf(false)}
+                    AdmCard{
+                        Text("Timewax · Salt okunur planlama",style=MaterialTheme.typography.titleMedium)
+                        Text("Doğrulanmış Google çalışma takvimi sunucuda tanımlanır. Bu ekran gerçek saatlere kayıt oluşturmaz.",style=MaterialTheme.typography.bodySmall)
+                        AdmAction("Timewax erişimleri",{edit=true},icon=Icons.Default.CalendarToday,enabled=session!=null)
+                        if(session==null)FinanceNotice("Önce ekip bağlantısını kurun.")
+                    }
+                    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false})
+                }
+                15 -> {
+                    val mail by BestellingInbox.snapshot.collectAsState()
+                    val scope=rememberCoroutineScope()
+                    AdmCard{
+                        AdmSection("Bestelling e-postaları",Icons.Default.Mail)
+                        Text(if(mail.configured)"Salt okunur posta bağlantısı tanımlı" else "Gmail bağlantısı sunucuda doğrulanmalı.")
+                        Text(mail.candidates.size.toString()+" aday · Kesin eşleşme ve onay Faturalar ekranında yapılır.",style=MaterialTheme.typography.bodySmall)
+                        if(mail.message.isNotBlank())FinanceNotice(mail.message,true)
+                        AdmAction("Posta durumunu yenile",{scope.launch{BestellingInbox.refresh(ctx)}},icon=Icons.Default.Refresh,enabled=!mail.busy)
+                    }
+                }
                 9 -> TeamSettings(state, initialPage = 4)
                 10 -> TeamReminderSchedulePanel()
                 11 -> TeamWhatsAppPanel()
@@ -129,11 +172,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     }
                     AdmSection("Çalışan hesapları ve iletişim", Icons.Default.Groups)
                     AdmCard(padding = 0.dp) {
-                        AdmListRow("Hesaplar ve senkronizasyon", "Web hesabı, telefon, dil ve çalışma günleri", Icons.Default.Sync, onClick = { section = 9 })
+                        AdmListRow("Hesaplar ve senkronizasyon", "Web hesabı, telefon, dil ve çalışma günleri", Icons.Default.Sync, onClick = { fromConnections=false;section = 9 })
                         AdmDivider()
-                        AdmListRow("WhatsApp hatırlatma saatleri", "Standart düzen ve kişiye özel saatler", Icons.Default.Schedule, onClick = { section = 10 })
+                        AdmListRow("WhatsApp hatırlatma saatleri", "Standart düzen ve kişiye özel saatler", Icons.Default.Schedule, onClick = { fromConnections=false;section = 10 })
                         AdmDivider()
-                        AdmListRow("WhatsApp sekreteri", "Bağlantı ve mesaj tanılama durumu", Icons.Default.Chat, onClick = { section = 11 })
+                        AdmListRow("WhatsApp sekreteri", "Bağlantı ve mesaj tanılama durumu", Icons.Default.Chat, onClick = { fromConnections=false;section = 11 })
                     }
                 }
                 6 -> {

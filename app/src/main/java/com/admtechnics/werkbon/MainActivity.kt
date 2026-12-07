@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -220,7 +221,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
             when (visibleTab) {
                 0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day)
                 1 -> OzetScreen(state, "Özet")
-                2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->0;else->-1})
+                2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, "Proforma")
                 5 -> InvoicesScreen(state, onChange, "Faturalar")
@@ -233,7 +234,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
 
 @Composable
 fun AdmAppHeader(title: String) {
-    Column(Modifier.fillMaxWidth().background(admChromeBrush()).statusBarsPadding()) {
+    Column(Modifier.fillMaxWidth().testTag("adm-app-header").background(admChromeBrush()).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal = 17.dp,vertical=10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("ADM TECHNICS", color = MaterialTheme.colorScheme.inversePrimary,
@@ -250,11 +251,12 @@ fun AdmAppHeader(title: String) {
 private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
     val scroll=rememberScrollState()
     val density=LocalDensity.current
-    Surface(color=MaterialTheme.colorScheme.inverseSurface,shadowElevation=4.dp){
+    Surface(modifier=Modifier.testTag("adm-app-nav"),color=MaterialTheme.colorScheme.inverseSurface,shadowElevation=4.dp){
         BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()){
             val compact=maxWidth<350.dp
             val accessible=density.fontScale>1.2f
-            val itemWidth=if(accessible)maxOf(maxWidth/8,56.dp*density.fontScale) else maxWidth/8
+            val equalWidth=with(density){(maxWidth.roundToPx()/8).toDp()}
+            val itemWidth=if(accessible)maxOf(equalWidth,56.dp*density.fontScale) else equalWidth
             val height=if(compact)65.dp else 70.dp
             val index=appTabs.indexOfFirst{it.id==selectedTab}.coerceAtLeast(0)
             LaunchedEffect(index,maxWidth,accessible){
@@ -272,7 +274,7 @@ private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
                     val active=selectedTab==item.id
                     val accent=MaterialTheme.colorScheme.inversePrimary
                     val tint=if(active)accent else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.8f)
-                    Column((if(accessible)Modifier.width(itemWidth) else Modifier.weight(1f))
+                    Column(Modifier.width(itemWidth).testTag("adm-nav-"+item.id)
                         .heightIn(min=height-10.dp).semantics{selected=active}.clickable(role=Role.Tab){onTab(item.id)},
                         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)){
                         Box(Modifier.size(if(compact)30.dp else 34.dp,28.dp).background(if(active)accent.copy(alpha=.17f)else Color.Transparent,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
