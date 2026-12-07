@@ -20,11 +20,20 @@ test('rejected and unfinished work cannot inflate employee earnings',()=>{
   assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:2000,status:'approved'},{end:'16:00',minutes:500,rateCents:2000,status:'rejected'},{end:null,minutes:0,rateCents:null,status:'draft'}])",ctx),'160');
   assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:null,status:'approved'}])",ctx),'—');
 });
-test('four-tab navigation preserves access to worker receipts and start-only saving',()=>{
+test('calendar day opens the day-scoped receipt renderer and preserves start-only saving',()=>{
   assert.match(app,/api\('\/api\/receipts'\)/);
   assert.match(app,/state\.receipts=values\[6\]/);
   assert.match(app,/if\(state\.page==='receipts'\)/);
-  assert.match(staff,/state\.page='receipts'/);
+  const calls=[];
+  const ctx=context('en');
+  ctx.showModal=(_title,render)=>render('day-body');
+  ctx.renderReceipts=(body,day)=>calls.push({body,day});
+  vm.runInContext("staffDate = day=>day; staffDayReceipts('2026-08-13')",ctx);
+  assert.deepEqual(calls,[{body:'day-body',day:'2026-08-13'}]);
+  assert.match(staff,/\(\)=>staffDayReceipts\(day\)/);
+  assert.match(app,/function renderReceipts\(main,day=null\)/);
+  assert.match(app,/receiptDate===day/);
+  assert.match(app,/chooseReceipt\(false,day\)/);
   assert.match(app,/end:startOnly\?null:end\.input\.value\|\|null/);
   assert.match(app,/dataset\.action='start-only'/);
 });

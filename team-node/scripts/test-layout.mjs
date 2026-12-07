@@ -9,12 +9,18 @@ const fixtureRows=[
   {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'submitted',rateCents:1600,kind:'site',sourceId:'team:b'},
   {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'Antwerpen IPXL',projectCustomerName:'Synthetic optional customer',signatureRequired:false,workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'c'}
 ];
+const fixtureReceipts=[
+  {id:'receipt-day',workerId:'fixture',projectId:'one',receiptDate:'2026-08-13',createdAt:'2026-08-13T10:00:00Z',amount:12.50,confirmed:true,status:'approved'},
+  {id:'receipt-other-day',workerId:'fixture',projectId:'one',receiptDate:'2026-08-12',createdAt:'2026-08-12T10:00:00Z',amount:18,confirmed:true,status:'approved'},
+  {id:'receipt-other-worker',workerId:'other',projectId:'one',receiptDate:'2026-08-13',createdAt:'2026-08-13T10:00:00Z',amount:25,confirmed:true,status:'approved'}
+];
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path.startsWith('/api/')){
     const lang=req.headers['x-test-language']||'tr';
     const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang}}:
       path==='/api/worker-report'?{rateCents:1600,records:fixtureRows}:
+      path==='/api/receipts'?{receipts:fixtureReceipts}:
       {records:[],projects:[],entries:[],receipts:[],leaves:[],absences:[],signatures:[]};
     res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return;
   }
@@ -141,6 +147,20 @@ try{
   await page.locator('[data-date="2026-08-13"]').click();
   await page.locator('.modal .stack .button').last().click();
   assert.ok(await page.locator('.modal .upload-area').count()>0);
+  assert.equal(await page.locator('.modal .receipt-tile').count(),1,'Only own receipts for the selected date');
+  assert.match(await page.locator('.modal .receipt-tile img').getAttribute('src'),/receipt-day\/image$/);
+  await page.route('**/api/receipts',async route=>{
+    if(route.request().method()==='POST'){
+      assert.ok(route.request().postDataJSON().imageBase64,'Receipt image uploaded');
+      return route.fulfill({json:{receipt:{id:'new-receipt',workerId:'fixture',amount:12.50,receiptDate:'',status:'draft',revision:1}}});
+    }
+    return route.fulfill({json:{receipts:fixtureReceipts}});
+  });
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('.modal .upload-actions button').last().click()]);
+  await chooser.setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=','base64')});
+  await page.locator('.modal input[name="receiptDate"]').waitFor();
+  assert.equal(await page.locator('.modal input[name="receiptDate"]').inputValue(),'2026-08-13','Selected day pre-fills receipt date when OCR has no date');
+  await page.unroute('**/api/receipts');
   await page.keyboard.press('Escape');
   await page.locator('[data-tab="calendar"]').click();
   await page.locator('[data-tab="weekly"]').click();
@@ -176,7 +196,15 @@ try{
   assert.equal(await project.locator('.staff-sign-history-row').count(),2);
   assert.match(await project.locator('.staff-sign-coverage strong').textContent(),/16.*15.*\/.*16.*15/,'No double counting of signed hours');
   await page.locator('[data-tab="monthly"]').click();
-  assert.ok(await page.locator('.staff-sign-trigger').count()>=2,'Signing accessible from monthly view');
+  const requiredMonthly=page.locator('.staff-project').filter({hasText:'Groningen Kruidvat'});
+  const optionalMonthly=page.locator('.staff-project').filter({hasText:'Antwerpen IPXL'});
+  assert.equal(await requiredMonthly.count(),1,'Required project exists in monthly view');
+  assert.equal(await optionalMonthly.count(),1,'Optional project exists in monthly view');
+  assert.equal(await requiredMonthly.locator('.staff-sign-trigger').count(),1,'Required project is signable from monthly view');
+  assert.equal(await optionalMonthly.locator('.staff-sign-trigger').count(),0,'Optional project does not request signature');
+  await requiredMonthly.locator('.staff-sign-trigger').click();
+  assert.equal(await page.locator('.modal [name=signatureStart]').count(),1,'Monthly signing opens the period picker');
+  await page.keyboard.press('Escape');
   await page.locator('[data-tab="calendar"]').click();
   await page.locator('[data-date="2026-08-13"]').click();
   assert.ok(await page.locator('.modal .staff-sign-trigger').count()>=1,'Signing accessible from calendar day');
