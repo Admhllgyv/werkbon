@@ -338,7 +338,7 @@ fun WerkbonScreen(state: AppState, title: String) {
     newEntry?.let { draft ->
         WorkEntryEditor(draft, projects, workers, true, { newEntry = null }, { if (saveEntries(entries + it)) newEntry = null }, { newEntry = null })
     }
-    fun generatePdf(label: String, includeSignatures: Boolean) {
+    fun generatePdf(label: String) {
         if (pdfBusy) return
         val selectedYear = year
         val selectedWeek = week
@@ -350,21 +350,19 @@ fun WerkbonScreen(state: AppState, title: String) {
                 val (file, signatureSummary) = withContext(Dispatchers.IO) {
                     val (allWeeks,currentState)=DataFiles.withLock { TeamCorrectionSync.requireClear(ctx); WeekStore.load(ctx) to Store.load(ctx) }
                     val snapshot=allWeeks[selectedKey].orEmpty()
-                    val bundle=if(includeSignatures) {
-                        val session=TeamCredentials.load(ctx)?:error("Önce ekip bağlantısını kurun.")
+                    val customer=customerForProject(currentState,label)
+                    val requiresSignature=customer?.workflow?.signatureRequired==true
+                    val session=if(requiresSignature)TeamCredentials.load(ctx) else null
+                    val bundle=if(requiresSignature&&session!=null) {
                         TeamPdfSignatures.load(ctx,currentState,session,label,allWeeks,selectedYear,selectedWeek)
                     } else TeamPdfSignatures.Bundle(emptyList(),0)
                     val signatures=bundle.signatures
-                    if(includeSignatures) check(signatures.isNotEmpty()) {
-                        "Bu proje ve hafta için telefondaki saatlerle eşleşen geçerli imza bulunamadı. Önce eşitleyin veya yeniden imzalatın; isterseniz imzasız PDF seçin."
-                    }
-                    val coverage=if(includeSignatures)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
-                    PdfMaker.admContextHolder = ctx
+                    val coverage=if(requiresSignature)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
                     val record = DataFiles.withLock {
                         TeamCorrectionSync.requireClear(ctx)
                         val latestWeeks=WeekStore.load(ctx)
                         val latest=latestWeeks[selectedKey].orEmpty()
-                        check(latest==snapshot&&(!includeSignatures||latestWeeks==allWeeks&&Store.load(ctx)==currentState)) {
+                        check(latest==snapshot&&Store.load(ctx)==currentState&&(!requiresSignature||latestWeeks==allWeeks)) {
                             "Saatler veya proje bilgileri değişti; PDF'yi yeniden oluşturun."
                         }
                         val generated = PdfMaker.makePdf(ctx, currentState, label, latest,
@@ -377,30 +375,26 @@ fun WerkbonScreen(state: AppState, title: String) {
                         } finally { generated.delete() }
                     }
                     val summary=coverage?.let {
-                        "İmzalı çalışma: ${it.signedMinutes/60} sa ${it.signedMinutes%60} dk / ${it.totalMinutes/60} sa ${it.totalMinutes%60} dk" +
-                            (if(bundle.excluded>0) " · ${bundle.excluded} imza doğrulanamadı; eklenmedi." else "") +
-                            (if(it.signedMinutes<it.totalMinutes) " · Belge kısmi imzalı." else "")
-                    }
+                        val status=when {
+                            it.totalMinutes<=0||it.signedMinutes==0 -> "Gerekli imza eksik veya doğrulanamadı."
+                            it.signedMinutes<it.totalMinutes -> "Belge kısmi imzalı."
+                            bundle.excluded>0 -> "Bazı imzalar doğrulanamadı."
+                            else -> "Müşteri imzaları doğrulandı."
+                        }
+                        status+" · "+it.signedMinutes/60+" sa "+it.signedMinutes%60+" dk / "+it.totalMinutes/60+" sa "+it.totalMinutes%60+" dk"+
+                            (if(bundle.excluded>0) " · "+bundle.excluded+" imza eklenmedi." else "")
+                    } ?: if(customer==null) "Müşteri eşleşmesi yok; imza tercihi doğrulanamadı." else null
                     (DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")) to summary
                 }
                 activePdf = file
                 if(signatureSummary!=null)Toast.makeText(ctx,signatureSummary,Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 Toast.makeText(ctx, "PDF oluşturulamadı: ${e.message}", Toast.LENGTH_LONG).show()
-                if (includeSignatures) pdfChoice = label
             } finally { pdfBusy = false }
         }
     }
     pdfChoice?.let { label ->
-        if (TeamCredentials.load(ctx) == null) {
-            LaunchedEffect(label) { generatePdf(label, false) }
-        } else {
-            AlertDialog(onDismissRequest = { pdfChoice = null },
-                title = { Text("Werkbon PDF") },
-                text = { Text("İmzaları tarih ve saatleriyle doğrulayıp ekleyebilirsiniz. Eksik kapsam PDF'de açıkça gösterilir. İmzasız belge de oluşturabilirsiniz.") },
-                confirmButton = { TextButton(onClick = { generatePdf(label, true) }, enabled = !pdfBusy) { Text("İmzaları ekle") } },
-                dismissButton = { TextButton(onClick = { generatePdf(label, false) }, enabled = !pdfBusy) { Text("İmzasız PDF") } })
-        }
+        LaunchedEffect(label) { generatePdf(label) }
     }
     activePdf?.let { PdfActionDialog(it) { activePdf = null } }
 }

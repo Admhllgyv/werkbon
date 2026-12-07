@@ -2,9 +2,6 @@ package com.admtechnics.werkbon
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -226,123 +223,19 @@ private fun cachedProformaPdf(ctx: Context, id: String): File {
     return File(File(ctx.filesDir, "proforma_pdfs"), "Proforma_${safeId}.pdf")
 }
 
-// PDF ÇIKTISI (Aynı)
+// New ADM Industrial document layout; previously archived originals remain unchanged.
 fun createProformaPdfFile(
     ctx: Context, state: AppState, projectFullName: String, year: Int, week: Int,
     totalHours: Double, rate: Double, totalLabor: Double, totalExpenses: Double,
     subtotal: Double, btwRate: Double, btwAmount: Double, grandTotal: Double,
     note: String = ""
 ): File {
-    val doc = PdfDocument()
-    val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-    val page = doc.startPage(pageInfo)
-    val canvas = page.canvas
-    val fontRegular = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-    val fontBold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    val paintText = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; textSize = 9f; typeface = fontRegular }
-    val paintBold = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; textSize = 9f; typeface = fontBold }
-    val paintLine = Paint().apply { isAntiAlias = true; color = android.graphics.Color.BLACK; strokeWidth = 0.8f }
-    var y = 70f
-    val leftMargin = 50f
-    val rightMargin = 545f
-    val rightColX = 320f
-    val priceColX = 470f 
-    val rightAlignX = 540f
-    val proj = resolveProject(state, projectFullName)
-    val customer = customerForProject(state, projectFullName)
-
-    var leftY = y
-    if (customer != null) {
-        canvas.drawText(customer.name, leftMargin, leftY, paintBold); leftY += 14f
-        canvas.drawText(listOf(listOf(customer.street, customer.houseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(customer.zipCode, customer.city).filter { it.isNotBlank() }.joinToString(" "), customer.country).filter { it.isNotBlank() }.joinToString(", "), leftMargin, leftY, paintText); leftY += 14f
-        if (customer.btw.isNotBlank()) canvas.drawText("BTW: ${customer.btw}", leftMargin, leftY, paintText)
-    } else {
-        canvas.drawText("Müşteri Bilgisi Yok", leftMargin, leftY, paintBold)
-    }
-
-    var rightY = y
-    canvas.drawText(state.compName, rightColX, rightY, paintBold); rightY += 14f
-    canvas.drawText(listOf(listOf(state.compStreet, state.compHouseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(state.compZipCode, state.compCity).filter { it.isNotBlank() }.joinToString(" "), state.compCountry).filter { it.isNotBlank() }.joinToString(", "), rightColX, rightY, paintText); rightY += 14f
-    canvas.drawText("BTW: ${state.compBtw}", rightColX, rightY, paintText); rightY += 14f
-    if (state.compGsm.isNotBlank()) canvas.drawText("GSM: ${state.compGsm}", rightColX, rightY, paintText)
-
-    y = 190f
-    val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
-    canvas.drawText(dateStr, leftMargin, y, paintText)
-    y += 30f
-    canvas.drawText("$projectFullName", leftMargin, y, paintBold)
-    y += 15f
-    canvas.drawText("Week $week", leftMargin, y, paintText)
-    if (note.isNotBlank()) {
-        // Default output remains identical; optional notes are wrapped before the hours section.
-        y += 18f
-        var line = ""
-        for (character in note.trim().replace(Regex("\\s+"), " ").take(140)) {
-            if (character == '\n' || paintText.measureText(line + character) > rightMargin - leftMargin) {
-                canvas.drawText(line, leftMargin, y, paintText)
-                y += 12f
-                line = ""
-            }
-            if (character != '\n') line += character
-        }
-        if (line.isNotEmpty()) { canvas.drawText(line, leftMargin, y, paintText); y += 12f }
-    }
-    y += 50f
-    canvas.drawText("Gepresteerde uren", leftMargin, y, paintBold)
-    y += 15f
-    val hoursText = "${fmt(totalHours)} uur à €${"%.2f".format(rate).replace('.', ',')}"
-    canvas.drawText(hoursText, leftMargin, y, paintText)
-    canvas.drawText("€", priceColX, y, paintText)
-    val laborStr = "%.2f".format(totalLabor).replace('.', ',')
-    canvas.drawText(laborStr, rightAlignX - paintText.measureText(laborStr), y, paintText)
-    y += 25f
-    canvas.drawText("Kosten", leftMargin, y, paintBold)
-    canvas.drawText("€", priceColX, y, paintText)
-    val expStr = "%.2f".format(totalExpenses).replace('.', ',')
-    canvas.drawText(expStr, rightAlignX - paintText.measureText(expStr), y, paintText)
-    y += 40f
-    canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
-    y += 20f
-    canvas.drawText("Subtotaal", leftMargin, y, paintBold)
-    canvas.drawText("€", priceColX, y, paintText)
-    val subStr = "%.2f".format(subtotal).replace('.', ',')
-    canvas.drawText(subStr, rightAlignX - paintText.measureText(subStr), y, paintText)
-    y += 20f
-    if (btwRate == 0.0) {
-        canvas.drawText("BTW verlegd 0 %", leftMargin, y, paintBold)
-        canvas.drawText("€", priceColX, y, paintText)
-        canvas.drawText("-", rightAlignX - paintText.measureText("-"), y, paintText)
-    } else {
-        canvas.drawText("BTW ${btwRate.toInt()} %", leftMargin, y, paintBold)
-        canvas.drawText("€", priceColX, y, paintText)
-        val btwStr = "%.2f".format(btwAmount).replace('.', ',')
-        canvas.drawText(btwStr, rightAlignX - paintText.measureText(btwStr), y, paintText)
-    }
-    y += 25f
-    canvas.drawLine(priceColX, y, rightMargin, y, paintLine)
-    y += 25f
-    canvas.drawText("Totaal", leftMargin, y, paintBold)
-    canvas.drawText("€", priceColX, y, paintBold)
-    val totalStr = "%.2f".format(grandTotal).replace('.', ',')
-    canvas.drawText(totalStr, rightAlignX - paintBold.measureText(totalStr), y, paintBold)
-    y += 80f
-    val notes = listOf(
-        "Manurenlijst toevoegen als PDF toevoegen in mail",
-        "Eventuele bonnen van parkeerkosten toevoegen in mail",
-        "Factuur Hotelovernachtingen toevoegen in mail",
-        "Eventuele werkbon indien deze is verstrekt door FVDL (betreft geen urenstaat of weekstaat)",
-        "Materialen middels een apart PDF af leveren."
-    )
-    notes.forEach { note ->
-        canvas.drawText(note, leftMargin, y, paintText)
-        y += 15f
-    }
-    doc.finishPage(page)
     val safeName = projectFullName.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(90)
-    val file = File(ctx.filesDir, "Proforma_${safeName}_${year}_W$week.pdf")
-    try {
-        DataFiles.write(ctx, file.name) { output -> doc.writeTo(output) }
-    } finally { doc.close() }
+    val file = File(ctx.filesDir, "Proforma_"+safeName+"_"+year+"_W"+week+".pdf")
+    AdmProformaPdf.pages(ctx,state,projectFullName,year,week,totalHours,rate,totalLabor,totalExpenses,
+        subtotal,btwRate,btwAmount,grandTotal,note).use { plan ->
+        DataFiles.write(ctx,file.name) { output -> plan.write(output) }
+    }
     return file
 }
 

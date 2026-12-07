@@ -4,33 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.max
 
 object PdfMaker {
-
-    private const val PW = 595f
-    private const val PH = 842f
-    private const val MARGIN = 28f
-
-    private val primary = Color.parseColor("#0F172A")
-    private val accent = Color.parseColor("#2563EB")
-    private val lightBg = Color.parseColor("#F8FAFC")
-    private val altBg = Color.parseColor("#F1F5F9")
-    private val border = Color.parseColor("#CBD5E1")
-    private val textDark = Color.parseColor("#1E293B")
-    private val textMuted = Color.parseColor("#475569")
-    private val white = Color.WHITE
-
-    private val dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
-
     data class PdfResult(val file: File, val displayName: String)
     data class SignedWorkRow(val date: LocalDate,val start: Int,val end: Int,val pause: Int) {
         init { require(start in 0..1439&&end in 0..1439&&end>start&&pause in 0..720&&pause<end-start) { "İmzalanan saatler geçersiz." } }
@@ -40,469 +22,223 @@ object PdfMaker {
         val signer: String,val signedAt: String,val startDate: LocalDate,val endDate: LocalDate,
         val workRows: List<SignedWorkRow>,val png: ByteArray,val legacy: Boolean)
 
-    @Volatile
-    var admContextHolder: Context? = null
+    // Retained for old callers; rendering uses the explicit context, not this mutable reference.
+    @Volatile var admContextHolder: Context? = null
 
-    fun makePdf(
-        ctx: Context,
-        state: AppState,
-        projectLabel: String,
-        weekEntries: List<WorkEntry>,
-        weekExpenses: List<Expense>,
-        year: Int,
-        week: Int,
-        outputDirectory: File? = null,
-        signatures: List<PdfSignature> = emptyList(),
-        excludedSignatures: Int = 0
-    ): PdfResult {
-        val projEntries = weekEntries.filter { it.project == projectLabel }
-        val projExpenses = weekExpenses.filter { it.project == projectLabel }
-
-        val doc = PdfDocument()
-        var pageNum = 1
-
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageNum++).create())
-        var canvas = page.canvas
-
-        var y = MARGIN
-        y = drawHeader(canvas, state, projectLabel, year, week, y)
-        y += 14f
-
-        val dayNamesNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
-        val dayOrder = (0..6).associateWith { it + 1 }
-
-        val sorted = projEntries.sortedWith(
-            compareBy({ it.worker }, { dayOrder[it.day] ?: 9 })
-        )
-
-        y = drawWorkerTable(canvas, state, sorted, dayNamesNl, year, week, y)
-        y += 14f
-
-        val sortedExp = projExpenses.sortedBy { dayOrder[it.day] ?: 9 }
-        val expWithCode = sortedExp.mapIndexed { idx, e -> e to "Doc ${idx + 1}" }
-        if (expWithCode.isNotEmpty()) {
-            y = drawExpenseTable(canvas, expWithCode, year, week, y)
-            y += 14f
-        }
-
-        y = drawSummary(canvas, state, sorted, expWithCode, y)
-
-        doc.finishPage(page)
-
-        // A signature page reproduces the signed rows, not merely a picture under the weekly total.
-        // For a cross-week period preserve ALL original rows; only rows in the selected week count toward coverage.
-        if(signatures.isNotEmpty()) {
-            val coverage=TeamSignatureCoverage.coverage(projEntries,mondayOf(year,week),signatures)
-            for(signature in signatures) {
-                val bitmap=BitmapFactory.decodeByteArray(signature.png,0,signature.png.size)
-                    ?: error("İmza görüntüsü açılamadı.")
-                try {
-                    val parts=signature.workRows.chunked(14)
-                    for((index,part) in parts.withIndex()) {
-                        val p=doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(),PH.toInt(),pageNum++).create())
-                        val c=p.canvas
-                        var yy=drawHeader(c,state,projectLabel,year,week,MARGIN)+17f
-                        drawTextBold(c,"Klantakkoord / Digitale handtekening",MARGIN,yy,12f); yy+=16f
-                        drawTextBold(c,"Ondertekende uren in deze week: "+signedDuration(coverage.signedMinutes)+" / "+signedDuration(coverage.totalMinutes),MARGIN,yy,9f); yy+=12f
-                        drawTextNormal(c,"Alleen de hieronder vermelde uren vallen onder deze handtekening.",MARGIN,yy,8f); yy+=12f
-                        if(excludedSignatures>0) {
-                            drawTextNormal(c,"Niet opgenomen handtekeningen (niet geverifieerd): "+excludedSignatures,MARGIN,yy,8f,textMuted);yy+=12f
-                        }
-                        if(signature.startDate<mondayOf(year,week)||signature.endDate>mondayOf(year,week).plusDays(6)) {
-                            drawTextNormal(c,"Deze ondertekende periode omvat ook dagen buiten deze week.",MARGIN,yy,8f,textMuted);yy+=12f
-                        }
-                        yy=signatureText(c,"Project: "+signature.signedProject,yy)
-                        yy=signatureText(c,"Medewerker: "+signature.signedWorker+(if(signature.worker!=signature.signedWorker) " (Werkbon: "+signature.worker+")" else ""),yy)
-                        yy=signatureText(c,"Ondertekend door: "+signature.signer,yy)
-                        yy=signatureText(c,"Periode: "+signature.startDate.format(dateFmt)+" – "+signature.endDate.format(dateFmt),yy)
-                        yy=signatureText(c,"Ondertekend (UTC): "+signature.signedAt,yy)
-                        yy=signatureText(c,"Referentie: "+signature.id+" · "+(index+1)+"/"+parts.size+(if(signature.legacy) " · Weekhandtekening" else ""),yy)
-                        yy+=5f
-                        val left=MARGIN
-                        val widths=floatArrayOf(125f,100f,100f,100f,PW-2*MARGIN-425f)
-                        val heads=listOf("Datum","Start","Pauze","Einde","Netto")
-                        drawBackground(c,RectF(left,yy,PW-MARGIN,yy+18f),primary)
-                        var xx=left
-                        for(i in heads.indices) { drawTextBold(c,heads[i],xx+widths[i]/2,yy+12f,8.5f,white,Paint.Align.CENTER);xx+=widths[i] }
-                        yy+=18f
-                        for((i,row) in part.withIndex()) {
-                            if(i%2==0)drawBackground(c,RectF(left,yy,PW-MARGIN,yy+16f),altBg)
-                            val values=listOf(row.date.format(dateFmt),signedClock(row.start),row.pause.toString()+" min",signedClock(row.end),signedDuration(row.minutes))
-                            xx=left
-                            for(j in values.indices){drawTextNormal(c,values[j],xx+widths[j]/2,yy+11f,8.5f,textDark,Paint.Align.CENTER);xx+=widths[j]}
-                            yy+=16f
-                        }
-                        yy+=13f
-                        drawTextBold(c,"Totaal ondertekende periode: "+signedDuration(signature.workRows.sumOf { it.minutes }),MARGIN,yy,9f);yy+=12f
-                        if(index==parts.lastIndex) {
-                            check(yy+112f<=PH-MARGIN) { "İmza belgesi sayfaya sığmadı." }
-                            drawBackground(c,RectF(MARGIN,yy,PW-MARGIN,yy+108f),border,isStroke=true)
-                            val scale=minOf((PW-2*MARGIN-16f)/bitmap.width,96f/bitmap.height)
-                            val x=MARGIN+8f;val top=yy+6f
-                            c.drawBitmap(bitmap,null,RectF(x,top,x+bitmap.width*scale,top+bitmap.height*scale),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                        } else drawTextNormal(c,"Handtekening op de laatste pagina van deze periode.",MARGIN,yy,8f)
-                        doc.finishPage(p)
-                    }
-                } finally { bitmap.recycle() }
-            }
-        }
-
-        val withImg = expWithCode.filter { it.first.image.isNotEmpty() }
-        if (withImg.isNotEmpty()) {
-            val chunks = withImg.chunked(4)
-            for ((chunkIdx, chunk) in chunks.withIndex()) {
-                val p = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageNum++).create())
-                val c = p.canvas
-                var yy = MARGIN
-                yy = drawAttachmentsHeader(c, chunkIdx, yy)
-                yy += 10f
-                drawImageGrid(c, chunk, yy)
-                doc.finishPage(p)
-            }
-        }
-
-        val outDir = (outputDirectory ?: File(ctx.filesDir, "pdfs")).apply { mkdirs() }
+    fun makePdf(ctx: Context, state: AppState, projectLabel: String,
+        weekEntries: List<WorkEntry>, weekExpenses: List<Expense>, year: Int, week: Int,
+        outputDirectory: File? = null, signatures: List<PdfSignature> = emptyList(),
+        excludedSignatures: Int = 0): PdfResult {
         val cleanProj = projectLabel.replace(" ", "_").replace("(", "").replace(")", "")
-        val fname = "Werkbon_W${week}${year}_${cleanProj}.pdf"
-        val out = File(outDir, fname)
-        FileOutputStream(out).use { doc.writeTo(it) }
-        doc.close()
+            .replace('/', '_').replace('\\', '_').take(150)
+        val fname = "Werkbon_W" + week + year + "_" + cleanProj + ".pdf"
+        val dir = outputDirectory ?: File(ctx.filesDir, "pdfs")
+        check(dir.mkdirs() || dir.isDirectory) { "PDF klasörü oluşturulamadı." }
+        val out = File(dir, fname)
+        // Do not truncate an existing PDF if planning or rendering fails.
+        val temp = File.createTempFile("werkbon_", ".pdf", dir)
+        try {
+            workPages(ctx,state,projectLabel,weekEntries,weekExpenses,year,week,signatures,excludedSignatures).use { plan ->
+                FileOutputStream(temp).use { output -> plan.write(output); output.fd.sync() }
+            }
+            java.nio.file.Files.move(temp.toPath(), out.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            return PdfResult(out, fname)
+        } finally { temp.delete() }
+    }
 
-        return PdfResult(out, fname)
+    internal fun workPages(ctx: Context, state: AppState, projectLabel: String,
+        weekEntries: List<WorkEntry>, weekExpenses: List<Expense>, year: Int, week: Int,
+        signatures: List<PdfSignature> = emptyList(), excludedSignatures: Int = 0): AdmPdfPages {
+        val s = AdmPdfStyle(ctx,state,projectLabel,year,week)
+        val plan = AdmPdfPages(s)
+        try {
+            val entries = weekEntries.filter { it.project == projectLabel }.sortedWith(compareBy({ it.worker }, { it.day }, { it.start }))
+            val expenses = weekExpenses.filter { it.project == projectLabel }.sortedBy { it.day }
+            val docs = expenses.mapIndexed { i, e -> e to String.format(Locale.ROOT,"Doc %02d",i+1) }
+            val withImage = docs.filter { it.first.image.isNotBlank() }
+            require(entries.all { it.day in 0..6 } && expenses.all { it.day in 0..6 })
+            val left = Paint.Align.LEFT; val center = Paint.Align.CENTER; val right = Paint.Align.RIGHT
+            val flow = AdmPdfFlow(plan,"WERKBON","Weekstaat · Manuren & kosten","Werkbon")
+            val dates = entries.map { s.monday.plusDays(it.day.toLong()) }
+            val dateRange = if (dates.isEmpty()) "" else dates.minOrNull()!!.format(pdfShortDate) + " – " + dates.maxOrNull()!!.format(pdfDate)
+            val workTable = AdmPdfTable(s,listOf(88f,153f,66f,66f,66f,s.width-439f),
+                listOf("Medewerker","Dag / datum","Start","Pauze","Einde","Uren"),listOf(left,left,center,center,center,right))
+            flow.table("01","Gepresteerde uren",dateRange,workTable,entries.map { e ->
+                listOf(e.worker, dayNl[e.day]+" "+s.monday.plusDays(e.day.toLong()).format(pdfShortDate),
+                    hm(e.start),hm(e.pause),hm(e.end),pdfHours(e.hours()))
+            })
+            if (docs.isNotEmpty()) {
+                val expensesTable = AdmPdfTable(s,listOf(80f,153f,160f,s.width-393f),
+                    listOf("Document","Dag / datum","Omschrijving","Bedrag (€)"),listOf(left,left,left,right),19f,16f)
+                flow.table("02","Materialen en kosten",docs.size.toString()+" documenten",expensesTable,docs.map { (e,code) ->
+                    listOf(code,dayNl[e.day]+" "+s.monday.plusDays(e.day.toLong()).format(pdfShortDate),e.category,pdfEuro(e.amount))
+                })
+            }
+            val workers = entries.groupBy { it.worker }.map { (name, rows) -> name to rows.sumOf { it.hours() } }
+            val totalHours = entries.sumOf { it.hours() }
+            val totalCost = expenses.sumOf { it.amount }
+            val groups = workers.chunked(20).ifEmpty { listOf(emptyList()) }
+            groups.forEachIndexed { groupIndex, group ->
+                val heights = group.map { (name,_) -> max(22f, s.wrap(name,151f,10f).size*12f+8f) }
+                val h = max(73f,26f+heights.sum())
+                val final = groupIndex == groups.lastIndex
+                flow.block(h+10f) { c, top ->
+                    val y = top + 3f; val split = s.left+253f
+                    s.rect(c,s.left,y,if(final)253f else s.width,h,s.light)
+                    s.label(c,"UREN PER MEDEWERKER"+if(groupIndex>0)" (vervolg)" else "",s.left+11f,y+14f)
+                    var rowY=y+20f
+                    group.forEachIndexed { i,(name,hours) ->
+                        val lines=s.wrap(name,151f,10f)
+                        lines.forEachIndexed { j,line -> s.text(c,line,s.left+11f,rowY+13f+j*12f,10f) }
+                        s.fit(c,pdfHours(hours)+" uur",s.left+239f,rowY+13f,75f,10.5f,true,align=right)
+                        rowY+=heights[i]
+                        if(i<group.lastIndex)s.rule(c,s.left+11f,rowY,s.left+239f)
+                    }
+                    if(final) {
+                        s.rect(c,split,y,s.width-253f,h,s.navy);s.rect(c,split,y,3f,h,s.orange)
+                        s.label(c,"TOTALE UREN",split+13f,y+15f,s.white)
+                        s.fit(c,pdfHours(totalHours),s.right-12f,y+31f,s.right-split-26f,23f,true,s.white,right)
+                        s.rule(c,split+13f,y+39f,s.right-12f,color=s.muted)
+                        s.label(c,"TOTALE KOSTEN",split+13f,y+57f,s.white)
+                        s.money(c,totalCost,s.right-12f,y+57f,s.right-split-110f,15f,s.white)
+                    }
+                }
+            }
+
+            val signatureRequired = s.customer?.workflow?.signatureRequired == true
+            val accepted = if (signatureRequired) signatures else emptyList()
+            val coverage = if(signatureRequired) TeamSignatureCoverage.coverage(entries,s.monday,accepted) else null
+            if (signatureRequired) {
+                val result = coverage!!
+                val full = result.totalMinutes > 0 && result.signedMinutes == result.totalMinutes && excludedSignatures == 0
+                val status = when {
+                    full -> "Handtekening: geverifieerd"
+                    result.signedMinutes > 0 -> "Handtekening: gedeeltelijk geverifieerd"
+                    else -> "Handtekening vereist – ontbreekt of niet geverifieerd"
+                }
+                flow.block(if(excludedSignatures>0)42f else 30f) { c,y ->
+                    s.rect(c,s.left,y+1f,3f,25f,s.orange)
+                    s.text(c,status,s.left+9f,y+11f,9f,true)
+                    s.text(c,"Ondertekende uren: "+signedDuration(result.signedMinutes)+" / "+signedDuration(result.totalMinutes),s.left+9f,y+23f,8.5f,color=s.muted)
+                    if(excludedSignatures>0)s.text(c,"Niet opgenomen (niet geverifieerd): "+excludedSignatures,s.left+9f,y+35f,8.5f,color=s.muted)
+                }
+            } else if (s.customer == null) {
+                flow.block(18f) { c,y -> s.text(c,"Handtekeningvoorkeur niet vastgesteld: opdrachtgever niet gekoppeld.",s.left,y+10f,8.5f,color=s.muted) }
+            }
+            if(withImage.isNotEmpty()) {
+                flow.block(17f) { c,y -> s.text(c,"Bijlagen / bonnetjes: "+withImage.size+" documenten.",s.left,y+10f,8.2f,color=s.muted) }
+            }
+            for (signature in accepted) appendSignature(plan,signature,coverage!!,excludedSignatures)
+            for ((chunkIndex,chunk) in withImage.chunked(4).withIndex()) {
+                val p = plan.page("BIJLAGEN","Werkbon · Bonnetjes","Bijlagen")
+                plan.add(p,17f) { c,y -> s.section(c,"03","Onderliggende documenten",
+                    y,"Documenten "+(chunkIndex*4+1)+" – "+(chunkIndex*4+chunk.size)) }
+                // A fixed two-column grid with four original photos at most, using the remaining page height.
+                val gap=10f;val cellW=(s.width-gap)/2f
+                val cellH=minOf(279f,(AdmPdfGeometry.BODY_LIMIT-p.y-gap)/2f)
+                require(cellH>=100f) { "PDF-bijlage past niet." }
+                val usedRows=(chunk.size+1)/2
+                plan.add(p,usedRows*cellH+(usedRows-1)*gap) { c,y ->
+                    for((i,pair) in chunk.withIndex()) {
+                        val (e,code)=pair
+                        val x=s.left+(i%2)*(cellW+gap);val top=y+(i/2)*(cellH+gap)
+                        drawReceipt(ctx,s,c,e,code,x,top,cellW,cellH)
+                    }
+                }
+            }
+            return plan
+        } catch(e: Throwable) { plan.close(); throw e }
     }
 
     private fun signedClock(minutes:Int):String=String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60)
     private fun signedDuration(minutes:Int):String=String.format(Locale.ROOT,"%d:%02d u",minutes/60,minutes%60)
 
-    // Wrap measured glyphs, including long unbroken project/signer names; never silently truncate evidence.
-    private fun signatureText(c:Canvas,value:String,top:Float):Float {
-        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=8.5f;typeface=Typeface.DEFAULT }
-        var remaining=value.map { if(it.isISOControl()) ' ' else it }.joinToString("")
-        var y=top
-        while(remaining.isNotEmpty()) {
-            val count=paint.breakText(remaining,true,PW-2*MARGIN-4f,null).coerceAtLeast(1)
-            val length=if(count<remaining.length) remaining.lastIndexOf(' ',count-1).takeIf { it>0 }?.plus(1)?:count else count
-            drawTextNormal(c,remaining.take(length).trim(),MARGIN,y,8.5f)
-            remaining=remaining.drop(length).trimStart();y+=11f
-        }
-        return y
-    }
-
-    private fun drawTextNormal(canvas: Canvas, text: String, x: Float, y: Float, size: Float = 8f, color: Int = textDark, align: Paint.Align = Paint.Align.LEFT) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = color
-        p.textSize = size
-        p.textAlign = align
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        canvas.drawText(text, x, y, p)
-    }
-
-    private fun drawTextBold(canvas: Canvas, text: String, x: Float, y: Float, size: Float = 8f, color: Int = primary, align: Paint.Align = Paint.Align.LEFT) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = color
-        p.textSize = size
-        p.textAlign = align
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText(text, x, y, p)
-    }
-
-    private fun drawBackground(canvas: Canvas, rect: RectF, color: Int, isStroke: Boolean = false, strokeWidth: Float = 1f) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.style = if (isStroke) Paint.Style.STROKE else Paint.Style.FILL
-        p.color = color
-        p.strokeWidth = strokeWidth
-        canvas.drawRect(rect, p)
-    }
-
-    private fun drawHeader(canvas: Canvas, state: AppState, projectLabel: String, year: Int, week: Int, top: Float): Float {
-        val boxH = 105f
-        drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), lightBg)
-        drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), accent, isStroke = true, strokeWidth = 2f)
-
-        var x = MARGIN + 10f
-        var yLine = top + 22f
-
-        val logoBmp = loadLogo(state.compLogoPath)
-        if (logoBmp != null) {
-            val logoSize = 45f
-            canvas.drawBitmap(logoBmp, null, RectF(x, top + 20f, x + logoSize, top + 20f + logoSize), null)
-            x += logoSize + 12f
-        }
-
-        drawTextBold(canvas, state.compName, x, yLine, 11f)
-        
-        yLine += 16f
-        drawTextNormal(canvas, listOf(listOf(state.compStreet, state.compHouseNumber).filter { it.isNotBlank() }.joinToString(" "), listOf(state.compZipCode, state.compCity).filter { it.isNotBlank() }.joinToString(" "), state.compCountry).filter { it.isNotBlank() }.joinToString(", "), x, yLine, 8f, textMuted)
-        
-        yLine += 13f
-        drawTextNormal(canvas, "E-mail: ${state.compEmail} | GSM: ${state.compGsm}", x, yLine, 8f, textMuted)
-        
-        yLine += 13f
-        drawTextNormal(canvas, "BTW: ${state.compBtw}", x, yLine, 8f, textMuted)
-
-        val rightLabelX = PW - MARGIN - 180f
-        val rightValueX = PW - MARGIN - 85f
-        
-        drawTextBold(canvas, "Weeknummer:", rightLabelX, top + 26f, 8.5f)
-        drawTextNormal(canvas, "$week ($year)", rightValueX, top + 26f, 8.5f)
-
-        drawTextBold(canvas, "Project:", rightLabelX, top + 52f, 8.5f)
-        
-        val maxWidth = (PW - MARGIN) - rightValueX - 5f
-        val lines = wrapText(projectLabel, maxWidth, 8.5f)
-        
-        if (lines.isNotEmpty()) {
-            drawTextNormal(canvas, lines[0], rightValueX, top + 52f, 8.5f)
-        }
-        if (lines.size > 1) {
-            drawTextNormal(canvas, lines[1], rightValueX, top + 64f, 8.5f)
-        }
-
-        return top + boxH
-    }
-
-    private fun wrapText(text: String, maxWidth: Float, textSize: Float): List<String> {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.textSize = textSize
-        p.typeface = Typeface.DEFAULT
-        
-        if (p.measureText(text) <= maxWidth) return listOf(text)
-        
-        val words = text.split(" ")
-        val lines = mutableListOf<String>()
-        var currentLine = ""
-        
-        for (word in words) {
-            val testLine = if (currentLine.isEmpty()) word else "$currentLine $word"
-            if (p.measureText(testLine) <= maxWidth) {
-                currentLine = testLine
-            } else {
-                if (currentLine.isNotEmpty()) lines.add(currentLine)
-                currentLine = word
+    /** Evidence remains the complete original period, including dates outside the selected week.
+     * Images are included only after the existing TeamPdfSignatures hash, identity and multiset checks.
+     */
+    private fun appendSignature(plan: AdmPdfPages, signature: PdfSignature, coverage: TeamSignatureCoverage.Coverage, excluded:Int) {
+        val s=plan.style; val right=Paint.Align.RIGHT;val center=Paint.Align.CENTER
+        require(signature.workRows.isNotEmpty())
+        val meta=mutableListOf(
+            "Ondertekende uren in deze week: "+signedDuration(coverage.signedMinutes)+" / "+signedDuration(coverage.totalMinutes),
+            "Alleen de hieronder vermelde uren vallen onder deze handtekening.",
+            "Project: "+signature.signedProject,
+            "Medewerker: "+signature.signedWorker+(if(signature.worker!=signature.signedWorker)" (Werkbon: "+signature.worker+")" else ""),
+            "Ondertekend door: "+signature.signer,
+            "Periode: "+signature.startDate.format(pdfDate)+" – "+signature.endDate.format(pdfDate),
+            "Ondertekend (UTC): "+signature.signedAt,
+            "Referentie: "+signature.id+(if(signature.legacy)" · Weekhandtekening" else "")
+        )
+        if(excluded>0)meta.add("Niet opgenomen handtekeningen (niet geverifieerd): "+excluded)
+        if(signature.startDate<s.monday||signature.endDate>s.monday.plusDays(6))meta.add("Deze ondertekende periode omvat ook dagen buiten deze week.")
+        val lines=meta.flatMap { s.wrap(it,s.width,8.5f) }
+        val table=AdmPdfTable(s,listOf(125f,100f,100f,100f,s.width-425f),listOf("Datum","Start","Pauze","Einde","Netto"),
+            listOf(center,center,center,center,right),18f,16f)
+        val rows=signature.workRows.map { listOf(it.date.format(pdfDate),signedClock(it.start),it.pause.toString()+" min",signedClock(it.end),signedDuration(it.minutes)) }
+        var i=0
+        while(i<rows.size) {
+            val page=plan.page("HANDTEKENING","Klantakkoord · Geverifieerde periode","Handtekening")
+            plan.add(page,17f+lines.size*11f) { c,y ->
+                s.section(c,"03","Klantakkoord / Digitale handtekening",y)
+                lines.forEachIndexed { index,text -> s.text(c,text,s.left,y+20f+index*11f,8.5f) }
             }
-        }
-        if (currentLine.isNotEmpty()) lines.add(currentLine)
-        return lines
-    }
-
-    private fun drawWorkerTable(
-        canvas: Canvas,
-        state: AppState,
-        entries: List<WorkEntry>,
-        dayNl: List<String>,
-        year: Int,
-        week: Int,
-        top: Float
-    ): Float {
-        val cols = floatArrayOf(90f, 120f, 55f, 55f, 55f, 165f) 
-        val rowH = 18f
-        val x0 = MARGIN
-        var y = top
-
-        drawBackground(canvas, RectF(x0, y, PW - MARGIN, y + rowH), primary)
-        
-        val heads = listOf("Medewerker", "Dag", "Start", "Pauze", "Einde", "Uren")
-        var x = x0
-        for (i in heads.indices) {
-            drawTextBold(canvas, heads[i], x + cols[i] / 2f, y + rowH - 6f, 8.5f, white, Paint.Align.CENTER)
-            x += cols[i]
-        }
-        y += rowH
-
-        val mon = mondayOf(year, week)
-        for ((idx, e) in entries.withIndex()) {
-            val bgColor = if (idx % 2 == 0) white else lightBg
-            drawBackground(canvas, RectF(x0, y, PW - MARGIN, y + rowH), bgColor)
-            drawBackground(canvas, RectF(x0, y, PW - MARGIN, y + rowH), border, isStroke = true, strokeWidth = 0.5f)
-
-            val d = mon.plusDays(e.day.toLong())
-            val dateStr = "${dayNl[e.day]} (${d.format(dateFmt)})"
-
-            var xx = x0
-
-            drawTextBold(canvas, e.worker, xx + 6f, y + rowH - 6f, 8f)
-            xx += cols[0]
-
-            drawTextNormal(canvas, dateStr, xx + 6f, y + rowH - 6f, 8f)
-            xx += cols[1]
-
-            drawTextNormal(canvas, hm(e.start), xx + cols[2] / 2f, y + rowH - 6f, 8f, textDark, Paint.Align.CENTER); xx += cols[2]
-            drawTextNormal(canvas, hm(e.pause), xx + cols[3] / 2f, y + rowH - 6f, 8f, textDark, Paint.Align.CENTER); xx += cols[3]
-            drawTextNormal(canvas, hm(e.end), xx + cols[4] / 2f, y + rowH - 6f, 8f, textDark, Paint.Align.CENTER); xx += cols[4]
-            
-            drawTextNormal(canvas, fmt(e.hours()), xx + cols[5] / 2f, y + rowH - 6f, 8f, textDark, Paint.Align.CENTER)
-
-            y += rowH
-        }
-
-        return y
-    }
-
-    private fun drawExpenseTable(
-        canvas: Canvas,
-        items: List<Pair<Expense, String>>,
-        year: Int,
-        week: Int,
-        top: Float
-    ): Float {
-        val cols = floatArrayOf(70f, 110f, 260f, 100f)
-        val rowH = 18f
-        var y = top
-
-        drawTextBold(canvas, "Materialen en Kosten:", MARGIN, y, 10f, accent)
-        y += 8f
-
-        drawBackground(canvas, RectF(MARGIN, y, PW - MARGIN, y + rowH), altBg)
-        drawBackground(canvas, RectF(MARGIN, y, PW - MARGIN, y + rowH), border, isStroke = true, strokeWidth = 0.5f)
-
-        var x = MARGIN + 6f
-        drawTextBold(canvas, "Document", x, y + rowH - 6f, 8.5f); x += cols[0]
-        drawTextBold(canvas, "Dag", x, y + rowH - 6f, 8.5f); x += cols[1]
-        drawTextBold(canvas, "Omschrijving", x, y + rowH - 6f, 8.5f); x += cols[2]
-        drawTextBold(canvas, "Bedrag (€)", x, y + rowH - 6f, 8.5f)
-        y += rowH
-
-        val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
-        val mon = mondayOf(year, week)
-        for ((e, code) in items) {
-            drawBackground(canvas, RectF(MARGIN, y, PW - MARGIN, y + rowH), white)
-            drawBackground(canvas, RectF(MARGIN, y, PW - MARGIN, y + rowH), border, isStroke = true, strokeWidth = 0.5f)
-
-            var xx = MARGIN + 6f
-            
-            drawTextBold(canvas, code, xx, y + rowH - 6f, 8f); xx += cols[0]
-
-            val d = mon.plusDays(e.day.toLong())
-            drawTextNormal(canvas, "${dayNl[e.day]} (${d.format(dateFmt)})", xx, y + rowH - 6f, 8f); xx += cols[1]
-            drawTextNormal(canvas, e.category, xx, y + rowH - 6f, 8f); xx += cols[2]
-            
-            drawTextNormal(canvas, "€%.2f".format(e.amount), xx + cols[3] - 6f, y + rowH - 6f, 8f, textDark, Paint.Align.RIGHT)
-
-            y += rowH
-        }
-        return y
-    }
-
-    private fun drawSummary(
-        canvas: Canvas,
-        state: AppState,
-        entries: List<WorkEntry>,
-        expWithCode: List<Pair<Expense, String>>,
-        top: Float
-    ): Float {
-        val workerHours = mutableMapOf<String, Double>()
-        for (e in entries) {
-            workerHours[e.worker] = (workerHours[e.worker] ?: 0.0) + e.hours()
-        }
-
-        // Dinamik kutu yüksekliği (çalışan sayısına göre büyür)
-        val workerCount = workerHours.size
-        val boxH = 65f + (workerCount * 12f) + 25f 
-        
-        drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), lightBg)
-        drawBackground(canvas, RectF(MARGIN, top, PW - MARGIN, top + boxH), border, isStroke = true, strokeWidth = 1f)
-
-        var y = top + 18f
-        drawTextBold(canvas, "Uren per medewerker:", MARGIN + 10f, y, 8.5f)
-        y += 14f
-
-        for ((w, h) in workerHours) {
-            drawTextNormal(canvas, "• $w: ${fmt(h)} uur", MARGIN + 14f, y, 8.5f)
-            y += 12f
-        }
-        
-        val totalH = workerHours.values.sum()
-        val totalCost = expWithCode.sumOf { it.first.amount }
-
-        val rightColX = MARGIN + 280f
-        drawTextBold(canvas, "Klantakkoord / Handtekening:", rightColX, top + 18f, 8.5f)
-
-        // İmza çizgisi dinamik yüksekliğe göre en alta çekilir
-        val lineY = top + boxH - 30f
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        linePaint.color = Color.parseColor("#94A3B8")
-        linePaint.strokeWidth = 1f
-        canvas.drawLine(rightColX, lineY, PW - MARGIN - 20f, lineY, linePaint)
-
-        // Alt toplamlar
-        drawTextBold(canvas, "Totale uren: ${fmt(totalH)} uur", MARGIN + 10f, top + boxH - 22f, 9f)
-        drawTextBold(canvas, "Totale kosten: €%.2f".format(totalCost), MARGIN + 10f, top + boxH - 10f, 9f)
-
-        return top + boxH
-    }
-
-    private fun drawAttachmentsHeader(canvas: Canvas, chunkIdx: Int, top: Float): Float {
-        val title = if (chunkIdx == 0) "Bijlagen / Bonnetjes:" else "Bijlagen / Bonnetjes (Vervolg):"
-        drawTextBold(canvas, title, MARGIN, top + 14f, 11f, accent)
-        return top + 14f
-    }
-
-    private fun drawImageGrid(canvas: Canvas, items: List<Pair<Expense, String>>, top: Float) {
-        val ctx = admContextHolder ?: return
-        val cellW = (PW - 2 * MARGIN) / 2f
-        val cellH = 360f
-        
-        for ((i, pair) in items.withIndex()) {
-            val (e, code) = pair
-            val col = i % 2
-            val row = i / 2
-            val x = MARGIN + col * cellW
-            val y = top + row * cellH
-
-            drawBackground(canvas, RectF(x, y, x + cellW, y + cellH), white)
-            drawBackground(canvas, RectF(x, y, x + cellW, y + cellH), border, isStroke = true, strokeWidth = 0.8f)
-
-            val dayNl = listOf("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
-            drawTextBold(canvas, "$code - ${e.category} (€%.2f)".format(e.amount), x + 6f, y + 16f, 8.5f)
-            drawTextNormal(canvas, dayNl[e.day], x + 6f, y + 28f, 8f, textMuted)
-
-            val imgArea = RectF(x + 5f, y + 34f, x + cellW - 5f, y + cellH - 5f)
-
-            val file = File(receiptsDir(ctx), e.image)
-            if (file.exists()) {
-                val bmp = decodeSampledBitmapFromFile(file, imgArea.width().toInt(), imgArea.height().toInt())
-                
-                if (bmp != null) {
-                    val scale = minOf(imgArea.width() / bmp.width, imgArea.height() / bmp.height)
-                    val drawW = bmp.width * scale
-                    val drawH = bmp.height * scale
-                    
-                    val imgX = imgArea.left + (imgArea.width() - drawW) / 2f
-                    val imgY = imgArea.top + (imgArea.height() - drawH) / 2f
-                    
-                    val destRect = RectF(imgX, imgY, imgX + drawW, imgY + drawH)
-                    
-                    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                    canvas.drawBitmap(bmp, null, destRect, paint)
-                    bmp.recycle()
-                }
+            // Reserve room on every part for the period total and, on the last part, the real signature image.
+            val capacity = AdmPdfGeometry.BODY_LIMIT-page.y-table.headerHeight-135f
+            require(capacity>=table.rowHeight(rows[i])) { "Ondertekende periode bevat te lange gegevens." }
+            plan.add(page,table.headerHeight) { c,y -> table.header(c,y) }
+            var used=0f
+            while(i<rows.size) {
+                val row=rows[i];val index=i;val h=table.rowHeight(row)
+                if(used+h>capacity)break
+                plan.add(page,h) { c,y -> table.row(c,y,row,index) }
+                i++;used+=h
+            }
+            val last=i==rows.size
+            plan.add(page,if(last)130f else 28f) { c,y ->
+                s.text(c,"Totaal ondertekende periode: "+signedDuration(signature.workRows.sumOf{it.minutes}),s.left,y+12f,9f,true)
+                if(last) {
+                    val bitmap=BitmapFactory.decodeByteArray(signature.png,0,signature.png.size)
+                        ?: error("İmza görüntüsü açılamadı.")
+                    try {
+                        val box=RectF(s.left,y+20f,s.right,y+126f)
+                        s.rule(c,box.left,box.top,box.right);s.rule(c,box.left,box.bottom,box.right)
+                        s.rule(c,box.left,box.top,box.left,box.bottom);s.rule(c,box.right,box.top,box.right,box.bottom)
+                        drawFit(c,bitmap,RectF(box.left+8f,box.top+6f,box.right-8f,box.bottom-6f))
+                    } finally { bitmap.recycle() }
+                } else s.text(c,"Handtekening op de laatste pagina van deze periode.",s.left,y+24f,8.5f,color=s.muted)
             }
         }
     }
 
-    private fun decodeSampledBitmapFromFile(file: File, reqWidth: Int, reqHeight: Int): Bitmap? {
-        val options = BitmapFactory.Options()
-        options.inJustDecodeBounds = true
-        BitmapFactory.decodeFile(file.absolutePath, options)
-
-        var inSampleSize = 1
-        if (options.outHeight > reqHeight || options.outWidth > reqWidth) {
-            val halfHeight = options.outHeight / 2
-            val halfWidth = options.outWidth / 2
-            while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
-                inSampleSize *= 2
-            }
-        }
-
-        options.inJustDecodeBounds = false
-        options.inSampleSize = inSampleSize
-        return BitmapFactory.decodeFile(file.absolutePath, options)
+    private fun drawFit(c:Canvas, bitmap:Bitmap, area:RectF) {
+        val scale=minOf(area.width()/bitmap.width,area.height()/bitmap.height)
+        val w=bitmap.width*scale;val h=bitmap.height*scale
+        val x=area.centerX()-w/2;val y=area.centerY()-h/2
+        c.drawBitmap(bitmap,null,RectF(x,y,x+w,y+h),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     }
-
-    private fun loadLogo(path: String): Bitmap? {
-        if (path.isBlank()) return null
-        val f = File(path)
-        if (!f.exists()) return null
-        return try { BitmapFactory.decodeFile(f.absolutePath) } catch (e: Exception) { null }
+    private fun drawReceipt(ctx:Context,s:AdmPdfStyle,c:Canvas,e:Expense,code:String,x:Float,y:Float,w:Float,h:Float) {
+        val end=x+w;val bottom=y+h
+        s.rect(c,x,y,w,h,s.white);s.rect(c,x,y,w,37f,s.light);s.rect(c,x,y,3f,37f,s.orange)
+        s.rule(c,x,y,end);s.rule(c,x,bottom,end);s.rule(c,x,y,x,bottom);s.rule(c,end,y,end,bottom)
+        s.fit(c,code.uppercase(Locale.ROOT)+" / "+e.category,x+9f,y+15f,w-100f,10f,true)
+        s.money(c,e.amount,end-9f,y+15f,78f,10.5f)
+        s.text(c,dayNl[e.day]+" "+s.monday.plusDays(e.day.toLong()).format(pdfDate),x+9f,y+29f,8f,color=s.muted)
+        val area=RectF(x+8f,y+42f,end-8f,bottom-7f)
+        val root=receiptsDir(ctx).canonicalFile
+        val file=File(root,e.image).canonicalFile
+        val bitmap=if(file.toPath().startsWith(root.toPath())&&file.isFile) decodeReceipt(file,area) else null
+        if(bitmap==null) {
+            s.fit(c,"Afbeelding ontbreekt / onleesbaar",area.centerX(),area.centerY(),area.width()-6f,10f,true,s.muted,Paint.Align.CENTER)
+        } else try { drawFit(c,bitmap,area) } finally { bitmap.recycle() }
+    }
+    private fun decodeReceipt(file:File,area:RectF):Bitmap? {
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeFile(file.path,bounds)
+        if(bounds.outWidth<=0||bounds.outHeight<=0)return null
+        val target=max(area.width(),area.height())*3f
+        var sample=1
+        while(max(bounds.outWidth,bounds.outHeight)/(sample*2f)>=target)sample*=2
+        return BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=Bitmap.Config.ARGB_8888})
     }
 }
