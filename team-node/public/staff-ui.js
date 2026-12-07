@@ -1019,7 +1019,7 @@ function staffTimewax(main){
         const day=addDays(first,j),items=rows.filter(r=>r.startDate<=day&&r.endDate>=day);
         grid.append(el('button',{type:'button',class:'calendar-day '+(items.length?'project-colored timewax-planned':'free')+(day===todayISO()?' today-mark':''),'data-tw-date':day,
           'aria-label':day+' · '+items.length+' '+st('twBooking'),onClick:()=>showModal(staffDate(day),body=>{
-            body.append(el('p',{class:'inline-meta'},st('twReadonly')),items.length?items.map(timewaxEventCard):el('p',{},st('twEmpty')));
+            body.append(el('p',{class:'inline-meta'},st('twReadonly')), ...(items.length?items.map(timewaxEventCard):[el('p',{},st('twEmpty'))]));
           })},el('strong',{class:'calendar-date-number'},j+1),el('small',{class:'calendar-hours'},items.length?String(items.length):''),el('span',{class:'country-marker'})));
       }
       content.replaceChildren(el('section',{class:'card staff-calendar-card'},grid),

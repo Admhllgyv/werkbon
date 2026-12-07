@@ -195,3 +195,7 @@ Run 47925448256 passed all five jobs. Added disabled-by-default Google Calendar 
 
 ### ADM APK 6 - Timewax UI
 Added employee portal Timewax as first/default tab only when authenticated grant is active and bound to the current source, equal four-tab layout, localized read-only calendar and separate month/day state; refreshed permissions remove the tab. Existing unauthorized three-tab layout untouched. APK has explicit checkbox-based access management under worker web accounts, and separate manager Timewax/ADM calendar views with eligible worker selection. No work/receipt/financial writes from planning views. Added browser tests for equal tracks, independent ADM month, read-only day and permission revocation; Android parser tests. Live FVDL source and OAuth setup still required. CI/device tests pending.
+
+
+### ADM APK 6 - Timewax day modal regression
+Run 47927475308: Android, Hostinger/Node and team-service succeeded; portal-layout failed because native DOM append received an array of booking card elements and converted it to text rather than inserting the cards. Fixed spread into append; extended browser regression to two bookings in the same day and empty day, retained all prior checks. Changed asset version. Fresh complete CI required before packaging; no deployment or changes to stored data.

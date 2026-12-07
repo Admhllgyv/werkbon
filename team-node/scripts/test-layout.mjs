@@ -223,7 +223,7 @@ try{
      const q=new URL(route.request().url()).searchParams;
      requests.push(route.request().method());
      return permitted?route.fulfill({json:{source:'Timewax',start:q.get('start'),end:q.get('end'),
-       events:q.get('start')==='2026-08-01'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false}]:[]}}):
+       events:q.get('start')==='2026-08-01'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false},{title:'Synthetic second plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'16:00',endTime:'17:00',allDay:false}]:[]}}):
        route.fulfill({status:403,json:{detail:'Access revoked'}});
    });
    await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
@@ -235,12 +235,17 @@ try{
    const first=await geometry();
    for(const rect of first){assert.ok(Math.abs(rect[2]-first[0][2])<.1);assert.equal(rect[1],first[0][1]);assert.equal(rect[3],first[0][3]);}
    await page.locator('[data-tw-date="2026-08-13"]').click();
-   assert.match(await page.locator('.modal .timewax-event').textContent(),/Synthetic Timewax plan/);
+   assert.deepEqual(await page.locator('.modal .timewax-event strong').allTextContents(),['Synthetic Timewax plan','Synthetic second plan']);
+   assert.doesNotMatch(await page.locator('.modal .modal-body').textContent(),/\[object HTMLElement\]/);
    assert.equal(await page.locator('.modal input,.modal textarea,.modal select,.modal .staff-sign-trigger').count(),0);
    await page.keyboard.press('Escape');
    await page.locator('.staff-period-nav .icon-button').last().click();
    await page.locator('[data-tw-date="2026-09-01"]').waitFor();
    assert.equal(await page.locator('.timewax-event').count(),0);
+   await page.locator('[data-tw-date="2026-09-01"]').click();
+   assert.equal(await page.locator('.modal .timewax-event').count(),0);
+   assert.equal(await page.locator('.modal .modal-body > p').count(),2);
+   await page.keyboard.press('Escape');
    for(const tab of ['calendar','weekly','monthly','timewax']){
      await page.locator('[data-tab="'+tab+'"]').click();
      assert.deepEqual(await geometry(),first);
