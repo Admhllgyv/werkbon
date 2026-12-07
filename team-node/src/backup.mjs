@@ -1,6 +1,7 @@
 import {validateWorkRequest} from './whatsapp-work.mjs';
 import {readPeriodSnapshot} from './period-signatures.mjs';
 import {decodeCorrection} from './work-corrections.mjs';
+import {validateAlertBackup} from './bestelling-alerts.mjs';
 /** Encrypted, streaming backups. No plaintext temporary archive or production secrets in metadata. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -48,12 +49,14 @@ const COLUMNS = Object.freeze({
   period_signatures:['id','user_id','project_id','start_date','end_date','signer_name','signature_png','image_sha256','snapshot_json','snapshot_sha256','revision','signed_at'],
   work_corrections:['id','entry_id','entry_revision','action','original_json','change_json','state','actor_id','created_at','updated_at'],
   signature_reminders:['id','user_id','project_id','work_date','week_start','recipient_hash','status','message_id','created_at','updated_at'],
+  bestelling_mail_policies:['user_id','customer_key','customer_name','updated_at'],
+  bestelling_mail_alerts:['id','user_id','customer_key','content_sha256','sender_hash','recipient_hash','received_at','status','message_id','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'], work_corrections:['id'], signature_reminders:['id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'], work_corrections:['id'], signature_reminders:['id'], bestelling_mail_policies:['user_id','customer_key'], bestelling_mail_alerts:['id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -121,6 +124,7 @@ function decodeRow(record) {
   if (record.table === 'reminder_schedules') {
     try { validateScheduleRow(row); } catch { bad('Yedekte hatırlatma ayarı geçersiz.'); }
   }
+  if(['bestelling_mail_policies','bestelling_mail_alerts'].includes(record.table)&&!validateAlertBackup(record.table,row))bad('Yedekte Bestelling bildirim kaydı geçersiz.');
   if(record.table==='signature_reminders'){
     const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
     if(!/^[a-f0-9]{64}$/.test(row.id)||!/^[a-f0-9]{64}$/.test(row.recipient_hash)||
@@ -258,9 +262,9 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,10,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');
@@ -381,7 +385,7 @@ export async function restoreBackup(db, archivePath, { passphrase = db.config.ba
       }
       // Restored chat confirmations must not authorize old proposals.
       // Keep message dedupe keys, but never resend an old reply or restore its body.
-      if (['workflow_notifications','signature_reminders'].includes(table) && ['pending','waiting_setup','dispatching'].includes(row.status)) {
+      if (['workflow_notifications','signature_reminders','bestelling_mail_alerts'].includes(table) && ['pending','waiting_setup','dispatching'].includes(row.status)) {
         row.status='uncertain';row.updated_at=new Date().toISOString();
       }
       if (table === 'whatsapp_sessions') return;

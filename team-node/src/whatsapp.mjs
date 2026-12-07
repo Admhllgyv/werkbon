@@ -100,7 +100,7 @@ export function extractStatuses(body) {
 export async function reconcileReceivedStatuses(c, messageId) {
   const order = { accepted: 0, sent: 1, delivered: 2, read: 3 };
   // Both identifiers are fixed internal table names, never request inputs.
-  for(const table of ['reminders','workflow_notifications','signature_reminders']){
+  for(const table of ['reminders','workflow_notifications','signature_reminders','bestelling_mail_alerts']){
     const current=await c.one('SELECT status FROM '+table+' WHERE message_id=?',[messageId]);
     if(!current)continue;
     let state=current.status;

@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -161,6 +161,18 @@ export const SCHEMA = [
     UNIQUE(user_id,project_id,work_date), INDEX signature_reminder_queue(status,work_date),
     FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
     CHECK(status IN ('pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired')))`,
+  `CREATE TABLE IF NOT EXISTS bestelling_mail_policies (
+    user_id VARCHAR(32) NOT NULL, customer_key CHAR(64) NOT NULL, customer_name VARCHAR(200) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL, PRIMARY KEY(user_id,customer_key),
+    FOREIGN KEY(user_id) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS bestelling_mail_alerts (
+    id CHAR(64) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, customer_key CHAR(64) NOT NULL,
+    content_sha256 CHAR(64) NOT NULL, sender_hash CHAR(64) NOT NULL, recipient_hash CHAR(64) NOT NULL,
+    received_at VARCHAR(32) NOT NULL, status VARCHAR(32) NOT NULL, message_id VARCHAR(255) UNIQUE,
+    created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    INDEX bestelling_alert_queue(status,received_at), INDEX bestelling_alert_content(customer_key,content_sha256),
+    FOREIGN KEY(user_id) REFERENCES users(id),
+    CHECK(status IN ('pending','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired','duplicate')))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

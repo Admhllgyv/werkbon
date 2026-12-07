@@ -126,14 +126,15 @@ export function publicCandidate(candidate){
   const {attachmentId,inline,...safe}=candidate;
   return safe;
 }
-export async function scanBestellingMail(config,names,{fetchImpl=globalThis.fetch}={}){
+export async function scanBestellingMail(config,names,{fetchImpl=globalThis.fetch,recentDays=45}={}){
+  if(!Number.isInteger(recentDays)||recentDays<1||recentDays>45)fail(422,'Posta arama aralığı geçersiz.');
   const rules=mailboxScope(config,names);
   if(!mailboxConfigured(config))return {enabled:config.bestellingMailEnabled===true,configured:false,candidates:[],truncated:false};
   if(!rules.length)return {enabled:true,configured:true,candidates:[],truncated:false};
   const token=await accessToken(config,fetchImpl);
   const senders=[...new Set(rules.flatMap(r=>r.senders))];
   // Gmail query contains only validated literal addresses. Fetch exact From again; the query alone is not trusted.
-  const q='{'+senders.map(sender=>'from:'+sender).join(' ')+'} newer_than:45d has:attachment filename:pdf';
+  const q='{'+senders.map(sender=>'from:'+sender).join(' ')+'} newer_than:'+recentDays+'d has:attachment filename:pdf';
   const page=await get(fetchImpl,token,'messages?'+new URLSearchParams({q,maxResults:String(MAX_MESSAGES),fields:'messages(id),nextPageToken'}),256*1024);
   const ids=Array.isArray(page.messages)?page.messages.map(m=>m.id).filter(id=>typeof id==='string'&&MESSAGE_ID.test(id)):[];
   let truncated=!!page.nextPageToken||ids.length>MAX_MESSAGES;

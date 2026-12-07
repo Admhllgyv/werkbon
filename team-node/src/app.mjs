@@ -12,6 +12,7 @@ import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
+import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -100,6 +101,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
 
   // Read-only provider requests: authenticated APK admins only; no external I/O while holding a DB lock.
   const mailNames={type:'array',max:100,items:{type:'string',min:1,max:200}};
+  write('put','/api/admin/bestelling-mail/policies',{customerNames:mailNames},true,async(_req,p,c,admin)=>{
+    const changed=await setBestellingPolicies(c,admin,p.customerNames);
+    if(changed)await db.audit(c,admin.id,'bestelling_mail_policy_updated',admin.id,{customers:p.customerNames.length});
+    return {ok:true,alertsConfigured:alertConfigured(config)&&admin.username===config.bestellingOwnerUsername};
+  });
+  read('get','/api/admin/bestelling-mail/alerts',true,async(_req,admin)=>{
+    const rows=await db.query('SELECT status,COUNT(*) AS n FROM bestelling_mail_alerts WHERE user_id=? GROUP BY status',[admin.id]);
+    return {configured:alertConfigured(config)&&admin.username===config.bestellingOwnerUsername,counts:Object.fromEntries(rows.map(r=>[r.status,Number(r.n)]))};
+  });
   app.post('/api/admin/bestelling-mail/scan',async(req,res)=>{
     await getUser(req,db,true);
     const p=body(req.body,{customerNames:mailNames});
