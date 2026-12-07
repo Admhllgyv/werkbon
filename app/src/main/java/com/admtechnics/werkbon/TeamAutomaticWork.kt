@@ -2,6 +2,9 @@ package com.admtechnics.werkbon
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,18 +51,25 @@ internal object TeamAutomaticWork {
                 val candidates=rows(pending).filter { it.optString("status")=="submitted" }
                 val recovering=rows(exported).filter { it.optBoolean("automaticImport")&&it.optString("status")=="approved" }
                 if(candidates.isEmpty()&&recovering.isEmpty())return@withContext Summary(0,0,0,emptyList())
+                if(!TeamCorrectionSync.tryBeginTransfer(ctx))return@withContext Summary(0,0,0,emptyList())
+                try {
                 val api=TeamApi(session)
                 val bindings=TeamCatalogSync.projectBindings(api)
                 var added=0;var recovered=0;var unmatched=0
                 val warnings=mutableListOf<String>()
                 suspend fun process(row:JSONObject,prepared:Boolean){
                     val label=row.optString("workerName")+" · "+row.optString("workDate")
+                    currentCoroutineContext().ensureActive()
+                    // Finish one already-started claim even when the foreground lifecycle stops.
+                    // Never start the next claim after cancellation.
+                    withContext(NonCancellable) {
                     try{
+                        check(TeamCredentials.load(ctx)==session) { "Ekip bağlantısı değişti." }
                         val binding=resolve(ctx,session,row,Store.load(ctx),bindings)
-                        if(binding==null){unmatched++;return}
+                        if(binding==null){unmatched++;return@withContext}
                         val ready=if(prepared)row else {
                             val date=TeamImport.date(row.getString("workDate"))
-                            if(date>LocalDate.now(ZoneId.of("Europe/Amsterdam"))){warnings.add("$label: gelecekteki çalışma aktarılmadı.");return}
+                            if(date>LocalDate.now(ZoneId.of("Europe/Amsterdam"))){warnings.add("$label: gelecekteki çalışma aktarılmadı.");return@withContext}
                             TeamImport.checkPendingWork(ctx,row,binding.worker,binding.project)
                             val id=TeamApi.id(row.getString("id"))
                             api.json("/api/admin/entries/$id/prepare-import","POST",JSONObject()
@@ -69,6 +79,7 @@ internal object TeamAutomaticWork {
                             }
                         }
                         val result=DataFiles.withLock {
+                            check(TeamCredentials.load(ctx)==session) { "Ekip bağlantısı değişti." }
                             val latest=resolve(ctx,session,ready,Store.load(ctx),bindings)
                             check(latest==binding) { "Çalışan veya proje bağlantısı değişti." }
                             TeamImport.automaticWork(ctx,ready,binding.worker,binding.project,allowInsert=!prepared)
@@ -77,17 +88,21 @@ internal object TeamAutomaticWork {
                         complete(api,ready)
                     }catch(e:CancellationException){throw e}
                     catch(e:Exception){warnings.add("$label: "+(e.message?:"Aktarım tamamlanamadı."))}
+                    }
                 }
                 for(row in recovering.take(200))process(row,true)
                 for(row in candidates.take(200))process(row,false)
                 if(candidates.size>200||recovering.size>200)warnings.add("Daha fazla kayıt var. Sonraki yenilemede işlenecek.")
                 Summary(added,recovered,unmatched,warnings)
+                } finally { TeamCorrectionSync.endTransfer() }
             }
         }
 
     suspend fun recoverExplicit(ctx:Context,session:TeamConnection,row:JSONObject,selectedWorker:String,selectedProject:Project):TeamImport.Result =
         lock.withLock {
             withContext(Dispatchers.IO) {
+                check(TeamCorrectionSync.tryBeginTransfer(ctx)) { "Başka bir saat veya fatura işlemi devam ediyor." }
+                try {
                 val api=TeamApi(session)
                 val bindings=TeamCatalogSync.projectBindings(api)
                 val result=DataFiles.withLock {
@@ -98,6 +113,7 @@ internal object TeamAutomaticWork {
                 }
                 complete(api,row)
                 result
+                } finally { TeamCorrectionSync.endTransfer() }
             }
         }
 }

@@ -19,6 +19,8 @@ import java.time.YearMonth
 @Composable
 internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
+    val workRevision by WeekStore.changes.collectAsState()
+    val syncStatus by TeamForegroundSync.status.collectAsState()
     var section by rememberSaveable { mutableStateOf(-1) }
     var monthly by rememberSaveable { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -46,7 +48,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             }
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
-            val allWork = remember(state) { reportWork(WeekStore.load(ctx)) }
+            val allWork = remember(state,workRevision) { reportWork(WeekStore.load(ctx)) }
             val work = if (monthly) allWork.filter { YearMonth.from(it.date) == month }
                 else allWork.filter { it.year == year && it.week == week }
             val costs = workforceCosts(state, work.map { it.entry })
@@ -72,6 +74,11 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             }
             Text("Telefonunuzdaki kayıtlı saatler ve güncel ücretlerle hesaplanır; aktarılmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (costs.missingWorkers.isNotEmpty() || missing.isNotEmpty()) Text("Eksik ücret veya proje eşleşmesi var. Gösterilen toplamlar kısmi olabilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if(syncStatus.connected)Text(
+                if(syncStatus.message.isNotBlank())syncStatus.message
+                else if(syncStatus.waiting>0)"${syncStatus.waiting} kayıt eşleştirme bekliyor."
+                else "Otomatik saat kontrolü etkin · 60 saniye",
+                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             AdmSection("Ekip kayıtları", Icons.Default.Groups)
             AdmCard(padding = 0.dp) {
                 AdmListRow("Gelen kayıtlar", "Otomatik saat aktarımı, masraf fişleri ve istisnalar", Icons.Default.Assignment, onClick = { section = 0 })

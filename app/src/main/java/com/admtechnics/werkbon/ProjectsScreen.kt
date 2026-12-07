@@ -31,7 +31,8 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     var selectedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf("") }
     val customerNames = state.customers.map { it.name }.distinct()
-    val weeks = remember { WeekStore.load(ctx) }
+    val workRevision by WeekStore.changes.collectAsState()
+    val weeks = remember(workRevision) { WeekStore.load(ctx) }
     val expenses = remember { ExpenseStore.load(ctx) }
 
     AdmScreen {

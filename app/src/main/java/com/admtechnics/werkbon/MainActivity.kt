@@ -44,13 +44,16 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     private var startupComplete = false
+    private var foreground by mutableStateOf(false)
 
     override fun onStart() {
         super.onStart()
+        foreground=true
         if (startupComplete) BackupManager.onAppOpened(applicationContext)
     }
 
     override fun onStop() {
+        foreground=false
         if (startupComplete) BackupManager.onAppBackgrounded(applicationContext)
         super.onStop()
     }
@@ -107,6 +110,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val current = state
+            LaunchedEffect(current!=null,foreground,reload) {
+                if(current==null||!foreground)return@LaunchedEffect
+                while(true){
+                    TeamForegroundSync.refresh(ctx)
+                    kotlinx.coroutines.delay(TeamForegroundSync.INTERVAL_MS)
+                }
+            }
             WerkbonTheme(current ?: Store.defaults()) {
                 val chrome = MaterialTheme.colorScheme.inverseSurface
                 SideEffect {

@@ -55,6 +55,14 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     var selectedRequest by remember { mutableStateOf<JSONObject?>(null) }
     var recoverHistory by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
+    val incomingRevision by TeamForegroundSync.updates.collectAsState()
+    var seenIncoming by remember { mutableStateOf(incomingRevision) }
+    LaunchedEffect(incomingRevision,busy,selected,selectedRequest,showNewWork) {
+        if(!accountMode&&!busy&&selected==null&&selectedRequest==null&&!showNewWork&&seenIncoming!=incomingRevision){
+            seenIncoming=incomingRevision
+            refresh++
+        }
+    }
 
     LaunchedEffect(connection, refresh) {
         val saved = connection ?: return@LaunchedEffect

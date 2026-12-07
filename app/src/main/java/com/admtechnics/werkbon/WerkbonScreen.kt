@@ -45,6 +45,8 @@ data class WorkEntry(val day: Int, val project: String, val worker: String, val 
 object WeekNav { var year: Int = LocalDate.now().get(IsoFields.WEEK_BASED_YEAR); var week: Int = LocalDate.now().get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) }
 object WeekStore {
     private const val WEEKS_FILE = "werkbon_weeks.json"
+    private val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val changes: kotlinx.coroutines.flow.StateFlow<Long> = revision
     fun load(ctx: Context): Map<String, List<WorkEntry>> {
         val raw = DataFiles.readText(ctx, WEEKS_FILE) ?: return emptyMap()
         val json = JSONObject(raw)
@@ -66,7 +68,10 @@ object WeekStore {
             for (entry in entries) rows.put(JSONObject().put("day", entry.day).put("project", entry.project).put("worker", entry.worker).put("start", entry.start).put("pause", entry.pause).put("end", entry.end).put("sourceId", entry.sourceId))
             json.put(key, rows)
         }
-        DataFiles.writeText(ctx, WEEKS_FILE, json.toString())
+        DataFiles.withLock {
+            DataFiles.writeText(ctx, WEEKS_FILE, json.toString())
+            revision.value=revision.value+1
+        }
     }
 }
 
@@ -240,7 +245,9 @@ fun WerkbonScreen(state: AppState, title: String) {
     var pdfBusy by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
+    val workRevision by WeekStore.changes.collectAsState()
     var weeks by remember { mutableStateOf(WeekStore.load(ctx)) }
+    LaunchedEffect(workRevision) { weeks=WeekStore.load(ctx) }
     var newEntry by rememberSaveable(stateSaver = OptionalWorkDraftSaver) { mutableStateOf<WorkEntry?>(null) }
     var expenseRevision by remember { mutableStateOf(0) }
     val weekKey = "$year-W$week"
@@ -252,7 +259,7 @@ fun WerkbonScreen(state: AppState, title: String) {
     fun saveEntries(list: List<WorkEntry>): Boolean {
         return try {
             DataFiles.withLock {
-                TeamCorrectionSync.requireClear(ctx)
+                TeamCorrectionSync.requireFinancialStable(ctx)
                 val current = LinkedHashMap(WeekStore.load(ctx))
                 val previousTeam=entries.filter{it.sourceId.startsWith("team:")}
                 check(previousTeam==list.filter{it.sourceId.startsWith("team:")}) {

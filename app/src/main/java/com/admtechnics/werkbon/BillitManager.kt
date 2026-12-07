@@ -37,6 +37,7 @@ object BillitManager {
         description: String = "",
         reverseCharge: Boolean = false,
         onFinished: () -> Unit = {},
+        expectedWorkRevision: Long? = null,
         onSuccess: (AppState) -> Unit
     ) {
         val apiKey = state.billitApiKey.trim()
@@ -69,7 +70,7 @@ object BillitManager {
             onFinished()
             return
         }
-        try { TeamCorrectionSync.beginInvoice(ctx) }
+        try { TeamCorrectionSync.beginInvoice(ctx,expectedWorkRevision) }
         catch(e:Exception) {
             Toast.makeText(ctx,e.message?:"Saat düzeltmesi devam ediyor.",Toast.LENGTH_LONG).show()
             onFinished();return

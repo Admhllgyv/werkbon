@@ -1,0 +1,57 @@
+package com.admtechnics.werkbon
+
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Foreground only; server receives no request without a device-bound saved admin session. */
+internal object TeamForegroundSync {
+    const val INTERVAL_MS=60_000L
+    data class Status(val connected:Boolean=false,val checkedAt:Long=0,val waiting:Int=0,val message:String="")
+    private val mutableStatus=MutableStateFlow(Status())
+    val status:StateFlow<Status> = mutableStatus
+    private val mutableUpdates=MutableStateFlow(0L)
+    val updates:StateFlow<Long> = mutableUpdates
+    private val mutex=Mutex()
+    private var dirtyCatalog=false
+    private var catalogSession:String?=null
+
+    suspend fun refresh(ctx:Context)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            val session=TeamCredentials.load(ctx)
+            if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;return@withContext}
+            if(catalogSession!=session.url){dirtyCatalog=false;catalogSession=session.url}
+            val before=WeekStore.changes.value
+            try {
+                if(TeamCorrectionSync.pending(ctx)) {
+                    mutableStatus.value=Status(true,message="Yarım kalan düzeltme var; Ekip bölümünü açın.")
+                    return@withContext
+                }
+                val api=TeamApi(session)
+                val pending=api.json("/api/admin/pending")
+                val exported=api.json("/api/admin/export")
+                val summary=TeamAutomaticWork.reconcile(ctx,session,pending,exported)
+                if(summary.added>0||summary.recovered>0)dirtyCatalog=true
+                if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
+                    val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
+                    if(published!=null)dirtyCatalog=false
+                }
+                mutableStatus.value=Status(true,System.currentTimeMillis(),summary.unmatched,summary.warnings.firstOrNull().orEmpty())
+                if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                mutableStatus.value=Status(true,mutableStatus.value.checkedAt,message="Senkronizasyon tamamlanamadı. Bağlantı ve Ekip kayıtlarını kontrol edin.")
+            }finally{
+                if(WeekStore.changes.value!=before){
+                    dirtyCatalog=true
+                    mutableUpdates.value=mutableUpdates.value+1
+                }
+            }
+        }
+    }
+}

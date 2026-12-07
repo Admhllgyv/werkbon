@@ -14,15 +14,36 @@ internal object TeamCorrectionSync {
     const val FILE="werkbon_work_correction.json"
     private val mutex=Mutex()
     private var invoiceInFlight=false
+    private var transferInFlight=false
+    private var correctionInFlight=false
+    fun tryBeginTransfer(ctx:Context):Boolean=DataFiles.withLock {
+        if(invoiceInFlight||transferInFlight||correctionInFlight||pending(ctx))return@withLock false
+        transferInFlight=true
+        true
+    }
+    fun endTransfer()=DataFiles.withLock{transferInFlight=false}
+    fun requireWorkWriteAllowed(ctx:Context)=DataFiles.withLock {
+        requireClear(ctx)
+        check(!invoiceInFlight&&!correctionInFlight) { "Fatura veya saat düzeltmesi devam ediyor." }
+    }
+    fun requireFinancialStable(ctx:Context)=DataFiles.withLock {
+        requireClear(ctx)
+        check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) { "Saat aktarımı, düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin." }
+    }
+    private fun beginCorrection()=DataFiles.withLock {
+        check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) { "Fatura veya otomatik saat aktarımı devam ediyor." }
+        correctionInFlight=true
+    }
+    private fun endCorrection()=DataFiles.withLock{correctionInFlight=false}
     data class Located(val date:LocalDate,val row:WorkEntry) {
         val key get()=TeamImport.weekKey(date)
     }
     private fun read(ctx:Context):JSONObject=JSONObject(DataFiles.readText(ctx,FILE)?:"{}")
     fun pending(ctx:Context):Boolean=DataFiles.withLock { read(ctx).length()>0 }
     fun requireClear(ctx:Context) { check(!pending(ctx)) { "Ekip bölümündeki yarım kalan saat düzeltmesini tamamlayın." } }
-    fun beginInvoice(ctx:Context) = DataFiles.withLock {
-        requireClear(ctx)
-        check(!invoiceInFlight) { "Bir fatura işlemi zaten devam ediyor." }
+    fun beginInvoice(ctx:Context,expectedWorkRevision:Long?=null) = DataFiles.withLock {
+        requireFinancialStable(ctx)
+        check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision) { "Saatler güncellendi. Fatura tutarını yeniden kontrol edin." }
         invoiceInFlight=true
     }
     fun endInvoice()=DataFiles.withLock { invoiceInFlight=false }
@@ -137,11 +158,17 @@ internal object TeamCorrectionSync {
         return true
     }
     suspend fun resume(ctx:Context,session:TeamConnection):Boolean=mutex.withLock{
-        withContext(Dispatchers.IO){finish(ctx,session)}
+        withContext(Dispatchers.IO){
+            if(!pending(ctx))return@withContext false
+            beginCorrection()
+            try { finish(ctx,session) } finally { endCorrection() }
+        }
     }
     suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject)=mutex.withLock{
         withContext(Dispatchers.IO){
             requireClear(ctx)
+            beginCorrection()
+            try {
             val api=TeamApi(session);val id=TeamApi.id(row.getString("id"))
             require(row.getString("status")=="imported"&&request.getInt("revision")==row.getInt("revision"))
             val bindings=TeamCatalogSync.projectBindings(api)
@@ -163,6 +190,7 @@ internal object TeamCorrectionSync {
                 DataFiles.writeText(ctx,FILE,saved.toString())
             }
             finish(ctx,session)
+            } finally { endCorrection() }
         }
     }
 }

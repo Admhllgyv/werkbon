@@ -80,6 +80,7 @@ internal object TeamImport {
         work(ctx,raw,worker,project)
     }
     fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project): Result = DataFiles.withLock {
+        TeamCorrectionSync.requireWorkWriteAllowed(ctx)
         require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
         val source = "team:${TeamApi.id(raw.getString("id"))}"
         val weeks = WeekStore.load(ctx).toMutableMap()

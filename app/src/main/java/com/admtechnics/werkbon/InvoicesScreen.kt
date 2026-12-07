@@ -43,6 +43,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var busy by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var confirmRevision by remember { mutableStateOf(-1L) }
     var detailSheet by remember { mutableStateOf(false) }
     var orderSheet by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
@@ -89,7 +90,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     }
 
     val weekKey = "$selectedYear-W$selectedWeek"
-    val weekData = WeekStore.load(ctx)[weekKey].orEmpty()
+    val workRevision by WeekStore.changes.collectAsState()
+    val weekData = remember(workRevision,weekKey) { WeekStore.load(ctx)[weekKey].orEmpty() }
     val availableProjects = weekData.map { it.project }.distinct()
     val selectedProjectInfo = resolveProject(state, selectedProject)
     val customer = customerForProject(state, selectedProject)
@@ -120,13 +122,17 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
 
     fun sendInvoice() {
         if (!canSend || busy) return
+        if(confirmRevision!=workRevision||WeekStore.changes.value!=workRevision){
+            confirm=false;message="Saatler güncellendi. Yeni tutarı kontrol edip tekrar onaylayın.";messageError=true
+            return
+        }
         confirm = false
         busy = true
         val sequenceNumber = String.format(Locale.ROOT, "%02d", availableProjects.indexOf(selectedProject) + 1)
         val counterStr = String.format(Locale.ROOT, "%03d", state.sentInvoices.size + 1)
         val invNumber = "${selectedYear}W${selectedWeek}-${sequenceNumber}-${counterStr}"
         BillitManager.sendInvoice(ctx, state, canonicalProject, invNumber, grandTotal, btwRate, subtotal,
-            reference.trim(), finalDescription, reverseCharge, { busy = false }) { responseState ->
+            reference.trim(), finalDescription, reverseCharge, { busy = false }, expectedWorkRevision=workRevision) { responseState ->
             // Settings or another screen may have changed while the HTTP request was running.
             // Only merge the new invoice/status into the most recently persisted application state.
             val latest = Store.load(ctx)
@@ -191,7 +197,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         if (duplicateOrder) FinanceNotice("Bu sipariş numarası daha önce gönderilmiş. Tekrar gönderilemez.", true)
         if (duplicateWork != null) FinanceNotice("Bu çalışma daha önce faturalanmış: ${duplicateWork.invoiceNumber}." +
             if(duplicateWork.testArchived) " Kayıt test arşivinde; çift gönderim engeli devam ediyor." else "", true)
-        AdmAction(if (busy) "Billit'e gönderiliyor…" else "Faturayı Billit'e gönder", { confirm = true }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
+        AdmAction(if (busy) "Billit'e gönderiliyor…" else "Faturayı Billit'e gönder", { confirmRevision=workRevision;confirm = true }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
         Text("Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         AdmSection("Fatura geçmişi", Icons.Default.History)
         if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",

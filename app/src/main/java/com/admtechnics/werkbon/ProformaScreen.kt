@@ -46,7 +46,8 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var message by remember { mutableStateOf("") }
 
     val weekKey = "$selectedYear-W$selectedWeek"
-    val weekData = WeekStore.load(ctx)[weekKey].orEmpty()
+    val workRevision by WeekStore.changes.collectAsState()
+    val weekData = remember(workRevision,weekKey) { WeekStore.load(ctx)[weekKey].orEmpty() }
     val customerOptions = listOf("Tüm müşteriler") + state.customers.map { it.name }.distinct().sorted()
     val availableProjects = weekData.map { it.project }.distinct().filter {
         selectedCustomer == "Tüm müşteriler" || customerForProject(state, it)?.name == selectedCustomer
@@ -74,7 +75,8 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         creating = true
         try {
             DataFiles.withLock {
-            TeamCorrectionSync.requireClear(ctx)
+            TeamCorrectionSync.requireFinancialStable(ctx)
+            check(WeekStore.load(ctx)[weekKey].orEmpty()==weekData) { "Saatler güncellendi; tutarı yeniden kontrol edin." }
             val cached = existing?.let { originalProformaPdf(ctx, it) }
             if (cached != null) {
                 activePdf = cached

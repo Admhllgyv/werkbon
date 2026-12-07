@@ -23,7 +23,8 @@ fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
     val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
     var year by remember { mutableStateOf(WeekNav.year) }
     var week by remember { mutableStateOf(WeekNav.week) }
-    val entries = remember(year, week) { WeekStore.load(ctx)["$year-W$week"].orEmpty() }
+    val workRevision by WeekStore.changes.collectAsState()
+    val entries = remember(year, week, workRevision) { WeekStore.load(ctx)["$year-W$week"].orEmpty() }
     val estimate = estimateWork(state, entries, year)
     val groups = entries.groupBy { it.project }
     var showMissing by remember { mutableStateOf(false) }

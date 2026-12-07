@@ -34,7 +34,8 @@ fun OzetScreen(state: AppState, title: String) {
     var details by rememberSaveable { mutableStateOf(false) }
     var workerFilter by rememberSaveable { mutableStateOf("") }
     var selectedMonthWeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    val allWork = remember { reportWork(WeekStore.load(ctx)) }
+    val workRevision by WeekStore.changes.collectAsState()
+    val allWork = remember(workRevision) { reportWork(WeekStore.load(ctx)) }
     val allExpenses = remember { reportExpenses(ExpenseStore.load(ctx)) }
     val monday = mondayOf(year, week)
     val periodWork = if (monthly) allWork.filter { YearMonth.from(it.date) == month } else allWork.filter { it.year == year && it.week == week }

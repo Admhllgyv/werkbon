@@ -34,6 +34,23 @@ class TeamImportTest {
         out.toByteArray()
     }
 
+    @Test fun transferAndInvoiceMutuallyExcludeAndRevisionIsChecked() {
+        assertTrue(TeamCorrectionSync.tryBeginTransfer(ctx))
+        try {
+            assertFalse(TeamCorrectionSync.tryBeginTransfer(ctx))
+            assertThrows(IllegalStateException::class.java){TeamCorrectionSync.beginInvoice(ctx)}
+        }finally{TeamCorrectionSync.endTransfer()}
+        val revision=WeekStore.changes.value
+        TeamCorrectionSync.beginInvoice(ctx,revision)
+        try{
+            assertFalse(TeamCorrectionSync.tryBeginTransfer(ctx))
+            assertThrows(IllegalStateException::class.java){TeamImport.work(ctx,work(),worker,project)}
+        }finally{TeamCorrectionSync.endInvoice()}
+        TeamImport.work(ctx,work(),worker,project)
+        assertTrue(WeekStore.changes.value>revision)
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.beginInvoice(ctx,revision)}
+    }
+
     @Test fun correctionReplacesExactSourceAcrossWeeksAndIsIdempotent() {
         val date=TeamImport.date("2026-12-04")
         val key=TeamImport.work(ctx,work(),worker,project).weekKey
