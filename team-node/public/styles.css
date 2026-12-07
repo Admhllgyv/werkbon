@@ -399,7 +399,10 @@ summary { cursor:pointer; min-height:32px; }
 
 
 /* Stable viewport slots: automatic block margins must never center short pages. */
-.staff-layout .staff-page { min-width:0; height:100%; align-self:stretch; margin:0 auto; }
+.staff-layout .staff-page { min-width:0; min-height:0; height:auto; align-self:stretch; margin:0 auto; overflow-x:hidden; overflow-y:auto; }
+/* Grid owns the available viewport height; only the main content scrolls. */
+.staff-layout > .app-header,.staff-layout > .bottom-nav { min-height:0; flex-shrink:0; }
+.staff-layout > .staff-page { grid-row:2; scroll-behavior:auto; }
 .staff-layout .nav-item { display:grid; grid-template-rows:21px minmax(0,1fr); justify-items:center; align-items:center; align-content:center; }
 .staff-layout .nav-item span { align-self:center; }
 .staff-layout .staff-period { padding:2px 5px; }

@@ -89,14 +89,25 @@ try{
   const daySizes=await page.locator('.calendar-day').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
   assert.ok(daySizes.every(h=>h===daySizes[0]&&h>=48),'Calendar cells have equal, larger touch targets');
   const navBefore=await page.locator('.bottom-nav').boundingBox();
-  await page.locator('.calendar-day').last().scrollIntoViewIfNeeded();
+  // Exercise the actual scrolling container, even if the browser regards the clipped
+  // grid item as already visible through an ancestor. Measure the viewport as well.
   const dayVisible=await page.locator('.calendar-day').last().evaluate(n=>{
-    const r=n.getBoundingClientRect(),p=document.querySelector('.staff-page').getBoundingClientRect();
-    return r.top>=p.top-.5&&r.bottom<=p.bottom+.5;
+    const pane=document.querySelector('.staff-page');
+    const before=n.getBoundingClientRect(),p=pane.getBoundingClientRect();
+    if(before.bottom>p.bottom||before.top<p.top){
+      pane.scrollTop+=before.top-p.top-(pane.clientHeight-before.height)/2;
+    }
+    const r=n.getBoundingClientRect(),after=pane.getBoundingClientRect(),nav=document.querySelector('.bottom-nav').getBoundingClientRect();
+    return {visible:r.top>=Math.max(0,after.top)-1&&r.bottom<=Math.min(innerHeight,after.bottom,nav.top)+1,
+      day:[r.top,r.bottom],pane:[after.top,after.bottom],nav:nav.top,scroll:pane.scrollTop,
+      scrollHeight:pane.scrollHeight,clientHeight:pane.clientHeight};
   });
-  assert.ok(dayVisible,'Last calendar day is reachable via internal scroll');
-  assert.deepEqual(await page.locator('.bottom-nav').boundingBox(),navBefore,'Bottom nav stays fixed');
+  assert.ok(dayVisible.visible,'Last calendar day is reachable via internal scroll: '+JSON.stringify({viewport,lang,...dayVisible}));
+  await page.locator('.calendar-day').last().click();
+  assert.equal(await page.locator('.modal').count(),1,'Last day opens its detail sheet after scrolling');
+  await page.keyboard.press('Escape');
   await page.locator('.staff-page').evaluate(n=>n.scrollTop=0);
+  assert.deepEqual(await page.locator('.bottom-nav').boundingBox(),navBefore,'Bottom nav stays fixed');
   assert.equal(await page.locator('[data-tab="hours"]').count(),0);
   const cells=await page.locator('.calendar-day:has(.calendar-hours:not(:empty))').evaluateAll(nodes=>nodes.map(n=>{
     const d=n.querySelector('.calendar-date-number').getBoundingClientRect(),h=n.querySelector('.calendar-hours').getBoundingClientRect(),r=n.getBoundingClientRect();
