@@ -179,7 +179,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await db.audit(c, user.id, 'profile_updated', user.id, {language, consent:optIn});
     return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [user.id])) };
   });
-  read('get', '/api/projects', false, async () => ({ projects: await db.query('SELECT p.* FROM projects p WHERE p.active=1 ORDER BY p.city,p.name,p.id') }));
+  read('get', '/api/projects', false, async () => {
+    const projects=await db.query("SELECT p.*,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id");
+    const policies=await projectWorkflowMap(db);
+    return {projects:projects.map(p=>({...p,signatureRequired:policies.get(p.id)?Boolean(Number(policies.get(p.id).signature_required)):null}))};
+  });
   read('get', '/api/entries', false, async (_req, user) => ({ entries: await mapRows(db, 'SELECT * FROM entries WHERE user_id=? ORDER BY work_date DESC,`start` DESC LIMIT 1000', [user.id], entryJson) }));
 
   async function saveEntry(req, payload, c, user, excludeRequestId='', auditActor=user.id) {
@@ -194,7 +198,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if (old && ['approved', 'imported', 'cancelled'].includes(old.status)) fail(409, 'Onaylanmış, aktarılmış veya iptal edilmiş kayıt değiştirilemez.');
     if (old && old.revision !== payload.revision) fail(409, 'Kayıt değişti. Güncel kaydı yeniden açın.');
     if (old && old.client_id !== payload.clientId) fail(409, 'Kayıt kimliği değiştirilemez.');
-    await allowedProject(c, user, payload.projectId, workerId);
+    if(!old||old.project_id!==payload.projectId)await allowedProject(c, user, payload.projectId, workerId);
     if (await c.one('SELECT 1 FROM absences WHERE user_id=? AND work_date=?', [workerId, payload.workDate])) fail(409, 'Bu gün çalışılmıyor olarak işaretli. Önce bu işareti kaldırın.');
     if (await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status='approved' AND start_date<=? AND end_date>=? LIMIT 1", [workerId,payload.workDate,payload.workDate])) fail(409, 'Onaylı izin gününe saat girilemez. Yöneticinizle görüşün.');
     if (!old) {
@@ -382,6 +386,81 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return {links:rows.map(r=>({sourceKey:r.source_key,projectId:r.project_id,customerName:r.customer_name,code:r.code,name:r.name,city:r.city}))};
   });
 
+  async function upsertApkProjects(c,projects,strictProjectIdentity,stamp,completeCatalog=false){
+    const projectIdentity=(code,customer,name)=>JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
+      const projectIds = new Map();
+      const boundProjects = strictProjectIdentity ? await c.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name FROM apk_project_links l JOIN projects p ON p.id=l.project_id') : [];
+      const boundByKey = new Map(boundProjects.map(r=>[r.source_key,r]));
+      const boundByIdentity = new Map();
+      for(const row of boundProjects){
+        const identity=projectIdentity(row.code,row.customer_name,row.name);
+        const keys=boundByIdentity.get(identity)||[];keys.push(row.source_key);boundByIdentity.set(identity,keys);
+      }
+      for (const p of projects) {
+        if(strictProjectIdentity){
+          const identity=projectIdentity(p.code,p.customerName,p.name),old=boundByKey.get(p.sourceKey);
+          if(old&&projectIdentity(old.code,old.customer_name,old.name)!==identity)
+            fail(409,'Proje bağlantısı farklı bir projeye ait. Eski kayıtlar korunuyor; yeniden eşitleyin.');
+          const linked=boundByIdentity.get(identity)||[];
+          if(linked.length>1||(linked.length===1&&linked[0]!==p.sourceKey))
+            fail(409,'Proje bağlantısı değişti veya belirsiz. Eski kayıtlar korunuyor; yeniden eşitleyin.');
+        }
+        const old = await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?', [p.sourceKey]);
+        let id = old?.project_id;
+        if (!id) {
+          const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
+          if(strictProjectIdentity&&existing.length>1)fail(409,'Sunucuda aynı proje adına ait birden fazla kayıt var. Bağlantıyı kontrol edin.');
+          const reusable = existing.length === 1 &&
+            !await c.one('SELECT source_key FROM apk_project_links WHERE project_id=?', [existing[0].id]);
+          id = reusable ? existing[0].id : newId();
+          if (!reusable) {
+            await c.execute('INSERT INTO projects(id,code,name,city,active) VALUES(?,?,?,?,1)', [id,p.code,p.name,p.city]);
+          }
+          await c.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',
+            [p.sourceKey,id,p.customerName,stamp]);
+        } else {
+          await c.execute('UPDATE apk_project_links SET customer_name=?,updated_at=? WHERE source_key=?', [p.customerName,stamp,p.sourceKey]);
+        }
+        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
+        projectIds.set(p.sourceKey,id);
+      }
+    if(completeCatalog){
+      // This is the complete APK catalog; preserve all old project IDs, hours and signatures.
+      // Only their ability to accept new work is retired.
+      const current=new Set(projectIds.values());
+      for(const row of await c.query('SELECT id FROM projects WHERE active=1'))
+        if(!current.has(row.id))await c.execute('UPDATE projects SET active=0 WHERE id=?',[row.id]);
+    }
+    return projectIds;
+  }
+  // Project publication is independent of wage/worker mapping and never deletes APK work.
+  app.put('/api/admin/apk-project-catalog',async(req,res)=>{
+    const input=req.body;
+    if(!input||typeof input!=='object'||Array.isArray(input)||!Array.isArray(input.projects)||input.projects.length>1000||
+      input.strictProjectIdentity!==true||input.catalogComplete!==true||!Array.isArray(input.customerWorkflows))fail(422,'Tam APK proje listesi gerekli.');
+    const clean=(v,max,optional=false)=>{
+      if(optional&&(v===null||v===undefined||v===''))return '';
+      if(typeof v!=='string'||!v.trim()||v.length>max)fail(422,'Proje bilgisi geçersiz.');
+      return v.trim();
+    };
+    const projects=input.projects.map(p=>{
+      if(!p||typeof p!=='object')fail(422,'Proje bilgisi geçersiz.');
+      const sourceKey=clean(p.sourceKey,64);
+      if(!/^[a-f0-9]{64}$/.test(sourceKey))fail(422,'Proje kimliği geçersiz.');
+      return {sourceKey,code:clean(p.code,80),name:clean(p.name,200),city:clean(p.city,100,true),customerName:clean(p.customerName,200,true)};
+    });
+    const identities=projects.map(p=>JSON.stringify([p.code,p.customerName,p.name].map(v=>v.toUpperCase())));
+    if(new Set(projects.map(p=>p.sourceKey)).size!==projects.length||new Set(identities).size!==projects.length)fail(422,'Proje kimliği tekrarlı.');
+    const customerWorkflows=parseCustomerWorkflows(input.customerWorkflows);
+    const result=await mutate(req,true,async(c,admin)=>{
+      const stamp=nowIso(),ids=await upsertApkProjects(c,projects,true,stamp,true);
+      await replaceCustomerWorkflows(c,customerWorkflows,stamp);
+      await db.audit(c,admin.id,'apk_project_catalog_synced',admin.id,{projects:projects.length});
+      return {ok:true,projects:projects.length,projectLinks:[...ids].map(([sourceKey,id])=>({sourceKey,id}))};
+    });
+    res.json(result);
+  });
+
   app.put('/api/admin/apk-sync', async (req, res) => {
     await getUser(req, db, true);
     const input = req.body;
@@ -445,42 +524,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',
           [w.userId,w.name,w.rateCents,stamp]);
       }
-      const projectIds = new Map();
-      const boundProjects = strictProjectIdentity ? await c.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name FROM apk_project_links l JOIN projects p ON p.id=l.project_id') : [];
-      const boundByKey = new Map(boundProjects.map(r=>[r.source_key,r]));
-      const boundByIdentity = new Map();
-      for(const row of boundProjects){
-        const identity=projectIdentity(row.code,row.customer_name,row.name);
-        const keys=boundByIdentity.get(identity)||[];keys.push(row.source_key);boundByIdentity.set(identity,keys);
-      }
-      for (const p of projects) {
-        if(strictProjectIdentity){
-          const identity=projectIdentity(p.code,p.customerName,p.name),old=boundByKey.get(p.sourceKey);
-          if(old&&projectIdentity(old.code,old.customer_name,old.name)!==identity)
-            fail(409,'Proje bağlantısı farklı bir projeye ait. Eski kayıtlar korunuyor; yeniden eşitleyin.');
-          const linked=boundByIdentity.get(identity)||[];
-          if(linked.length>1||(linked.length===1&&linked[0]!==p.sourceKey))
-            fail(409,'Proje bağlantısı değişti veya belirsiz. Eski kayıtlar korunuyor; yeniden eşitleyin.');
-        }
-        const old = await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?', [p.sourceKey]);
-        let id = old?.project_id;
-        if (!id) {
-          const existing = await c.query('SELECT id FROM projects WHERE code=? AND name=? AND city=?', [p.code,p.name,p.city]);
-          if(strictProjectIdentity&&existing.length>1)fail(409,'Sunucuda aynı proje adına ait birden fazla kayıt var. Bağlantıyı kontrol edin.');
-          const reusable = existing.length === 1 &&
-            !await c.one('SELECT source_key FROM apk_project_links WHERE project_id=?', [existing[0].id]);
-          id = reusable ? existing[0].id : newId();
-          if (!reusable) {
-            await c.execute('INSERT INTO projects(id,code,name,city,active) VALUES(?,?,?,?,1)', [id,p.code,p.name,p.city]);
-          }
-          await c.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',
-            [p.sourceKey,id,p.customerName,stamp]);
-        } else {
-          await c.execute('UPDATE apk_project_links SET customer_name=?,updated_at=? WHERE source_key=?', [p.customerName,stamp,p.sourceKey]);
-        }
-        await c.execute('UPDATE projects SET code=?,name=?,city=?,active=1 WHERE id=?', [p.code,p.name,p.city,id]);
-        projectIds.set(p.sourceKey,id);
-      }
+      const projectIds=await upsertApkProjects(c,projects,strictProjectIdentity,stamp,strictProjectIdentity&&input.catalogComplete===true);
       await replaceCustomerWorkflows(c,customerWorkflows,stamp);
       // Preserve submitted/unapproved web work. APK snapshots are replaceable,
       // and the transaction rolls back on ANY error.
@@ -505,7 +549,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   read('get', '/api/worker-report', false, async (_req, user) => {
     const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
     const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
-    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.rejection_reason,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
+    const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.approved_by,e.approved_at,e.rejection_reason,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
     const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')));
     const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
@@ -517,8 +561,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       projectCity:r.project_city,projectId:r.project_id,status:r.status,rejectionReason:r.rejection_reason,kind:'site'
     });
     const policies=await projectWorkflowMap(db);
+    const customerNames=new Map((await db.query('SELECT project_id,customer_name FROM apk_project_links')).map(r=>[r.project_id,r.customer_name]));
+    const siteAuto=new Map(site.map(r=>[r.id,automaticImport(r)]));
     for(const record of records){
       const policy=policies.get(record.projectId);
+      record.projectCustomerName=customerNames.get(record.projectId)||'';
+      if(record.kind==='site')record.automaticImport=siteAuto.get(record.sourceId.slice(5))===true;
       record.signatureRequired=policy?Boolean(Number(policy.signature_required)):null;
     }
     records.sort((a,b) => b.workDate.localeCompare(a.workDate) || b.start.localeCompare(a.start));

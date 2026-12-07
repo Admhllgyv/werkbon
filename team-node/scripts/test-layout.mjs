@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 const root=new URL('../public/',import.meta.url);
+const fixtureProjects=[{id:'one',code:'E260001',city:'Groningen',name:'Kruidvat Groningen',customerName:'Synthetic customer',signatureRequired:true},{id:'two',code:'E260002',city:'Antwerpen',name:'Antwerpen IPXL',customerName:'Synthetic optional customer',signatureRequired:false}];
 const fixtureRows=[
-  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Test site',workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'a'},
-  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Test site',workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'b'},
-  {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'A different long project name',workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'c'}
+  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'a'},
+  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'b'},
+  {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'Antwerpen IPXL',projectCustomerName:'Synthetic optional customer',signatureRequired:false,workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'c'}
 ];
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path.startsWith('/api/')){
     const lang=req.headers['x-test-language']||'tr';
-    const data=path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang}}:
+    const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang}}:
       path==='/api/worker-report'?{rateCents:1600,records:fixtureRows}:
       {records:[],projects:[],entries:[],receipts:[],leaves:[],absences:[],signatures:[]};
     res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return;
@@ -64,26 +65,19 @@ try{
   const calendarPeriod=await periodGeometry();
   const assertEqualTracks=async()=>{
     const result=await page.locator('.nav-item').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {width:r.width,height:r.height,top:r.top};}));
-    assert.equal(result.length,4);
-    for(const slot of result){assert.ok(Math.abs(slot.width-result[0].width)<.1,'Four equal nav widths');assert.equal(slot.height,result[0].height);assert.equal(slot.top,result[0].top);}
+    assert.equal(result.length,3);
+    for(const slot of result){assert.ok(Math.abs(slot.width-result[0].width)<.1,'Three equal nav widths');assert.equal(slot.height,result[0].height);assert.equal(slot.top,result[0].top);}
     const tiles=await page.locator('.staff-page > .staff-stats > .staff-stat').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {w:r.width,h:r.height,y:r.y};}));
     assert.ok(Math.abs(tiles[0].w-tiles[1].w)<.1,'Two equal summary widths');
     assert.equal(tiles[0].h,tiles[1].h);assert.equal(tiles[0].y,tiles[1].y);
   };
   await assertEqualTracks();
-  for(const tab of ['hours','weekly','monthly','calendar','monthly','weekly','hours','calendar']){
+  for(const tab of ['weekly','monthly','calendar','monthly','weekly','calendar']){
     await page.locator('[data-tab="'+tab+'"]').click();
     assert.deepEqual(await geometry(),first,JSON.stringify({viewport,lang,tab}));
     assert.equal(await page.locator('.nav-item[aria-current="page"]').count(),1);
     await assertEqualTracks();
-    if(tab!=='hours')assert.deepEqual(await periodGeometry(),calendarPeriod,'Period arrows and icon slots align across calendar, weekly and monthly');
-    if(tab==='hours'){
-      assert.deepEqual(await actionGeometry(),calendarActions,'Calendar and hours actions must align');
-      assert.ok(await page.locator('.staff-work').count()>0,'Hours fixtures must render');
-      await page.locator('.staff-actions .button').last().click();
-      assert.equal(await page.locator('.staff-page').getAttribute('data-page'),'receipts');
-      await page.locator('[data-tab="hours"]').click();
-    }
+    assert.deepEqual(await periodGeometry(),calendarPeriod,'Period arrows and icon slots align across calendar, weekly and monthly');
     if(['weekly','monthly'].includes(tab))assert.ok(await page.locator('.staff-project').count()>0);
     const clipping=await page.locator('.staff-page > .staff-stats strong').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,scroll:n.scrollWidth,width:n.clientWidth})).filter(n=>n.scroll>n.width+1));
     assert.deepEqual(clipping,[],'Summary numeric text must fit its slot');
@@ -96,6 +90,28 @@ try{
     return {bottom:calendar.bottom,limit:nav.top};
   });
   assert.ok(fit.bottom<=fit.limit+1,JSON.stringify({viewport,lang,fit}));
+  assert.equal(await page.locator('[data-tab="hours"]').count(),0);
+  const cells=await page.locator('.calendar-day:has(.calendar-hours:not(:empty))').evaluateAll(nodes=>nodes.map(n=>{
+    const d=n.querySelector('.calendar-date-number').getBoundingClientRect(),h=n.querySelector('.calendar-hours').getBoundingClientRect(),r=n.getBoundingClientRect();
+    return {separate:d.bottom<=h.top+.1,fit:h.bottom<=r.bottom&&h.left>=r.left-.1&&h.right<=r.right+.1};
+  }));
+  assert.ok(cells.length>0&&cells.every(c=>c.separate&&c.fit),'Date and hours must not overlap');
+  await page.locator('[data-date="2026-08-13"]').click();
+  assert.equal(await page.locator('.modal .staff-day-project h2').textContent(),'Groningen Kruidvat');
+  assert.equal(await page.locator('.modal .staff-sign-trigger').count(),1);
+  assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
+  await page.locator('.modal .stack .button.primary').click();
+  const select=page.locator('.modal select[name="projectId"]');
+  assert.equal(await select.inputValue(),'','New work must not inherit previous project');
+  assert.deepEqual(await select.locator('option').allTextContents().then(x=>x.slice(1)),['Antwerpen IPXL','Groningen Kruidvat']);
+  await select.selectOption('one');
+  const requiredText=await page.locator('.staff-project-policy').textContent();
+  await select.selectOption('two');
+  assert.notEqual(await page.locator('.staff-project-policy').textContent(),requiredText);
+  await page.keyboard.press('Escape');
+  await page.locator('.staff-calendar-quick .button').last().click();
+  assert.equal(await page.locator('.staff-page').getAttribute('data-page'),'receipts');
+  await page.locator('[data-tab="calendar"]').click();
   await page.locator('[data-tab="weekly"]').click();
   const project=page.locator('.staff-project').first();
   const signPeriod=async(day)=>{
@@ -130,8 +146,10 @@ try{
   assert.match(await project.locator('.staff-sign-coverage strong').textContent(),/16.*15.*\/.*16.*15/,'No double counting of signed hours');
   await page.locator('[data-tab="monthly"]').click();
   assert.ok(await page.locator('.staff-sign-trigger').count()>=2,'Signing accessible from monthly view');
-  await page.locator('[data-tab="hours"]').click();
-  assert.ok(await page.locator('.staff-sign-trigger').count()>=1,'Signing accessible from hours');
+  await page.locator('[data-tab="calendar"]').click();
+  await page.locator('[data-date="2026-08-13"]').click();
+  assert.ok(await page.locator('.modal .staff-sign-trigger').count()>=1,'Signing accessible from calendar day');
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors,[]);
   console.log('PASS geometry, controls, six-row calendar, receipts and separate signature periods',viewport,lang);
   await page.close();

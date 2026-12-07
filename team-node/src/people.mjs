@@ -62,7 +62,7 @@ function projectWeekRows(c,userId,projectId,weekStart,options){
 async function signaturePreview(c,user,projectId,weekStart) {
   validDate(weekStart);
   if(monday(weekStart)!==weekStart)fail(422,'Hafta pazartesiyle başlamalı.');
-  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=? AND active=1',[projectId]);
+  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=?',[projectId]);
   if(!project)fail(422,'Proje bulunamadı.');
   const all=await c.query("SELECT * FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,projectId,weekStart,plusDays(weekStart,6)]);
   if(all.some(r=>!r.end||r.status==='rejected'))fail(409,'Önce bu projenin eksik veya iade edilmiş saatlerini tamamlayın.');
@@ -81,7 +81,7 @@ async function signaturePreview(c,user,projectId,weekStart) {
 }
 async function periodSignaturePreview(c,user,projectId,startDate,endDate){
   periodBounds(startDate,endDate,todayAmsterdam());
-  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=? AND active=1',[projectId]);
+  const project=await c.one('SELECT id,code,name,city FROM projects WHERE id=?',[projectId]);
   if(!project)fail(422,'Proje bulunamadı.');
   const all=await c.query("SELECT * FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled'",[user.id,projectId,startDate,endDate]);
   if(all.some(r=>!r.end||r.status==='rejected'))fail(409,'Önce seçilen dönemdeki eksik veya iade edilmiş saatleri tamamlayın.');

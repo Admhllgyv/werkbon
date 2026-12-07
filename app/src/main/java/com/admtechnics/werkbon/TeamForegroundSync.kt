@@ -25,7 +25,7 @@ internal object TeamForegroundSync {
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
             if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;return@withContext}
-            if(catalogSession!=session.url){dirtyCatalog=false;catalogSession=session.url}
+            if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url}
             val before=WeekStore.changes.value
             try {
                 if(TeamCorrectionSync.pending(ctx)) {

@@ -1081,3 +1081,28 @@ integration('Bestelling alert policy is admin-only and empty snapshot removes tr
   assert.equal((await f.request('PUT',url,{customerNames:[]},f.admin)).status,200);
   assert.equal((await f.db.query('SELECT customer_name FROM bestelling_mail_policies')).length,0);
 });
+
+
+integration('APK project-only catalog refreshes choices and signature policy independently of payroll while preserving historical work',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-project-catalog';
+  const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic FVDL'};
+  const b={sourceKey:'b'.repeat(64),code:'SITEB',name:'Ninove IPXL',city:'Ninove',customerName:'Synthetic signed'};
+  const workflows=[{customerName:a.customerName,signatureRequired:false,signatureReminder:false,whatsappUpdates:true},{customerName:b.customerName,signatureRequired:true,signatureReminder:true,whatsappUpdates:true}];
+  const payload=projects=>({strictProjectIdentity:true,catalogComplete:true,projects,customerWorkflows:workflows});
+  const put=projects=>f.request('PUT',url,payload(projects),f.admin);
+  const before=await f.entry();
+  assert.equal((await f.request('PUT',url,payload([a,b]),f.employee)).status,403);
+  const result=await put([a,b]);assert.equal(result.status,200,JSON.stringify(result.data));
+  const get=async()=>(await f.request('GET','/api/projects',undefined,f.employee)).data.projects;
+  const list=await get();assert.equal(list.length,2);
+  assert.equal(list.find(p=>p.code==='TEST').signatureRequired,false);
+  assert.equal(list.find(p=>p.code==='SITEB').signatureRequired,true);
+  assert.equal(list.find(p=>p.code==='SITEB').customerName,b.customerName);
+  assert.equal((await put([b])).status,200);
+  assert.deepEqual((await get()).map(p=>p.code),['SITEB']);
+  assert.ok(await f.db.one('SELECT id FROM entries WHERE id=?',[before.id]));
+  assert.equal((await f.request('GET','/api/worker-report',undefined,f.employee)).data.records.find(r=>r.sourceId==='team:'+before.id).projectName,'Test Project');
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'retired-project',workDate:'2026-12-01'}),f.employee)).status,422);
+  assert.equal((await put([a,b])).status,200);
+  assert.equal((await get()).find(p=>p.code==='TEST').id,f.pid);
+});

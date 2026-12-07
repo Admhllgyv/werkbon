@@ -322,7 +322,7 @@ summary { cursor:pointer; min-height:32px; }
 .staff-layout .profile-name { display:none; }
 .staff-layout .staff-page { width:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:12px var(--staff-gutter) 16px; }
 .staff-layout .bottom-nav { position:relative; inset:auto; transform:none; width:100%; border:0; border-top:1px solid var(--line); border-radius:0; box-shadow:none; padding:5px var(--staff-gutter) calc(5px + env(safe-area-inset-bottom)); background:white; }
-.staff-layout .nav-inner { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; width:100%; max-width:550px; }
+.staff-layout .nav-inner { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; width:100%; max-width:550px; }
 .staff-layout .nav-item { width:100%; height:52px; min-height:52px; min-width:0; padding:4px 1px; gap:3px; border-radius:12px; font-size:.72rem; line-height:1.15; font-weight:600; }
 .staff-layout .nav-item svg { width:21px; height:21px; }
 .staff-layout .nav-item span { max-width:100%; overflow-wrap:anywhere; text-align:center; }
@@ -458,3 +458,26 @@ summary { cursor:pointer; min-height:32px; }
 .staff-sign-dates,.staff-sign-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
 .staff-sign-dates .field,.staff-sign-dates input{min-width:0;width:100%}.staff-sign-actions{align-items:stretch}.staff-sign-actions .button{min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
 .staff-sign-coverage{display:grid;gap:6px;margin:8px 0}.staff-sign-coverage .computed-total{margin:0}.staff-sign-coverage .computed-total strong{font-size:.92rem;white-space:normal;text-align:right}.staff-sign-history{margin:6px 0 10px}.staff-sign-history summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}.staff-sign-history-row{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:9px 0;border-top:1px solid #dfe5eb;font-size:.82rem}.staff-sign-history-row>span{overflow-wrap:anywhere}.client-sign-range{font-size:.88rem;color:#546879}.client-sign-preview{overflow-wrap:anywhere}
+
+/* Calendar day tracks never overlap, including current day and BE/NL markers. */
+.staff-layout .staff-calendar-card .calendar-day{display:grid;grid-template-rows:14px 12px 9px;justify-items:center;align-content:center;align-items:center;gap:1px;padding:2px 0;line-height:1;overflow:hidden}
+.staff-layout .calendar-day .calendar-date-number{font-size:.88rem;line-height:14px;min-width:0;text-decoration:none}
+.staff-layout .calendar-day.today-mark .calendar-date-number{text-decoration:none;font-weight:850}
+.staff-layout .calendar-day.today-mark:not(.selected-day){box-shadow:inset 0 0 0 1px #163b53}
+.staff-layout .calendar-day .calendar-hours{display:block;font-size:.66rem;line-height:12px;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.staff-layout .calendar-day .country-marker{display:flex;align-items:center;justify-content:center;gap:1px;line-height:9px;min-height:0;max-width:100%;margin:0}
+.staff-layout .calendar-day .country-marker b{font-size:.48rem;line-height:9px;padding:0 2px}
+.staff-layout .calendar-day:not(:has(.calendar-hours:not(:empty))):not(:has(.country-marker b)) .calendar-date-number{grid-row:1/-1;align-self:center}
+.staff-layout .calendar-day:has(.calendar-hours:not(:empty)):not(:has(.country-marker b)){grid-template-rows:16px 13px 0px}
+.staff-layout .calendar-day:has(.country-marker b):not(:has(.calendar-hours:not(:empty))){grid-template-rows:16px 0px 10px}
+.staff-layout .calendar-day:has(.calendar-hours:not(:empty)):not(:has(.country-marker b)) .country-marker{display:none}
+.staff-layout .staff-day-project{padding:10px;margin-bottom:8px}.staff-day-project .staff-project-heading{margin-bottom:5px}
+.staff-project-policy{grid-column:1/-1;min-width:0}.staff-project-policy:empty{display:none}.staff-customer-label{font-size:.8rem;color:var(--muted);margin:0 0 5px}
+@media(max-height:700px) and (max-width:700px){
+ .staff-layout .staff-calendar-card .calendar-day{grid-template-rows:12px 10px 8px;gap:0;padding:1px 0}
+ .staff-layout .calendar-day .calendar-date-number{line-height:12px}
+ .staff-layout .calendar-day .calendar-hours{line-height:10px;font-size:.63rem}
+ .staff-layout .calendar-day .country-marker,.staff-layout .calendar-day .country-marker b{line-height:8px}
+ .staff-layout .calendar-day:has(.calendar-hours:not(:empty)):not(:has(.country-marker b)){grid-template-rows:14px 12px 0px}
+ .staff-layout .calendar-day:has(.country-marker b):not(:has(.calendar-hours:not(:empty))){grid-template-rows:14px 0px 9px}
+}

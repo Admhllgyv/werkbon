@@ -473,7 +473,7 @@ function staffCalendarStatus(day,holidays){
   if(weekend)return 'weekend';
   return 'free';
 }
-// All four tabs use the same heading, period slot, stat grid and spacing.
+// All three tabs use the same heading, period slot, stat grid and spacing.
 const STAFF_LAYOUT_COPY={
   tr:['Ana menü','Önceki hafta','Sonraki hafta'],
   nl:['Hoofdmenu','Vorige week','Volgende week'],
@@ -508,14 +508,55 @@ function staffSummary(records){
     tile('total',duration(valid.reduce((n,r)=>n+workMinutes(r),0)),'clock'),
     tile('earnings',staffEarnings(valid),'coins'));
 }
+// Compact site label comes from APK city/name; never change the real project identity.
+// Remove repeated city at either end only, not a substring inside another word.
 function staffProjectTitle(r){
-  return [r.projectCity,r.projectName].filter(Boolean).join(' · ');
+  const city=String(r.projectCity??r.city??'').trim();
+  let name=String(r.projectName??r.name??'').trim();
+  const customer=String(r.projectCustomerName??r.customerName??'').trim();
+  if(city&&name){
+    const norm=s=>s.toLocaleLowerCase();
+    const sep=/^[\s·,/:–—-]+|[\s·,/:–—-]+$/gu;
+    const isSep=c=>!c||/[\s·,/:–—-]/u.test(c);
+    // Repeated prefix/suffix occasionally occurs in old imported project names.
+    for(let i=0;i<3;i++){
+      if(norm(name)===norm(city)){name='';break;}
+      if(norm(name.slice(0,city.length))===norm(city)&&isSep(name[city.length]))name=name.slice(city.length).replace(sep,'');
+      else if(norm(name.slice(-city.length))===norm(city)&&isSep(name[name.length-city.length-1]))name=name.slice(0,-city.length).replace(sep,'');
+      else break;
+    }
+  }
+  return [city,name||(!city?customer:'')].filter(Boolean).join(' ')||st('project');
+}
+function staffProjectCustomer(r){
+  return r.projectCustomerName||r.customerName||findProject(r.projectId)?.customerName||'';
+}
+function staffWorkBadge(r){
+  return badge(r.status,r.status==='submitted'?st('transferWaiting'):r.automaticImport&&r.status==='approved'?st('transferWaiting'):undefined);
+}
+function staffDayHolidays(day){
+  return (staffHolidays(Number(day.slice(0,4))).get(day)||[]).filter(h=>state.calendarCountry==='both'||h.code===state.calendarCountry);
+}
+const DAY_WORK_COPY={
+ tr:['Aktarım bekliyor','Eski proje','Seçilen gün','Saat ekle','Fişlerim'],
+ nl:['Overdracht in afwachting','Oud project','Geselecteerde dag','Uren toevoegen','Mijn bonnen'],
+ ro:['Transfer în așteptare','Proiect vechi','Ziua selectată','Adaugă ore','Bonurile mele'],
+ en:['Transfer pending','Previous project','Selected day','Add hours','My receipts'],
+ fr:['Transfert en attente','Ancien projet','Jour sélectionné','Ajouter des heures','Mes reçus'],
+ de:['Übertragung ausstehend','Früheres Projekt','Ausgewählter Tag','Stunden hinzufügen','Meine Belege'],
+ bg:['Чака прехвърляне','Стар проект','Избран ден','Добави часове','Моите разписки']
+};
+for(const [lang,copy] of Object.entries(DAY_WORK_COPY))
+  Object.assign(STAFF_COPY[lang],Object.fromEntries(['transferWaiting','historicalProject','selectedDay','dayAddWork','dayReceipts'].map((key,i)=>[key,copy[i]])));
+function staffCalendarHours(value){
+  const h=Math.floor(value/60),m=value%60;
+  return m?h+':'+String(m).padStart(2,'0'):h+'h';
 }
 function staffProjectCard(rows){
   const r=rows[0];
   return el('section',{class:'card staff-project'},el('div',{class:'staff-project-heading'},
     el('span',{class:'entry-icon'},icon('folder')),
-    el('div',{},el('h2',{},staffProjectTitle(r)),el('p',{class:'card-subtitle'},r.projectCode))),
+    el('div',{},el('h2',{},staffProjectTitle(r)),staffProjectCustomer(r)?el('p',{class:'card-subtitle'},staffProjectCustomer(r)):null)),
     staffSummary(rows));
 }
 function staffWorkDetails(r){
@@ -553,14 +594,20 @@ function staffCalendar(main){
     const hours=(state.report?.records||[]).filter(x=>x.workDate===iso&&!['rejected','cancelled'].includes(x.status)).reduce((n,r)=>n+workMinutes(r),0);
     const cell=el('button',{type:'button',class:'calendar-day '+status+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
       'aria-label':[iso,st(status),hours?duration(hours):'',...holidays.map(h=>h.code+' '+h.label)].filter(Boolean).join(' · '),
-      'aria-current':iso===todayISO()?'date':null,onClick:()=>staffDayDialog(iso,holidays)},el('strong',{},day));
-    if(hours)cell.append(el('small',{},(hours/60).toLocaleString(staffLocale())+'h'));
-    if(holidays.length)cell.append(el('span',{class:'country-marker'},...holidays.map(h=>el('b',{},h.code))));
+      'aria-current':iso===todayISO()?'date':null,'data-date':iso,onClick:()=>{state.date=iso;render();staffDayDialog(iso,holidays);}},
+      el('strong',{class:'calendar-date-number'},day),
+      el('small',{class:'calendar-hours','aria-hidden':'true'},hours?staffCalendarHours(hours):''),
+      el('span',{class:'country-marker'},...holidays.map(h=>el('b',{},h.code))));
+
     grid.append(cell);
   }
   box.append(grid,el('div',{class:'calendar-legend'},...['worked','off','leave','pending','holiday','weekend'].map(key=>
     el('span',{},el('i',{class:'legend-'+key}),st(key)))));
   main.append(box);
+  // Keep the calendar above the fold; quick actions follow it and do not squeeze day cells.
+  main.append(el('div',{class:'staff-actions staff-calendar-quick'},
+    button(st('dayAddWork'),()=>staffDayDialog(state.date,staffDayHolidays(state.date)),'primary','plus'),
+    button(st('dayReceipts'),()=>{state.page='receipts';render();},'','receipt')));
   const last=month+'-'+String(daysInMonth).padStart(2,'0');
   const requests=(state.calendar?.leaves||[]).filter(l=>l.startDate<=last&&l.endDate>=first&&l.status!=='cancelled');
   for(const leave of requests){
@@ -579,14 +626,37 @@ function staffDayDialog(day,holidays=[]){
     const rows=(state.report?.records||[]).filter(r=>r.workDate===day);
     const unmapped=(state.report?.unmapped||[]).filter(r=>r.workDate===day);
     if(unmapped.length)body.append(staffIntake(unmapped));
-    for(const r of rows)body.append(el('article',{class:'entry'},el('strong',{},r.projectCity+' · '+r.projectName),
-      el('p',{},r.start+' – '+r.end+' · '+r.breakMinutes+' min · '+duration(workMinutes(r))),
-      badge(r.status)));
+    if(rows.length)body.append(staffSummary(rows));
+    const groups=new Map();
+    for(const r of rows){if(!groups.has(r.projectId))groups.set(r.projectId,[]);groups.get(r.projectId).push(r);}
+    for(const [projectId,items] of groups){
+      const first=items[0],project=findProject(projectId);
+      const box=el('section',{class:'card staff-day-project'},el('div',{class:'staff-project-heading'},
+        el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h2',{},staffProjectTitle(first)),
+          staffProjectCustomer(first)?el('p',{class:'card-subtitle'},staffProjectCustomer(first)):null)));
+      for(const r of items){
+        const row=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('strong',{},staffDate(day)),staffWorkBadge(r)),staffWorkDetails(r));
+        if(r.rejectionReason)row.append(notice(r.rejectionReason,'amber'));
+        if(r.kind==='site'&&['draft','rejected','submitted'].includes(r.status)){
+          const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
+          if(original)row.append(el('div',{class:'entry-actions'},
+            button(r.end?st('edit'):st('finishWork'),()=>entryDialog(original,day,false,true),'small','edit'),
+            button(st('delete'),async()=>{
+              if(!confirm(st('deleteConfirm')))return;
+              await api('/api/entries/'+encodeURIComponent(original.id),'DELETE',{revision:original.revision});
+              closeModal();await refresh();staffDayDialog(day,staffDayHolidays(day));
+            },'small','close')));
+        }
+        box.append(row);
+      }
+      staffAppendSignControls(box,projectId,items.map(r=>({...r,signatureRequired:project?.signatureRequired??r.signatureRequired})),day,day);
+      body.append(box);
+    }
     const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&['submitted','approved'].includes(l.status));
     if(leave){body.append(notice(st(leave.status==='approved'?'leave':'pending')));if(leave.status==='submitted')body.append(button(st('edit'),()=>staffLeaveDialog(leave),'full','edit'));}
     const off=(state.calendar?.absences||[]).includes(day);
     const actions=el('div',{class:'stack mt-18'});
-    if(!leave&&!off&&day<=todayISO())actions.append(button(st('addHours'),()=>entryDialog(null,day),'primary full','plus'));
+    if(!leave&&!off&&day<=todayISO())actions.append(button(st('addHours'),()=>entryDialog(null,day,false,true),'primary full','plus'));
     if(!rows.some(r=>r.status!=='cancelled')&&!unmapped.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
@@ -643,49 +713,6 @@ function staffIntake(rows){
       el('span',{class:'badge'},r.status==='cancelled'?st('cancelled'):r.status==='open'?copy[1]:copy[2])),
       el('p',{},r.start+' – '+(r.end||'…')+' · '+r.breakMinutes+' min'),
       r.decisionNote?notice(r.decisionNote,'amber'):null)));
-}
-function staffHours(main){
-  main.append(staffPageHeading(st('hours'),staffRangeLabel(state.rangeStart,state.rangeEnd)));
-  const rows=(state.report?.records||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
-  const filter=el('div',{class:'staff-period staff-date-range'});
-  const start=field(st('leaveStart'),'start','date',state.rangeStart);
-  const end=field(st('leaveEnd'),'end','date',state.rangeEnd);
-  for(const [f,v] of [[start,'rangeStart'],[end,'rangeEnd']])f.input.addEventListener('change',()=>{state[v]=f.input.value;render();});
-  filter.append(start.wrap,end.wrap);
-  main.append(filter,staffSummary(rows),
-    el('div',{class:'staff-actions'},button(st('addHours'),()=>entryDialog(null,state.date),'primary','plus'),
-      button(st('receipts'),()=>{state.page='receipts';render();},'','receipt')));
-  const unmapped=(state.report?.unmapped||[]).filter(r=>(!state.rangeStart||r.workDate>=state.rangeStart)&&(!state.rangeEnd||r.workDate<=state.rangeEnd));
-  if(unmapped.length)main.append(staffIntake(unmapped));
-  const groups=[...new Set(rows.map(r=>r.workDate))].sort().reverse();
-  if(!groups.length&&!unmapped.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
-  for(const day of groups){
-    const box=el('section',{class:'card'});
-    const dayRows=rows.filter(x=>x.workDate===day),signActions=new Set();
-    for(const r of dayRows){
-      const item=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-        el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},staffProjectTitle(r)),
-          el('p',{},r.projectCode||''))),badge(r.status)),staffWorkDetails(r));
-      if(r.rejectionReason)item.append(notice(r.rejectionReason,'amber'));
-      if(r.kind==='site' && ['draft','rejected'].includes(r.status)){
-        const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
-        if(original)item.append(el('div',{class:'entry-actions'},
-          button(st('edit'),()=>entryDialog(original,day),'small','edit'),
-          button(st('delete'),async()=>{
-            if(!confirm(st('deleteConfirm')))return;
-            await api('/api/entries/'+encodeURIComponent(original.id),'DELETE',{revision:original.revision});
-            await refresh();
-          },'small','close')));
-      }
-      if(!signActions.has(r.projectId)&&dayRows.some(x=>x.projectId===r.projectId&&staffSignable(x))){
-        signActions.add(r.projectId);
-        const sign=button(st('sign'),()=>staffSignRangeDialog(r.projectId,staffProjectTitle(r),day,day),'small','edit');
-        sign.classList.add('staff-sign-trigger');item.append(el('div',{class:'entry-actions'},sign));
-      }
-      box.append(item);
-    }
-    main.append(el('div',{class:'section-label'},staffDate(day,{day:'numeric',month:'long',weekday:'long'})),box);
-  }
 }
 // Client signature is separate from internal manager review. Show the exact, wage-free server preview.
 const CLIENT_SIGN_COPY={
@@ -755,7 +782,7 @@ function staffSignatureCoverage(projectId,items){
 function staffAppendSignControls(box,projectId,items,start,end){
   const rows=items.filter(r=>r.status!=='cancelled');
   const {signed,unsigned}=staffSignatureCoverage(projectId,rows);
-  const completed=rows.filter(staffSignable),required=rows[0]?.signatureRequired;
+  const completed=rows.filter(staffSignable),required=findProject(projectId)?.signatureRequired??rows[0]?.signatureRequired;
   const signedMinutes=signed.reduce((n,r)=>n+workMinutes(r),0),totalMinutes=completed.reduce((n,r)=>n+workMinutes(r),0);
   const full=completed.length>0&&unsigned.length===0&&rows.length===completed.length;
   const status=full?st('fullSignature'):required===true?(signed.length?st('partialSignature'):st('signatureRequired')):st(required===false?'signatureOptional':'signatureUnknown');
@@ -775,7 +802,7 @@ function staffAppendSignControls(box,projectId,items,start,end){
   }
   const candidates=(unsigned.length?unsigned:completed).map(r=>r.workDate).sort();
   const first=candidates[0]||start,last=candidates.at(-1)||start;
-  const sign=button(st('sign'),()=>staffSignRangeDialog(projectId,staffProjectTitle(items[0]),first,last),'full','edit');
+  const sign=button(st('sign'),()=>staffSignRangeDialog(projectId,staffProjectTitle(items[0]),first,last),required===true&&!full?'primary full':'full','edit');
   sign.classList.add('staff-sign-trigger');sign.disabled=!completed.length;
   box.append(sign);
   if(!completed.length)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
@@ -819,7 +846,7 @@ function staffWeekly(main){
   for(const [key,items] of groups){
     const box=staffProjectCard(items);
     for(const r of items)box.append(el('article',{class:'entry staff-report-work'},
-      el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),badge(r.status)),staffWorkDetails(r)));
+      el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),staffWorkBadge(r)),staffWorkDetails(r)));
     staffAppendSignControls(box,key,items,week,end);
     main.append(box);
   }

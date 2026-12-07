@@ -23,7 +23,7 @@ export async function validateReviewWork(c, row, payload, {excludeOwnApk=false}=
   const day=validDate(payload.workDate);
   const begin=minute(payload.start), finish=minute(payload.end);
   if(finish<=begin||finish-begin<=payload.breakMinutes)fail(422,'Bitiş başlangıçtan sonra, mola çalışma süresinden az olmalı.');
-  if(!await c.one('SELECT id FROM projects WHERE id=? AND active=1',[payload.projectId]))fail(422,'Etkin bir proje seçin.');
+  if(!await c.one('SELECT id FROM projects WHERE id=? AND (active=1 OR id=?)',[payload.projectId,row.project_id]))fail(422,'Etkin bir proje seçin.');
   if(await c.one('SELECT 1 FROM absences WHERE user_id=? AND work_date=?',[row.user_id,day]))fail(409,'Bu gün çalışılmıyor olarak işaretli.');
   if(await c.one("SELECT 1 FROM leave_requests WHERE user_id=? AND status='approved' AND start_date<=? AND end_date>=? LIMIT 1",[row.user_id,day,day]))fail(409,'Onaylı izin gününe saat girilemez.');
   await checkWorkOverlap(c,row.user_id,day,payload.start,payload.end,row.id,'',excludeOwnApk?'team:'+row.id:'');

@@ -216,8 +216,17 @@ function checkbox(label,checked,description='') {
   const wrap=el('label',{class:'checkbox-row'},input,el('div',{},el('span',{},label),description?el('p',{class:'muted'},description):null));
   return {input,wrap};
 }
-function projectOptions() {
-  return [{value:'',label:st('chooseProject')},...sortedProjects(state.projects).map(p=>({value:p.id,label:projectLabel(p)}))];
+function projectOptions(existing=null) {
+  const available=sortedProjects(state.projects);
+  const items=available.map(p=>({value:p.id,label:staffProjectTitle(p),p}));
+  // Distinguish genuinely identical labels without exposing codes in ordinary choices.
+  const counts=new Map();
+  for(const item of items){const key=item.label.toLocaleLowerCase();counts.set(key,(counts.get(key)||0)+1);}
+  const options=items.map(({value,label,p})=>({value,label:counts.get(label.toLocaleLowerCase())>1?[label,p.customerName,p.code].filter(Boolean).join(' · '):label}));
+  if(existing?.projectId&&!options.some(o=>o.value===existing.projectId)){
+    options.push({value:existing.projectId,label:staffProjectTitle(existing)+' · '+st('historicalProject')});
+  }
+  return [{value:'',label:st('chooseProject')},...options];
 }
 function findProject(id) { return state.projects.find(p=>p.id===id); }
 function projectForEntry(e) { return findProject(e.projectId) || {name:e.projectName,code:e.projectCode,city:e.projectCity}; }
@@ -309,15 +318,16 @@ function render() {
       iconButton('refresh',st('refresh'),()=>refresh()),
       iconButton('logout',st('logout'),async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
   const main=el('main',{id:'main',class:'page-shell staff-page','data-page':state.page,tabindex:'-1'});
-  const pages={calendar:staffCalendar,hours:staffHours,weekly:staffWeekly,monthly:staffMonthly};
+  if(state.page==='hours')state.page='calendar';
+  const pages={calendar:staffCalendar,weekly:staffWeekly,monthly:staffMonthly};
   if(state.page==='receipts'){
-    main.append(button(st('hours'),()=>{state.page='hours';render();},'small','back'));
+    main.append(button(st('calendar'),()=>{state.page='calendar';render();},'small','back'));
     renderReceipts(main);
   }else (pages[state.page]||staffCalendar)(main);
-  const tabs=[['calendar',st('calendar'),'calendar'],['hours',st('hours'),'clock'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
+  const tabs=[['calendar',st('calendar'),'calendar'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
   const nav=el('nav',{class:'bottom-nav','aria-label':st('mainMenu')},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
     const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
-    const active=state.page===id||(state.page==='receipts'&&id==='hours');
+    const active=state.page===id||(state.page==='receipts'&&id==='calendar');
     return el('button',{type:'button',class:'nav-item'+(active?' active':''),'data-tab':id,'aria-current':active?'page':null,onClick:()=>{state.page=id;render();app.querySelector('.staff-page').scrollTop=0;}},
       icon(symbol),el('span',{},label,count?el('b',{class:'nav-count'},count>99?'99+':count):null));
   })));
@@ -382,19 +392,29 @@ function entryCard(e,admin=false) {
   return row;
 }
 
-function entryDialog(entry=null,date=state.date,admin=false) {
-  if(!state.projects.length){toast(st('noProject'),true);return;}
+function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
+  if(!state.projects.length&&!entry?.projectId){toast(st('noProject'),true);return;}
   showModal(entry?(entry.end?st('editWork'):st('finishWork')):st('newWork'),(body)=>{
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const clientId=entry?.clientId||newClientId();
     const workDate=field(st('workDay'),'workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
-    const latest=[...(state.report?.records||[])].sort((a,b)=>b.workDate.localeCompare(a.workDate));
-    const defaultProject=entry?.projectId || latest.find(r=>r.projectId)?.projectId || '';
-    const options=projectOptions();
-    const recent=options.find(o=>o.value===defaultProject&&o.value);
-    const ordered=recent?[recent,...options.filter(o=>o.value!==recent.value)]:options;
-    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:ordered});
+    // A previous site is not today's assignment. Require an explicit project choice for new work.
+    const defaultProject=entry?.projectId || '';
+    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:projectOptions(entry)});
     project.input.value=defaultProject;
+    const policyHint=el('div',{class:'staff-project-policy wide','aria-live':'polite'});
+    const updatePolicy=()=>{
+      const selected=findProject(project.input.value);
+      const old=entry&&entry.projectId===project.input.value?entry:null;
+      const p=selected||old;
+      policyHint.replaceChildren();
+      if(!p)return;
+      const customer=p.customerName||p.projectCustomerName;
+      if(customer)policyHint.append(el('div',{class:'staff-customer-label'},customer));
+      const required=p.signatureRequired;
+      policyHint.append(notice(st(required===true?'signatureRequired':required===false?'signatureOptional':'signatureUnknown'),required===true?'amber':''));
+    };
+    project.input.addEventListener('change',updatePolicy);updatePolicy();
     const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
     const end=field(st('end'),'end','time',entry?entry.end||'':'15:45',{attrs:{step:60}});
     const pause=field(st('break')+' (min)','breakMinutes','number',entry?.breakMinutes??45,{required:true,attrs:{min:0,max:600,step:5}});
@@ -407,7 +427,7 @@ function entryDialog(entry=null,date=state.date,admin=false) {
       total.textContent=a!==null&&b!==null?duration(b-a-Number(pause.input.value)):st('open');
     };
     [start.input,end.input,pause.input].forEach(n=>n.addEventListener('input',calculate));calculate();
-    grid.append(workDate.wrap,project.wrap,start.wrap,end.wrap,pause.wrap,totalWrap,note.wrap);
+    grid.append(workDate.wrap,project.wrap,policyHint,start.wrap,end.wrap,pause.wrap,totalWrap,note.wrap);
     form.append(grid);
     if(entry?.receiptIds?.length) form.append(el('p',{class:'inline-meta'},entry.receiptIds.length+' bağlı fiş korunacak.'));
     const save=el('button',{class:'button',type:'submit','data-action':'draft'},icon('clock'),entry?.end?st('saveDraft'):st('saveStart'));
@@ -428,7 +448,8 @@ function entryDialog(entry=null,date=state.date,admin=false) {
       save.disabled=true;submit.disabled=true;
       try {
         await api('/api/entries'+(entry?'/'+encodeURIComponent(entry.id):''),entry?'PUT':'POST',payload);
-        closeModal();await refresh();toast(status==='submitted'?st('workSent'):st('workSaved'));
+        closeModal();if(returnToDay)state.date=payload.workDate;await refresh();toast(status==='submitted'?st('workSent'):st('workSaved'));
+        if(returnToDay)staffDayDialog(payload.workDate,staffDayHolidays(payload.workDate));
       } catch(e){formError(error,e);}finally{save.disabled=false;submit.disabled=false;}
     });body.append(form);
   });
@@ -506,7 +527,7 @@ function receiptTile(r,admin=false) {
     el('p',{},r.receiptDate?staffDate(r.receiptDate,{day:'numeric',month:'long'}):st('date')),
     r.bankTransaction?el('p',{},r.bankPending?'Banka işlemi · görüntüde beklemede':'Banka işlem görüntüsü'):null,
     admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
-    p?el('p',{},p.city || p.name):null,
+    el('p',{},staffProjectTitle(p||r)),
     badge(r.status || (r.confirmed?'submitted':'draft')),
     button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin),'small', 'receipt')));
   return card;
@@ -537,7 +558,7 @@ function receiptDialog(receipt,admin=false) {
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const amount=field(st('amount'),'amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
     const date=field(st('date'),'receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
-    const project=field(st('project'),'projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(),attrs:{disabled:locked}});
+    const project=field(st('project'),'projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(receipt),attrs:{disabled:locked}});
     const category=field(st('category'),'category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:st(({Malzeme:'material',Parking:'parking',Eten:'food',Hotel:'hotel','Diğer':'other'})[v])})),attrs:{disabled:locked}});
     if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}
     grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);form.append(grid);

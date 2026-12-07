@@ -41,10 +41,19 @@ internal object TeamCatalogSync {
         synchronizationLock.withLock {
             val latest = DataFiles.withLock { Store.load(ctx) }
             val session = TeamCredentials.load(ctx) ?: return@withLock null
-            // A draft is not permission to change linked workers or publish rates.
-            if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock null
+            val api=TeamApi(session)
+            val bindings=projectBindings(api)
+            val catalog=DataFiles.withLock {
+                TeamCorrectionSync.requireClear(ctx)
+                catalogPayload(latest,bindings)
+            }
+            val catalogResult=api.json("/api/admin/apk-project-catalog","PUT",catalog)
+            require(catalogResult.optBoolean("ok")) { "Proje listesi sunucuya aktarılamadı." }
+            // Publishing projects and employee-facing policy does not require worker/rate mappings.
+            // A draft still is not permission to change linked workers or publish rates.
+            if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val links = TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map { it.name })
-            if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock null
+            if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val answer = publish(ctx,session,latest,links)
             "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
         }
@@ -90,6 +99,25 @@ internal object TeamCatalogSync {
         return answer
     }
 
+    internal fun catalogPayload(state:AppState,bindings:List<TeamProjectKeys.Binding>):JSONObject {
+        val projects = JSONArray()
+        val keyByLabel = TeamProjectKeys.plan(state.projects,bindings)
+        for (p in state.projects) {
+            val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
+            projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
+                .put("name",p.name).put("city",p.city).put("customerName",p.customerName))
+        }
+        val customerWorkflows=JSONArray()
+        for(customer in state.customers){
+            customerWorkflows.put(JSONObject().put("customerName",customer.name)
+                .put("signatureRequired",customer.workflow.signatureRequired)
+                .put("signatureReminder",customer.workflow.signatureReminder)
+                .put("whatsappUpdates",customer.workflow.whatsappUpdates))
+        }
+        return JSONObject().put("strictProjectIdentity",true).put("catalogComplete",true)
+            .put("projects",projects).put("customerWorkflows",customerWorkflows)
+    }
+
     fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>,
                 bindings: List<TeamProjectKeys.Binding> = emptyList()): JSONObject {
         val workers = JSONArray()
@@ -105,13 +133,8 @@ internal object TeamCatalogSync {
             require(userIds.add(userId)) { "İki Werkbon çalışanı aynı site hesabına bağlanamaz." }
             workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(worker.rate)))
         }
-        val projects = JSONArray()
-        val keyByLabel = TeamProjectKeys.plan(state.projects,bindings)
-        for (p in state.projects) {
-            val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
-            projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
-                .put("name",p.name).put("city",p.city).put("customerName",p.customerName))
-        }
+        val catalog=catalogPayload(state,bindings)
+        val keyByLabel=TeamProjectKeys.plan(state.projects,bindings)
         val rows = JSONArray()
         for ((key, entries) in WeekStore.load(ctx)) for ((index, e) in entries.withIndex()) {
             require(byName.containsKey(e.worker)) { "Çalışma kaydındaki çalışan yok: ${e.worker}" }
@@ -122,15 +145,7 @@ internal object TeamCatalogSync {
                 .put("projectKey",projectKey).put("workDate",isoDate(key,e.day))
                 .put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause))
         }
-        val customerWorkflows=JSONArray()
-        for(customer in state.customers){
-            customerWorkflows.put(JSONObject().put("customerName",customer.name)
-                .put("signatureRequired",customer.workflow.signatureRequired)
-                .put("signatureReminder",customer.workflow.signatureReminder)
-                .put("whatsappUpdates",customer.workflow.whatsappUpdates))
-        }
         // Only employee-facing preferences cross the team API: no billing rates, VAT, mail or financial settings.
-        return JSONObject().put("strictProjectIdentity",true).put("workers",workers).put("projects",projects).put("work",rows)
-            .put("customerWorkflows",customerWorkflows)
+        return catalog.put("workers",workers).put("work",rows)
     }
 }
