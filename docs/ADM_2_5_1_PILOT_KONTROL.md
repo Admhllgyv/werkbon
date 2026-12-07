@@ -40,3 +40,5 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] Timewax portalında yalnız yetkili hesaplarda ilk sekme, 4 eşit sekme; diğer hesaplarda eski 3 sekme. Ayrı ay/gün görüntüsü, plan değişikliği ve yetki iptali testi. APK çalışan erişim kutucuğu ve yönetici takviminde ayrı Timewax görünümü; gerçek saatleri değiştirme yok.
 
 - [ ] Aynı FVDL mailinde sipariş, proforma ve Werkbon: yalnız sipariş adlı PDF otomatik aday olsun. Ortak BE/NL göndericisinde tek genel bildirim, manuel kesin eşleşme ve aynı PDF tekrarında bildirim yok.
+
+- [ ] Billit canlı hesap panelinde gerçek API anahtarı ve ayrı Party ID ile yalnız GET doğrulaması; APK firma BTW eşleşmesi. Eski fatura no/referans araması. Bu sürümde canlı POST yok; gerçek fatura oluşturma ve teslim ayrı kabul testi gerektirir. API anahtarını sohbete veya GitHub'a yazmayın.

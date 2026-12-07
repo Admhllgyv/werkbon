@@ -92,6 +92,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 0 -> ThemeSettings(state, onChange)
                 1 -> {
                     BillitSettings(state, onChange)
+                    BillitLivePanel(state)
                     AdmCard(padding=0.dp) {
                         AdmListRow("Test kayıtları", "Test faturalarını ve proformaları güvenle arşivle", Icons.Default.Inventory2, onClick={section=12})
                     }
