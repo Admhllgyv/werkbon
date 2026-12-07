@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,6 +53,32 @@ private val dayFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy · EEEE", Loca
 
 @Composable
 internal fun TeamCalendarPanel(state: AppState) {
+    val ctx=LocalContext.current
+    val session=remember{TeamCredentials.load(ctx)}
+    val holder=rememberSaveableStateHolder()
+    var accounts by remember(session){mutableStateOf<List<TimewaxAccount>>(emptyList())}
+    var showTimewax by remember(session){mutableStateOf(false)}
+    LaunchedEffect(session){
+        if(session==null)return@LaunchedEffect
+        try{
+            accounts=TimewaxAccount.parse(TeamApi(session).json("/api/admin/timewax-access")).filter{it.available}
+            showTimewax=accounts.isNotEmpty()
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){accounts=emptyList();showTimewax=false}
+    }
+    if(accounts.isNotEmpty()&&session!=null){
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            AdmAction("Timewax",{showTimewax=true},Modifier.weight(1f).fillMaxHeight(),primary=showTimewax)
+            AdmAction("ADM Takvimi",{showTimewax=false},Modifier.weight(1f).fillMaxHeight(),primary=!showTimewax)
+        }
+    }
+    if(showTimewax&&session!=null&&accounts.isNotEmpty())
+        holder.SaveableStateProvider("timewax"){TeamTimewaxCalendar(session,accounts)}
+    else holder.SaveableStateProvider("adm-calendar"){TeamAdmCalendarPanel(state)}
+}
+
+@Composable
+private fun TeamAdmCalendarPanel(state: AppState) {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
     var month by rememberSaveable(stateSaver = ReportMonthSaver) { mutableStateOf(YearMonth.from(mondayOf(WeekNav.year, WeekNav.week))) }

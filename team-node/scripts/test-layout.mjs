@@ -213,4 +213,50 @@ try{
   console.log('PASS geometry, controls, six-row calendar, receipts and separate signature periods',viewport,lang);
   await page.close();
  }
+ // Test authorized view separately so the existing three-tab design assertions remain intact.
+ for(const {viewport,lang} of [{viewport:{width:320,height:640},lang:'tr'},{viewport:{width:360,height:740},lang:'nl'},{viewport:{width:1280,height:800},lang:'en'}]){
+   const page=await browser.newPage({viewport,extraHTTPHeaders:{'x-test-language':lang},locale:lang,timezoneId:'Europe/Brussels'});
+   let permitted=true;const errors=[],requests=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.route('**/api/me',route=>route.fulfill({json:{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang},settings:{timewaxAvailable:permitted}}}));
+   await page.route('**/api/timewax?*',route=>{
+     const q=new URL(route.request().url()).searchParams;
+     requests.push(route.request().method());
+     return permitted?route.fulfill({json:{source:'Timewax',start:q.get('start'),end:q.get('end'),
+       events:q.get('start')==='2026-08-01'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false}]:[]}}):
+       route.fulfill({status:403,json:{detail:'Access revoked'}});
+   });
+   await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
+   await page.goto('http://127.0.0.1:'+server.address().port);
+   await page.locator('[data-tw-date="2026-08-13"]').waitFor();
+   assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
+   assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'timewax');
+   const geometry=()=>page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
+   const first=await geometry();
+   for(const rect of first){assert.ok(Math.abs(rect[2]-first[0][2])<.1);assert.equal(rect[1],first[0][1]);assert.equal(rect[3],first[0][3]);}
+   await page.locator('[data-tw-date="2026-08-13"]').click();
+   assert.match(await page.locator('.modal .timewax-event').textContent(),/Synthetic Timewax plan/);
+   assert.equal(await page.locator('.modal input,.modal textarea,.modal select,.modal .staff-sign-trigger').count(),0);
+   await page.keyboard.press('Escape');
+   await page.locator('.staff-period-nav .icon-button').last().click();
+   await page.locator('[data-tw-date="2026-09-01"]').waitFor();
+   assert.equal(await page.locator('.timewax-event').count(),0);
+   for(const tab of ['calendar','weekly','monthly','timewax']){
+     await page.locator('[data-tab="'+tab+'"]').click();
+     assert.deepEqual(await geometry(),first);
+   }
+   await page.locator('[data-tab="calendar"]').click();
+   assert.equal(await page.locator('[data-date="2026-08-13"]').count(),1,'Independent ADM month');
+   await page.locator('[data-tab="timewax"]').click();
+   await page.locator('[data-tw-date="2026-09-01"]').waitFor();
+   permitted=false;
+   await page.locator('.header-actions .icon-button').first().click();
+   await page.locator('[data-tab="timewax"]').waitFor({state:'detached'});
+   assert.equal(await page.locator('.nav-item').count(),3);
+   assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'calendar');
+   assert.ok(requests.length>0&&requests.every(method=>method==='GET'));
+   assert.deepEqual(errors,[]);
+   console.log('PASS Timewax isolation, read-only day, four equal tabs, revocation',viewport,lang);
+   await page.close();
+ }
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

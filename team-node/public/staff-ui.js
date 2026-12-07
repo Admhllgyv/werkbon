@@ -977,3 +977,58 @@ function staffMonthly(main){
     main.append(box);
   }
 }
+
+
+// Timewax is informational and isolated from state.date, report and work entry editing.
+const TIMEWAX_COPY={
+ tr:['Salt okunur planlama','FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nde kaydet.','Plan yükleniyor…','Plan alınamadı. Bağlantıyı kontrol edip yenile.','Plan kaydı yok','Tüm gün','Plan kaydı'],
+ nl:['Alleen-lezen planning','De FVDL-planning kan wijzigen. Registreer gewerkte uren in de ADM-agenda.','Planning laden…','Planning niet beschikbaar. Vernieuw de verbinding.','Geen planning','Hele dag','Planning'],
+ ro:['Planificare doar pentru citire','Planul FVDL se poate modifica. Înregistrează orele reale în calendarul ADM.','Se încarcă planul…','Planul nu este disponibil. Reîncarcă pagina.','Nicio planificare','Toată ziua','Planificare'],
+ en:['Read-only planning','FVDL plans can change. Record actual hours in the ADM calendar.','Loading planning…','Planning unavailable. Refresh to try again.','No bookings','All day','Booking'],
+ fr:['Planning en lecture seule','Le planning FVDL peut changer. Enregistrez les heures réelles dans le calendrier ADM.','Chargement du planning…','Planning indisponible. Actualisez la page.','Aucune réservation','Toute la journée','Réservation'],
+ de:['Planung – nur lesen','FVDL-Planungen können sich ändern. Erfasse Ist-Stunden im ADM-Kalender.','Planung wird geladen…','Planung nicht verfügbar. Bitte aktualisieren.','Keine Buchungen','Ganztägig','Buchung'],
+ bg:['График само за четене','Графикът на FVDL може да се промени. Записвайте реалните часове в календара ADM.','Графикът се зарежда…','Графикът не е наличен. Обновете страницата.','Няма планирани задачи','Цял ден','Планирана задача']
+};
+for(const [lang,copy] of Object.entries(TIMEWAX_COPY))Object.assign(STAFF_COPY[lang],Object.fromEntries(['twReadonly','twNotice','twLoading','twError','twEmpty','twAllDay','twBooking'].map((k,i)=>[k,copy[i]])));
+function timewaxEventCard(r){
+  const period=r.allDay?((r.startDate===r.endDate?staffDate(r.startDate):staffRangeLabel(r.startDate,r.endDate))+' · '+st('twAllDay')):
+    (r.startDate===r.endAtDate?staffDate(r.startDate)+' · '+r.startTime+' – '+r.endTime:
+      staffDate(r.startDate)+' '+r.startTime+' – '+staffDate(r.endAtDate)+' '+r.endTime);
+  return el('article',{class:'timewax-event'},el('span',{class:'entry-icon'},icon('calendar')),el('div',{},
+    el('strong',{},r.title),el('p',{class:'inline-meta'},period)));
+}
+function staffTimewax(main){
+  const first=(state.timewaxDate||todayISO()).slice(0,7)+'-01',next=staffMonthShift(first,1),last=addDays(next,-1);
+  main.append(staffPageHeading('Timewax',st('twReadonly')),
+    staffPeriodNav(staffDate(first,{month:'long',year:'numeric'}),
+      ()=>{state.timewaxDate=staffMonthShift(first,-1);render();},()=>{state.timewaxDate=next;render();}),
+    el('section',{class:'card card-pad timewax-notice'},el('strong',{},st('twReadonly')),el('p',{class:'inline-meta'},st('twNotice'))));
+  const content=el('div',{class:'timewax-content'},el('p',{class:'inline-meta'},st('twLoading')));
+  main.append(content);
+  const userId=state.user.id;
+  (async()=>{
+    try{
+      const data=await api('/api/timewax?start='+first+'&end='+last);
+      if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
+      if(data.source!=='Timewax'||!Array.isArray(data.events)||data.start!==first||data.end!==last)throw new Error('Invalid planning response');
+      const rows=data.events,grid=el('div',{class:'month-grid'}),weekday=new Intl.DateTimeFormat(staffLocale(),{weekday:'short',timeZone:'UTC'});
+      for(let j=0;j<7;j++)grid.append(el('span',{class:'calendar-weekday'},weekday.format(new Date(addDays('2026-08-10',j)+'T12:00:00Z'))));
+      const firstOffset=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7,days=Number(last.slice(-2));
+      for(let j=0;j<firstOffset;j++)grid.append(el('span',{class:'calendar-blank'}));
+      for(let j=0;j<days;j++){
+        const day=addDays(first,j),items=rows.filter(r=>r.startDate<=day&&r.endDate>=day);
+        grid.append(el('button',{type:'button',class:'calendar-day '+(items.length?'project-colored timewax-planned':'free')+(day===todayISO()?' today-mark':''),'data-tw-date':day,
+          'aria-label':day+' · '+items.length+' '+st('twBooking'),onClick:()=>showModal(staffDate(day),body=>{
+            body.append(el('p',{class:'inline-meta'},st('twReadonly')),items.length?items.map(timewaxEventCard):el('p',{},st('twEmpty')));
+          })},el('strong',{class:'calendar-date-number'},j+1),el('small',{class:'calendar-hours'},items.length?String(items.length):''),el('span',{class:'country-marker'})));
+      }
+      content.replaceChildren(el('section',{class:'card staff-calendar-card'},grid),
+        el('div',{class:'section-label'},st('twBooking'),el('small',{},rows.length)),
+        rows.length?el('section',{class:'card card-pad'},rows.map(timewaxEventCard)):el('p',{class:'inline-meta'},st('twEmpty')));
+    }catch(e){
+      if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
+      if(e.status===403){closeModal();state.settings.timewaxAvailable=false;state.page='calendar';render();return;}
+      content.replaceChildren(notice(st('twError'),'amber'),button(st('refresh'),()=>render(),'full','refresh'));
+    }
+  })();
+}

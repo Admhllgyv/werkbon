@@ -1,0 +1,220 @@
+package com.admtechnics.werkbon
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.YearMonth
+
+internal data class TimewaxAccount(val id:String,val name:String,val active:Boolean,val configured:Boolean,val enabled:Boolean,val sourceChanged:Boolean){
+    val available get()=active&&configured&&enabled&&!sourceChanged
+    companion object{
+        fun parse(json:JSONObject):List<TimewaxAccount>{
+            val rows=json.getJSONArray("accounts")
+            require(rows.length()<=100)
+            val result=(0 until rows.length()).map{i->
+                val row=rows.getJSONObject(i)
+                val id=row.getString("id")
+                require(id.matches(Regex("[a-f0-9]{32}")))
+                TimewaxAccount(id,row.getString("name"),row.getBoolean("active"),row.getBoolean("configured"),row.getBoolean("enabled"),row.getBoolean("sourceChanged"))
+            }
+            require(result.map{it.id}.distinct().size==result.size)
+            return result
+        }
+    }
+}
+
+@Composable
+internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit){
+    val scope=rememberCoroutineScope()
+    val endpoint="/api/admin/timewax-access"
+    var accounts by remember(session){mutableStateOf<List<TimewaxAccount>?>(null)}
+    var draft by remember(session){mutableStateOf<Map<String,Boolean>>(emptyMap())}
+    var loading by remember(session){mutableStateOf(true)}
+    var saving by remember(session){mutableStateOf(false)}
+    var configured by remember(session){mutableStateOf(false)}
+    var reload by remember(session){mutableStateOf(0)}
+    var error by remember(session){mutableStateOf("")}
+    LaunchedEffect(session,reload){
+        loading=true;error="";accounts=null;draft=emptyMap()
+        try{
+            val data=TeamApi(session).json(endpoint)
+            configured=data.getBoolean("configured")
+            accounts=TimewaxAccount.parse(data)
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){error=e.message?:"Timewax ayarları alınamadı."}
+        finally{loading=false}
+    }
+    AdmSheet("Timewax erişimleri",{if(!saving)onDismiss()},"Planlama · Salt okunur"){
+        AdmCard{
+            Text("Her çalışan yalnızca sunucuda kendisine eşleştirilen ve doğrulanan plan kaynağını görebilir.",style=MaterialTheme.typography.bodySmall)
+            Text("Planlanan saatler Werkbon saatlerine, ücretlere veya faturalara aktarılmaz.",style=MaterialTheme.typography.bodySmall)
+            if(!loading&&!configured)Text("Sunucuda doğrulanmış Timewax bağlantısı henüz tanımlı değil.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        }
+        if(loading||saving)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(error.isNotBlank()){
+            Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            AdmAction("Listeyi yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!saving&&!loading)
+        }
+        accounts?.let{list->
+            AdmCard{
+                AdmSection("Hesaplara göre erişim",Icons.Default.CalendarToday)
+                list.forEachIndexed{index,a->
+                    val checked=draft[a.id]?:a.available
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(checked=checked,onCheckedChange={draft=draft+(a.id to it)},
+                            enabled=!saving&&a.active&&a.configured)
+                        Column(Modifier.weight(1f)){
+                            Text(a.name,style=MaterialTheme.typography.titleSmall)
+                            Text(when{
+                                !a.active->"Hesap kapalı"
+                                !a.configured->"Takvim kaynağı tanımlanmamış"
+                                a.sourceChanged->"Kaynak değişti · yeniden onay gerekli"
+                                checked->"Salt okunur erişim açık"
+                                else->"Erişim kapalı"
+                            },style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if(a.enabled&&(!a.configured||!a.active||a.sourceChanged)){
+                        TextButton(onClick={draft=draft+(a.id to false)},enabled=!saving){Text("Eski izni kaldır")}
+                    }
+                    if(index<list.lastIndex)AdmDivider()
+                }
+            }
+            val changes=list.mapNotNull{a->
+                val chosen=draft[a.id]?:return@mapNotNull null
+                if(chosen==a.enabled&&!(chosen&&a.sourceChanged))return@mapNotNull null
+                JSONObject().put("userId",a.id).put("enabled",chosen).put("expectedEnabled",a.enabled)
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                AdmAction("Vazgeç",onDismiss,Modifier.weight(1f),primary=false,enabled=!saving)
+                AdmAction("Kaydet",{
+                    scope.launch{
+                        saving=true;error=""
+                        try{
+                            val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
+                            accounts=TimewaxAccount.parse(result)
+                            draft=emptyMap()
+                            onSaved("Timewax erişimleri güncellendi.")
+                        }catch(e:CancellationException){throw e}
+                        catch(e:Exception){error=e.message?:"Erişimler kaydedilemedi."}
+                        finally{saving=false}
+                    }
+                },Modifier.weight(1f),Icons.Default.Check,enabled=!saving&&changes.isNotEmpty())
+            }
+        }
+    }
+}
+
+internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:LocalDate,val endAt:LocalDate,val startTime:String?,val endTime:String?,val allDay:Boolean){
+    fun on(day:LocalDate)=!day.isBefore(start)&&!day.isAfter(end)
+    val period get()=if(allDay){if(start==end)"$start · Tüm gün" else "$start – $end · Tüm gün"}
+        else if(start==endAt)"$start · $startTime – $endTime" else "$start $startTime – $endAt $endTime"
+    companion object{
+        fun parse(json:JSONObject,first:LocalDate,last:LocalDate):List<TimewaxBooking>{
+            require(json.getString("source")=="Timewax"&&json.getString("start")==first.toString()&&json.getString("end")==last.toString())
+            val items=json.getJSONArray("events")
+            require(items.length()<=500)
+            return (0 until items.length()).map{i->
+                val row=items.getJSONObject(i)
+                val a=LocalDate.parse(row.getString("startDate"));val b=LocalDate.parse(row.getString("endDate"))
+                val c=LocalDate.parse(row.getString("endAtDate"));val title=row.getString("title")
+                val allDay=row.getBoolean("allDay")
+                val start=if(row.isNull("startTime"))null else row.getString("startTime")
+                val end=if(row.isNull("endTime"))null else row.getString("endTime")
+                require(title.isNotBlank()&&title.length<=200&&b>=a&&c>=b&&b>=first&&a<=last)
+                require(if(allDay)start==null&&end==null&&c==b else start?.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))==true&&end?.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))==true)
+                TimewaxBooking(title,a,b,c,start,end,allDay)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAccount>){
+    require(accounts.isNotEmpty())
+    var workerId by rememberSaveable{mutableStateOf(accounts.first().id)}
+    val account=accounts.firstOrNull{it.id==workerId}?:accounts.first()
+    val labels=accounts.map{a->if(accounts.count{it.name==a.name}>1)a.name+" · "+a.id.takeLast(6) else a.name}
+    var month by rememberSaveable(stateSaver=ReportMonthSaver){mutableStateOf(YearMonth.now())}
+    var reload by remember{mutableStateOf(0)}
+    val first=month.atDay(1);val last=month.atEndOfMonth()
+    var bookings by remember(account.id,month,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
+    var loading by remember(account.id,month,reload){mutableStateOf(true)}
+    var error by remember(account.id,month,reload){mutableStateOf("")}
+    var selected by remember(account.id,month,reload){mutableStateOf<LocalDate?>(null)}
+    LaunchedEffect(session,account.id,month,reload){
+        try{
+            val data=TeamApi(session).json("/api/admin/timewax?workerId="+TeamApi.id(account.id)+"&start=$first&end=$last")
+            bookings=TimewaxBooking.parse(data,first,last)
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){bookings=null;error=e.message?:"Timewax planı alınamadı."}
+        finally{loading=false}
+    }
+    Picker("Timewax çalışanı",labels[accounts.indexOf(account)],labels,{label->workerId=accounts[labels.indexOf(label)].id})
+    ReportMonthPicker(month){month=it}
+    AdmCard{
+        AdmSection("Timewax · Salt okunur",Icons.Default.CalendarToday)
+        Text("FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nden yönet.",style=MaterialTheme.typography.bodySmall)
+        if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        AdmAction("Yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!loading)
+    }
+    bookings?.let{rows->
+        AdmCard(padding=8.dp){
+            Row(Modifier.fillMaxWidth()){
+                listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz").forEach{label->
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Text(label,style=MaterialTheme.typography.labelSmall)}
+                }
+            }
+            val offset=first.dayOfWeek.value-1
+            repeat((offset+month.lengthOfMonth()+6)/7){week->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    repeat(7){col->
+                        val n=week*7+col-offset+1
+                        if(n !in 1..month.lengthOfMonth())Spacer(Modifier.weight(1f).height(72.dp))
+                        else{
+                            val day=month.atDay(n);val count=rows.count{it.on(day)}
+                            Surface(Modifier.weight(1f).heightIn(min=72.dp).clickable{selected=day},
+                                shape=RoundedCornerShape(8.dp),
+                                color=if(count>0)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                border=BorderStroke(if(day==LocalDate.now())2.dp else 1.dp,if(day==LocalDate.now())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)){
+                                Column(Modifier.padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                    Text(n.toString(),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
+                                    if(count>0)Text("$count plan",fontSize=9.sp,color=MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AdmCard{
+            AdmSection("Planlanan işler",Icons.Default.Schedule)
+            if(rows.isEmpty())Text("Bu ay plan kaydı yok.",style=MaterialTheme.typography.bodySmall)
+            else rows.forEach{r->AdmListRow(r.title,r.period,Icons.Default.CalendarToday)}
+        }
+        selected?.let{day->
+            AdmSheet(day.toString(),{selected=null},"Timewax · Salt okunur"){
+                val items=rows.filter{it.on(day)}
+                if(items.isEmpty())Text("Bu gün plan kaydı yok.")
+                else items.forEach{r->AdmListRow(r.title,r.period,Icons.Default.CalendarToday)}
+            }
+        }
+    }
+}

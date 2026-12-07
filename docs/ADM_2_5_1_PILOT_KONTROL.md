@@ -36,3 +36,5 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] Başka çalışanlara açmadan önce pilot kabulü. Gerçek fatura gönderimi manuel. Tüm gerçek bağlantılar ve dağıtım ayrı doğrulama gerektirir.
 
 - [ ] Timewax: ayrı salt okunur Google Calendar OAuth, her kaynak için doğrulanmış çalışma takvimi/işaret, kullanıcı ID eşleştirmesi ve açık izin. ADM_TIMEWAX_ENABLED=0 varsayılan. Testte yalnızca sentetik plan; saat, maaş, fatura veya Timewax kayıtlarına yazma yok.
+
+- [ ] Timewax portalında yalnız yetkili hesaplarda ilk sekme, 4 eşit sekme; diğer hesaplarda eski 3 sekme. Ayrı ay/gün görüntüsü, plan değişikliği ve yetki iptali testi. APK çalışan erişim kutucuğu ve yönetici takviminde ayrı Timewax görünümü; gerçek saatleri değiştirme yok.

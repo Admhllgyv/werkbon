@@ -256,6 +256,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
             AdmCard {
                 AdmSection("Çalışan web hesapları", Icons.Default.PersonOutline)
                 Text("Telefon, dil, çalışma günleri, müşteri erişimleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
+                var showTimewaxAccess by remember { mutableStateOf(false) }
+                AdmListRow("Timewax erişimleri", "Kişi bazında salt okunur planlama", Icons.Default.CalendarToday, onClick = { if (!busy && connection!=null) showTimewaxAccess=true })
                 if (siteUsers.none { it.optString("role") == "employee" } && !busy)
                     AdmEmpty("Henüz çalışan hesabı yok", "Yukarıdaki formdan web hesabı oluşturabilirsiniz.", Icons.Default.PersonAdd)
                 var editingUser by remember { mutableStateOf<String?>(null) }
@@ -272,6 +274,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
                 }
                 val editing = siteUsers.firstOrNull { it.optString("id") == editingUser }
                 val activeConnection = connection
+                if(showTimewaxAccess&&activeConnection!=null)TeamTimewaxAccessEditor(activeConnection,{showTimewaxAccess=false},{message->showTimewaxAccess=false;notice=message;refresh++})
                 if (editing != null && activeConnection != null) TeamWorkerAccountEditor(
                     activeConnection, editing, siteUsers, { editingUser = null },
                     { message -> editingUser = null; notice = message; refresh++ })

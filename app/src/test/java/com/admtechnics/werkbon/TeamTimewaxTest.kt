@@ -1,0 +1,35 @@
+package com.admtechnics.werkbon
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34])
+class TeamTimewaxTest{
+    @Test fun onlyActiveConfiguredAndCurrentGrantsAreAvailable(){
+        val id="a".repeat(32)
+        fun row(active:Boolean=true,configured:Boolean=true,enabled:Boolean=true,changed:Boolean=false)=
+            JSONObject().put("id",id).put("name","Test").put("active",active).put("configured",configured).put("enabled",enabled).put("sourceChanged",changed)
+        fun account(row:JSONObject)=TimewaxAccount.parse(JSONObject().put("accounts",JSONArray(listOf(row)))).single()
+        assertTrue(account(row()).available)
+        assertFalse(account(row(active=false)).available)
+        assertFalse(account(row(configured=false)).available)
+        assertFalse(account(row(enabled=false)).available)
+        assertFalse(account(row(changed=true)).available)
+    }
+    @Test fun bookingsUseCalendarDaysNotWorkEntries(){
+        val first=LocalDate.of(2026,12,1);val last=first.plusDays(30)
+        val row=JSONObject().put("title","Synthetic plan").put("startDate","2026-12-07").put("endDate","2026-12-08").put("endAtDate","2026-12-08")
+            .put("allDay",true).put("startTime",JSONObject.NULL).put("endTime",JSONObject.NULL)
+        val json=JSONObject().put("source","Timewax").put("start",first.toString()).put("end",last.toString()).put("events",JSONArray(listOf(row)))
+        val booking=TimewaxBooking.parse(json,first,last).single()
+        assertTrue(booking.on(LocalDate.of(2026,12,8)))
+        assertFalse(booking.on(LocalDate.of(2026,12,9)))
+    }
+}

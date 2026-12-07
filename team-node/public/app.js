@@ -100,7 +100,7 @@ const state = {
   user:null, settings:{}, projects:[], entries:[], receipts:[], users:[],
   pending:{entries:[],receipts:[],alerts:[]}, reminders:{reminders:[],alerts:[]},
   day:{off:false,entries:[],snoozes:[]}, report:{rateCents:null,records:[]}, calendar:{leaves:[],absences:[]},signatures:[],periodSignatures:[],calendarCountry:'both', page:'calendar', adminView:'pending',
-  date:todayISO(), rangeStart:mondayOf(todayISO()), rangeEnd:todayISO(), loading:false
+  date:todayISO(), timewaxDate:todayISO(), rangeStart:mondayOf(todayISO()), rangeEnd:todayISO(), loading:false
 };
 let fieldNumber = 0, refreshNumber = 0, closeCurrentModal = null;
 const paths = {
@@ -288,6 +288,7 @@ function renderLogin(error='') {
 async function boot() {
   try {
     const data=await api('/api/me');state.user=data.user;state.settings=data.settings||{};
+    state.page=state.settings.timewaxAvailable===true?'timewax':'calendar';state.timewaxDate=todayISO();
     await refresh(false);render();
   } catch(e) { if(!state.user)renderLogin();else toast(e.message,true); }
 }
@@ -299,10 +300,12 @@ async function refresh(renderAfter=true) {
     api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date)),
     api('/api/calendar?start='+state.date.slice(0,4)+'-01-01&end='+state.date.slice(0,4)+'-12-31'),
     api('/api/signatures?from='+from+'&to='+to),
-    api('/api/receipts'),api('/api/period-signatures?from='+from+'&to='+to)
+    api('/api/receipts'),api('/api/period-signatures?from='+from+'&to='+to),api('/api/me')
   ];
   const values=await Promise.all(calls); if(revision!==refreshNumber)return;
   state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];state.receipts=values[6]?.receipts||[];state.periodSignatures=values[7]?.signatures||[];
+  if(values[8]?.user?.id===state.user?.id)state.settings=values[8].settings||{};
+  if(state.page==='timewax'){closeModal();if(state.settings.timewaxAvailable!==true)state.page='calendar';}
   if(renderAfter)render();
 }
 function render() {
@@ -319,13 +322,14 @@ function render() {
       iconButton('logout',st('logout'),async()=>{await api('/api/logout','POST',{});state.user=null;closeModal();renderLogin();}))));
   const main=el('main',{id:'main',class:'page-shell staff-page','data-page':state.page,tabindex:'-1'});
   if(state.page==='hours')state.page='calendar';
-  const pages={calendar:staffCalendar,weekly:staffWeekly,monthly:staffMonthly};
+  const pages={calendar:staffCalendar,weekly:staffWeekly,monthly:staffMonthly,timewax:staffTimewax};
   if(state.page==='receipts'){
     main.append(button(st('calendar'),()=>{state.page='calendar';render();},'small','back'));
     renderReceipts(main);
   }else (pages[state.page]||staffCalendar)(main);
   const tabs=[['calendar',st('calendar'),'calendar'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
-  const nav=el('nav',{class:'bottom-nav','aria-label':st('mainMenu')},el('div',{class:'nav-inner'},tabs.map(([id,label,symbol])=>{
+  if(state.settings.timewaxAvailable===true)tabs.unshift(['timewax','Timewax','calendar']);
+  const nav=el('nav',{class:'bottom-nav','aria-label':st('mainMenu')},el('div',{class:'nav-inner'+(tabs.length===4?' timewax-nav':'')},tabs.map(([id,label,symbol])=>{
     const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
     const active=state.page===id||(state.page==='receipts'&&id==='calendar');
     return el('button',{type:'button',class:'nav-item'+(active?' active':''),'data-tab':id,'aria-current':active?'page':null,onClick:()=>{state.page=id;render();app.querySelector('.staff-page').scrollTop=0;}},
