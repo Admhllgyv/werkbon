@@ -11,6 +11,7 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
+import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -38,7 +39,7 @@ function sessionToken(req) {
   return sessionCookie(req);
 }
 
-export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender }) {
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch }) {
   const app = express();
   app.disable('x-powered-by');
   // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
@@ -96,6 +97,20 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       res.json(await mutate(req, adminOnly, (c, user) => operation(req, payload, c, user)));
     });
   }
+
+  // Read-only provider requests: authenticated APK admins only; no external I/O while holding a DB lock.
+  const mailNames={type:'array',max:100,items:{type:'string',min:1,max:200}};
+  app.post('/api/admin/bestelling-mail/scan',async(req,res)=>{
+    await getUser(req,db,true);
+    const p=body(req.body,{customerNames:mailNames});
+    res.json(await scanBestellingMail(config,p.customerNames,{fetchImpl:bestellingFetch}));
+  });
+  app.post('/api/admin/bestelling-mail/pdf',async(req,res)=>{
+    await getUser(req,db,true);
+    const p=body(req.body,{customerNames:mailNames,messageId:{type:'string',min:1,max:120},partId:{type:'string',min:0,max:40}});
+    const pdf=await downloadBestellingPdf(config,p.customerNames,p.messageId,p.partId,{fetchImpl:bestellingFetch});
+    res.type('application/pdf').set('Content-Disposition','attachment; filename="bestelling.pdf"').send(pdf);
+  });
 
   app.get('/health', async (_req, res) => {
     await db.one('SELECT 1 AS available');

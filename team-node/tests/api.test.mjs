@@ -23,7 +23,7 @@ async function fixture(t, options = {}) {
     if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
     return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
   });
-  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender });
+  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -1056,4 +1056,17 @@ integration('imported work corrections preserve evidence, reopen exact revision 
   const history=await f.db.query('SELECT * FROM work_corrections WHERE entry_id=? ORDER BY entry_revision',[e.id]);
   assert.deepEqual(history.map(r=>r.state),['completed','completed','completed']);
   assert.equal(JSON.parse(history[0].original_json).end,'15:45');
+});
+
+
+integration('Bestelling mailbox is admin APK only and disabled by default',async t=>{
+  let calls=0;
+  const f=await fixture(t,{bestellingFetch:async()=>{calls++;throw Error('must not fetch');}});
+  const body={customerNames:['Synthetic customer']};
+  assert.equal((await f.request('POST','/api/admin/bestelling-mail/scan',body,f.employee)).status,403);
+  assert.equal((await f.request('POST','/api/admin/bestelling-mail/scan',body,undefined)).status,401);
+  assert.equal((await f.request('POST','/api/admin/bestelling-mail/pdf',{...body,messageId:'a',partId:'1'},f.employee)).status,403);
+  const response=await f.request('POST','/api/admin/bestelling-mail/scan',body,f.admin);
+  assert.equal(response.status,200);assert.deepEqual(response.data,{enabled:false,configured:false,candidates:[],truncated:false});
+  assert.equal(calls,0);
 });

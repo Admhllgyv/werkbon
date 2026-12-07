@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {parseMailSenders} from './bestelling-mail.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -60,6 +61,11 @@ export function configFromEnv(env = process.env) {
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
+    bestellingMailEnabled: flag(env.ADM_BESTELLING_MAIL_ENABLED),
+    bestellingGmailClientId: env.ADM_BESTELLING_GMAIL_CLIENT_ID||'',
+    bestellingGmailClientSecret: env.ADM_BESTELLING_GMAIL_CLIENT_SECRET||'',
+    bestellingGmailRefreshToken: env.ADM_BESTELLING_GMAIL_REFRESH_TOKEN||'',
+    bestellingMailSenders: parseMailSenders(env.ADM_BESTELLING_MAIL_SENDERS||''),
     signatureReminderClock: env.ADM_SIGNATURE_REMINDER_CLOCK || '14:30',
     whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
     whatsappDiagnostics: flag(env.ADM_WHATSAPP_DIAGNOSTICS),

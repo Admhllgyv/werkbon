@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {GMAIL_READONLY,parseMailSenders,exactSender,candidateParts,scanBestellingMail,downloadBestellingPdf} from '../src/bestelling-mail.mjs';
+const pdf=Buffer.from('%PDF-1.4\nSynthetic fixture\n%%EOF');
+const names=['Synthetic BE'];
+const rules=parseMailSenders(JSON.stringify([{customerName:names[0],senders:['orders@example.test']},{customerName:'Synthetic NL',senders:['other@example.test']}]));
+const config={bestellingMailEnabled:true,bestellingGmailClientId:'synthetic',bestellingGmailClientSecret:'synthetic',bestellingGmailRefreshToken:'synthetic',bestellingMailSenders:rules};
+const msg={id:'message1',internalDate:'1796726400000',payload:{headers:[{name:'From',value:'Orders <orders@example.test>'},{name:'Subject',value:'Synthetic Bestelling'}],parts:[{partId:'1',mimeType:'application/pdf',filename:'Bestelling.pdf',body:{size:pdf.length,attachmentId:'attachment1'}},{partId:'2',mimeType:'text/html',filename:'unrelated.pdf',body:{size:10,attachmentId:'bad'}}]}};
+function mock(message=msg,scope=GMAIL_READONLY){
+  const requests=[];
+  const fetchImpl=async(url,options)=>{
+    requests.push({url,method:options.method});
+    const result=url.includes('oauth2.googleapis.com')?{access_token:'synthetic-token',token_type:'Bearer',scope}:
+      url.includes('/attachments/')?{size:pdf.length,data:pdf.toString('base64url')}:
+      url.includes('messages?')?{messages:[{id:'message1'}]}:message;
+    return new Response(JSON.stringify(result),{status:200,headers:{'content-type':'application/json'}});
+  };
+  return {requests,fetchImpl};
+}
+test('exact sender and customer rules; malformed and duplicate headers rejected',()=>{
+  assert.equal(exactSender(msg.payload.headers),'orders@example.test');
+  for(const from of ['orders@example.test.evil','Orders <orders@example.test>, attacker@example.test','<orders@example.test>\nFrom: other@example.test']){
+    const forged={...msg,payload:{...msg.payload,headers:[{name:'From',value:from}]}};
+    assert.deepEqual(candidateParts(forged,rules),[]);
+  }
+  assert.equal(exactSender([{name:'From',value:'orders@example.test'},{name:'From',value:'other@example.test'}]),null);
+  assert.throws(()=>parseMailSenders('[{"customerName":"x","senders":["a@example.test }"]}]'));
+});
+test('read-only scan returns PDF metadata without provider attachment IDs or other customers',async()=>{
+  const m=mock();
+  const result=await scanBestellingMail(config,names,m);
+  assert.equal(result.configured,true);assert.equal(result.candidates.length,1);
+  assert.equal(result.candidates[0].messageId,'message1');assert.equal(result.candidates[0].partId,'1');
+  assert.deepEqual(result.candidates[0].customerNames,names);
+  assert.equal(Object.hasOwn(result.candidates[0],'attachmentId'),false);
+  assert.ok(m.requests.every(r=>r.method==='GET'||r.url==='https://oauth2.googleapis.com/token'));
+  assert.ok(new URL(m.requests.find(r=>r.url.includes('messages?')).url).searchParams.get('q').includes('from:orders@example.test'));
+  assert.ok(!new URL(m.requests.find(r=>r.url.includes('messages?')).url).searchParams.get('q').includes('other@example.test'));
+  const d=await downloadBestellingPdf(config,names,'message1','1',m);
+  assert.deepEqual(d,pdf);
+  await assert.rejects(downloadBestellingPdf(config,names,'message1','2',m),{status:404});
+  await assert.rejects(downloadBestellingPdf(config,['Synthetic NL'],'message1','1',m),{status:404});
+});
+test('no provider access when disabled or no enabled exact customer; broader OAuth scope blocked',async()=>{
+  const m=mock();
+  assert.equal((await scanBestellingMail({...config,bestellingMailEnabled:false},names,m)).configured,false);
+  assert.deepEqual((await scanBestellingMail(config,['synthetic be'],m)).candidates,[]);
+  assert.equal(m.requests.length,0);
+  await assert.rejects(scanBestellingMail(config,names,mock(msg,'https://mail.google.com/')),{status:503});
+});
