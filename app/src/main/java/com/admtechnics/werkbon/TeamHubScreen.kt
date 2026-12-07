@@ -71,7 +71,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             when (section) {
                 5 -> TeamCalendarPanel(state)
                 6 -> TeamSignatureOverview(state,first,last)
-                else -> TeamSettings(state, initialPage = if(section==7)5 else section)
+                else -> TeamSettings(state, initialPage = if(section==7)5 else section,initialHistory=section==1)
             }
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.

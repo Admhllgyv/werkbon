@@ -104,6 +104,7 @@ internal object BackupArchive {
         for (name in jsonFiles) {
             val text = DataFiles.readText(ctx, name) ?: when(name) {
                 "werkbon_documents.json" -> "{\"version\":1,\"documents\":[]}"
+                ProjectActivity.FILE -> "{\"version\":1,\"labels\":{}}"
                 else -> "{}"
             }
             check(text.toByteArray().size <= MAX_JSON_BYTES) { "$name çok büyük." }

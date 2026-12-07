@@ -65,11 +65,24 @@ class BackupRegressionTest {
         assertArrayEquals(receipts, File(context.filesDir,"receipts/receipt.jpg").readBytes())
     }
 
+    @Test fun emptyOptionalActivityMetadataSupportsBackupAndRestore(){
+        Store.save(context,Store.defaults())
+        DataFiles.writeText(context,ProjectActivity.FILE,"{}")
+        assertTrue(ProjectActivity.load(context).isEmpty())
+        val backup=BackupManager.createBackup(context)
+        BackupManager.restoreData(context,backup)
+        assertTrue(ProjectActivity.load(context).isEmpty())
+        DataFiles.writeText(context,ProjectActivity.FILE,"{\"version\":99}")
+        assertThrows(IllegalArgumentException::class.java){ProjectActivity.load(context)}
+    }
+
     @Test fun fullArchiveRestoresRecordsReceiptsLogoPdfAndHistoryAfterLoss() {
         val expected = fixture()
         val expectedWork = WeekStore.load(context)
         val expectedExpenses = ExpenseStore.load(context)
         val expectedDocuments = DocumentStore.load(context)
+        val expectedActivity=ProjectActivity.load(context)
+        assertTrue(expectedActivity.isNotEmpty())
         val backup = BackupManager.createBackup(context)
         val preview = BackupManager.inspectBackup(context, backup)
         assertFalse(preview.legacy)
@@ -88,6 +101,7 @@ class BackupRegressionTest {
         assertEquals(expectedWork,WeekStore.load(context))
         assertEquals(expectedExpenses,ExpenseStore.load(context))
         assertEquals(expectedDocuments,DocumentStore.load(context))
+        assertEquals(expectedActivity,ProjectActivity.load(context))
         assertArrayEquals(receipts,File(context.filesDir,"receipts/receipt.jpg").readBytes())
         assertArrayEquals(logo,File(Store.load(context).compLogoPath).readBytes())
         assertArrayEquals(pdf,File(context.filesDir,"week48.pdf").readBytes())

@@ -14,6 +14,8 @@ internal object ProjectActivity{
     fun load(ctx:Context):Map<String,Long> = DataFiles.withLock{
         val raw=DataFiles.readText(ctx,FILE)?:return@withLock emptyMap()
         val obj=JSONObject(raw)
+        // ZIP staging historically uses an empty object for absent optional JSON files.
+        if(obj.length()==0)return@withLock emptyMap()
         require(obj.getInt("version")==1)
         val rows=obj.getJSONObject("labels")
         rows.keys().asSequence().associateWith{label->

@@ -25,7 +25,7 @@ private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.
 }.orEmpty()
 
 @Composable
-internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
+internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountMode = initialPage == 4
@@ -53,7 +53,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var selectedIsReceipt by remember { mutableStateOf(false) }
     var selectedRequest by remember { mutableStateOf<JSONObject?>(null) }
-    var recoverHistory by remember { mutableStateOf(false) }
+    var recoverHistory by remember { mutableStateOf(initialHistory) }
     var refresh by remember { mutableStateOf(0) }
     val incomingRevision by TeamForegroundSync.updates.collectAsState()
     var seenIncoming by remember { mutableStateOf(incomingRevision) }

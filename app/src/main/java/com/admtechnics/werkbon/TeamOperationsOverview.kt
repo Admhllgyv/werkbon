@@ -35,11 +35,12 @@ internal suspend fun loadTeamCounts(session:TeamConnection):TeamOperationCounts{
     suspend fun read(path:String):JSONObject?=try{api.json(path)}
         catch(e:CancellationException){throw e}catch(_:Exception){null}
     val pending=read("/api/admin/pending")
-    val exported=read("/api/admin/export")
+    val exported=read("/api/admin/export?includeImported=true")
     val history=read("/api/admin/entry-review-history")
     val leave=read("/api/admin/leave")
     fun count(row:JSONObject?,vararg keys:String):Int?=row?.let{data->runCatching{keys.sumOf{data.operationRows(it).size}}.getOrNull()}
-    return TeamOperationCounts(count(pending,"entries","receipts","unmapped"),count(exported,"entries","receipts"),
+    val imported=exported?.let{data->runCatching{listOf("entries","receipts").sumOf{key->data.operationRows(key).count{it.optString("status")=="imported"}}}.getOrNull()}
+    return TeamOperationCounts(count(pending,"entries","receipts","unmapped"),imported,
         count(pending,"alerts"),count(leave,"requests"),count(history,"entries","unmapped"))
 }
 private val weekdays=listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz")
