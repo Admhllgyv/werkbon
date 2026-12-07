@@ -39,7 +39,12 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     var orderProject by rememberSaveable { mutableStateOf("") }
     var orderWeek by rememberSaveable { mutableStateOf(0) }
     var orderAmount by rememberSaveable { mutableStateOf(0.0) }
-    val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount)
+    var orderYear by rememberSaveable { mutableStateOf(0) }
+    var mailSourceKey by rememberSaveable { mutableStateOf("") }
+    var mailProformaId by rememberSaveable { mutableStateOf("") }
+    var mailReviewed by rememberSaveable { mutableStateOf(false) }
+    val mailSnapshot by BestellingInbox.snapshot.collectAsState()
+    val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount,orderYear.takeIf{it>0})
     var busy by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -67,6 +72,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     val imported = withContext(Dispatchers.IO) { BestellingReader.read(ctx, uri) }
                     val project = latestState.projects.singleOrNull { it.code.trim().equals(imported.project, true) }
                         ?: error("Proje bulunamadı veya birden fazla proje eşleşti.")
+                    imported.year?.let{selectedYear=it}
                     selectedWeek = imported.week
                     selectedProject = WeekStore.load(ctx)["$selectedYear-W${imported.week}"].orEmpty()
                         .map { it.project }.distinct().singleOrNull { resolveProject(latestState, it) == project }
@@ -75,6 +81,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                     orderProject = imported.project
                     orderWeek = imported.week
                     orderAmount = imported.amount
+                    orderYear=imported.year?:0
+                    mailSourceKey="";mailProformaId="";mailReviewed=false
                     reference = imported.reference
                     description = ""
                     manual = false
@@ -103,7 +111,15 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val totalLabor = r2(totalHours * customerRate)
     val calculatedSubtotal = r2(totalLabor + totalExpenses)
     val subtotal = if (manual) r2(financeNumber(manualAmount) ?: 0.0) else calculatedSubtotal
-    val matchesOrder = order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week && abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true))
+    val mailMatch = if(mailSourceKey.isBlank())null else BestellingMailMatching.matches(state,mailSnapshot.candidates).singleOrNull{
+        it.candidate.source.key==mailSourceKey&&it.proforma?.id==mailProformaId&&it.candidate.order==order
+    }
+    val mailValid = mailSourceKey.isBlank() || (mailMatch?.proforma?.let{
+        it.year==selectedYear&&it.week==selectedWeek&&resolveProject(state,it.projectName)==selectedProjectInfo&&
+            !manual&&abs(calculatedSubtotal-it.subtotal)<.005
+    }==true)
+    val matchesOrder = (order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week &&
+        (order.year==null||order.year==selectedYear)&&abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true)))&&mailValid
     val matchingProformas = matchingInvoiceProformas(state, selectedProject, selectedYear, selectedWeek, order?.amount ?: subtotal, reference)
     val matchedProforma = matchingProformas.singleOrNull()
     val bestellingUnverified = customer?.workflow?.bestellingRequired == true && (order == null || !matchesOrder)
@@ -111,7 +127,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
-    val canSend = !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && !duplicateOrder && duplicateWork == null
+    val canSend = !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
@@ -149,6 +165,21 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         AdmCard {
             AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
             AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", { pdfPicker.launch(arrayOf("application/pdf")) }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
+            BestellingInboxPanel(state,enabled=!busy&&!reading){match->
+                val p=match.proforma
+                val imported=match.candidate.order
+                if(p!=null&&imported!=null){
+                    selectedYear=p.year;selectedWeek=p.week
+                    val project=resolveProject(state,p.projectName)
+                    selectedProject=WeekStore.load(ctx)[p.year.toString()+"-W"+p.week].orEmpty().map{it.project}.distinct()
+                        .singleOrNull{resolveProject(state,it)==project}?:p.projectName
+                    orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week;orderAmount=imported.amount
+                    orderYear=imported.year?:0
+                    mailSourceKey=match.candidate.source.key;mailProformaId=p.id;mailReviewed=false
+                    reference=imported.reference;description="";manual=false
+                    message="E-posta adayı seçildi. Kaynağı, yılı ve güncel tutarı doğrulayın.";messageError=false;orderSheet=true
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Picker("Yıl", selectedYear.toString(), years, { selectedYear = it.toInt(); selectedWeek = selectedWeek.coerceAtMost(LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)); if (order == null) selectedProject = "" }, Modifier.weight(1f))
                 Picker("Hafta", selectedWeek.toString(), (1..maxWeek).map { it.toString() }, { selectedWeek = it.toInt(); if (order == null) selectedProject = "" }, Modifier.weight(1f))
@@ -234,17 +265,25 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         FinanceAmountRow("Seçilen kayıt tutarı", subtotal, Icons.Default.Receipt)
         Text("Proje: ${order.project} · Hafta: ${order.week}", style = MaterialTheme.typography.bodyMedium)
         Text("Çalışma yılı: $selectedYear", style = MaterialTheme.typography.titleSmall)
-        FinanceNotice("Sipariş PDF'inden hafta okunur; çalışma yılını sizin seçiminiz belirler.")
+        FinanceNotice(if(order.year!=null)"PDF çalışma yılı: "+order.year else "PDF'de çalışma yılı yok; çalışma yılını doğrulayın.")
+        if(mailSourceKey.isNotBlank()){
+            mailMatch?.let{Text("E-posta: "+it.candidate.source.sender,style=MaterialTheme.typography.bodySmall)}
+            FinanceNotice(if(mailValid)"Posta adayı mevcut proforma ve güncel tutarla eşleşiyor." else "Posta adayı artık eşleşmiyor veya mevcut değil. Yeniden kontrol edin.",!mailValid)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy)
+                Text("Orijinal e-posta kaynağını, PDF'yi ve çalışma yılını doğruladım.",style=MaterialTheme.typography.bodySmall)
+            }
+        }
         FinanceNotice(if (matchesOrder) "Proje, hafta, referans ve tutar eşleşiyor." else "Seçilen kayıt PDF ile uyuşmuyor.", !matchesOrder)
         if (matchedProforma != null && matchesOrder) {
             Text("${proformaDocumentLabel(state, matchedProforma)} eşleşti", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             if (requiresProforma(state, matchedProforma) && matchedProforma.reference.isBlank()) AdmAction("Proforma onayını kaydet", {
                 onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it }))
-            }, Modifier.fillMaxWidth(), Icons.Default.TaskAlt, primary = false, enabled = !busy && !duplicateOrder && duplicateWork == null)
+            }, Modifier.fillMaxWidth(), Icons.Default.TaskAlt, primary = false, enabled = !busy && !duplicateOrder && duplicateWork == null && (mailSourceKey.isBlank()||mailReviewed))
         } else Text("Tek bir proforma eşleşmedi. Doğrudan fatura oluşturabilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AdmAction("Bestelling tutarını kullan", { manual = true; manualAmount = order.amount.toString() }, Modifier.fillMaxWidth(), Icons.Default.Euro, primary = false, enabled = !busy)
+        AdmAction("Bestelling tutarını kullan", { manual = true; manualAmount = order.amount.toString() }, Modifier.fillMaxWidth(), Icons.Default.Euro, primary = false, enabled = !busy && mailSourceKey.isBlank())
         AdmAction("Kontrolü tamamla", { orderSheet = false }, Modifier.fillMaxWidth(), Icons.Default.Check)
-        TextButton(onClick = { orderNumber = ""; reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
+        TextButton(onClick = { orderNumber = ""; orderYear=0;mailSourceKey="";mailProformaId="";mailReviewed=false;reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
     }
 
     if (confirm) AdmSheet("Faturayı kontrol edin", { confirm = false }, "Billit sandbox'a aktarılacak") {

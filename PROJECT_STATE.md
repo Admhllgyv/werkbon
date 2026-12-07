@@ -139,3 +139,7 @@ Added a dedicated disabled-by-default signature reminder queue and cron integrat
 
 ### 2.5.1 Bestellung read-only mailbox gateway (first stage)
 Earlier approval/correction and foreground sync CI runs 47737296474 and 47737618606 completed successfully. Gmail read-only API gateway added as the initial provider; actual mailbox provider and exact sender list not yet decided. Disabled by default, exact customer/sender allowlist, admin bearer-only endpoints, bounded recent PDF metadata and fresh scoped attachment download, no credential or mailbox persistence, no mutation or sending. Source From alone is not authentication; use candidate suggestions, never silently approve invoice. Unit/API tests use synthetic provider fetch only. Next connect APK matcher and finance UI, then verify actual mailbox provider, sender and owner notification setup. No production deployment or real mailbox access.
+
+
+### 2.5.1 APK Bestellung inbox
+Foreground five-minute poll and shared Proforma/Faturalar candidate sheet, exact customer/VAT/project/week/amount matching, explicit year or unique inferred candidate, manual source/year confirmation and current subtotal validation. No automatic financial approval or invoice send. Gmail credentials and actual sender list still required. Owner WhatsApp and closed-APK scanning not yet implemented. Fixed missing updated_at in synthetic signature fixture. CI pending.

@@ -117,6 +117,13 @@ class MainActivity : ComponentActivity() {
                     kotlinx.coroutines.delay(TeamForegroundSync.INTERVAL_MS)
                 }
             }
+            LaunchedEffect(current!=null,foreground,reload) {
+                if(current==null||!foreground){BestellingInbox.clear();return@LaunchedEffect}
+                while(true){
+                    BestellingInbox.refresh(ctx)
+                    kotlinx.coroutines.delay(BestellingInbox.INTERVAL_MS)
+                }
+            }
             WerkbonTheme(current ?: Store.defaults()) {
                 val chrome = MaterialTheme.colorScheme.inverseSurface
                 SideEffect {

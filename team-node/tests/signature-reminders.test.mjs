@@ -30,7 +30,7 @@ async function fixture(t){
   const pid=newId(),other=newId(),stamp=nowIso();
   for(const [id,code,customer,required] of [[pid,'SITE-A','Synthetic signed customer',1],[other,'SITE-B','Synthetic other customer',0]]){
     await db.execute('INSERT INTO projects(id,code,name,city) VALUES(?,?,?,?)',[id,code,code,'Test City']);
-    await db.execute('INSERT INTO apk_project_links(project_id,source_key,customer_name) VALUES(?,?,?)',[id,tokenHash(id),customer]);
+    await db.execute('INSERT INTO apk_project_links(project_id,source_key,customer_name,updated_at) VALUES(?,?,?,?)',[id,tokenHash(id),customer,stamp]);
     await db.execute('INSERT INTO customer_workflows(customer_key,customer_name,signature_required,signature_reminder,whatsapp_updates,updated_at) VALUES(?,?,?,?,?,?)',[tokenHash(customer),customer,required,1,1,stamp]);
   }
   const work=async(day,project=pid,end='15:45')=>{

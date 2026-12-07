@@ -362,7 +362,7 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                 draft=draft.copy(workflow=draft.workflow.copy(bestellingRequired=it))
             }
             AdmDivider()
-            CustomerWorkflowOption("Bestelling e-posta takibi","Otomatik mail takibi tercihi · posta bağlantısı henüz etkin değil.",draft.workflow.bestellingMailTracking){
+            CustomerWorkflowOption("Bestelling e-posta takibi","Takip açık ve posta bağlantısı kuruluysa Bestellung PDF adayları kontrol edilir.",draft.workflow.bestellingMailTracking){
                 draft=draft.copy(workflow=draft.workflow.copy(bestellingMailTracking=it))
             }
             AdmDivider()

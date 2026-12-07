@@ -122,6 +122,9 @@ internal class TeamApi(private val connection: TeamConnection) {
         val content = bytes(path, method, body)
         return if (content.isEmpty()) JSONObject() else JSONObject(String(content, Charsets.UTF_8))
     }
+    suspend fun bestellingPdf(customerNames:JSONArray,messageId:String,partId:String):ByteArray =
+        bytes("/api/admin/bestelling-mail/pdf","POST",JSONObject()
+            .put("customerNames",customerNames).put("messageId",id(messageId)).put("partId",partId),3*1024*1024)
     suspend fun image(receiptId: String): ByteArray = bytes("/api/receipts/${id(receiptId)}/image")
     suspend fun acknowledge(entryId: String? = null, receiptId: String? = null) = json("/api/admin/import-ack", "POST", JSONObject()
         .put("entryIds", JSONArray().also { if (entryId != null) it.put(id(entryId)) })

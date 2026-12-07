@@ -141,6 +141,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 if (availableProjects.isEmpty()) Text("Seçilen hafta ve müşteri için çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AdmAction(if (creating) "PDF hazırlanıyor…" else if (existing != null && originalProformaPdf(ctx, existing) != null) (if (needsApproval) "Kayıtlı proformayı aç" else "Kayıtlı dökümü aç") else (if (needsApproval) "Proforma oluştur" else "Çalışma dökümü oluştur"), { makeProforma() }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, enabled = canCreate)
             }
+            if (BestellingMailMatching.tracked(state).isNotEmpty()) AdmCard { BestellingInboxPanel(state,enabled=!creating) }
             if (message.isNotBlank()) FinanceNotice(message)
             AdmSection("Belge listesi", Icons.Default.History, if (state.visibleProformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
             if(state.proformas.any{it.testArchived})Text("${state.proformas.count{it.testArchived}} test belgesi arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
