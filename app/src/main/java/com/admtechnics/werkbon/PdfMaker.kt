@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalDate
+import java.util.Locale
 
 object PdfMaker {
 
@@ -30,7 +32,13 @@ object PdfMaker {
     private val dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     data class PdfResult(val file: File, val displayName: String)
-    data class PdfSignature(val worker: String, val signer: String, val signedAt: String, val png: ByteArray)
+    data class SignedWorkRow(val date: LocalDate,val start: Int,val end: Int,val pause: Int) {
+        init { require(start in 0..1439&&end in 0..1439&&end>start&&pause in 0..720&&pause<end-start) { "İmzalanan saatler geçersiz." } }
+        val minutes: Int get() = end-start-pause
+    }
+    data class PdfSignature(val id: String,val worker: String,val signedWorker: String,val signedProject: String,
+        val signer: String,val signedAt: String,val startDate: LocalDate,val endDate: LocalDate,
+        val workRows: List<SignedWorkRow>,val png: ByteArray,val legacy: Boolean)
 
     @Volatile
     var admContextHolder: Context? = null
@@ -44,7 +52,8 @@ object PdfMaker {
         year: Int,
         week: Int,
         outputDirectory: File? = null,
-        signatures: List<PdfSignature> = emptyList()
+        signatures: List<PdfSignature> = emptyList(),
+        excludedSignatures: Int = 0
     ): PdfResult {
         val projEntries = weekEntries.filter { it.project == projectLabel }
         val projExpenses = weekExpenses.filter { it.project == projectLabel }
@@ -80,35 +89,62 @@ object PdfMaker {
 
         doc.finishPage(page)
 
-        // Separate, labelled signature panels cannot cover the signed hours or receipt tables.
-        for (chunk in signatures.chunked(3)) {
-            val p = doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(), PH.toInt(), pageNum++).create())
-            val c = p.canvas
-            var yy = drawHeader(c, state, projectLabel, year, week, MARGIN) + 18f
-            drawTextBold(c, "Klantakkoord / Digitale handtekeningen", MARGIN, yy, 12f)
-            yy += 16f
-            for (signature in chunk) {
-                val bitmap = BitmapFactory.decodeByteArray(signature.png, 0, signature.png.size)
+        // A signature page reproduces the signed rows, not merely a picture under the weekly total.
+        // For a cross-week period preserve ALL original rows; only rows in the selected week count toward coverage.
+        if(signatures.isNotEmpty()) {
+            val coverage=TeamSignatureCoverage.coverage(projEntries,mondayOf(year,week),signatures)
+            for(signature in signatures) {
+                val bitmap=BitmapFactory.decodeByteArray(signature.png,0,signature.png.size)
                     ?: error("İmza görüntüsü açılamadı.")
                 try {
-                    drawBackground(c, RectF(MARGIN, yy, PW - MARGIN, yy + 168f), lightBg)
-                    drawBackground(c, RectF(MARGIN, yy, PW - MARGIN, yy + 168f), border, isStroke = true)
-                    var labelY = yy + 14f
-                    for (line in wrapText("Medewerker: " + signature.worker, PW - 2 * MARGIN - 20f, 9f).take(2)) {
-                        drawTextBold(c, line, MARGIN + 10f, labelY, 9f); labelY += 11f
+                    val parts=signature.workRows.chunked(14)
+                    for((index,part) in parts.withIndex()) {
+                        val p=doc.startPage(PdfDocument.PageInfo.Builder(PW.toInt(),PH.toInt(),pageNum++).create())
+                        val c=p.canvas
+                        var yy=drawHeader(c,state,projectLabel,year,week,MARGIN)+17f
+                        drawTextBold(c,"Klantakkoord / Digitale handtekening",MARGIN,yy,12f); yy+=16f
+                        drawTextBold(c,"Ondertekende uren in deze week: "+signedDuration(coverage.signedMinutes)+" / "+signedDuration(coverage.totalMinutes),MARGIN,yy,9f); yy+=12f
+                        drawTextNormal(c,"Alleen de hieronder vermelde uren vallen onder deze handtekening.",MARGIN,yy,8f); yy+=12f
+                        if(excludedSignatures>0) {
+                            drawTextNormal(c,"Niet opgenomen handtekeningen (niet geverifieerd): "+excludedSignatures,MARGIN,yy,8f,textMuted);yy+=12f
+                        }
+                        if(signature.startDate<mondayOf(year,week)||signature.endDate>mondayOf(year,week).plusDays(6)) {
+                            drawTextNormal(c,"Deze ondertekende periode omvat ook dagen buiten deze week.",MARGIN,yy,8f,textMuted);yy+=12f
+                        }
+                        yy=signatureText(c,"Project: "+signature.signedProject,yy)
+                        yy=signatureText(c,"Medewerker: "+signature.signedWorker+(if(signature.worker!=signature.signedWorker) " (Werkbon: "+signature.worker+")" else ""),yy)
+                        yy=signatureText(c,"Ondertekend door: "+signature.signer,yy)
+                        yy=signatureText(c,"Periode: "+signature.startDate.format(dateFmt)+" – "+signature.endDate.format(dateFmt),yy)
+                        yy=signatureText(c,"Ondertekend (UTC): "+signature.signedAt,yy)
+                        yy=signatureText(c,"Referentie: "+signature.id+" · "+(index+1)+"/"+parts.size+(if(signature.legacy) " · Weekhandtekening" else ""),yy)
+                        yy+=5f
+                        val left=MARGIN
+                        val widths=floatArrayOf(125f,100f,100f,100f,PW-2*MARGIN-425f)
+                        val heads=listOf("Datum","Start","Pauze","Einde","Netto")
+                        drawBackground(c,RectF(left,yy,PW-MARGIN,yy+18f),primary)
+                        var xx=left
+                        for(i in heads.indices) { drawTextBold(c,heads[i],xx+widths[i]/2,yy+12f,8.5f,white,Paint.Align.CENTER);xx+=widths[i] }
+                        yy+=18f
+                        for((i,row) in part.withIndex()) {
+                            if(i%2==0)drawBackground(c,RectF(left,yy,PW-MARGIN,yy+16f),altBg)
+                            val values=listOf(row.date.format(dateFmt),signedClock(row.start),row.pause.toString()+" min",signedClock(row.end),signedDuration(row.minutes))
+                            xx=left
+                            for(j in values.indices){drawTextNormal(c,values[j],xx+widths[j]/2,yy+11f,8.5f,textDark,Paint.Align.CENTER);xx+=widths[j]}
+                            yy+=16f
+                        }
+                        yy+=13f
+                        drawTextBold(c,"Totaal ondertekende periode: "+signedDuration(signature.workRows.sumOf { it.minutes }),MARGIN,yy,9f);yy+=12f
+                        if(index==parts.lastIndex) {
+                            check(yy+112f<=PH-MARGIN) { "İmza belgesi sayfaya sığmadı." }
+                            drawBackground(c,RectF(MARGIN,yy,PW-MARGIN,yy+108f),border,isStroke=true)
+                            val scale=minOf((PW-2*MARGIN-16f)/bitmap.width,96f/bitmap.height)
+                            val x=MARGIN+8f;val top=yy+6f
+                            c.drawBitmap(bitmap,null,RectF(x,top,x+bitmap.width*scale,top+bitmap.height*scale),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        } else drawTextNormal(c,"Handtekening op de laatste pagina van deze periode.",MARGIN,yy,8f)
+                        doc.finishPage(p)
                     }
-                    for (line in wrapText("Ondertekend door: " + signature.signer, PW - 2 * MARGIN - 20f, 8f).take(2)) {
-                        drawTextNormal(c, line, MARGIN + 10f, labelY, 8f); labelY += 10f
-                    }
-                    drawTextNormal(c, "Datum (UTC): " + signature.signedAt, MARGIN + 10f, labelY, 8f)
-                    val scale = minOf(340f / bitmap.width, 98f / bitmap.height)
-                    val left = MARGIN + 10f
-                    val top = yy + 65f
-                    c.drawBitmap(bitmap, null, RectF(left, top, left + bitmap.width * scale, top + bitmap.height * scale), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 } finally { bitmap.recycle() }
-                yy += 180f
             }
-            doc.finishPage(p)
         }
 
         val withImg = expWithCode.filter { it.first.image.isNotEmpty() }
@@ -133,6 +169,23 @@ object PdfMaker {
         doc.close()
 
         return PdfResult(out, fname)
+    }
+
+    private fun signedClock(minutes:Int):String=String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60)
+    private fun signedDuration(minutes:Int):String=String.format(Locale.ROOT,"%d:%02d u",minutes/60,minutes%60)
+
+    // Wrap measured glyphs, including long unbroken project/signer names; never silently truncate evidence.
+    private fun signatureText(c:Canvas,value:String,top:Float):Float {
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=8.5f;typeface=Typeface.DEFAULT }
+        var remaining=value.map { if(it.isISOControl()) ' ' else it }.joinToString("")
+        var y=top
+        while(remaining.isNotEmpty()) {
+            val count=paint.breakText(remaining,true,PW-2*MARGIN-4f,null).coerceAtLeast(1)
+            val length=if(count<remaining.length) remaining.lastIndexOf(' ',count-1).takeIf { it>0 }?.plus(1)?:count else count
+            drawTextNormal(c,remaining.take(length).trim(),MARGIN,y,8.5f)
+            remaining=remaining.drop(length).trimStart();y+=11f
+        }
+        return y
     }
 
     private fun drawTextNormal(canvas: Canvas, text: String, x: Float, y: Float, size: Float = 8f, color: Int = textDark, align: Paint.Align = Paint.Align.LEFT) {

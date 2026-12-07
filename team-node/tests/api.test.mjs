@@ -921,3 +921,43 @@ integration('independent selected signature periods retain original evidence and
   assert.deepEqual((await f.request('GET',image,undefined,f.admin)).bytes,original.bytes);
   assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
 });
+
+
+integration('PDF v2 exposes exact current signed periods, skips superseded evidence and rejects unauthorized or unrelated project reads',async t=>{
+  const f=await fixture(t),key='a'.repeat(64),otherKey='b'.repeat(64),week='2026-01-05';
+  const synced=await f.request('PUT','/api/admin/apk-sync',{
+    workers:[{name:'Synthetic worker',userId:f.uid,rateCents:2000}],
+    projects:[{sourceKey:key,code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic customer'},{sourceKey:otherKey,code:'OTHER',name:'Other Project',city:'Other',customerName:'Other customer'}],work:[]},f.admin);
+  assert.equal(synced.status,200,JSON.stringify(synced.data));
+  const first=await f.entry({clientId:'pdf-range-first',workDate:'2026-01-05',start:'07:00',end:'15:45',breakMinutes:45});
+  await f.entry({clientId:'pdf-range-second',workDate:'2026-01-08',start:'07:00',end:'15:45',breakMinutes:45});
+  await f.entry({clientId:'pdf-range-nextweek',workDate:'2026-01-12',start:'07:00',end:'15:45',breakMinutes:45});
+  const sharp=(await import('sharp')).default;
+  const png=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="white"/><path d="M20 70 L60 30 L120 60 L200 25" stroke="black" stroke-width="4" fill="none"/></svg>')).png().toBuffer();
+  const sign=async(startDate,endDate)=>{
+    const q=new URLSearchParams({projectId:f.pid,startDate,endDate});
+    const p=await f.request('GET','/api/period-signatures/preview?'+q,undefined,f.employee);
+    assert.equal(p.status,200,JSON.stringify(p.data));
+    const r=await f.request('POST','/api/period-signatures',{projectId:f.pid,startDate,endDate,previewHash:p.data.previewHash,revision:p.data.previous?.revision??null,signerName:'Synthetic signer',imageBase64:'data:image/png;base64,'+png.toString('base64')},f.employee);
+    assert.equal(r.status,200,JSON.stringify(r.data));return r.data;
+  };
+  const old=await sign(week,'2026-01-07');
+  const current=await sign(week,'2026-01-07');
+  const cross=await sign('2026-01-08','2026-01-12');
+  const url='/api/admin/signatures/pdf-v2?weekStart='+week+'&projectKey='+key;
+  assert.equal((await f.request('GET',url,undefined,f.employee)).status,403);
+  const read=async()=>{const r=await f.request('GET',url,undefined,f.admin);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.projectId,f.pid);return r.data.signatures;};
+  const rows=await read();assert.equal(rows.length,2);
+  assert.equal(rows.some(r=>r.id===old.id),false);
+  assert.ok(rows.every(r=>r.valid&&r.linkedWorker==='Synthetic worker'&&r.projectId===f.pid&&r.imageBase64));
+  assert.deepEqual(rows.find(r=>r.id===cross.id).workRows.map(r=>r.workDate),['2026-01-08','2026-01-12']);
+  const other=await f.request('GET',url.replace(key,otherKey),undefined,f.admin);
+  assert.equal(other.status,200);assert.deepEqual(other.data.signatures,[]);
+  const legacy=await f.request('GET','/api/admin/signatures/pdf?weekStart='+week+'&projectKey='+key,undefined,f.admin);
+  assert.equal(legacy.status,200);assert.deepEqual(legacy.data.signatures,[]);
+  const changed=await f.request('PUT','/api/admin/entries/'+first.id,{revision:first.revision,workDate:week,projectId:f.pid,start:'07:00',end:'15:30',breakMinutes:45,note:''},f.admin);
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  const after=await read();
+  assert.equal(after.find(r=>r.id===current.id).valid,false);assert.equal(after.find(r=>r.id===current.id).imageBase64,null);
+  assert.equal(after.find(r=>r.id===cross.id).valid,true);
+});

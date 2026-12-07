@@ -98,6 +98,53 @@ async function periodSignaturePreview(c,user,projectId,startDate,endDate){
   const previewHash=signatureHash('period-preview-v1:'+JSON.stringify([snapshotSha,old?.id??null,old?.revision??null]));
   return {snapshotJson,snapshotSha,previewHash,old,drafts:all.filter(r=>r.status==='draft')};
 }
+async function currentPeriodSignature(c,row,snapshot){
+  const incomplete=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[row.user_id,row.project_id,row.start_date,row.end_date]);
+  if(incomplete)return false;
+  const work=await projectPeriodRows(c,row.user_id,row.project_id,row.start_date,row.end_date,{includeSubmitted:true});
+  if(!work.length)return false;
+  try{
+    const current=encodeSnapshot({...snapshot,workerName:row.current_worker,projectCode:row.current_code,projectName:row.current_project,projectCity:row.current_city,workRows:signedRows(work)});
+    return signatureHash(current)===row.snapshot_sha256;
+  }catch(error){if(error.status!==422)throw error;return false;}
+}
+function checkedSignatureImage(row){
+  const png=Buffer.isBuffer(row.signature_png)?row.signature_png:Buffer.from(row.signature_png);
+  return png.length>0&&png.length<=150000&&signatureHash(png)===row.image_sha256?png:null;
+}
+async function pdfSignatureBundle(c,projectId,week){
+  const end=plusDays(week,6),signatures=[];
+  // Only latest revision per exact period. Older evidence remains in the history API.
+  const ranges=await c.query('SELECT s.*,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city,l.source_worker AS linked_worker FROM period_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id LEFT JOIN apk_worker_links l ON l.user_id=s.user_id WHERE s.project_id=? AND s.start_date<=? AND s.end_date>=? AND NOT EXISTS (SELECT 1 FROM period_signatures n WHERE n.user_id=s.user_id AND n.project_id=s.project_id AND n.start_date=s.start_date AND n.end_date=s.end_date AND n.revision>s.revision) ORDER BY s.user_id,s.start_date,s.end_date,s.id LIMIT 41',[projectId,end,week]);
+  const legacy=await c.query('SELECT s.*,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city,l.source_worker AS linked_worker FROM week_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id LEFT JOIN apk_worker_links l ON l.user_id=s.user_id WHERE s.project_id=? AND s.week_start=? ORDER BY s.user_id LIMIT 41',[projectId,week]);
+  if(ranges.length+legacy.length>40)fail(422,'Bir PDF için çok fazla imza var.');
+  const pack=(row,snapshot,valid,png,kind)=>({
+    id:row.id,kind,workerId:row.user_id,workerName:snapshot.workerName,linkedWorker:row.linked_worker,
+    projectId,projectCode:snapshot.projectCode,projectName:snapshot.projectName,projectCity:snapshot.projectCity,
+    startDate:snapshot.startDate,endDate:snapshot.endDate,signerName:row.signer_name,signedAt:row.signed_at,
+    revision:row.revision,valid,sha256:row.image_sha256,
+    workRows:valid?snapshot.workRows:[],imageBase64:valid?png.toString('base64'):null
+  });
+  for(const row of ranges){
+    const snapshot=readPeriodSnapshot(row);
+    if(!snapshot.workRows.some(r=>r.workDate>=week&&r.workDate<=end))continue;
+    const png=checkedSignatureImage(row);
+    const valid=!!png&&await currentPeriodSignature(c,row,snapshot);
+    signatures.push(pack(row,snapshot,valid,png,'period'));
+  }
+  for(const row of legacy){
+    const work=await projectWeekRows(c,row.user_id,projectId,week,{includeSubmitted:true});
+    const incomplete=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[row.user_id,projectId,week,end]);
+    const png=checkedSignatureImage(row);
+    const valid=!!png&&!incomplete&&validWorkDigest(work,row.work_hash);
+    signatures.push(pack(row,{workerName:row.current_worker,projectCode:row.current_code,projectName:row.current_project,
+      projectCity:row.current_city,startDate:week,endDate:end,workRows:signedRows(work)},valid,png,'legacy-week'));
+  }
+  const result={projectId,weekStart:week,signatures};
+  // Keep the entire coherent response inside the APK's 8 MiB transport cap.
+  if(Buffer.byteLength(JSON.stringify(result))>7*1024*1024)fail(422,'İmza paketi çok büyük; ayrı dönem belgesi gerekli.');
+  return result;
+}
 async function periodSignatureList(c,from,to,userId=null){
   validDate(from);validDate(to);
   if(from>to||Date.parse(to)-Date.parse(from)>370*86400000)fail(422,'İmza dönemi geçersiz.');
@@ -106,17 +153,7 @@ async function periodSignatureList(c,from,to,userId=null){
   const signatures=[];
   for(const row of rows){
     const snapshot=readPeriodSnapshot(row);
-    let valid=false;
-    if(Number(row.is_latest)===1){
-      const incomplete=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[row.user_id,row.project_id,row.start_date,row.end_date]);
-      const work=await projectPeriodRows(c,row.user_id,row.project_id,row.start_date,row.end_date,{includeSubmitted:true});
-      if(!incomplete&&work.length){
-        try{
-          const current=encodeSnapshot({...snapshot,workerName:row.current_worker,projectCode:row.current_code,projectName:row.current_project,projectCity:row.current_city,workRows:signedRows(work)});
-          valid=signatureHash(current)===row.snapshot_sha256;
-        }catch(error){if(error.status!==422)throw error;}
-      }
-    }
+    const valid=Number(row.is_latest)===1&&await currentPeriodSignature(c,row,snapshot);
     signatures.push({id:row.id,...snapshot,signerName:row.signer_name,signedAt:row.signed_at,revision:row.revision,sha256:row.image_sha256,valid,superseded:Number(row.is_latest)!==1});
   }
   return {signatures};
@@ -325,6 +362,16 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
         valid:validWorkDigest(work,r.work_hash)});
     }
     return {signatures:result};
+  });
+  // V2 keeps the legacy endpoint compatible but returns exact period evidence for the new APK.
+  read('get','/api/admin/signatures/pdf-v2',true,async(req)=>{
+    const week=validDate(req.query.weekStart),key=req.query.projectKey;
+    if(monday(week)!==week||typeof key!=='string'||! /^[a-f0-9]{64}$/.test(key))fail(422,'İmza projesi veya haftası geçersiz.');
+    return db.transaction(async c=>{
+      const project=await c.one('SELECT project_id FROM apk_project_links WHERE source_key=?',[key]);
+      if(!project)fail(409,'İmza projesi eşitlenmemiş.');
+      return pdfSignatureBundle(c,project.project_id,week);
+    });
   });
   // One consistent read of the signed work, metadata and image for a single APK project/week.
   // The phone compares these rows with its own local records before creating a signed PDF.

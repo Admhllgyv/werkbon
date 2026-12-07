@@ -330,30 +330,43 @@ fun WerkbonScreen(state: AppState, title: String) {
         pdfBusy = true
         syncScope.launch {
             try {
-                val (file, signedCount) = withContext(Dispatchers.IO) {
-                    val snapshot = DataFiles.withLock { WeekStore.load(ctx)[selectedKey].orEmpty() }
-                    val currentState = Store.load(ctx)
-                    val signatures = if (includeSignatures) {
-                        val session = TeamCredentials.load(ctx) ?: error("Önce ekip bağlantısını kurun.")
-                        TeamPdfSignatures.load(ctx, currentState, session, label, snapshot, selectedYear, selectedWeek)
-                    } else emptyList()
+                val (file, signatureSummary) = withContext(Dispatchers.IO) {
+                    val (allWeeks,currentState)=DataFiles.withLock { WeekStore.load(ctx) to Store.load(ctx) }
+                    val snapshot=allWeeks[selectedKey].orEmpty()
+                    val bundle=if(includeSignatures) {
+                        val session=TeamCredentials.load(ctx)?:error("Önce ekip bağlantısını kurun.")
+                        TeamPdfSignatures.load(ctx,currentState,session,label,allWeeks,selectedYear,selectedWeek)
+                    } else TeamPdfSignatures.Bundle(emptyList(),0)
+                    val signatures=bundle.signatures
+                    if(includeSignatures) check(signatures.isNotEmpty()) {
+                        "Bu proje ve hafta için telefondaki saatlerle eşleşen geçerli imza bulunamadı. Önce eşitleyin veya yeniden imzalatın; isterseniz imzasız PDF seçin."
+                    }
+                    val coverage=if(includeSignatures)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
                     PdfMaker.admContextHolder = ctx
                     val record = DataFiles.withLock {
-                        val latest = WeekStore.load(ctx)[selectedKey].orEmpty()
-                        check(latest == snapshot) { "Saatler değişti; PDF'yi yeniden oluşturun." }
+                        val latestWeeks=WeekStore.load(ctx)
+                        val latest=latestWeeks[selectedKey].orEmpty()
+                        check(latest==snapshot&&(!includeSignatures||latestWeeks==allWeeks&&Store.load(ctx)==currentState)) {
+                            "Saatler veya proje bilgileri değişti; PDF'yi yeniden oluşturun."
+                        }
                         val generated = PdfMaker.makePdf(ctx, currentState, label, latest,
                             ExpenseStore.load(ctx)[selectedKey].orEmpty(), selectedYear, selectedWeek,
-                            File(ctx.cacheDir, "werkbon_generation"), signatures).file
+                            File(ctx.cacheDir, "werkbon_generation"), signatures,bundle.excluded).file
                         try {
                             DocumentStore.record(ctx, DocumentType.WERKBON,
                                 resolveProject(currentState, label)?.code ?: label.substringBefore(" - ").trim(),
                                 label, selectedYear, selectedWeek, generated)
                         } finally { generated.delete() }
                     }
-                    (DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")) to signatures.size
+                    val summary=coverage?.let {
+                        "İmzalı çalışma: ${it.signedMinutes/60} sa ${it.signedMinutes%60} dk / ${it.totalMinutes/60} sa ${it.totalMinutes%60} dk" +
+                            (if(bundle.excluded>0) " · ${bundle.excluded} imza doğrulanamadı; eklenmedi." else "") +
+                            (if(it.signedMinutes<it.totalMinutes) " · Belge kısmi imzalı." else "")
+                    }
+                    (DocumentStore.file(ctx, record) ?: error("Oluşturulan PDF arşivde bulunamadı.")) to summary
                 }
                 activePdf = file
-                if (includeSignatures && signedCount == 0) Toast.makeText(ctx, "Bu proje ve hafta için imza bulunamadı; PDF imzasız.", Toast.LENGTH_LONG).show()
+                if(signatureSummary!=null)Toast.makeText(ctx,signatureSummary,Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 Toast.makeText(ctx, "PDF oluşturulamadı: ${e.message}", Toast.LENGTH_LONG).show()
                 if (includeSignatures) pdfChoice = label
@@ -366,7 +379,7 @@ fun WerkbonScreen(state: AppState, title: String) {
         } else {
             AlertDialog(onDismissRequest = { pdfChoice = null },
                 title = { Text("Werkbon PDF") },
-                text = { Text("Onaylı imzaları sunucudan doğrulayıp PDF'ye ekleyebilir veya imzasız belge oluşturabilirsiniz.") },
+                text = { Text("İmzaları tarih ve saatleriyle doğrulayıp ekleyebilirsiniz. Eksik kapsam PDF'de açıkça gösterilir. İmzasız belge de oluşturabilirsiniz.") },
                 confirmButton = { TextButton(onClick = { generatePdf(label, true) }, enabled = !pdfBusy) { Text("İmzaları ekle") } },
                 dismissButton = { TextButton(onClick = { generatePdf(label, false) }, enabled = !pdfBusy) { Text("İmzasız PDF") } })
         }
