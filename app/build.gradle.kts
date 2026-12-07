@@ -39,6 +39,9 @@ buildFeatures { compose = true; buildConfig = true }
             it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Runtime SDKs are fetched by Robolectric, independently of Gradle's normal dependency cache.
+            // Use the canonical Maven Central HTTPS endpoint; no third-party mirrors or disabled checks.
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.testLogging {
                 events("failed")
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

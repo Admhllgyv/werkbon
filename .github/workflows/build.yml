@@ -93,6 +93,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+      # Robolectric downloads its runtime SDKs into the local Maven repository.
+      # Cache only these public artifacts, not arbitrary Maven settings or credentials.
+      - name: Cache Robolectric runtime SDKs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented
+            ~/.m2/repository/org/robolectric/android-all
+          key: robolectric-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/build.gradle.kts') }}
       - run: gradle testDebugUnitTest assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
