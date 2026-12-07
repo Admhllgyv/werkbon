@@ -192,7 +192,7 @@ class MainActivity : ComponentActivity() {
 
 private data class AppTab(val id: Int, val title: String, val heading: String, val icon: ImageVector)
 private val appTabs = listOf(
-    AppTab(7, "Ana sayfa", "İş Yönetimi", Icons.Default.Home),
+    AppTab(7, "Ana sayfa", "Ana sayfa", Icons.Default.Home),
     AppTab(0, "Werkbon", "Werkbon", Icons.Default.Assignment),
     AppTab(1, "Özet", "Özet", Icons.Default.BarChart),
     AppTab(2, "Ekip", "Ekip", Icons.Default.Groups),
@@ -205,25 +205,27 @@ private val appTabs = listOf(
 @Composable
 fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}, onChange: (AppState) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var target by rememberSaveable { mutableStateOf("") }
+    var day by rememberSaveable { mutableStateOf(0) }
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
-    BackHandler(enabled = tab != 7) { focus.clearFocus(); tab = 7 }
+    BackHandler(enabled = tab != 7) { focus.clearFocus(); target=""; tab = 7 }
     val heading = appTabs.firstOrNull { it.id == tab }?.heading ?: "İş Yönetimi"
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { AdmAppHeader(heading) },
-        bottomBar = { AdmNavigation(tab) { focus.clearFocus(); tab = it } }) { padding ->
+        bottomBar = { AdmNavigation(tab) { focus.clearFocus(); target=""; tab = it } }) { padding ->
         Crossfade(targetState = tab, animationSpec = tween(160), label = "Sayfa geçişi",
             modifier = Modifier.fillMaxSize().padding(padding).imePadding()) { visibleTab ->
             when (visibleTab) {
-                0 -> WerkbonScreen(state, "Werkbon")
+                0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day)
                 1 -> OzetScreen(state, "Özet")
-                2 -> TeamHubScreen(state, onChange)
+                2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->0;else->-1})
                 3 -> ProjectsScreen(state, onChange)
                 4 -> ProformaScreen(state, onChange, "Proforma")
                 5 -> InvoicesScreen(state, onChange, "Faturalar")
                 6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored)
-                else -> DashboardScreen(state) { focus.clearFocus(); tab = it }
+                else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->focus.clearFocus();target=action;day=selectedDay;tab=if(action in listOf("timewax","pending","leave","missing"))2 else 0})
             }
         }
     }
@@ -232,7 +234,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
 @Composable
 fun AdmAppHeader(title: String) {
     Column(Modifier.fillMaxWidth().background(admChromeBrush()).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal = 17.dp,vertical=10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("ADM TECHNICS", color = MaterialTheme.colorScheme.inversePrimary,
                     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
@@ -246,34 +248,37 @@ fun AdmAppHeader(title: String) {
 
 @Composable
 private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
-    val scroll = rememberScrollState()
-    val density = LocalDensity.current
-    Surface(color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 12.dp) {
-        BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            val minimumWidth = 48.dp * density.fontScale.coerceAtLeast(1f)
-            val itemWidth = (maxWidth / appTabs.size).coerceIn(minimumWidth, 86.dp.coerceAtLeast(minimumWidth))
-            val index = appTabs.indexOfFirst { it.id == selectedTab }.coerceAtLeast(0)
-            LaunchedEffect(index, maxWidth) {
-                val position = with(density) { (itemWidth * index).toPx() }
-                val viewport = with(density) { maxWidth.toPx() }
-                val end = position + with(density) { itemWidth.toPx() }
-                if (position < scroll.value) scroll.animateScrollTo(position.toInt())
-                else if (end > scroll.value + viewport) scroll.animateScrollTo((end - viewport).toInt().coerceAtLeast(0))
+    val scroll=rememberScrollState()
+    val density=LocalDensity.current
+    Surface(color=MaterialTheme.colorScheme.inverseSurface,shadowElevation=4.dp){
+        BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()){
+            val compact=maxWidth<350.dp
+            val accessible=density.fontScale>1.2f
+            val itemWidth=if(accessible)maxOf(maxWidth/8,56.dp*density.fontScale) else maxWidth/8
+            val height=if(compact)65.dp else 70.dp
+            val index=appTabs.indexOfFirst{it.id==selectedTab}.coerceAtLeast(0)
+            LaunchedEffect(index,maxWidth,accessible){
+                if(accessible){
+                    val position=with(density){(itemWidth*index).toPx()}
+                    val viewport=with(density){maxWidth.toPx()}
+                    val end=position+with(density){itemWidth.toPx()}
+                    if(position<scroll.value)scroll.scrollTo(position.toInt())
+                    else if(end>scroll.value+viewport)scroll.scrollTo((end-viewport).toInt().coerceAtLeast(0))
+                }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(vertical = 5.dp), horizontalArrangement = Arrangement.Center) {
-                appTabs.forEach { item ->
-                    val isSelected = selectedTab == item.id
-                    val accent = MaterialTheme.colorScheme.inversePrimary
-                    val tint = if (isSelected) accent else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f)
-                    Column(Modifier.width(itemWidth).heightIn(min = 54.dp).semantics { selected = isSelected }
-                        .clickable(role = Role.Tab) { onTab(item.id) },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-                        Box(Modifier.size(36.dp, 28.dp).background(if (isSelected) accent.copy(alpha = .17f) else Color.Transparent,
-                            RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                            Icon(item.icon, null, Modifier.size(20.dp), tint = tint)
+            Row(Modifier.fillMaxWidth().then(if(accessible)Modifier.horizontalScroll(scroll) else Modifier).heightIn(min=height).padding(vertical=5.dp),
+                horizontalArrangement=Arrangement.Center){
+                appTabs.forEach{item->
+                    val active=selectedTab==item.id
+                    val accent=MaterialTheme.colorScheme.inversePrimary
+                    val tint=if(active)accent else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.8f)
+                    Column((if(accessible)Modifier.width(itemWidth) else Modifier.weight(1f))
+                        .heightIn(min=height-10.dp).semantics{selected=active}.clickable(role=Role.Tab){onTab(item.id)},
+                        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)){
+                        Box(Modifier.size(if(compact)30.dp else 34.dp,28.dp).background(if(active)accent.copy(alpha=.17f)else Color.Transparent,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
+                            Icon(item.icon,null,Modifier.size(21.dp),tint=tint)
                         }
-                        Text(item.title, fontSize = 9.sp, lineHeight = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, color = tint, maxLines = 1)
+                        Text(item.title,fontSize=if(compact)8.sp else 9.sp,lineHeight=12.sp,maxLines=1,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium,color=tint)
                     }
                 }
             }

@@ -123,7 +123,7 @@ private fun ProjectDetails(
     val codeUsed = weeks.values.flatten().any { referencesCode(it.project) } || expenses.values.flatten().any { referencesCode(it.project) } ||
         state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || it.workProjectCode.equals(project.code, true) } ||
         allDocuments.any { referencesCode(it.projectLabel) || it.projectCode.equals(project.code, true) } || legacyWerkbonReferencesCode(ctx, project.code)
-    val wages = workforceCosts(state, work.map { it.entry })
+    val wages = datedWorkforceCosts(state, work)
     val missingRevenue = reportMissing(state, work)
     val labor = reportAmount(state, work)
     val expenseTotal = r2(costs.sumOf { it.expense.amount })
@@ -166,7 +166,7 @@ private fun ProjectDetails(
                 AdmStat("Tahmini fatura · KDV hariç", if (missingRevenue.isEmpty()) money(r2(labor + expenseTotal)) else "—", Icons.Default.Receipt, Modifier.weight(1f).fillMaxHeight())
                 AdmStat("İşçilikten kalan", if (missingRevenue.isEmpty() && wages.missingWorkers.isEmpty()) money(r2(labor - wages.total)) else "—", Icons.Default.AccountBalanceWallet, Modifier.weight(1f).fillMaxHeight())
             }
-            Text("Tutarlar kayıtlı saatler ve güncel ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tutarlar kayıtlı saatler ve çalışma tarihinde geçerli ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (missingRevenue.isNotEmpty() || wages.missingWorkers.isNotEmpty()) Text("Eksik müşteri veya çalışan ücreti olduğu için bazı tutarlar kısmi gösteriliyor; kalan tutar hesaplanmadı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             AdmAction("Projeyi düzenle", { edit = true }, icon = Icons.Default.Edit)
 

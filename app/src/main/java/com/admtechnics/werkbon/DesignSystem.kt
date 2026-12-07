@@ -50,13 +50,13 @@ import java.util.Locale
 fun AdmScreen(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content
     )
 }
 
 @Composable
 fun AdmCard(modifier: Modifier = Modifier, padding: Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), shadowElevation = 0.dp) {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(if (padding == 0.dp) 0.dp else 10.dp), content = content)
@@ -336,7 +336,7 @@ fun AdmWeekPicker(year: Int, week: Int, onChange: (Int, Int) -> Unit) {
         val next = monday.plusWeeks(delta)
         onChange(next.get(IsoFields.WEEK_BASED_YEAR), next.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
     }
-    AdmPeriod("$year · Hafta $week", "${monday.format(formatter)} – ${monday.plusDays(5).format(formatter)}",
+    AdmPeriod("$year · Hafta $week", "${monday.format(formatter)} – ${monday.plusDays(6).format(formatter)}",
         { shift(-1) }, { shift(1) }, { choose = true })
     if (choose) {
         var selectedYear by remember { mutableStateOf(year) }

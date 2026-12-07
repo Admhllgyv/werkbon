@@ -124,7 +124,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         if (state.workers.isEmpty()) AdmEmpty("Henüz çalışan yok", "İlk çalışanınızı ekleyin.", Icons.Default.Groups)
                         state.workers.forEachIndexed { index, worker ->
                             if (index > 0) AdmDivider()
-                            AdmListRow(worker.name, "${money(worker.rate)} / saat", Icons.Default.PersonOutline, onClick = { editingWorker = index })
+                            AdmListRow(worker.name, WorkerPay.kind(worker,java.time.LocalDate.now()).label+" · "+(WorkerPay.at(worker,java.time.LocalDate.now())?.let{t->if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"}?:money(worker.rate)+" / saat"), Icons.Default.PersonOutline, onClick = { editingWorker = index })
                         }
                     }
                     AdmSection("Çalışan hesapları ve iletişim", Icons.Default.Groups)
@@ -167,11 +167,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         }, onDelete = if (original != null) ({ editingCustomer = null; deletingCustomer = index }) else null)
     }
     editingWorker?.let { index ->
-        WorkerEditor(state.workers.getOrNull(index), state.workers.filterIndexed { i, _ -> i != index }, { editingWorker = null }, { worker ->
-            val updated = state.workers.toMutableList()
-            if (index in updated.indices) updated[index] = worker else updated.add(worker)
-            onChange(state.copy(workers = updated)); editingWorker = null
-        }, if (index >= 0 && state.workers.size > 1) ({ editingWorker = null; deletingWorker = index }) else null)
+        WorkerPayEditor(state.workers.getOrNull(index),state.workers.filterIndexed{i,_->i!=index},{editingWorker=null}){worker->
+            val updated=state.workers.toMutableList()
+            if(index in updated.indices)updated[index]=worker else updated.add(worker)
+            onChange(state.copy(workers=updated));editingWorker=null
+        }
     }
     editingCategory?.let { index ->
         var name by remember(index) { mutableStateOf(state.categories.getOrNull(index).orEmpty()) }

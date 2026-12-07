@@ -56,7 +56,7 @@ internal object TeamCatalogSync {
             val confirmedRates=JSONArray()
             latest.workers.forEach { worker ->
                 val userId=links[worker.name].orEmpty()
-                if(userId.isNotBlank())confirmedRates.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(worker.rate)))
+                if(userId.isNotBlank())confirmedRates.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
             }
             if(confirmedRates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",confirmedRates))
             if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
@@ -137,7 +137,7 @@ internal object TeamCatalogSync {
                 "${worker.name} için geçerli bir site hesabı seçin."
             }
             require(userIds.add(userId)) { "İki Werkbon çalışanı aynı site hesabına bağlanamaz." }
-            workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(worker.rate)))
+            workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
         }
         val catalog=catalogPayload(state,bindings)
         val keyByLabel=TeamProjectKeys.plan(state.projects,bindings)

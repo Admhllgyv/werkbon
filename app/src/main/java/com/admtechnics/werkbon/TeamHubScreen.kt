@@ -17,11 +17,11 @@ import java.time.YearMonth
 
 /** Local payroll estimates are always based on locally stored hours, not unapproved remote entries. */
 @Composable
-internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
+internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initialSection:Int = -1) {
     val ctx = LocalContext.current
     val workRevision by WeekStore.changes.collectAsState()
     val syncStatus by TeamForegroundSync.status.collectAsState()
-    var section by rememberSaveable { mutableStateOf(-1) }
+    var section by rememberSaveable { mutableStateOf(initialSection) }
     var monthly by rememberSaveable { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
@@ -51,7 +51,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             val allWork = remember(state,workRevision) { reportWork(WeekStore.load(ctx)) }
             val work = if (monthly) allWork.filter { YearMonth.from(it.date) == month }
                 else allWork.filter { it.year == year && it.week == week }
-            val costs = workforceCosts(state, work.map { it.entry })
+            val costs = datedWorkforceCosts(state, work)
             val missing = reportMissing(state, work)
             if (monthly) ReportMonthPicker(month) { month = it }
             else AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
@@ -72,7 +72,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                     }
                 }
             }
-            Text("Telefonunuzdaki kayıtlı saatler ve güncel ücretlerle hesaplanır; aktarılmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Telefonunuzdaki kayıtlı saatler ve tarihli saatlik ücretlerle hesaplanır; aktarılmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (costs.missingWorkers.isNotEmpty() || missing.isNotEmpty()) Text("Eksik ücret veya proje eşleşmesi var. Gösterilen toplamlar kısmi olabilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if(syncStatus.connected)Text(
                 if(syncStatus.message.isNotBlank())syncStatus.message
@@ -93,14 +93,15 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
             else AdmCard(padding = 0.dp) {
                 names.forEachIndexed { index, name ->
                     val rows = work.filter { it.entry.worker == name }
-                    val rate = state.workers.singleOrNull { it.name == name }?.rate
+                    val rate = costs.lines.singleOrNull{it.name==name}?.rate
+                    val pay = costs.lines.singleOrNull{it.name==name}?.amount
                     val hours = r2(rows.sumOf { it.entry.hours() })
                     val projectCount = rows.map { it.entry.project }.distinct().size
                     if (index > 0) AdmDivider()
                     AdmListRow(name, "${hoursText(hours)} sa · $projectCount proje · ${rate?.let { money(it) + " / sa" } ?: "Ücret eksik"}", Icons.Default.PersonOutline,
                         trailing = {
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(rate?.let { money(r2(it * hours)) } ?: "—", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                Text(pay?.let(::money) ?: "—", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp))
                             }
                         }, onClick = { selected = name })
@@ -113,7 +114,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit) {
                 AdmSheet(name, { selected = null }, if (monthly) "${reportMonths[month.monthValue - 1]} ${month.year}" else "$year · Hafta $week") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AdmStat("Çalışma", "${hoursText(hours)} sa", Icons.Default.Schedule, Modifier.weight(1f))
-                        AdmStat("Tahmini ücret", worker?.let { money(r2(hours * it.rate)) } ?: "—", Icons.Default.Payments, Modifier.weight(1f))
+                        AdmStat("Saatlik ödeme", costs.lines.singleOrNull{it.name==name}?.amount?.let(::money) ?: "—", Icons.Default.Payments, Modifier.weight(1f))
                     }
                     if (rows.isEmpty()) AdmEmpty("Bu dönemde çalışma yok", "Başka bir hafta veya ay seçebilirsiniz.", Icons.Default.EventNote)
                     else {

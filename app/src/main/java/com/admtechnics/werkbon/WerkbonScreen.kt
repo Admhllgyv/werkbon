@@ -237,7 +237,7 @@ fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onCha
 }
 
 @Composable
-fun WerkbonScreen(state: AppState, title: String) {
+fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initialDay:Int=0) {
     val ctx = LocalContext.current
     val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
@@ -284,14 +284,21 @@ fun WerkbonScreen(state: AppState, title: String) {
         }
     }
     LaunchedEffect(year, week) { WeekNav.year = year; WeekNav.week = week }
+    var quickConsumed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initialAction){
+        if(initialAction=="work"&&!quickConsumed&&projects.isNotEmpty()&&workers.isNotEmpty()){
+            quickConsumed=true;val worker=workers.first();val times=defaultTimes(worker)
+            newEntry=WorkEntry(initialDay.coerceIn(0,6),projects.first(),worker,times[0],times[1],times[2])
+        }
+    }
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
         AdmCard(padding = 0.dp) {
-            val lastDay = lastVisibleWorkDay(entries, expenses)
+            val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0)
             for (day in 0..lastDay) {
                 key(weekKey, day) {
-                    var expanded by rememberSaveable(weekKey, day) { mutableStateOf(false) }
+                    var expanded by rememberSaveable(weekKey, day) { mutableStateOf(initialAction in listOf("work","receipt")&&day==initialDay) }
                     val rows = entries.withIndex().filter { it.value.day == day }
                     val dailyTotal = rows.sumOf { it.value.hours() }
                     AdmListRow(dayTr[day], mondayOf(year, week).plusDays(day.toLong()).format(dateFmt), Icons.Default.CalendarToday,
@@ -316,7 +323,7 @@ fun WerkbonScreen(state: AppState, title: String) {
                             }, icon = Icons.Default.Add, enabled = projects.isNotEmpty() && workers.isNotEmpty())
                             if (projects.isEmpty() || workers.isEmpty()) Text("Önce bir proje ve çalışan ekleyin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             AdmSection("Fiş ve giderler", Icons.Default.ReceiptLong)
-                            ExpensesSection(state, weekKey, day) { expenseRevision++ }
+                            ExpensesSection(state, weekKey, day,openNew=initialAction=="receipt"&&day==initialDay&&!quickConsumed,onQuickOpened={quickConsumed=true}) { expenseRevision++ }
                         }
                     }
                     if (day < lastDay) AdmDivider()

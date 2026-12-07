@@ -215,7 +215,7 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
 }
 
 @Composable
-fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Unit = {}) {
+fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=false,onQuickOpened:()->Unit={},onUpdated: () -> Unit = {}) {
     val ctx = LocalContext.current
     var items by remember(key, day) { mutableStateOf(ExpenseStore.load(ctx)[key].orEmpty().filter { it.day == day }) }
     var draft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
@@ -229,8 +229,11 @@ fun ExpensesSection(state: AppState, key: String, day: Int, onUpdated: () -> Uni
     val workDate = remember(key, day) { runCatching {
         mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
     }.getOrNull() }
-    val projects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
+    val allProjects = orderedProjectLabels(state, state.projects.map { "${it.code} - ${it.name}" })
+    val todayProjects=WeekStore.load(ctx)[key].orEmpty().filter{it.day==day}.mapNotNull{e->resolveProject(state,e.project)?.let{p->"${p.code} - ${p.name}"}}.distinct().filter{it in allProjects}
+    val projects=todayProjects+allProjects.filterNot{it in todayProjects}
     val cats = state.categories
+    LaunchedEffect(openNew){if(openNew){onQuickOpened();if(projects.isNotEmpty()&&cats.isNotEmpty()&&draft==null)draft=Expense(UUID.randomUUID().toString(),day,projects.first(),cats.first(),0.0,"")}}
 
     fun pendingImage(name: String): File = File(File(ctx.cacheDir, "pending_receipts").apply { mkdirs() }, name)
 

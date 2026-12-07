@@ -1,5 +1,9 @@
 package com.admtechnics.werkbon
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,126 +11,198 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+internal data class HomeApproval(val title:String,val detail:String,val target:Int,val action:String="")
+internal fun homeLocalApprovals(state:AppState):List<HomeApproval> =
+    state.visibleProformas.filter{it.invoiceNumber.isBlank()}.mapNotNull{p->
+        when{
+            requiresProforma(state,p)&&p.reference.isBlank()->HomeApproval("Bestelling onayı",p.projectName+" · "+p.year+" / W"+p.week,4)
+            !requiresProforma(state,p)||p.reference.isNotBlank()->HomeApproval("Fatura kontrolü",p.projectName+" · "+p.year+" / W"+p.week,5)
+            else->null
+        }
+    }
 
 @Composable
-fun DashboardScreen(state: AppState, navigate: (Int) -> Unit) {
-    val ctx = LocalContext.current
-    val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
-    var year by remember { mutableStateOf(WeekNav.year) }
-    var week by remember { mutableStateOf(WeekNav.week) }
+internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier){
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.8f))
+        Text(value,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.inverseOnSurface,fontWeight=FontWeight.Bold)
+    }
+}
+
+@Composable
+fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit={_,_->navigate(0)}){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val backup by remember(ctx){BackupManager.observe(ctx)}.collectAsState()
+    val sync by TeamForegroundSync.status.collectAsState()
+    val mail by BestellingInbox.snapshot.collectAsState()
+    var year by rememberSaveable{mutableStateOf(WeekNav.year)}
+    var week by rememberSaveable{mutableStateOf(WeekNav.week)}
     val workRevision by WeekStore.changes.collectAsState()
-    val entries = remember(year, week, workRevision) { WeekStore.load(ctx)["$year-W$week"].orEmpty() }
-    val estimate = estimateWork(state, entries, year)
-    val groups = entries.groupBy { it.project }
-    var showMissing by remember { mutableStateOf(false) }
-    AdmScreen {
-        AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
-        AdmSummaryBand {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                DashboardMetric("Toplam çalışma", "${hoursText(estimate.hours)} saat", Icons.Default.Schedule, Modifier.weight(1f), false)
-                Box(Modifier.width(1.dp).height(36.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .14f)))
-                Spacer(Modifier.width(13.dp))
-                DashboardMetric(if (estimate.missingLabels.isEmpty()) "Tahmini iş tutarı" else "Kısmi iş tutarı",
-                    if (estimate.missingLabels.size == groups.size && groups.isNotEmpty()) "Hesaplanamadı" else money(estimate.amount),
-                    Icons.Default.Payments, Modifier.weight(1f), true)
+    val entries=remember(year,week,workRevision){WeekStore.load(ctx)["$year-W$week"].orEmpty()}
+    val costs=remember(year,week,workRevision){ExpenseStore.load(ctx)["$year-W$week"].orEmpty()}
+    val start=mondayOf(year,week)
+    val work=reportWork(mapOf("$year-W$week" to entries))
+    val finance=periodFinance(state,work,start,start.plusDays(6),false)
+    val labels=(entries.map{it.project}+costs.map{it.project}).distinct()
+    val docs=remember(year,week,state,workRevision){DocumentStore.load(ctx).filter{it.year==year&&it.week==week}}
+    val pros=state.visibleProformas.filter{it.year==year&&it.week==week}
+    val invs=state.visibleInvoices.filter{it.workYear==year&&it.workWeek==week}
+    val approvals=homeLocalApprovals(state)
+    val readyMail=BestellingMailMatching.matches(state,mail.candidates).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
+    var sheet by remember{mutableStateOf("")}
+    var activePdf by remember{mutableStateOf<File?>(null)}
+    var pdfBusy by remember{mutableStateOf(false)}
+    var message by remember{mutableStateOf("")}
+    fun chooseWeek(y:Int,w:Int){year=y;week=w;WeekNav.year=y;WeekNav.week=w}
+    fun go(page:Int){WeekNav.year=year;WeekNav.week=week;sheet="";navigate(page)}
+    fun goQuick(action:String,day:Int=0){WeekNav.year=year;WeekNav.week=week;sheet="";quick(action,day)}
+    fun generate(label:String){
+        if(pdfBusy)return
+        pdfBusy=true;message=""
+        scope.launch{
+            try{
+                val result=withContext(Dispatchers.IO){WerkbonDocumentGeneration.create(ctx,label,year,week)}
+                sheet="";activePdf=result.first
+                if(result.second!=null)Toast.makeText(ctx,result.second,Toast.LENGTH_LONG).show()
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){message=e.message?:"PDF oluşturulamadı."}
+            finally{pdfBusy=false}
+        }
+    }
+    AdmScreen{
+        Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            AdmAction("Timewax",{goQuick("timewax")},Modifier.weight(1f),Icons.Default.CalendarToday,primary=false)
+            AdmAction("Ekip portalı",{
+                val session=runCatching{TeamCredentials.load(ctx)}.getOrNull()
+                val url=session?.url
+                if(url!=null&&Uri.parse(url).scheme=="https"){
+                    runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}
+                        .onFailure{message="Ekip portalı açılamadı."}
+                }else{message="Portal bağlantısını Ayarlar → Çalışanlar bölümünde kurun."}
+            },Modifier.weight(1f),Icons.Default.Language,primary=false)
+        }
+        AdmWeekPicker(year,week,::chooseWeek)
+        AdmSummaryBand(expandToContent=true){
+            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("Haftalık durum",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.inverseOnSurface)
+                Text(hoursText(finance.hours)+" saat",fontSize=28.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.inverseOnSurface)
+                Text(entries.map{it.project}.distinct().size.toString()+" proje · "+entries.map{it.worker}.distinct().size+" çalışan",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.inverseOnSurface)
+                HorizontalDivider(color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.18f))
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    AdmHeroMetric("İşçilik cirosu",money(finance.revenue),Modifier.weight(1f))
+                    AdmHeroMetric("ADM'ye kalan",if(finance.complete)money(finance.left) else "—",Modifier.weight(1f))
+                }
+                Text("Tanımlı net ödemeler sonrası · Diğer giderler hariç",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.8f))
             }
         }
-        if (backupStatus.localError.isNotBlank() || backupStatus.externalError.isNotBlank()) {
-            AdmCard(padding = 0.dp) {
-                AdmListRow("Yedeklemeyi kontrol edin", "Ayarlar → Yedekleme bölümünde işlem sonucu var", Icons.Default.Backup,
-                    trailing = { Icon(Icons.Default.ErrorOutline, "Yedekleme uyarısı", tint = MaterialTheme.colorScheme.error) },
-                    onClick = { navigate(6) })
-            }
+        if(!finance.complete)FinanceNotice("Eksik proje veya ücret eşleşmesi var; kalan tutar hesaplanamadı.",true)
+        if(backup.localError.isNotBlank()||backup.externalError.isNotBlank())AdmCard(padding=0.dp){
+            AdmListRow("Yedeklemeyi kontrol edin","Ayarlar → Yedekleme",Icons.Default.Backup,onClick={go(6)})
         }
-        if (estimate.missingLabels.isNotEmpty()) {
-            Surface(onClick = { showMissing = true }, color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(11.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("${estimate.missingLabels.size} proje için müşteri / ücret eşleşmesi gerekiyor", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp))
+        if(message.isNotBlank())FinanceNotice(message,true)
+        AdmCard{
+            AdmSection("Haftalık çalışma dağılımı")
+            AdmBarChart(listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz"),(0..6).map{d->entries.filter{it.day==d}.sumOf{it.hours()}})
+        }
+        AdmSection("Hızlı işlemler",Icons.Default.Assignment)
+        Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            HomeTile("Bekleyen onaylar",Icons.Default.TaskAlt,Modifier.weight(1f),(approvals.size+sync.waiting).toString()){sheet="approvals"}
+            HomeTile("Çalışma ekle",Icons.Default.Add,Modifier.weight(1f)){sheet="work"}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            HomeTile("Fiş ekle",Icons.Default.ReceiptLong,Modifier.weight(1f)){sheet="receipt"}
+            HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){sheet="pdf"}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            HomeTile("Proformalar",Icons.Default.Description,Modifier.weight(1f),pros.size.toString()){sheet="pro"}
+            HomeTile("Faturalar",Icons.Default.ReceiptLong,Modifier.weight(1f),invs.size.toString()){sheet="inv"}
+        }
+        AdmSection("Haftanın belgeleri",Icons.Default.Description)
+        AdmCard(padding=0.dp){
+            if(labels.isEmpty()&&pros.isEmpty()&&invs.isEmpty())AdmEmpty("Belge yok","Bu haftanın belgeleri burada görünür.",Icons.Default.Description)
+            labels.forEach{label->
+                AdmListRow(label,"Werkbon · "+if(docs.any{it.type==DocumentType.WERKBON&&it.projectLabel==label})"PDF arşivde" else "Oluşturulabilir",Icons.Default.PictureAsPdf,onClick={sheet="pdf"})
+                AdmDivider()
+            }
+            pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={sheet="pro"});AdmDivider()}
+            invs.forEach{i->AdmListRow(i.projectName,i.invoiceNumber+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={sheet="inv"});AdmDivider()}
+        }
+        Text("Bekleyen onaylar tüm dönemleri kapsar. Diğer hızlı işlemler seçili haftaya aittir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
+        {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else "$year · Hafta $week"){
+        when(sheet){
+            "work","receipt"->{
+                val action=sheet
+                (0..6).forEach{d->AdmListRow(dayTr[d],start.plusDays(d.toLong()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),Icons.Default.CalendarToday,onClick={goQuick(action,d)})}
+            }
+            "approvals"->{
+                if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
+                approvals.forEach{r->AdmListRow(r.title,r.detail,Icons.Default.Assignment,onClick={go(r.target)})}
+                if(readyMail.isNotEmpty())AdmListRow("Bestelling e-postaları",readyMail.size.toString()+" eşleşen aday · kaynak kontrolü",Icons.Default.Mail,onClick={go(5)})
+                AdmListRow("Gelen ekip kayıtları",if(sync.checkedAt>0L)sync.waiting.toString()+" eşleşme bekliyor" else "Sunucu bağlantısı kontrol edilmeli",Icons.Default.Groups,onClick={goQuick("pending")})
+                AdmListRow("İzin talepleri","Sunucu kayıtlarını incele",Icons.Default.CalendarMonth,onClick={goQuick("leave")})
+                AdmListRow("İmza ve düzeltme kontrolleri","Ekip kayıtlarını incele",Icons.Default.FactCheck,onClick={goQuick("pending")})
+                if(sync.message.isNotBlank())FinanceNotice(sync.message,true)
+                Text("Sayaç yalnız doğrulanmış yerel belge ve son eşleşme uyarılarını içerir; bağlantısı olmayan kategoriler sıfır sayılmaz.",style=MaterialTheme.typography.bodySmall)
+            }
+            "pdf"->{
+                if(pdfBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(message.isNotBlank())FinanceNotice(message,true)
+                if(labels.isEmpty())AdmEmpty("Çalışma yok","Bu haftaya çalışma veya fiş ekleyin.",Icons.Default.PictureAsPdf)
+                labels.forEach{label->
+                    AdmCard{
+                        AdmListRow(label,"Werkbon",Icons.Default.PictureAsPdf)
+                        val original=docs.filter{it.type==DocumentType.WERKBON&&it.projectLabel==label}.maxByOrNull{it.createdAt}
+                        if(original!=null)AdmAction("Orijinal PDF",{val file=DocumentStore.file(ctx,original);if(file!=null){sheet="";activePdf=file}else message="Orijinal PDF doğrulanamadı."},icon=Icons.Default.PictureAsPdf,primary=false,enabled=!pdfBusy)
+                        AdmAction("Güncel PDF oluştur",{generate(label)},icon=Icons.Default.Add,enabled=!pdfBusy)
+                    }
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmStat("Projeler", groups.size.toString(), Icons.Default.FolderOpen, Modifier.weight(1f))
-            AdmStat("Çalışanlar", entries.map { it.worker }.distinct().size.toString(), Icons.Default.Groups, Modifier.weight(1f))
-        }
-        AdmCard {
-            AdmSection("Haftalık çalışma dağılımı", Icons.Default.BarChart)
-            val dailyLabels = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").take(if (entries.any { it.day == 6 }) 7 else 6)
-            AdmBarChart(dailyLabels, dailyLabels.indices.map { day -> entries.filter { it.day == day }.sumOf { it.hours() } })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdmAction("Saat ekle", { navigate(0) }, Modifier.weight(1f), Icons.Default.AddCircleOutline)
-            AdmAction("Fatura oluştur", { navigate(5) }, Modifier.weight(1f), Icons.Default.ReceiptLong, primary = false)
-        }
-        AdmCard(padding = 0.dp) {
-            Box(Modifier.padding(horizontal = 10.dp)) {
-                AdmSection("Bu haftanın projeleri", Icons.Default.WorkOutline, "Tümü") { navigate(3) }
+            "pro"->{
+                pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={
+                    val file=originalProformaPdf(ctx,p)
+                    if(file!=null){sheet="";activePdf=file}else go(4)
+                })}
+                AdmAction("Proformaları aç",{go(4)},icon=Icons.Default.Description)
             }
-            if (groups.isEmpty()) {
-                AdmEmpty("Bu hafta henüz boş", "Saat ekleyerek haftalık çalışma planınızı oluşturun.", Icons.Default.EventAvailable)
-            } else groups.entries.sortedByDescending { it.value.sumOf { entry -> entry.hours() } }.forEachIndexed { index, (label, rows) ->
-                if (index > 0) AdmDivider()
-                AdmListRow(label, "${rows.map { it.worker }.distinct().size} çalışan", Icons.Default.FolderOpen,
-                    trailing = { Text("${hoursText(rows.sumOf { it.hours() })} sa", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
-                    onClick = { navigate(0) })
+            "inv"->{
+                invs.forEach{i->AdmListRow(i.invoiceNumber,i.projectName+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={go(5)})}
+                AdmAction("Faturaları aç",{go(5)},icon=Icons.Default.ReceiptLong)
             }
         }
-        if (state.visibleProformas.isNotEmpty()) {
-            AdmCard {
-                AdmSection("Proforma takibi", Icons.Default.Description, "Tümü") { navigate(4) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    ProformaCount("Bekleyen", state.visibleProformas.count { requiresProforma(state, it) && it.reference.isBlank() && it.invoiceNumber.isBlank() })
-                    ProformaCount("Onaylanan", state.visibleProformas.count { requiresProforma(state, it) && it.reference.isNotBlank() && it.invoiceNumber.isBlank() })
-                    ProformaCount("Faturalanan", state.visibleProformas.count { it.invoiceNumber.isNotBlank() })
-                }
-                Text("Tüm dönemlerdeki kayıtlar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val withoutApproval = state.visibleProformas.count { !requiresProforma(state, it) && it.invoiceNumber.isBlank() }
-                if (withoutApproval > 0) Text("$withoutApproval çalışma dökümü için onay gerekmiyor", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Text("Tahmini iş tutarı, kayıtlı saatler ve müşteri ücretleriyle hesaplanır. Gider ve KDV hariçtir.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp))
     }
-    if (showMissing) AdmSheet("Tutar neden eksik?", { showMissing = false }) {
-        Text("Bu kayıtların proje veya müşteri bağlantısı bulunamadı. Eşleşen çalışmaların tutarı hesaplandı; eksik olanlar toplama katılmadı.",
-            style = MaterialTheme.typography.bodyMedium)
-        AdmCard(padding = 0.dp) {
-            estimate.missingLabels.forEach { AdmListRow(it, "Proje müşteri bağlantısını kontrol edin", Icons.Default.FolderOpen) }
-        }
-        AdmAction("Projeleri düzenle", { showMissing = false; navigate(3) }, Modifier.fillMaxWidth(), Icons.Default.Edit)
-    }
+    activePdf?.let{PdfActionDialog(it){activePdf=null}}
 }
 
 @Composable
-private fun DashboardMetric(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-                            modifier: Modifier, accent: Boolean) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(23.dp), tint = MaterialTheme.colorScheme.inversePrimary)
-        Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f))
-            Text(value, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
-                color = if (accent) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.inverseOnSurface, maxLines = 2)
+private fun HomeTile(title:String,icon:ImageVector,modifier:Modifier=Modifier,count:String?=null,onClick:()->Unit){
+    Surface(onClick=onClick,modifier=modifier.heightIn(min=78.dp),shape=RoundedCornerShape(13.dp),
+        border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),color=MaterialTheme.colorScheme.surface){
+        Column(Modifier.padding(11.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Icon(icon,null,Modifier.size(24.dp),tint=MaterialTheme.colorScheme.primary)
+                if(count!=null)Text(count,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleMedium)
+            }
+            Text(title,style=MaterialTheme.typography.labelLarge)
         }
-    }
-}
-
-@Composable
-private fun ProformaCount(label: String, count: Int) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(count.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

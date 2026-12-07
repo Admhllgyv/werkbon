@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Worker(val name: String, val rate: Double)
+data class Worker(val name: String, val rate: Double, val payTerms: List<WorkerPayTerm> = emptyList())
 // MÜŞTERİ SINIFI GÜNCELLENDİ (Adres parçaları eklendi)
 data class Customer(
     val name: String, 
@@ -137,7 +137,7 @@ object Store {
         o.put("billitPartyId", s.billitPartyId)
         
         val wa = JSONArray()
-        for (w in s.workers) wa.put(JSONObject().put("name", w.name).put("rate", w.rate))
+        for (w in s.workers) wa.put(JSONObject().put("name", w.name).put("rate", w.rate).put("payTerms",WorkerPay.encode(w)))
         o.put("workers", wa)
         
         val pa = JSONArray()
@@ -194,7 +194,7 @@ object Store {
         val wa = o.array("workers", required = true)
         for (i in 0 until wa.length()) {
             val x = wa.getJSONObject(i)
-            workers.add(Worker(x.getString("name"), x.number("rate", 20.0)))
+            workers.add(Worker(x.getString("name"), x.number("rate", 20.0),WorkerPay.decode(x)))
         }
         
         val projects = ArrayList<Project>()
