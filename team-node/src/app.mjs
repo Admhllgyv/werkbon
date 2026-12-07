@@ -482,8 +482,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     for(const w of p.workers){
       if(seen.has(w.userId)||names.has(w.name)||!w.name.trim()||w.name!==w.name.trim())fail(422,'Çalışan bağlantısı tekrarlı veya geçersiz.');
       seen.add(w.userId);names.add(w.name);
-      if(!await c.one('SELECT id FROM users WHERE id=? AND active=1',[w.userId]))fail(422,'Çalışan hesabı bulunamadı.');
+      const user=await c.one('SELECT id,active FROM users WHERE id=?',[w.userId]);
       const old=await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[w.userId]);
+      if(!user||(!user.active&&old?.source_worker!==w.name))fail(422,'Çalışan hesabı bulunamadı veya kapalı yeni bağlantı.');
       const other=await c.one('SELECT user_id FROM apk_worker_links WHERE source_worker=?',[w.name]);
       if(old&&old.source_worker!==w.name||other&&other.user_id!==w.userId)fail(409,'Çalışan bağlantısı değişmiş.');
       await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',[w.userId,w.name,w.rateCents,stamp]);
@@ -552,7 +553,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     });
     const work = input.work.map(w => {
       if (!w || !Number.isInteger(w.breakMinutes) || w.breakMinutes < 0 || w.breakMinutes > 720) fail(422, 'Mola geçersiz.');
-      const result = { sourceId:label(w.sourceId, 128), workerName:label(w.workerName, 100),
+      if(w.rateCents!==undefined&&(!Number.isInteger(w.rateCents)||w.rateCents<0||w.rateCents>10000000))fail(422,'Tarihli ücret geçersiz.');
+      const result = { sourceId:label(w.sourceId, 128), workerName:label(w.workerName, 100),rateCents:w.rateCents,
         projectKey:label(w.projectKey, 128), workDate:validDate(w.workDate),
         start:label(w.start, 5), end:label(w.end, 5), breakMinutes:w.breakMinutes };
       if (minute(result.end) <= minute(result.start) ||
@@ -573,9 +575,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const outcome = await mutate(req, true, async (c, admin) => {
       const stamp = nowIso();
       for (const w of workers) {
-        const user = await c.one('SELECT id FROM users WHERE id=? AND active=1', [w.userId]);
-        if (!user) fail(422, 'Bir çalışan hesabı bulunamadı. Önce ekip hesabı tanımlayın.');
+        const user = await c.one('SELECT id,active FROM users WHERE id=?', [w.userId]);
         const old = await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?', [w.userId]);
+        if (!user||(!user.active&&old?.source_worker!==w.name)) fail(422, 'Bir çalışan hesabı bulunamadı veya yeni bağlantı için kapalı.');
         if (old && old.source_worker !== w.name) fail(409, 'Kullanıcı başka bir Werkbon çalışanına bağlı. Eşleştirmeyi kontrol edin.');
         const other = await c.one('SELECT user_id FROM apk_worker_links WHERE source_worker=?', [w.name]);
         if (other && other.user_id !== w.userId) fail(409, 'Werkbon çalışanı başka bir hesaba bağlı. Eşleştirmeyi kontrol edin.');
@@ -587,7 +589,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       // Preserve submitted/unapproved web work. APK snapshots are replaceable,
       // and the transaction rolls back on ANY error.
       // Keep original wage snapshots for existing source IDs when hourly rates change.
-      const previous = await c.query('SELECT source_id,rate_cents FROM apk_work');
+      const previous = await c.query('SELECT source_id,user_id,rate_cents FROM apk_work');
+      const included=new Set(workers.map(w=>w.userId));
+      if(previous.some(r=>!included.has(r.user_id)))fail(409,'Geçmişi olan çalışan aktarım listesinde yok. Eski kayıtlar korunuyor.');
       const historicalRates = new Map(previous.map(r => [r.source_id,r.rate_cents]));
       await c.execute('DELETE FROM apk_work');
       const userIds = new Map(workers.map(w => [w.name,w.userId]));
@@ -595,7 +599,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       await guardCorrectedSnapshot(c,work,userIds,projectIds);
       for (const w of work) {
         await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
-          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,historicalRates.get(w.sourceId) ?? rates.get(w.workerName),stamp]);
+          [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,historicalRates.get(w.sourceId) ?? w.rateCents ?? rates.get(w.workerName),stamp]);
       }
       await db.audit(c, admin.id, 'apk_catalog_synced', admin.id, { workers: workers.length, projects: projects.length, work: work.length });
       return { ok:true, workers:workers.length, projects:projects.length, work:work.length, projectLinks: [...projectIds].map(([sourceKey, id]) => ({sourceKey, id})) };

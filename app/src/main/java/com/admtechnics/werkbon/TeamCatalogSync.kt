@@ -37,6 +37,12 @@ internal object TeamCatalogSync {
      */
     private val synchronizationLock = kotlinx.coroutines.sync.Mutex()
 
+    /** Local-only office/inactive people need no portal login unless historical work or an existing binding requires it. */
+    internal fun requiredNames(ctx:Context,state:AppState,confirmed:Map<String,String>):Set<String>{
+        val history=WeekStore.load(ctx).values.flatten().map{it.worker}.toSet()
+        return state.workers.filter{it.isField(LocalDate.now())||it.name in history||confirmed[it.name].orEmpty().isNotBlank()}.map{it.name}.toSet()
+    }
+
     suspend fun synchronize(ctx: Context, state: AppState): String? =
         synchronizationLock.withLock {
             val latest = DataFiles.withLock { Store.load(ctx) }
@@ -59,7 +65,7 @@ internal object TeamCatalogSync {
                 if(userId.isNotBlank())confirmedRates.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
             }
             if(confirmedRates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",confirmedRates))
-            if (links.isEmpty() || links.values.any { it.isBlank() }) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
+            if (links.values.none{it.isNotBlank()} || requiredNames(ctx,latest,links).any{links[it].orEmpty().isBlank()}) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val answer = publish(ctx,session,latest,links)
             "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
         }
@@ -71,8 +77,12 @@ internal object TeamCatalogSync {
             require(links.keys == latest.workers.map { it.name }.toSet()) {
                 "Çalışan listesi değişti. Hesap seçimlerini yenileyin."
             }
+            val prior=TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map{it.name})
+            require(requiredNames(ctx,latest,prior).all{links[it].orEmpty().isNotBlank()}){"Geçmişe bağlı veya aktif saha çalışanının hesap eşleşmesi eksik."}
+            require(links.values.any{it.isNotBlank()}){"Eşitlenecek bağlı çalışan yok. Proje kataloğu bağımsız eşitlenir."}
             val answer = publish(ctx,session,latest,links)
-            TeamWorkerLinks.confirm(ctx,session.url,links)
+            val required=requiredNames(ctx,latest,TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map{it.name}))
+            TeamWorkerLinks.confirm(ctx,session.url,links,optional=links.keys-required)
             answer
         }
 
@@ -130,10 +140,12 @@ internal object TeamCatalogSync {
         val byName = state.workers.associateBy { it.name }
         require(byName.size == state.workers.size) { "Aynı isimde birden fazla Werkbon çalışanı var." }
         val userIds = HashSet<String>()
+        val required=requiredNames(ctx,state,links)
         for (worker in state.workers) {
             val userId = links[worker.name].orEmpty()
+            if(userId.isBlank()&&worker.name !in required)continue
             require(userId.isNotBlank()) { "${worker.name} için site kullanıcısını seçin." }
-            require(users.any { it.optString("id") == userId && it.optBoolean("active", true) }) {
+            require(users.any { it.optString("id") == userId }) {
                 "${worker.name} için geçerli bir site hesabı seçin."
             }
             require(userIds.add(userId)) { "İki Werkbon çalışanı aynı site hesabına bağlanamaz." }
@@ -147,8 +159,10 @@ internal object TeamCatalogSync {
             val projectKey = keyByLabel[e.project] ?: throw IllegalArgumentException("Çalışma kaydındaki proje bulunamadı: ${e.project}")
             require(e.start in 0..1439 && e.end in 1..1439 && e.end > e.start + e.pause) { "Geçersiz saat kaydı: $key" }
             val sourceId = if(e.sourceId.isNotBlank()) e.sourceId else stable("$key|$index|${e.worker}|${e.project}|${e.start}|${e.pause}|${e.end}")
+            val date=isoDate(key,e.day)
+            val historicalRate=WorkerPay.hourly(byName.getValue(e.worker),LocalDate.parse(date))?:error("Tarihli çalışan ücreti geçersiz.")
             rows.put(JSONObject().put("sourceId",sourceId).put("workerName",e.worker)
-                .put("projectKey",projectKey).put("workDate",isoDate(key,e.day))
+                .put("projectKey",projectKey).put("workDate",date).put("rateCents",cents(historicalRate))
                 .put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause))
         }
         // Only employee-facing preferences cross the team API: no billing rates, VAT, mail or financial settings.

@@ -1252,3 +1252,22 @@ integration('explicit archived project stays linked and retains history on every
   assert.equal((await put([{...a,active:true}])).status,200);
   assert.equal((await f.request('GET','/api/projects',undefined,f.employee)).data.projects[0].id,f.pid);
 });
+
+
+integration('inactive linked staff history remains syncable, new dated rates do not rewrite prior rows',async t=>{
+  const f=await fixture(t);
+  const worker={userId:f.uid,name:'Synthetic worker',rateCents:3000};
+  const project={sourceKey:'p'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic'};
+  const row={sourceId:'synthetic-a',workerName:worker.name,projectKey:project.sourceKey,workDate:'2026-11-23',start:'07:00',end:'15:45',breakMinutes:45,rateCents:2500};
+  const payload={workers:[worker],projects:[project],work:[row]};
+  const sync=p=>f.request('PUT','/api/admin/apk-sync',p,f.admin);
+  assert.equal((await sync(payload)).status,200);
+  assert.equal((await f.request('PUT','/api/admin/users/'+f.uid,{active:false},f.admin)).status,200);
+  assert.equal((await sync({...payload,work:[{...row,rateCents:2900},{...row,sourceId:'synthetic-b',workDate:'2026-11-24',rateCents:2800}]})).status,200);
+  assert.equal(Number((await f.db.one('SELECT rate_cents FROM apk_work WHERE source_id=?',['synthetic-a'])).rate_cents),2500);
+  assert.equal(Number((await f.db.one('SELECT rate_cents FROM apk_work WHERE source_id=?',['synthetic-b'])).rate_cents),2800);
+  assert.equal((await sync({...payload,workers:[],work:[]})).status,409);
+  assert.ok(await f.db.one('SELECT source_id FROM apk_work WHERE source_id=?',['synthetic-a']));
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',{workers:[worker]},f.admin)).status,200);
+  assert.equal(Number((await f.db.one('SELECT active FROM users WHERE id=?',[f.uid])).active),0);
+});

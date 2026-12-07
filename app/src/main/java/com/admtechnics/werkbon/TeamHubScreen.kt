@@ -90,7 +90,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Ekip durumu", color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TeamBandMetric("Aktif saha çalışanı", state.workers.count{WorkerPay.kind(it,last).field}.toString()+" kişi", Modifier.weight(1f))
+                        TeamBandMetric("Aktif saha çalışanı", state.workers.count{it.isField(last)}.toString()+" kişi", Modifier.weight(1f))
                         TeamBandMetric("Kayıtlı çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -138,7 +138,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 }
             }
             Text("İmzalar: seçili dönemde imza isteyen proje/hafta sayısı. Diğer sayaçlar sunucudaki kayıtlar; — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            AdmAction("Çalışma ekle",{onQuickWork(selectedDay)},icon=Icons.Default.Add,enabled=state.projects.any{!it.archived}&&state.workers.any{WorkerPay.kind(it,selectedDay).field})
+            AdmAction("Çalışma ekle",{onQuickWork(selectedDay)},icon=Icons.Default.Add,enabled=state.projects.any{!it.archived}&&state.workers.any{it.isField(selectedDay)})
             AdmSection("Son hareketler",Icons.Default.History)
             AdmCard(padding=0.dp){
                 val latest=allWork.sortedByDescending{it.date}.take(5)

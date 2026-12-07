@@ -43,13 +43,14 @@ internal object TeamWorkerLinks {
 
     /** Called only after the server returns ok=true. Retain any newer edit made meanwhile. */
     @Synchronized
-    fun confirm(ctx: Context,url: String,links: Map<String,String>) {
-        require(links.isNotEmpty() && links.values.all { it.isNotBlank() } && links.values.toSet().size==links.size) {
+    fun confirm(ctx: Context,url: String,links: Map<String,String>,optional:Set<String> = emptySet()) {
+        val nonblank=links.filterValues{it.isNotBlank()}
+        require(nonblank.isNotEmpty() && links.all{(name,id)->id.isNotBlank()||name in optional} && nonblank.values.toSet().size==nonblank.size) {
             "Çalışan hesapları eksik veya tekrarlı."
         }
         val p=prefs(ctx)
         val edit=p.edit()
-        links.forEach { (name,id) -> edit.putString(confirmedKey(url,name),id) }
+        nonblank.forEach { (name,id) -> edit.putString(confirmedKey(url,name),id) }
         if(draft(ctx,url)==links) edit.remove(draftKey(url))
         check(edit.commit()) { "Sunucu aktarımı tamamlandı fakat eşleştirme telefona yazılamadı. Aynı seçimlerle yeniden deneyin." }
     }

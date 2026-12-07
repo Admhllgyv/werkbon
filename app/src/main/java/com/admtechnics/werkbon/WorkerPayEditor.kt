@@ -57,7 +57,7 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
                 fun number(s:String)=s.trim().replace(',','.').toDoubleOrNull()?.takeIf{it.isFinite()&&it>=0}?:error("Geçerli ücret girin.")
                 val date=LocalDate.parse(start.trim()).toString()
                 val term=if(kind.hourly)WorkerPayTerm(date,kind,number(rate)) else WorkerPayTerm(date,kind,0.0,enabled,number(salary),number(extra),number(meal))
-                val worker=original?:Worker(name.trim(),if(kind.hourly)term.hourlyRate else 0.0)
+                val worker=original?:Worker(name.trim(),0.0)
                 if(kind==WorkerPayKind.OWNER)require(others.none{WorkerPay.kind(it,LocalDate.parse(date))==WorkerPayKind.OWNER}){"Aynı dönemde yalnız bir firma sahibi tanımlayın."}
                 onSave(WorkerPay.append(worker,term))
             }catch(e:Exception){error=e.message?:"Ücret bilgileri geçersiz."}

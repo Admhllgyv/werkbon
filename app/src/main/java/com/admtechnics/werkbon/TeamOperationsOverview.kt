@@ -65,7 +65,7 @@ internal fun TeamActualPeriodCalendar(state:AppState,work:List<ReportWork>,first
     val leaves=remote?.operationRows("leaves").orEmpty()
     val absences=remote?.operationRows("absences").orEmpty()
     val days=ChronoUnit.DAYS.between(first,last).toInt()+1
-    val names=(state.workers.filter{WorkerPay.kind(it,last).field}.map{it.name}+work.map{it.entry.worker}).distinct()
+    val names=(state.workers.filter{it.isField(last)}.map{it.name}+work.map{it.entry.worker}).distinct()
     val holidays=remember(first.year,last.year){(first.year..last.year).flatMap{teamHolidays(it).entries}.associate{it.key to it.value}}
     fun leave(name:String,day:LocalDate)=leaves.any{it.optString("workerName")==name&&it.optString("status")=="approved"&&
         it.optString("startDate")<=day.toString()&&it.optString("endDate")>=day.toString()}||
