@@ -373,6 +373,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             Text(inv.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (inv.reference.isNotBlank()) FinanceNotice(inv.reference)
             FinanceAmountRow("Fatura toplamı", inv.amount, strong = true)
+            if(inv.billitOrderId>0&&inv.billitExternalKey.isNotBlank()&&!inv.testArchived)BillitDeliveryPanel(inv)
             if(inv.billitOrderId==0L&&inv.environment!=InvoiceEnvironment.PRODUCTION)AdmAction("Yerel kaydı düzenle", {
                 editingInvoice = inv; historyRecord = null
                 editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
