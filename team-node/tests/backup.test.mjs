@@ -366,3 +366,25 @@ integration('v10 signature reminder keys survive encrypted restore without retry
   const legacy=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(legacy.db,old)).schemaVersion,9);
 });
+
+
+integration('v11 bestelling policy and alert journal restore without replay; v10 archives remain readable',async t=>{
+  const f=await seed(t),stamp='2026-12-07T10:00:00.000Z',customer='Synthetic BE';
+  const key=HASH(customer),id=HASH('synthetic-alert');
+  await f.db.execute('INSERT INTO bestelling_mail_policies(user_id,customer_key,customer_name,updated_at) VALUES(?,?,?,?)',[f.uid,key,customer,stamp]);
+  await f.db.execute('INSERT INTO bestelling_mail_alerts(id,user_id,customer_key,content_sha256,sender_hash,recipient_hash,received_at,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[id,f.uid,key,HASH('synthetic-pdf'),HASH('orders@example.test'),HASH('+32470000001'),stamp,'pending',stamp,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.bestelling_mail_alerts,1);assert.equal(report.counts.bestelling_mail_policies,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal((await target.db.one('SELECT status FROM bestelling_mail_alerts WHERE id=?',[id])).status,'uncertain');
+  assert.equal((await target.db.one('SELECT customer_name FROM bestelling_mail_policies WHERE user_id=?',[f.uid])).customer_name,customer);
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const corrupted=structuredClone(records);const badRow=corrupted.find(r=>r.table==='bestelling_mail_alerts');badRow.values[3]='invalid-digest';
+  const invalid=path.join(f.dir,'bad-alert.admbak');await fs.writeFile(invalid,encryptSyntheticRecords(corrupted));
+  await assert.rejects(verifyBackup(invalid,SECRET),/Bestelling bildirim kaydı/);
+  const oldRecords=records.filter(r=>!['bestelling_mail_policies','bestelling_mail_alerts'].includes(r.table));oldRecords[0].schemaVersion=10;
+  const oldPath=path.join(f.dir,'v10.admbak');await fs.writeFile(oldPath,encryptSyntheticRecords(oldRecords));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,oldPath)).schemaVersion,10);
+  assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM bestelling_mail_alerts')).n),0);
+});

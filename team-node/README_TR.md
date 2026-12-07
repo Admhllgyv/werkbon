@@ -47,7 +47,7 @@ sonrasında panelde Redeploy ile uygulayın. Böylece devam eden kod geliştirme
 
 ### ZIP ile alternatif kurulum
 
-`ADM_Ekip_Hostinger_2_5_RC1.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
+`ADM_Ekip_Hostinger_2_5_1_RC1.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
 `package.json`, `package-lock.json`, `server.mjs`, `src`, `public` ve `scripts`
 bulunur. Bu yöntemde kök dizin `.` olur. Aynı Express/Node/build/entry ayarları geçerlidir.
 `node_modules` ve kişisel veriler pakete dahil değildir; bağımlılıklar Hostinger'da kurulur.
@@ -261,3 +261,7 @@ ADM_OUTBOUND_ENABLED=1 ve ADM_SIGNATURE_REMINDERS_ENABLED=1, benzersiz izinli pi
 
 ### Kapalı APK posta bildirimi
 ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOTIFY_FROM (UTC ISO), WHATSAPP_BESTELLING_TEMPLATE ve WHATSAPP_BESTELLING_LANGUAGE ayarlanmalı. Yönetici kendi hesabında WhatsApp izni vermeli ve benzersiz pilot numarası kullanmalı. Şablon iki parametre alır: müşteri ve geliş tarihi; metin belge adayı olduğunu söylemelidir. APK müşteri listesini beş dakikada bir yayınlar, boş liste takibi kaldırır. Ayar değişikliklerinin sunucuya ulaştığını doğrulayın. Cron son iki günlük adayları tarar; aynı PDF içeriği ve müşteri tekrar bildirilmez, belirsiz gönderimler tekrar edilmez. Fatura onayı değildir. 06:00–21:00 yerel gönderim penceresi. Gerçek sağlayıcı bağlantısı ve şablon onayı gereklidir.
+
+
+## 2.5.1-rc1 güncelleme notu
+APK versionCode 30 ve sunucu veritabanı şeması 11 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 11 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.

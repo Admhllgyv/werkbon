@@ -1,0 +1,35 @@
+# ADM Technics — 2.5.1-rc1 pilot kontrol listesi
+
+Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 11. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
+
+## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
+- [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
+- [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
+- [ ] Canlı Hostinger otomatik deploy kapalı; cron durdurulmuş; tutarlı eski sürüm yedeği almak için yazmaları durdur.
+- [ ] Mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş test DB'de restore dene. Canlı DB'ye test restore yapma.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 11'e yükseltilen DB eski sunucuyla açılamaz; geri dönüş için eski sürüm + yükseltme öncesi yedek veya ayrıca planlanmış veri göçü gerekir. Yükseltmeden sonraki kayıtları kaybetme riski nedeniyle otomatik geri dönüş yok.
+
+## 2. İzole pilot kurulum
+- [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.
+- [ ] Ayrı test DB, sentetik işçi ve müşteri; gerçek müşteri/çalışan verisi gerekmez.
+- [ ] ADM_OUTBOUND_ENABLED=0, ADM_WORKFLOW_NOTIFICATIONS_ENABLED=0, ADM_SIGNATURE_REMINDERS_ENABLED=0, ADM_BESTELLING_MAIL_ENABLED=0, ADM_BESTELLING_ALERTS_ENABLED=0. Billit sandbox dışında gönderim yok.
+- [ ] Sunucu /health, yönetici oturumu, çalışan oturumu; çalışan yönetici uçlarına erişemiyor.
+- [ ] Cron her beş dakika çalışıyor; yedekleme ayrı görev; gerçek mesaj gönderimi kapalı.
+- [ ] APK kurulumu yükseltme olarak yapılır, eski saatler/fişler/proformalar/Belgeler korunur.
+
+## 3. İşlevsel kabul
+- [ ] 4 sekme ve alt görünümler aynı koordinat, yükseklik ve boşlukta; küçük Android ekranı ve seçili dilde kontrol.
+- [ ] 3 günlük ilk dönem + 2 günlük ikinci dönem imzalanır; imzalayan ücret görmez. 24/39 saat, sonra 39/39; her dönem ayrı PDF kanıtı.
+- [ ] Aynı saat iki kez gelmez. APK açılışında ve açıkken otomatik aktarım; eksik eşleşme yönetici istisna listesinde.
+- [ ] Aktarılan saat düzenle, iade, iptal; işlem sırasında bağlantı kesintisi ve yeniden açılış; faturalanmış dönem değiştirilemez. Etkilenen imza geçersiz, geçmiş korunmuş.
+- [ ] Yedek/restore sonrasında saatler, imza görüntüsü ve düzeltme geçmişi aynı.
+- [ ] Gözen imza zorunlu, FVDL proforma/Bestelling (gerçek müşteri tercihleri ayrıca doğrulanır); BE/NL BTW ayrımı.
+- [ ] Sentetik Bestelling: doğru, yanlış tutar, yanlış yıl, yanlış müşteri, tekrarlı PDF. Fatura onayı manuel; yalnızca sandbox.
+- [ ] Gerçek telefon PDF üretimi, paylaşım, tarih seçici, imza çizimi ve APK yaşam döngüsü kontrolü.
+
+## 4. Ayrı sağlayıcı pilotu (açık izin ve ayar gerekir)
+- [ ] FVDL'nin gerçek posta kutusu sağlayıcısı: Gmail veya Hostinger. Bu sürüm yalnızca Gmail salt okunur OAuth içerir; Hostinger IMAP henüz yok.
+- [ ] Gerçek gönderici adresleri ve müşteri kartı adları yönetici tarafından doğrulanır. OAuth sırları yalnızca özel sunucu ortamında.
+- [ ] Meta onaylı dil şablonları, benzersiz izinli pilot numaraları; önce tek test alıcısı, izinli test mesajı ve webhook teslimat sonucu.
+- [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Bildirim saati 06:00–21:00.
+- [ ] Başka çalışanlara açmadan önce pilot kabulü. Gerçek fatura gönderimi manuel. Tüm gerçek bağlantılar ve dağıtım ayrı doğrulama gerektirir.
