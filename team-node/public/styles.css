@@ -453,3 +453,8 @@ summary { cursor:pointer; min-height:32px; }
 .client-sign-backdrop{background:#102638;backdrop-filter:none}
 .client-sign-preview{display:grid;gap:8px;margin-bottom:16px}
 .client-sign-preview h3,.client-sign-preview p{margin:0}
+
+/* Period signing: keep the common page chrome unchanged; both date fields and actions align. */
+.staff-sign-dates,.staff-sign-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.staff-sign-dates .field,.staff-sign-dates input{min-width:0;width:100%}.staff-sign-actions{align-items:stretch}.staff-sign-actions .button{min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.staff-sign-coverage{display:grid;gap:6px;margin:8px 0}.staff-sign-coverage .computed-total{margin:0}.staff-sign-coverage .computed-total strong{font-size:.92rem;white-space:normal;text-align:right}.staff-sign-history{margin:6px 0 10px}.staff-sign-history summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}.staff-sign-history-row{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:9px 0;border-top:1px solid #dfe5eb;font-size:.82rem}.staff-sign-history-row>span{overflow-wrap:anywhere}.client-sign-range{font-size:.88rem;color:#546879}.client-sign-preview{overflow-wrap:anywhere}

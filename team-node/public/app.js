@@ -99,7 +99,7 @@ const notices = document.getElementById('notifications');
 const state = {
   user:null, settings:{}, projects:[], entries:[], receipts:[], users:[],
   pending:{entries:[],receipts:[],alerts:[]}, reminders:{reminders:[],alerts:[]},
-  day:{off:false,entries:[],snoozes:[]}, report:{rateCents:null,records:[]}, calendar:{leaves:[],absences:[]},signatures:[],calendarCountry:'both', page:'calendar', adminView:'pending',
+  day:{off:false,entries:[],snoozes:[]}, report:{rateCents:null,records:[]}, calendar:{leaves:[],absences:[]},signatures:[],periodSignatures:[],calendarCountry:'both', page:'calendar', adminView:'pending',
   date:todayISO(), rangeStart:mondayOf(todayISO()), rangeEnd:todayISO(), loading:false
 };
 let fieldNumber = 0, refreshNumber = 0, closeCurrentModal = null;
@@ -232,7 +232,7 @@ function showModal(title,build,large=false) {
   const id='dialog-'+(++fieldNumber);
   const modal=el('section',{class:'modal'+(large?' large':''),role:'dialog','aria-modal':'true','aria-labelledby':id,tabindex:'-1'},
     el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close',st('close'),()=>closeModal())),body);
-  backdrop.append(modal); modalRoot.append(backdrop); document.body.style.overflow='hidden';
+  backdrop.append(modal); modalRoot.append(backdrop); document.body.style.overflow='hidden';app.inert=true;
   const keyHandler=e=>{
     if(e.key==='Escape'){e.preventDefault();closeModal();}
     if(e.key==='Tab') {
@@ -245,7 +245,7 @@ function showModal(title,build,large=false) {
   };
   document.addEventListener('keydown',keyHandler);
   backdrop.addEventListener('click',e=>{if(e.target===backdrop)closeModal();});
-  closeCurrentModal=()=>{document.removeEventListener('keydown',keyHandler);backdrop.remove();document.body.style.overflow='';if(active?.isConnected)active.focus();};
+  closeCurrentModal=()=>{document.removeEventListener('keydown',keyHandler);backdrop.remove();document.body.style.overflow='';app.inert=false;if(active?.isConnected)active.focus();};
   build(body,modal);
   setTimeout(()=>{if(modal.isConnected)(modal.querySelector('input,select,textarea') || modal).focus();},30);
 }
@@ -284,14 +284,16 @@ async function boot() {
 }
 async function refresh(renderAfter=true) {
   const revision=++refreshNumber;
+  // Fetch only the displayed month plus its boundary weeks; immutable history can grow over time.
+  const from=mondayOf(state.date.slice(0,7)+'-01'),to=addDays(mondayOf(addDays(staffMonthShift(state.date,1),-1)),6);
   const calls=[
     api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date)),
     api('/api/calendar?start='+state.date.slice(0,4)+'-01-01&end='+state.date.slice(0,4)+'-12-31'),
-    api('/api/signatures?from='+mondayOf(state.date.slice(0,4)+'-01-01')+'&to='+state.date.slice(0,4)+'-12-31'),
-    api('/api/receipts')
+    api('/api/signatures?from='+from+'&to='+to),
+    api('/api/receipts'),api('/api/period-signatures?from='+from+'&to='+to)
   ];
   const values=await Promise.all(calls); if(revision!==refreshNumber)return;
-  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];state.receipts=values[6]?.receipts||[];
+  state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];state.receipts=values[6]?.receipts||[];state.periodSignatures=values[7]?.signatures||[];
   if(renderAfter)render();
 }
 function render() {

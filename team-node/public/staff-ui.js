@@ -661,7 +661,8 @@ function staffHours(main){
   if(!groups.length&&!unmapped.length)main.append(empty(st('noHours'),st('addHours'),'clock'));
   for(const day of groups){
     const box=el('section',{class:'card'});
-    for(const r of rows.filter(x=>x.workDate===day)){
+    const dayRows=rows.filter(x=>x.workDate===day),signActions=new Set();
+    for(const r of dayRows){
       const item=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
         el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},staffProjectTitle(r)),
           el('p',{},r.projectCode||''))),badge(r.status)),staffWorkDetails(r));
@@ -675,6 +676,11 @@ function staffHours(main){
             await api('/api/entries/'+encodeURIComponent(original.id),'DELETE',{revision:original.revision});
             await refresh();
           },'small','close')));
+      }
+      if(!signActions.has(r.projectId)&&dayRows.some(x=>x.projectId===r.projectId&&staffSignable(x))){
+        signActions.add(r.projectId);
+        const sign=button(st('sign'),()=>staffSignRangeDialog(r.projectId,staffProjectTitle(r),day,day),'small','edit');
+        sign.classList.add('staff-sign-trigger');item.append(el('div',{class:'entry-actions'},sign));
       }
       box.append(item);
     }
@@ -704,6 +710,102 @@ const CUSTOMER_SIGNATURE_COPY={
 };
 for(const [lang,copy] of Object.entries(CUSTOMER_SIGNATURE_COPY))
   Object.assign(STAFF_COPY[lang],{signatureRequired:copy[0],signatureOptional:copy[1],signatureUnknown:copy[2]});
+const PERIOD_SIGN_COPY={
+ tr:['İmza dönemi','Başlangıç tarihi','Bitiş tarihi','Saatleri göster','En fazla 31 gün seç; gelecekteki günleri seçemezsin.','İmzalanan saatler','İmza geçmişi','Önceki imza','İmza kapsamı eksik','Tüm tamamlanmış saatler imzalı','İmza alanına imza çiz','İmzalayan kişinin adını gir'],
+ nl:['Ondertekenperiode','Begindatum','Einddatum','Toon uren','Kies maximaal 31 dagen, geen toekomstige dagen.','Ondertekende uren','Handtekeninggeschiedenis','Eerdere handtekening','Niet alle uren ondertekend','Alle voltooide uren ondertekend','Zet de handtekening in het vak','Vul de naam van de ondertekenaar in'],
+ ro:['Perioada de semnare','Data de început','Data de sfârșit','Afișează orele','Alege cel mult 31 de zile, fără zile viitoare.','Ore semnate','Istoricul semnăturilor','Semnătură anterioară','Ore nesemnate','Toate orele finalizate sunt semnate','Desenează semnătura în câmp','Introdu numele semnatarului'],
+ en:['Signature period','Start date','End date','Show hours','Choose up to 31 days, not in the future.','Signed hours','Signature history','Previous signature','Some hours unsigned','All completed hours signed','Draw the signature in the pad','Enter the signer’s name'],
+ fr:['Période à signer','Date de début','Date de fin','Afficher les heures','Choisissez au plus 31 jours, sans dates futures.','Heures signées','Historique des signatures','Signature précédente','Heures non signées','Toutes les heures terminées sont signées','Tracez la signature dans le cadre','Saisissez le nom du signataire'],
+ de:['Unterschriftszeitraum','Startdatum','Enddatum','Stunden anzeigen','Maximal 31 Tage, keine zukünftigen Tage.','Unterschriebene Stunden','Unterschriftenverlauf','Frühere Unterschrift','Nicht alle Stunden unterschrieben','Alle abgeschlossenen Stunden unterschrieben','Unterschrift im Feld zeichnen','Name der unterzeichnenden Person eingeben'],
+ bg:['Период за подпис','Начална дата','Крайна дата','Покажи часовете','Избери до 31 дни, без бъдещи дати.','Подписани часове','История на подписите','Предишен подпис','Неподписани часове','Всички завършени часове са подписани','Начертай подписа в полето','Въведи името на подписващия']
+};
+const periodSignKeys=['signPeriod','signStart','signEnd','signPreview','signRangeHint','signedHours','signHistory','oldSignature','partialSignature','fullSignature','drawSignature','signerRequired'];
+for(const [lang,copy] of Object.entries(PERIOD_SIGN_COPY))
+  Object.assign(STAFF_COPY[lang],Object.fromEntries(periodSignKeys.map((k,i)=>[k,copy[i]])));
+function staffSignable(row){
+  return !!row.end&&['draft','submitted','approved','imported'].includes(row.status)&&row.workDate<=todayISO()&&workMinutes(row)>0;
+}
+function staffSignatureRowKey(row){
+  return JSON.stringify([row.workDate,row.start,row.end,Number(row.breakMinutes)]);
+}
+// Each valid period covers its exact multiset. Overlapping signatures do not
+// double-count a shift; take the maximum multiplicity across covering records.
+function staffSignatureCoverage(projectId,items){
+  const valid=new Map(),add=rows=>{
+    const counts=new Map();
+    for(const row of rows){const key=staffSignatureRowKey(row);counts.set(key,(counts.get(key)||0)+1);}
+    for(const [key,n] of counts)valid.set(key,Math.max(n,valid.get(key)||0));
+  };
+  const periods=(state.periodSignatures||[]).filter(s=>s.projectId===projectId&&s.valid&&!s.superseded);
+  for(const s of periods)add(s.workRows||[]);
+  const all=state.report?.records||[];
+  // A valid legacy weekly digest still proves those exact completed rows.
+  for(const s of (state.signatures||[]).filter(s=>s.projectId===projectId&&s.valid)){
+    const end=addDays(s.weekStart,6);
+    const rows=all.filter(r=>r.projectId===projectId&&r.workDate>=s.weekStart&&r.workDate<=end&&r.status!=='cancelled');
+    if(rows.length&&rows.every(staffSignable))add(rows);
+  }
+  const unsigned=[],signed=[];
+  for(const row of items.filter(staffSignable)){
+    const key=staffSignatureRowKey(row),count=valid.get(key)||0;
+    if(count){valid.set(key,count-1);signed.push(row);}else unsigned.push(row);
+  }
+  return {signed,unsigned};
+}
+function staffAppendSignControls(box,projectId,items,start,end){
+  const rows=items.filter(r=>r.status!=='cancelled');
+  const {signed,unsigned}=staffSignatureCoverage(projectId,rows);
+  const completed=rows.filter(staffSignable),required=rows[0]?.signatureRequired;
+  const signedMinutes=signed.reduce((n,r)=>n+workMinutes(r),0),totalMinutes=completed.reduce((n,r)=>n+workMinutes(r),0);
+  const full=completed.length>0&&unsigned.length===0&&rows.length===completed.length;
+  const status=full?st('fullSignature'):required===true?(signed.length?st('partialSignature'):st('signatureRequired')):st(required===false?'signatureOptional':'signatureUnknown');
+  box.append(el('div',{class:'staff-sign-coverage'},notice(status,full?'green':required===true?'amber':''),
+    el('div',{class:'computed-total'},el('span',{},st('signedHours')),el('strong',{},duration(signedMinutes)+' / '+duration(totalMinutes)))));
+  const historical=(state.periodSignatures||[]).filter(s=>s.projectId===projectId&&s.startDate<=end&&s.endDate>=start);
+  const legacy=(state.signatures||[]).filter(s=>s.projectId===projectId&&s.weekStart<=end&&addDays(s.weekStart,6)>=start);
+  if(historical.length||legacy.length){
+    const history=el('details',{class:'staff-sign-history'},el('summary',{},st('signHistory')+' ('+(historical.length+legacy.length)+')'));
+    for(const s of historical)history.append(el('div',{class:'staff-sign-history-row'},
+      el('strong',{},staffRangeLabel(s.startDate,s.endDate)),el('span',{},s.signerName),
+      el('span',{class:'status '+(s.valid?'green':'neutral')},s.superseded?st('oldSignature'):s.valid?st('signed'):st('signatureInvalid'))));
+    for(const s of legacy)history.append(el('div',{class:'staff-sign-history-row'},
+      el('strong',{},staffRangeLabel(s.weekStart,addDays(s.weekStart,6))),el('span',{},s.signerName),
+      el('span',{class:'status '+(s.valid?'green':'neutral')},s.valid?st('signed'):st('signatureInvalid'))));
+    box.append(history);
+  }
+  const candidates=(unsigned.length?unsigned:completed).map(r=>r.workDate).sort();
+  const first=candidates[0]||start,last=candidates.at(-1)||start;
+  const sign=button(st('sign'),()=>staffSignRangeDialog(projectId,staffProjectTitle(items[0]),first,last),'full','edit');
+  sign.classList.add('staff-sign-trigger');sign.disabled=!completed.length;
+  box.append(sign);
+  if(!completed.length)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
+}
+function staffSignRangeDialog(projectId,title,first,last){
+  showModal(st('signPeriod')+' · '+title,(body,modal)=>{
+    const today=todayISO();
+    const start=field(st('signStart'),'signatureStart','date',first,{required:true,attrs:{min:'2000-01-01',max:today}});
+    const end=field(st('signEnd'),'signatureEnd','date',last,{required:true,attrs:{min:first,max:today}});
+    start.input.addEventListener('change',()=>{
+      end.input.min=start.input.value;
+      if(end.input.value<start.input.value)end.input.value=start.input.value;
+    });
+    const error=el('div',{class:'modal-form-error','aria-live':'polite'});
+    const next=button(st('signPreview'),async()=>{
+      error.replaceChildren();
+      const a=start.input.value,b=end.input.value;
+      if(!start.input.checkValidity()||!end.input.checkValidity()||!a||!b||b<a||b>todayISO()||Date.parse(b)-Date.parse(a)>=31*86400000){
+        formError(error,new Error(st('signRangeHint')));return;
+      }
+      try{
+        const query=new URLSearchParams({projectId,startDate:a,endDate:b});
+        const preview=await api('/api/period-signatures/preview?'+query.toString());
+        if(modal.isConnected)staffSignDialog(projectId,title,a,b,preview);
+      }catch(e){if(modal.isConnected)formError(error,e);}
+    },'primary full','check');
+    next.classList.add('staff-sign-preview-button');
+    body.append(el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),notice(st('signRangeHint')),error,next);
+  });
+}
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');
   const period=staffRangeLabel(week,end);
@@ -716,33 +818,23 @@ function staffWeekly(main){
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
   for(const [key,items] of groups){
     const box=staffProjectCard(items);
-    const title=staffProjectTitle(items[0]);
     for(const r of items)box.append(el('article',{class:'entry staff-report-work'},
       el('div',{class:'staff-report-day'},el('strong',{},staffDate(r.workDate)),badge(r.status)),staffWorkDetails(r)));
-    const signed=(state.signatures||[]).find(s=>s.projectId===key&&s.weekStart===week);
-    if(signed)box.append(notice(signed.valid?st('signed'):st('signatureInvalid'),signed.valid?'green':'amber'));
-    else {
-      const required=items[0].signatureRequired;
-      box.append(notice(st(required===true?'signatureRequired':required===false?'signatureOptional':'signatureUnknown'),required===true?'amber':undefined));
-    }
-    const ready=items.length>0&&items.every(r=>r.end&&['draft','submitted','approved','imported'].includes(r.status)&&r.workDate<=todayISO());
-    const sign=button(st('sign'),()=>staffSignDialog(key,week,title),'full','edit');
-    sign.disabled=!ready;
-    box.append(sign);
-    if(!ready)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
+    staffAppendSignControls(box,key,items,week,end);
     main.append(box);
   }
 }
-async function staffSignDialog(projectId,week,title){
-  const preview=await api('/api/signatures/preview?projectId='+encodeURIComponent(projectId)+'&weekStart='+encodeURIComponent(week));
-  const previous=preview.previous;
+function staffSignDialog(projectId,title,startDate,endDate,preview){
+  const previous=preview.previous,snapshot=preview.snapshot;
+  if(!snapshot||snapshot.projectId!==projectId||snapshot.startDate!==startDate||snapshot.endDate!==endDate||!snapshot.workRows?.length)
+    throw new Error(st('signatureInvalid'));
   showModal(st('signature')+' · '+title,(body,modal)=>{
     modal.parentElement.classList.add('client-sign-backdrop');
-    const project=[preview.project.city,preview.project.code,preview.project.name].filter(Boolean).join(' · ');
-    const rows=preview.workRows||[];
+    const project=[snapshot.projectCity,snapshot.projectCode,snapshot.projectName].filter(Boolean).join(' · ');
+    const rows=snapshot.workRows;
     body.append(el('div',{class:'client-sign-preview'},el('span',{class:'eyebrow'},'ADM TECHNICS · WERKBON'),
-      el('h3',{},project),el('p',{},preview.workerName),
-      el('p',{},staffRangeLabel(rows[0]?.workDate,rows.at(-1)?.workDate)),
+      el('h3',{},project),el('p',{},snapshot.workerName),
+      el('p',{class:'client-sign-range'},staffDate(startDate,{day:'numeric',month:'long',year:'numeric'})+' – '+staffDate(endDate,{day:'numeric',month:'long',year:'numeric'})),
       ...rows.map(r=>el('article',{class:'entry'},el('strong',{},staffDate(r.workDate)),staffWorkDetails(r))),
       el('div',{class:'computed-total'},el('span',{},st('total')),el('strong',{},duration(rows.reduce((n,r)=>n+workMinutes(r),0))))),
       notice(st('signatureHelp')));
@@ -751,26 +843,32 @@ async function staffSignDialog(projectId,week,title){
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);
     ctx.strokeStyle='#132b3b';ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';
-    let drawing=false,didDraw=false;
+    let pointer=null,last=null,didDraw=false;
     const pos=e=>{const rect=canvas.getBoundingClientRect();return {x:(e.clientX-rect.left)*800/rect.width,y:(e.clientY-rect.top)*300/rect.height};};
-    canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);drawing=true;didDraw=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+.1,p.y+.1);ctx.stroke();});
-    canvas.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();});
-    for(const evt of ['pointerup','pointercancel'])canvas.addEventListener(evt,()=>{drawing=false;});
-    const error=el('div',{class:'modal-form-error'});
+    canvas.addEventListener('pointerdown',e=>{
+      if(pointer!==null)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);pointer=e.pointerId;last=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);
+    });
+    canvas.addEventListener('pointermove',e=>{
+      if(pointer!==e.pointerId)return;e.preventDefault();const p=pos(e);
+      if(Math.hypot(p.x-last.x,p.y-last.y)<1)return;
+      ctx.lineTo(p.x,p.y);ctx.stroke();last=p;didDraw=true;
+    });
+    for(const evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>{if(pointer===e.pointerId){pointer=null;last=null;}});
+    const error=el('div',{class:'modal-form-error','aria-live':'polite'});
+    const save=button(st('signAndSend'),async()=>{
+      error.replaceChildren();
+      if(!didDraw){formError(error,new Error(st('drawSignature')));return;}
+      if(!signer.input.value.trim()){formError(error,new Error(st('signerRequired')));return;}
+      try{
+        await api('/api/period-signatures','POST',{projectId,startDate,endDate,signerName:signer.input.value.trim(),
+          imageBase64:canvas.toDataURL('image/png'),previewHash:preview.previewHash,revision:previous?.revision??null});
+      }catch(e){if(modal.isConnected)formError(error,e);return;}
+      if(modal.isConnected)closeModal();
+      await refresh();toast(st('signed'));
+    },'primary','check');
+    save.classList.add('staff-sign-submit');
     body.append(signer.wrap,canvas,
-      el('div',{class:'modal-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;},'small'),
-        button(st('signAndSend'),async()=>{
-          if(!didDraw)throw new Error(st('signature'));
-          if(!signer.input.value.trim())throw new Error(st('signer'));
-          await api('/api/signatures','PUT',{projectId,weekStart:week,signerName:signer.input.value.trim(),
-            imageBase64:canvas.toDataURL('image/png'),previewHash:preview.previewHash,revision:previous?.revision||null});
-          closeModal();await refresh();toast(st('signed'));
-        },'primary','check'),
-        previous?button(st('delete'),async()=>{
-          if(!confirm(st('deleteConfirm')))return;
-          await api('/api/signatures/'+encodeURIComponent(previous.id),'DELETE',{revision:previous.revision});
-          closeModal();await refresh();
-        },'small','close'):null),error);
+      el('div',{class:'staff-sign-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;pointer=null;last=null;},'','refresh'),save),error);
   },true);
 }
 function staffMonthly(main){
@@ -783,7 +881,10 @@ function staffMonthly(main){
   const groups=new Map();
   for(const r of rows){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
+  const monthEnd=addDays(staffMonthShift(state.date,1),-1);
   for(const [project,items] of groups){
-    main.append(staffProjectCard(items));
+    const box=staffProjectCard(items);
+    staffAppendSignControls(box,project,items,month+'-01',monthEnd);
+    main.append(box);
   }
 }

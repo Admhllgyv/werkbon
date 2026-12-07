@@ -32,6 +32,22 @@ try{
  for(const {viewport,lang} of cases){
   const page=await browser.newPage({viewport,extraHTTPHeaders:{'x-test-language':lang},locale:lang,timezoneId:'Europe/Brussels'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const signedPeriods=[],posted=[];
+  await page.route('**/api/period-signatures**',async route=>{
+    const request=route.request(),url=new URL(request.url()),q=url.searchParams;
+    if(url.pathname.endsWith('/preview')){
+      const startDate=q.get('startDate'),endDate=q.get('endDate'),projectId=q.get('projectId');
+      const rows=fixtureRows.filter(r=>r.projectId===projectId&&r.workDate>=startDate&&r.workDate<=endDate).map(({workDate,start,end,breakMinutes})=>({workDate,start,end,breakMinutes}));
+      return route.fulfill({json:{snapshot:{workerId:'fixture',workerName:'Test Worker',projectId,projectCode:'E260001',projectName:'Test site',projectCity:'Groningen',startDate,endDate,workRows:rows},previous:null,previewHash:'mock-'+startDate}});
+    }
+    if(request.method()==='POST'){
+      const p=request.postDataJSON();posted.push(p);
+      const workRows=fixtureRows.filter(r=>r.projectId===p.projectId&&r.workDate>=p.startDate&&r.workDate<=p.endDate).map(({workDate,start,end,breakMinutes})=>({workDate,start,end,breakMinutes}));
+      signedPeriods.push({id:'signed-'+posted.length,...p,workRows,valid:true,superseded:false,revision:1});
+      return route.fulfill({json:{ok:true,id:'signed-'+posted.length,revision:1}});
+    }
+    return route.fulfill({json:{signatures:signedPeriods}});
+  });
   await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.locator('.staff-layout').waitFor();
@@ -80,8 +96,44 @@ try{
     return {bottom:calendar.bottom,limit:nav.top};
   });
   assert.ok(fit.bottom<=fit.limit+1,JSON.stringify({viewport,lang,fit}));
+  await page.locator('[data-tab="weekly"]').click();
+  const project=page.locator('.staff-project').first();
+  const signPeriod=async(day)=>{
+    await project.locator('.staff-sign-trigger').click();
+    const picker=page.locator('.modal');
+    await picker.locator('[name=signatureStart]').fill(day);
+    await picker.locator('[name=signatureEnd]').fill(day);
+    await picker.locator('.staff-sign-preview-button').click();
+    await page.locator('.client-sign-preview').waitFor();
+    assert.equal(await page.locator('.client-sign-preview article').count(),1,'Only selected date in signer preview');
+    assert.equal(await page.locator('#app').evaluate(n=>n.inert),true,'Employee page inaccessible during signing');
+    assert.equal(await page.locator('.client-sign-preview').locator('.staff-stats').count(),0,'No wage tiles in signing preview');
+    assert.equal(await page.locator('.client-sign-preview').locator('.staff-report-day').count(),0);
+    await page.locator('.modal [name=signer]').fill('Synthetic supervisor');
+    const pad=page.locator('.signature-pad');
+    await pad.scrollIntoViewIfNeeded();
+    const rect=await pad.boundingBox();
+    await page.mouse.move(rect.x+rect.width*.2,rect.y+rect.height*.5);await page.mouse.down();
+    await page.mouse.move(rect.x+rect.width*.7,rect.y+rect.height*.3,{steps:5});await page.mouse.up();
+    await page.locator('.staff-sign-submit').click();
+    await page.locator('.modal').waitFor({state:'detached'});
+    await page.waitForFunction(count=>document.querySelector('.staff-sign-history summary')?.textContent.endsWith('('+count+')'),posted.length);
+    assert.equal(await page.locator('#app').evaluate(n=>n.inert),false);
+  };
+  await signPeriod('2026-08-12');
+  assert.equal(posted[0].projectId,'one');assert.equal(posted[0].startDate,'2026-08-12');assert.equal(posted[0].endDate,'2026-08-12');
+  assert.equal(posted[0].previewHash,'mock-2026-08-12');assert.match(posted[0].imageBase64,/^data:image\/png;base64,/);
+  await signPeriod('2026-08-13');
+  assert.equal(posted[1].startDate,'2026-08-13');assert.equal(posted[1].endDate,'2026-08-13');
+  await project.locator('.staff-sign-history summary').click();
+  assert.equal(await project.locator('.staff-sign-history-row').count(),2);
+  assert.match(await project.locator('.staff-sign-coverage strong').textContent(),/16.*15.*\/.*16.*15/,'No double counting of signed hours');
+  await page.locator('[data-tab="monthly"]').click();
+  assert.ok(await page.locator('.staff-sign-trigger').count()>=2,'Signing accessible from monthly view');
+  await page.locator('[data-tab="hours"]').click();
+  assert.ok(await page.locator('.staff-sign-trigger').count()>=1,'Signing accessible from hours');
   assert.deepEqual(errors,[]);
-  console.log('PASS geometry, controls, six-row calendar and receipts',viewport,lang);
+  console.log('PASS geometry, controls, six-row calendar, receipts and separate signature periods',viewport,lang);
   await page.close();
  }
 }finally{await browser?.close();await new Promise(r=>server.close(r));}
