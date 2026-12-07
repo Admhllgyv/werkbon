@@ -18,14 +18,15 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] APK kurulumu yükseltme olarak yapılır, eski saatler/fişler/proformalar/Belgeler korunur.
 
 ## 3. İşlevsel kabul
-- [ ] 4 sekme ve alt görünümler aynı koordinat, yükseklik ve boşlukta; küçük Android ekranı ve seçili dilde kontrol.
+- [ ] Portalın 3 sekmesi (Takvim / Haftalık / Aylık) ve APK alt görünümleri aynı koordinat, yükseklik ve boşlukta; küçük Android ekranı ve seçili dilde kontrol.
+- [ ] Ayarlar > Çalışanlar > Web hesapları > Müşteri erişimleri: BE/NL ayrı atama, aynı firmanın yeni projeleri, erişim kaldırıldığında geçmiş kayıtların korunması, eski liste kaydetme çatışması.
 - [ ] 3 günlük ilk dönem + 2 günlük ikinci dönem imzalanır; imzalayan ücret görmez. 24/39 saat, sonra 39/39; her dönem ayrı PDF kanıtı.
 - [ ] Aynı saat iki kez gelmez. APK açılışında ve açıkken otomatik aktarım; eksik eşleşme yönetici istisna listesinde.
 - [ ] Aktarılan saat düzenle, iade, iptal; işlem sırasında bağlantı kesintisi ve yeniden açılış; faturalanmış dönem değiştirilemez. Etkilenen imza geçersiz, geçmiş korunmuş.
 - [ ] Yedek/restore sonrasında saatler, imza görüntüsü ve düzeltme geçmişi aynı.
 - [ ] Gözen imza zorunlu, FVDL proforma/Bestelling (gerçek müşteri tercihleri ayrıca doğrulanır); BE/NL BTW ayrımı.
 - [ ] Sentetik Bestelling: doğru, yanlış tutar, yanlış yıl, yanlış müşteri, tekrarlı PDF. Fatura onayı manuel; yalnızca sandbox.
-- [ ] Gerçek telefon PDF üretimi, paylaşım, tarih seçici, imza çizimi ve APK yaşam döngüsü kontrolü.
+- [ ] Gerçek telefon PDF üretimi, paylaşım, tarih seçici, imza çizimi ve APK yaşam döngüsü kontrolü. Industrial Werkbon/Proforma: üst turuncu çizginin eşit logo taşmaları, logo genişliğinde alt çizgi, okunabilir fiş ekleri, çok sayfalı tablolar, imza gerektirmeyen müşteride boş imza alanı olmaması; önceki PDF arşivleri aynı.
 
 ## 4. Ayrı sağlayıcı pilotu (açık izin ve ayar gerekir)
 - [ ] FVDL'nin gerçek posta kutusu sağlayıcısı: Gmail veya Hostinger. Bu sürüm yalnızca Gmail salt okunur OAuth içerir; Hostinger IMAP henüz yok.

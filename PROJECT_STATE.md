@@ -183,3 +183,7 @@ Shared dynamic Android Canvas renderer for new Werkbon, Proforma, direct work st
 
 ### ADM APK 6 - one verified Werkbon generation path
 Current-week generation and historical project-week generation now use the same suspend service, with the selected customer's signature requirement, exact evidence verification, immutable archive, expense/work/state snapshot revalidation, and guards against pending/in-flight correction, import or invoice actions. Historical generation runs off the UI thread, suppresses duplicate clicks and displays the same incomplete-signature warning. Saved originals remain untouched. CI/device verification required.
+
+
+### ADM APK 6 - customer access administration
+Run 47924415054 (first Industrial PDF commit) passed all five jobs. Added administrator-only customer access editor in APK employee web accounts using existing assignment anchors; exact customer labels (BE/NL remain independent), standalone unlinked projects, future same-customer project visibility, preserved inactive anchors and history. GET/PUT snapshots use a catalog/assignment SHA-256 revision and domain transaction lock; concurrent changes conflict, invalid groups rejected, no schema migration, no automatic grants. Server and Android parser regression tests added. Pilot checklist updated for three portal tabs and actual PDF geometry. New matched APK/server CI and device tests required. No deployment or production data changes.

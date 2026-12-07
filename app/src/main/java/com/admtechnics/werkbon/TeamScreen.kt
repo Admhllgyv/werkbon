@@ -255,22 +255,30 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0) {
         if (accountMode) {
             AdmCard {
                 AdmSection("Çalışan web hesapları", Icons.Default.PersonOutline)
-                Text("Telefon, dil, çalışma günleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
+                Text("Telefon, dil, çalışma günleri, müşteri erişimleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
                 if (siteUsers.none { it.optString("role") == "employee" } && !busy)
                     AdmEmpty("Henüz çalışan hesabı yok", "Yukarıdaki formdan web hesabı oluşturabilirsiniz.", Icons.Default.PersonAdd)
                 var editingUser by remember { mutableStateOf<String?>(null) }
+                var accessUser by remember { mutableStateOf<String?>(null) }
                 siteUsers.filter { it.optString("role") == "employee" }.forEach { user ->
                     val id = user.optString("id")
                     val phone = user.optString("phone")
                     AdmListRow(user.optString("name"),
                         "${if (user.optBoolean("active")) "Etkin" else "Kapalı"} · ${phone.ifBlank { "Telefon yok" }} · ${user.optString("preferredLanguage", "tr").uppercase()}",
                         Icons.Default.PersonOutline, onClick = { if (!busy) editingUser = id })
+                    AdmListRow("Müşteri erişimleri", user.optString("name"), Icons.Default.Business,
+                        onClick = { if (!busy) accessUser = id })
+                    AdmDivider()
                 }
                 val editing = siteUsers.firstOrNull { it.optString("id") == editingUser }
                 val activeConnection = connection
                 if (editing != null && activeConnection != null) TeamWorkerAccountEditor(
                     activeConnection, editing, siteUsers, { editingUser = null },
                     { message -> editingUser = null; notice = message; refresh++ })
+                val access=siteUsers.firstOrNull { it.optString("id")==accessUser }
+                if(access!=null&&activeConnection!=null)TeamCustomerAccessEditor(
+                    activeConnection,access,{accessUser=null},
+                    {message->accessUser=null;notice=message;refresh++})
             }
         } else if (page == 3) {
             connection?.let { TeamLeavePanel(it, refresh) { message -> notice = message; refresh++ } }

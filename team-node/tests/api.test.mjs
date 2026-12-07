@@ -1134,3 +1134,59 @@ integration('worker can change and cancel own approved leave using current revis
   assert.equal((await f.request('DELETE','/api/leave/'+id,{revision:4},f.employee)).status,200);
   assert.equal((await f.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'cancelled');
 });
+
+
+integration('APK customer assignment editor uses exact customer groups, preserves inactive anchors and rejects stale writes',async t=>{
+  const f=await fixture(t),entry=await f.entry();
+  const make=async(name,customerName,key)=>{
+    const res=await f.request('POST','/api/admin/projects',{code:'SAME-CODE',name,city:'Test city'},f.admin);
+    assert.equal(res.status,200);
+    const id=res.data.project.id;
+    if(customerName!==null)await f.db.execute('INSERT INTO apk_project_links(source_key,project_id,customer_name,updated_at) VALUES(?,?,?,?)',[key.repeat(64),id,customerName,new Date().toISOString()]);
+    return id;
+  };
+  const be=await make('BE site','Synthetic BE','a');
+  const be2=await make('Second BE site','Synthetic BE','b');
+  const nl=await make('NL site','Synthetic NL','c');
+  const unlinked=await make('No customer',null,'d');
+  const url='/api/admin/users/'+f.uid+'/customer-access';
+  const get=async()=>{
+    const result=await f.request('GET',url,undefined,f.admin);
+    assert.equal(result.status,200,JSON.stringify(result.data));return result.data;
+  };
+  const save=(snapshot,selectedKeys,token=f.admin)=>f.request('PUT',url,{revision:snapshot.revision,selectedKeys},token);
+  assert.equal((await f.request('GET',url,undefined,f.employee)).status,403);
+  const initial=await get();
+  assert.equal(initial.groups.find(g=>g.key==='project:'+f.pid).selected,true);
+  assert.equal(initial.groups.find(g=>g.key==='customer:Synthetic BE').activeCount,2);
+  assert.equal(initial.groups.find(g=>g.key==='customer:Synthetic NL').selected,false);
+  const selection=['project:'+f.pid,'customer:Synthetic BE'];
+  assert.equal((await save(initial,selection,f.employee)).status,403);
+  assert.equal((await save(initial,['invalid-group'])).status,422);
+  assert.equal((await save(initial,['customer:Synthetic BE','customer:Synthetic BE'])).status,422);
+  const added=await save(initial,selection);
+  assert.equal(added.status,200,JSON.stringify(added.data));
+  const visible=async()=>new Set((await f.request('GET','/api/projects',undefined,f.employee)).data.projects.map(p=>p.id));
+  assert.deepEqual(await visible(),new Set([f.pid,be,be2]));
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({clientId:'blocked-nl-entry',projectId:nl}),f.employee)).status,403);
+  assert.equal((await save(initial,['customer:Synthetic NL'])).status,409);
+  const anchor=(await f.db.one('SELECT a.project_id FROM assignments a JOIN apk_project_links l ON l.project_id=a.project_id WHERE a.user_id=? AND l.customer_name=?',[f.uid,'Synthetic BE'])).project_id;
+  // Retire both original projects; the existing grant still covers future projects of the exact customer.
+  await f.db.execute('UPDATE projects SET active=0 WHERE id IN (?,?)',[be,be2]);
+  const retired=await get();
+  assert.equal(retired.groups.find(g=>g.key==='customer:Synthetic BE').selected,true);
+  assert.equal(retired.groups.find(g=>g.key==='customer:Synthetic BE').activeCount,0);
+  assert.equal((await save(retired,selection)).status,200);
+  assert.ok(await f.db.one('SELECT 1 FROM assignments WHERE user_id=? AND project_id=?',[f.uid,anchor]));
+  const future=await make('New BE site','Synthetic BE','e');
+  assert.deepEqual(await visible(),new Set([f.pid,future]));
+  assert.equal((await save(retired,[])).status,409);
+  const latest=await get();
+  const changed=await save(latest,['customer:Synthetic NL','project:'+unlinked]);
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  assert.deepEqual(await visible(),new Set([nl,unlinked]));
+  assert.ok((await f.request('GET','/api/entries',undefined,f.employee)).data.entries.some(e=>e.id===entry.id),'Existing hours survive a revoked grant');
+  const cleared=await save(await get(),[]);
+  assert.equal(cleared.status,200);assert.deepEqual(await visible(),new Set());
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS count FROM entries WHERE id=?',[entry.id])).count),1);
+});

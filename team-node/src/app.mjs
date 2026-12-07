@@ -11,6 +11,7 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
+import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -365,6 +366,21 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if (!await c.one('SELECT 1 FROM users WHERE id=?', [p.workerId])) fail(404, 'Çalışan bulunamadı.');
     await assign(c, p.workerId, p.projectIds); await db.audit(c, admin.id, 'assignments_updated', p.workerId);
     return { ok: true };
+  });
+  // Assignment UI is admin-APK only. Use the same serialized domain lock for
+  // a consistent read and compare-and-save, without introducing a schema migration.
+  read('get','/api/admin/users/:id/customer-access',true,async(req)=>db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    await getUser(req,c,true);
+    return customerAccess(c,req.params.id);
+  }));
+  write('put','/api/admin/users/:id/customer-access',{
+    revision:{type:'string',min:64,max:64},
+    selectedKeys:{type:'array',max:500,items:{type:'string',min:1,max:220}}
+  },true,async(req,p,c,admin)=>{
+    const result=await updateCustomerAccess(c,req.params.id,p.revision,p.selectedKeys);
+    if(result.changed)await db.audit(c,admin.id,'customer_access_updated',req.params.id,{groups:p.selectedKeys.length});
+    return result.snapshot;
   });
   write('post', '/api/admin/projects', schemas.project, true, async (_req, p, c, admin) => {
     const id = newId();
