@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -348,4 +348,21 @@ integration('v9 correction journal survives encrypted backup and v8 archives sta
   const old=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,8);
   assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM work_corrections')).n),0);
+});
+
+
+integration('v10 signature reminder keys survive encrypted restore without retry; v9 archives supported',async t=>{
+  const f=await seed(t),day='2026-12-11',week='2026-12-07',stamp=nowIso();
+  const id=HASH(JSON.stringify(['signature-reminder-v1',f.uid,f.pid,day]));
+  await f.db.execute('INSERT INTO signature_reminders(id,user_id,project_id,work_date,week_start,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    [id,f.uid,f.pid,day,week,HASH('+32470000001'),'pending',stamp,stamp]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.signature_reminders,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal((await target.db.one('SELECT status FROM signature_reminders WHERE id=?',[id])).status,'uncertain');
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const legacyRecords=records.filter(r=>r.table!=='signature_reminders');legacyRecords[0].schemaVersion=9;
+  const old=path.join(f.dir,'v9.admbak');await fs.writeFile(old,encryptSyntheticRecords(legacyRecords));
+  const legacy=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(legacy.db,old)).schemaVersion,9);
 });

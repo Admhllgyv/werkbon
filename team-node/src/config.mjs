@@ -59,6 +59,8 @@ export function configFromEnv(env = process.env) {
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
+    whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
+    signatureReminderClock: env.ADM_SIGNATURE_REMINDER_CLOCK || '14:30',
     whatsappAssistantEnabled: flag(env.ADM_WHATSAPP_ASSISTANT_ENABLED),
     whatsappDiagnostics: flag(env.ADM_WHATSAPP_DIAGNOSTICS),
     whatsappPilotPhone: env.WHATSAPP_PILOT_PHONE || '',
@@ -87,6 +89,16 @@ export function configFromEnv(env = process.env) {
         throw new Error('WhatsApp durum şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
+    // Dedicated signature template: never repurpose an approval or ordinary time reminder.
+    whatsappSignatureTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_SIGNATURE_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_SIGNATURE_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp imza şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
     // Deliberately require an explicitly configured provider version before enabling sends.
     whatsappGraphVersion: env.WHATSAPP_GRAPH_VERSION || '',
     whatsappAppSecret: env.WHATSAPP_APP_SECRET || '',
@@ -108,6 +120,7 @@ export function configFromEnv(env = process.env) {
         (this.whatsappTemplate || Object.keys(this.whatsappLocaleTemplates).length) && /^v\d+\.\d+$/.test(this.whatsappGraphVersion) && this.publicUrl.startsWith('https://'));
     }
   };
+  if(!/^(?:0[6-9]|1[0-9]|20):[0-5][0-9]$/.test(config.signatureReminderClock))throw new Error('İmza hatırlatma saati 06:00–20:59 arasında olmalı.');
   return config;
 }
 

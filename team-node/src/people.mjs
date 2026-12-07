@@ -112,6 +112,41 @@ function checkedSignatureImage(row){
   const png=Buffer.isBuffer(row.signature_png)?row.signature_png:Buffer.from(row.signature_png);
   return png.length>0&&png.length<=150000&&signatureHash(png)===row.image_sha256?png:null;
 }
+/** Shared coverage: exact work multisets; never add overlapping signature counts. */
+export function uncoveredSignatureRows(work, signedSets){
+  const proven=new Map();
+  const key=r=>JSON.stringify([r.workDate,r.start,r.end,Number(r.breakMinutes)]);
+  for(const rows of signedSets){
+    const counts=new Map();
+    for(const row of rows){const k=key(row);counts.set(k,(counts.get(k)||0)+1);}
+    for(const [k,n] of counts)proven.set(k,Math.max(proven.get(k)||0,n));
+  }
+  return work.filter(row=>{const k=key(row),n=proven.get(k)||0;if(!n)return true;proven.set(k,n-1);return false;});
+}
+export async function unsignedProjectWork(c,userId,projectId,week,through){
+  if(monday(week)!==week||through<week||through>plusDays(week,6))fail(422,'İmza haftası geçersiz.');
+  const work=await projectPeriodRows(c,userId,projectId,week,through,{includeSubmitted:true});
+  if(!work.length)return [];
+  const incomplete=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[userId,projectId,week,through]);
+  if(incomplete)return [];
+  if(await c.one("SELECT 1 FROM entries e JOIN entry_receipts er ON er.entry_id=e.id JOIN receipts r ON r.id=er.receipt_id WHERE e.user_id=? AND e.project_id=? AND e.work_date BETWEEN ? AND ? AND e.status IN ('draft','submitted') AND r.confirmed=0 LIMIT 1",[userId,projectId,week,through]))return [];
+  // A correction is not final until the APK and server both acknowledge it.
+  if(await c.one("SELECT 1 FROM work_corrections w JOIN entries e ON e.id=w.entry_id WHERE w.state='prepared' AND e.user_id=? LIMIT 1",[userId]))return [];
+  const ranges=await c.query('SELECT s.*,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city FROM period_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id WHERE s.user_id=? AND s.project_id=? AND s.start_date<=? AND s.end_date>=? AND NOT EXISTS (SELECT 1 FROM period_signatures n WHERE n.user_id=s.user_id AND n.project_id=s.project_id AND n.start_date=s.start_date AND n.end_date=s.end_date AND n.revision>s.revision) LIMIT 201',[userId,projectId,through,week]);
+  if(ranges.length>200)fail(422,'Çok fazla imza dönemi var.');
+  const signedSets=[];
+  for(const row of ranges){
+    const snapshot=readPeriodSnapshot(row);
+    if(checkedSignatureImage(row)&&await currentPeriodSignature(c,row,snapshot))signedSets.push(snapshot.workRows);
+  }
+  const legacy=await c.one('SELECT * FROM week_signatures WHERE user_id=? AND project_id=? AND week_start=?',[userId,projectId,week]);
+  if(legacy&&checkedSignatureImage(legacy)){
+    const full=await projectWeekRows(c,userId,projectId,week,{includeSubmitted:true});
+    const unfinished=await c.one("SELECT 1 FROM entries WHERE user_id=? AND project_id=? AND work_date BETWEEN ? AND ? AND status<>'cancelled' AND (`end` IS NULL OR status='rejected') LIMIT 1",[userId,projectId,week,plusDays(week,6)]);
+    if(!unfinished&&validWorkDigest(full,legacy.work_hash))signedSets.push(signedRows(full));
+  }
+  return uncoveredSignatureRows(signedRows(work),signedSets);
+}
 async function pdfSignatureBundle(c,projectId,week){
   const end=plusDays(week,6),signatures=[];
   // Only latest revision per exact period. Older evidence remains in the history API.

@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -153,6 +153,14 @@ export const SCHEMA = [
     created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
     UNIQUE(entry_id,entry_revision), INDEX correction_state(state,created_at),
     CHECK(entry_revision>=1), CHECK(action IN ('edit','reject','cancel')), CHECK(state IN ('prepared','completed')))`,
+  `CREATE TABLE IF NOT EXISTS signature_reminders (
+    id CHAR(64) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32) NOT NULL,
+    work_date CHAR(10) NOT NULL, week_start CHAR(10) NOT NULL, recipient_hash CHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL, message_id VARCHAR(255) UNIQUE,
+    created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    UNIQUE(user_id,project_id,work_date), INDEX signature_reminder_queue(status,work_date),
+    FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
+    CHECK(status IN ('pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired')))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);
