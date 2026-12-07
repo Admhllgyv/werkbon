@@ -11,6 +11,7 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
+import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, owned, assign, mapRows } from './api-support.mjs';
@@ -464,6 +465,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       await c.execute('DELETE FROM apk_work');
       const userIds = new Map(workers.map(w => [w.name,w.userId]));
       const rates = new Map(workers.map(w => [w.name,w.rateCents]));
+      await guardCorrectedSnapshot(c,work,userIds,projectIds);
       for (const w of work) {
         await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
           [w.sourceId,userIds.get(w.workerName),projectIds.get(w.projectKey),w.workDate,w.start,w.end,w.breakMinutes,historicalRates.get(w.sourceId) ?? rates.get(w.workerName),stamp]);
@@ -510,6 +512,16 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
   read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));
   read('get','/api/admin/entry-review-history',true,async()=>({entries:await mapRows(db,"SELECT * FROM entries WHERE status IN ('rejected','cancelled') ORDER BY updated_at DESC,id LIMIT 200",[],entryJson),unmapped:await listRequests(db,{history:true})}));
+  read('get','/api/admin/entries/:id/correction',true,async(req,admin)=>{
+    await owned(db,'entries',req.params.id,admin);
+    return {correction:await pendingCorrection(db,req.params.id)};
+  });
+  write('post','/api/admin/entries/:id/prepare-correction',schemas.workCorrection,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'entries',req.params.id,admin);
+    return {correction:await prepareCorrection(c,db,admin,row,p)};
+  });
+  write('post','/api/admin/work-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>
+    completeCorrection(c,db,config,admin,req.params.id,p.revision));
   write('put','/api/admin/entries/:id',schemas.adminEntryEdit,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
     if(!['draft','submitted','rejected'].includes(row.status)||row.revision!==p.revision)fail(409,'Kayıt değişti veya aktarım sürecine girdi. Yenileyin.');

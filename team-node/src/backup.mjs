@@ -1,5 +1,6 @@
 import {validateWorkRequest} from './whatsapp-work.mjs';
 import {readPeriodSnapshot} from './period-signatures.mjs';
+import {decodeCorrection} from './work-corrections.mjs';
 /** Encrypted, streaming backups. No plaintext temporary archive or production secrets in metadata. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -45,12 +46,13 @@ const COLUMNS = Object.freeze({
   customer_workflows:['customer_key','customer_name','signature_required','signature_reminder','whatsapp_updates','updated_at'],
   workflow_notifications:['id','user_id','entry_id','entry_revision','event','recipient_hash','status','message_id','created_at','updated_at'],
   period_signatures:['id','user_id','project_id','start_date','end_date','signer_name','signature_png','image_sha256','snapshot_json','snapshot_sha256','revision','signed_at'],
+  work_corrections:['id','entry_id','entry_revision','action','original_json','change_json','state','actor_id','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'], work_corrections:['id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -117,6 +119,9 @@ function decodeRow(record) {
   }
   if (record.table === 'reminder_schedules') {
     try { validateScheduleRow(row); } catch { bad('Yedekte hatırlatma ayarı geçersiz.'); }
+  }
+  if(record.table==='work_corrections'){
+    try{decodeCorrection(row);}catch{bad('Yedekte çalışma düzeltmesi geçersiz.');}
   }
   if(record.table==='period_signatures'){
     try{readPeriodSnapshot(row);}catch{bad('Yedekte imza dönemi belgesinin bütünlüğü uyuşmuyor.');}
@@ -243,9 +248,9 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');
