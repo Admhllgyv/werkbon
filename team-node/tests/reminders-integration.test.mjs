@@ -7,6 +7,7 @@ import { applyStatuses } from '../src/whatsapp.mjs';
 import { saveReminderSchedule, effectiveReminderSchedule } from '../src/reminder-settings.mjs';
 import { DEFAULT_REMINDER_SCHEDULE } from '../src/reminder-schedule.mjs';
 import {publishWorkerDefaults} from '../src/worker-defaults.mjs';
+import {saveWhatsAppWindow} from '../src/whatsapp-window.mjs';
 
 const options = { skip: !hasTestDb };
 const DAY = '2026-12-07';
@@ -38,6 +39,31 @@ test('scheduled questions and escalation remain idempotent on repeated cron runs
   const rows = await f.rows();
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map(row => row.status), ['accepted', 'accepted', 'alert']);
+});
+
+test('company delivery window preserves today and skips stages outside the new interval', options, async t => {
+  const f = await fixture(t, false);
+  await f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    await saveWhatsAppWindow(c,f.db,{id:f.uid},{start:'05:30',end:'15:45',revision:0},DAY,when(8).toISOString());
+  });
+  const next = '2026-12-08';
+  await f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    const saved=await saveReminderSchedule(c,'default',{revision:0,useDefault:false,timing:{
+      advanceStartMinutes:90,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null,
+    }},DAY,when(8).toISOString());
+    assert.equal(saved.effective_from,next);
+  });
+  await tick(f.db,{instant:when(15,45),sender:f.sender});
+  assert.ok(f.sent.some(event=>event.phase==='end'),'Original interval remains today');
+  f.sent.length=0;
+  for(const [hour,minute] of [[5,29],[5,30],[7,0],[15,45],[17,45]])
+    await tick(f.db,{instant:when(hour,minute,next),sender:f.sender});
+  assert.deepEqual(f.sent.map(msg=>msg.phase),['start','start']);
+  const messages=(await f.rows()).filter(row=>row.work_date===next);
+  assert.deepEqual(messages.map(row=>[row.phase,Number(row.stage),row.status]),
+    [['start',1,'accepted'],['start',2,'accepted']]);
 });
 
 test('concurrent cron jobs atomically claim each reminder once', options, async t => {

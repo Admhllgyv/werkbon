@@ -327,3 +327,8 @@ The APK library saves administrator-only drafts by event and one of seven langua
 
 - Compared the private prototype's fixed footer with the employee forms' scrolling actions. Work, receipt, leave, correction, signatures and delete confirmations now retain their actions below the independently scrolling content. Leave type and notes use full-width rows, with the two dates together as in the prototype. Associated forms still use native constraint validation and submission.
 - Local Chromium passed 16 scenarios and checked equal primary row widths, fixed footer placement and action targets. A separate isolated Node/MariaDB and browser test successfully submitted work from the new footer, imported it once and submitted a correction on its linked record. Additional screen-specific comparisons and physical/provider checks remain open.
+
+### 2026-12-08 — configurable WhatsApp sending hours
+
+- The APK administrator can save the company interval for automatic shift, work-status, signature and order notifications. Changes take effect next local day in Europe/Amsterdam and preserve the current-day schedule. The end is exclusive and is shown alongside today's and planned values. Incoming replies follow the existing assistant rules.
+- Schema 16 adds the window; encrypted backup includes it and older archived data retains the default 06:00–21:00 behavior. Local permission, revision, boundary, next-day activation and restore regressions passed. Only synthetic provider responses were used. WhatsApp event groups beyond the current library and individual on/off settings still need work; actual provider acceptance and physical Android testing remain open.

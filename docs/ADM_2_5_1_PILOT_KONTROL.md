@@ -1,13 +1,13 @@
 # ADM Technics — 2.5.1-rc1 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 15. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
+Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 16. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
 
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
 - [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
 - [ ] Ayrı pilot ortamında otomatik dağıtımı, cron'u ve veri yazımlarını duraklat. Yedekleme ve yükseltme adımlarını bu ortamda uygula.
 - [ ] Pilotun mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş pilot DB'de restore dene.
-- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 15'e yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 16'ya yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
 
 ## 2. İzole pilot kurulum
 - [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.
@@ -32,7 +32,7 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 - [ ] FVDL siparişlerinin şirket Gmail hesabına ulaştığı doğrulandı. Bu sürüm Gmail salt okunur OAuth içerir; Hostinger IMAP henüz yok. Ayrı sunucu OAuth bağlantısı doğrulanacak.
 - [ ] Gerçek gönderici adresleri ve müşteri kartı adları yönetici tarafından doğrulanır. OAuth sırları yalnızca özel sunucu ortamında.
 - [ ] Meta onaylı dil şablonları, benzersiz izinli pilot numaraları; önce tek test alıcısı, izinli test mesajı ve webhook teslimat sonucu.
-- [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Bildirim saati 06:00–21:00.
+- [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Varsayılan bildirim aralığı 06:00–21:00. APK’da şirket aralığı değişirse ertesi gün uygulanır.
 - [ ] Başka çalışanlara açmadan önce pilot kabulü. Gerçek fatura gönderimi manuel. Tüm gerçek bağlantılar ve dağıtım ayrı doğrulama gerektirir.
 
 - [ ] Timewax: ayrı salt okunur Google Calendar OAuth, her kaynak için doğrulanmış çalışma takvimi/işaret, kullanıcı ID eşleştirmesi ve açık izin. ADM_TIMEWAX_ENABLED=0 varsayılan. Testte yalnızca sentetik plan; saat, maaş, fatura veya Timewax kayıtlarına yazma yok.
@@ -57,7 +57,7 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 
 - [ ] Tek çalışan kartı: aktif/pasif, saha, tarihli ücret, yeni çalışma varsayılanları, kesin bağlı web hesabı, şifre sıfırlama, müşteri ve Timewax, hatırlatma. Bağlı hesabı pasife alırken gerçek sunucu hesabı ve oturum kapanır; maaş/geçmiş ayrı. Yerel etkinleştirme portalı kendiliğinden açmaz. Bağlı olmayan hesaplar için durum uyarısı. Telefon, dil, gün ve WhatsApp izni sunucudan gelir. Aktif çalışanları onayla ve mevcut kişi kayıtlarını koru.
 
-- [ ] Eşleşen APK/portal ile çalışan kartındaki başlangıç, mola ve bitiş saatlerini değiştir ve tam eşitle. Yeni formda kişisel varsayılanları ve vardiya esaslı hatırlatma önizlemesini kontrol et. Diğer çalışanların varsayılanlarını, kayıtlı sabit hatırlatmaları ve eski kayıtları karşılaştır. v13 veya v14 yedeğini ayrı boş pilot veritabanında geri yükle ve yeni şifreli v15 yedeğini doğrula.
+- [ ] Eşleşen APK/portal ile çalışan kartındaki başlangıç, mola ve bitiş saatlerini değiştir ve tam eşitle. Yeni formda kişisel varsayılanları ve vardiya esaslı hatırlatma önizlemesini kontrol et. Diğer çalışanların varsayılanlarını, kayıtlı sabit hatırlatmaları ve eski kayıtları karşılaştır. v13–v15 yedeklerini ayrı boş pilot veritabanında geri yükle ve yeni şifreli v16 yedeğini doğrula.
 
 - [ ] Portalda aktarılmış bir çalışma ve onaylanmış bir fiş için gerekçeli düzeltme veya iptal talebi aç. APK'da Ekip → İade / iptal ekranından bağlı kayıt ve inceleme kararını kontrol et. Kararın portalda görünmesini ve inceleme sırasında kaynak kaydın, imzanın ve finansal geçmişin korunmasını doğrula.
 

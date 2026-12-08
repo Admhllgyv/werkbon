@@ -39,7 +39,10 @@ internal fun TeamWhatsAppPanel() {
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     result?.let { data ->
-        if (connection != null) TeamWhatsAppTemplateLibrary(connection)
+        if (connection != null) {
+            TeamWhatsAppWindow(connection)
+            TeamWhatsAppTemplateLibrary(connection)
+        }
         val checks = data.optJSONObject("checks") ?: JSONObject()
         AdmCard {
             AdmSection("Sunucu yapılandırması", Icons.Default.VerifiedUser)

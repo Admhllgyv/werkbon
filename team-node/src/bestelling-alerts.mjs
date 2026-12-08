@@ -5,6 +5,7 @@ import {fail} from './api-support.mjs';
 import {mailboxConfigured,scanBestellingMail,downloadBestellingPdf,isBestellingFilename} from './bestelling-mail.mjs';
 import {instantDate,localParts} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
+import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 
@@ -144,11 +145,13 @@ export async function deliverBestellingAlerts(db,{instant,fetchImpl=globalThis.f
   if(!Number.isInteger(limit)||limit<1||limit>3)throw new Error('Invalid mail delivery limit');
   const clock=instant===undefined?()=>new Date():()=>instantDate(instant);
   const config=db.config,result={examined:0,accepted:0,uncertain:0};
-  if(!alertConfigured(config)||!inSendingWindow(localParts(clock())))return result;
+  if(!alertConfigured(config))return result;
+  const started=localParts(clock()),window=await effectiveWhatsAppWindow(db,started.day);
+  if(!inSendingWindow(started,window))return result;
   const items=await db.query("SELECT id FROM bestelling_mail_alerts WHERE status='pending' ORDER BY received_at,id LIMIT ?",[limit]);
   for(const item of items){
-    const time=clock(),stamp=time.toISOString();
-    if(!inSendingWindow(localParts(time)))break;
+    const time=clock(),parts=localParts(time),stamp=time.toISOString();
+    if(parts.day!==started.day||!inSendingWindow(parts,window))break;
     result.examined++;
     const claim=await db.transaction(async c=>{
       await lock(c);

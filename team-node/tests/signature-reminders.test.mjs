@@ -50,6 +50,8 @@ integration('Friday sends exact uncovered dates only; optional client and concur
   const f=await fixture(t);await f.work(MON);await f.work(WED);await f.work(THU);await f.work(DAY);await f.work(MON,f.other);
   await f.sign(MON,WED,[MON,WED]);
   const opts={instant:localTime(DAY,16),fetchImpl:f.fetchImpl};
+  await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,960,1080,?,1,?)",[DAY,nowIso()]);
+  assert.equal(await planSignatureReminders(f.db,localTime(DAY,15,59)),0);
   await Promise.all([tickSignatureReminders(f.db,opts),tickSignatureReminders(f.db,opts)]);
   assert.equal(f.sent.length,1);
   assert.deepEqual(f.sent[0].template.components[0].parameters.map(p=>p.text),['SITE-A',THU+', '+DAY,'https://example.test']);

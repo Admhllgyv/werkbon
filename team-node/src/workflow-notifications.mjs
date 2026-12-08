@@ -5,6 +5,7 @@ import {customerWorkflowForProject} from './customer-workflows.mjs';
 import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
 import {localParts,instantDate} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
+import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 
 const COPY=Object.freeze({
@@ -105,11 +106,13 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       [stamp,new Date(started.getTime()-86400000).toISOString()]);
     if(!enabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE,[stamp]);
   });
-  if(!enabled(config)||!inSendingWindow(localParts(started)))return result;
+  if(!enabled(config))return result;
+  const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
+  if(!inSendingWindow(first,window))return result;
   const rows=await db.query("SELECT id FROM workflow_notifications WHERE status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[limit]);
   for(const item of rows){
-    const time=clock();
-    if(!inSendingWindow(localParts(time)))break;
+    const time=clock(),parts=localParts(time);
+    if(parts.day!==first.day||!inSendingWindow(parts,window))break;
     result.examined++;
     const claim=await db.transaction(async c=>{
       await lock(c);

@@ -1,15 +1,10 @@
 /** Persistent, revision-checked schedules. Edits take effect next local day so a
  * same-day edit cannot replay or prematurely cancel an already planned stage. */
-import { DEFAULT_REMINDER_TIMING, DEFAULT_SHIFT, normalizeReminderSchedule, normalizeReminderTiming, timingPreview } from './reminder-schedule.mjs';
+import { DEFAULT_REMINDER_TIMING, DEFAULT_SHIFT, nextDay, normalizeReminderSchedule, normalizeReminderTiming, timingPreview } from './reminder-schedule.mjs';
 import {readWorkerDefaults} from './worker-defaults.mjs';
+import {windowForPreviews} from './whatsapp-window.mjs';
 
 export const DEFAULT_SCOPE = 'default';
-export function nextDay(day) {
-  const date = new Date(day + 'T00:00:00.000Z');
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== day) throw new TypeError('Gün geçersiz.');
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0,10);
-}
 export function parseStoredSchedule(value) {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') throw new TypeError('Kayıtlı hatırlatma düzeni geçersiz.');
@@ -37,11 +32,12 @@ export async function effectiveReminderSchedule(c, userId, day) {
   const own = userId===DEFAULT_SCOPE ? null : rows.find(row=>row.scope_id===userId);
   return effective(own,day) ?? effective(standard,day) ?? {timing:DEFAULT_REMINDER_TIMING};
 }
-export function reminderScheduleView(schedule, shift=DEFAULT_SHIFT) {
-  return schedule.timing?{schedule:normalizeReminderSchedule(),timing:schedule.timing,preview:timingPreview(shift,schedule.timing)}
+export function reminderScheduleView(schedule, shift=DEFAULT_SHIFT,window) {
+  return schedule.timing?{schedule:normalizeReminderSchedule(),timing:schedule.timing,preview:timingPreview(shift,schedule.timing,window)}
     :{schedule,timing:null,preview:null};
 }
 export async function listScheduleSettings(c, day) {
+  const window=await windowForPreviews(c,day);
   const rows = await c.query('SELECT * FROM reminder_schedules');
   const users = await c.query('SELECT id,name,role,active FROM users ORDER BY name,id');
   const byScope = new Map(rows.map(row=>[row.scope_id,row]));
@@ -49,8 +45,8 @@ export async function listScheduleSettings(c, day) {
   const defaultSchedule = configured(standard) ?? {timing:DEFAULT_REMINDER_TIMING};
   const effectiveDefault = effective(standard,day) ?? {timing:DEFAULT_REMINDER_TIMING};
   const view = (row, scopeId, shift) => {
-    const planned=reminderScheduleView(configured(row) ?? defaultSchedule,shift);
-    const running=reminderScheduleView(effective(row,day) ?? effectiveDefault,shift);
+    const planned=reminderScheduleView(configured(row) ?? defaultSchedule,shift,window.planned);
+    const running=reminderScheduleView(effective(row,day) ?? effectiveDefault,shift,window.current);
     return {
     scopeId, revision: row?.revision ?? 0,
     effectiveFrom: row?.effective_from ?? null,

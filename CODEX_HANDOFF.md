@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Company WhatsApp sending window
+
+- APK Settings → Connections → WhatsApp now edits the company interval. The default is 06:00–21:00, same-day with an exclusive end in Europe/Amsterdam. Changes are revision-checked, go live the next local day and separately display today's interval and the planned interval. An interval doesn't enable WhatsApp or grant consent.
+- The window applies to automatic shift messages, work status, missing signatures and order alerts. Shift previews use the applicable interval. Incoming assistant replies retain the existing conversational rules. Schema 16 includes the preference in encrypted backups, with defaults on older archives. Local permission, next-day, boundary and restore tests passed. Verify the newest CI and matching bundle.
+
 ## Portal sheet controls
 
 - The private reference keeps the action footer outside the scrollable form. The production portal now follows that layout in employee work, receipt, leave, correction, signature and confirmation sheets. Submit buttons remain associated with their original form, so existing validation and explicit start-only versus complete work actions remain in use.

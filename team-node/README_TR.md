@@ -145,7 +145,7 @@ Web uygulamasının içinde sürekli çalışan bir zamanlayıcı yoktur. Hostin
 
 - Sorular, APK’dan eşitlenen kişisel çalışma başlangıcında ve bitişinde gider. Kayıt yoksa varsayılan tekrar süresi 120 dakikadır. Örneğin 07:00–15:45 düzeninde sorular 07:00 ve 15:45, tekrarlar 09:00 ve 17:45 olur.
 - Sabah ve akşam ön bildirimleri ile tekrar sonrası yönetici paneli uyarısı ayrı ayrı açılabilir. Ön bildirimler ve yönetici uyarısı yeni düzende varsayılan kapalıdır.
-- Gönderim aralığı 06:00–21:00. Otomatik arama yoktur. Önceden kaydedilmiş altı saatli özel düzenler, APK’dan çalışma saatine göre hesaplama seçilene kadar geçerlidir.
+- Varsayılan gönderim aralığı 06:00–21:00 ve APK’nın WhatsApp ayarından değiştirilebilir. Otomatik arama yoktur. Önceden kaydedilmiş altı saatli özel düzenler, APK’dan çalışma saatine göre hesaplama seçilene kadar geçerlidir.
 - Saatini önceden giren, çalışmadığını işaretleyen veya erteleyen kişiye gereksiz soru gönderilmez.
 - Saatler `Europe/Amsterdam` diliminde değerlendirilir; yaz/kış saati test edilmiştir.
 - Aynı cron iki kez çalışsa da aynı hatırlatma yeniden gönderilmez.
@@ -261,11 +261,11 @@ ADM_OUTBOUND_ENABLED=1 ve ADM_SIGNATURE_REMINDERS_ENABLED=1, benzersiz izinli pi
 
 
 ### Kapalı APK posta bildirimi
-ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOTIFY_FROM (UTC ISO), WHATSAPP_BESTELLING_TEMPLATE ve WHATSAPP_BESTELLING_LANGUAGE ayarlanmalı. Yönetici kendi hesabında WhatsApp izni vermeli ve benzersiz pilot numarası kullanmalı. Şablon iki parametre alır: müşteri ve geliş tarihi; metin belge adayı olduğunu söylemelidir. APK müşteri listesini beş dakikada bir yayınlar, boş liste takibi kaldırır. Ayar değişikliklerinin sunucuya ulaştığını doğrulayın. Cron son iki günlük adayları tarar; aynı PDF içeriği ve müşteri tekrar bildirilmez, belirsiz gönderimler tekrar edilmez. Fatura onayı değildir. 06:00–21:00 yerel gönderim penceresi. Gerçek sağlayıcı bağlantısı ve şablon onayı gereklidir.
+ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOTIFY_FROM (UTC ISO), WHATSAPP_BESTELLING_TEMPLATE ve WHATSAPP_BESTELLING_LANGUAGE ayarlanmalı. Yönetici kendi hesabında WhatsApp izni vermeli ve benzersiz pilot numarası kullanmalı. Şablon iki parametre alır: müşteri ve geliş tarihi; metin belge adayı olduğunu söylemelidir. APK müşteri listesini beş dakikada bir yayınlar, boş liste takibi kaldırır. Ayar değişikliklerinin sunucuya ulaştığını doğrulayın. Cron son iki günlük adayları tarar; aynı PDF içeriği ve müşteri tekrar bildirilmez, belirsiz gönderimler tekrar edilmez. Fatura onayı değildir. Gönderim, uygulamada kayıtlı şirket aralığında çalışır. Gerçek sağlayıcı bağlantısı ve şablon onayı gereklidir.
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 15 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 15 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 16 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 16 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
@@ -282,3 +282,7 @@ APK'da Çalışanlar kartındaki başlangıç/mola/bitiş, doğrulanmış hesapl
 ### WhatsApp şablon taslakları (şema 15)
 
 Ayarlar → Bağlantılar → WhatsApp → Şablon kütüphanesi, yedi dilde vardiya, çalışma durumu, eksik imza ve sipariş bildirimi taslaklarını açar. Her taslak kendi dilinde, bildirim türünde ve kayıt sürümünde saklanır. Önizleme örnek değerler kullanır. Meta onayı için hazırlanıyor durumu yalnızca taslak takibidir. Teslimat, özel sunucu ayarlarında tanımlı Meta şablonlarını ve mevcut izinleri kullanır. Taslaklar şifreli sunucu yedeğine dahil edilir. Şema 14 arşivinden geri yüklemede kütüphane boş başlar.
+
+### Şirketin otomatik WhatsApp gönderim saatleri (şema 16)
+
+Ayarlar → Bağlantılar → WhatsApp → Otomatik bildirim saatleri aynı gün içindeki ilk ve son saati ayarlar. Varsayılan 06:00–21:00 aralığı Europe/Amsterdam saatine göre uygulanır. Son saat aralığa dahil değildir. Düzen ertesi yerel gün başlar ve vardiya mesajları, çalışma durumu, eksik imza ve WhatsApp sipariş uyarısı için geçerlidir. Gelen mesajlara verilen pilot cevaplar kendi kurallarını kullanır. Şirket aralığı gönderim izinlerini yönetmez ve etkinleştirme yapmaz. Yedek aralığı saklar. Şema 15 ve daha eski arşivlerde varsayılan aralık kullanılır.

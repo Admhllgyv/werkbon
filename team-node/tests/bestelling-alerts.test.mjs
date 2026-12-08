@@ -38,6 +38,10 @@ async function fixture(t){
 const integration=(name,fn)=>test(name,{skip:!hasTestDb},fn);
 integration('identical forwarded PDF and concurrent cron deliver only one owner candidate alert',async t=>{
   const f=await fixture(t),opts={instant,fetchImpl:f.fetchImpl};
+  await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,660,1080,'2026-12-07',1,?)",[instant.toISOString()]);
+  await planBestellingAlerts(f.db,opts);
+  await deliverBestellingAlerts(f.db,{...opts,instant:new Date('2026-12-07T09:59:00Z')});
+  assert.equal(f.sent.length,0);
   await Promise.all([tickBestellingAlerts(f.db,opts),tickBestellingAlerts(f.db,opts)]);
   await tickBestellingAlerts(f.db,opts);
   assert.equal(f.sent.length,1);

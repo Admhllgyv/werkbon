@@ -60,6 +60,30 @@ async function fixture(t, options = {}) {
 }
 const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
 
+integration('company WhatsApp hours are admin-only, revision checked and scheduled for the next local date', async t => {
+  const f = await fixture(t);
+  const route = '/api/admin/whatsapp-window';
+  const get = () => f.request('GET', route, undefined, f.admin);
+  const save = (start, end, revision = 0) => f.request('PUT', route, {start, end, revision}, f.admin);
+  assert.equal((await f.request('GET', route, undefined, f.employee)).status, 403);
+  assert.equal((await f.request('PUT', route, {start:'08:00',end:'19:00',revision:0}, f.employee)).status, 403);
+  assert.deepEqual((await get()).data.current, {start:'06:00',end:'21:00'});
+  assert.equal((await save('20:00', '06:00')).status, 422);
+  assert.equal((await save('25:00', '26:00')).status, 422);
+  assert.equal((await save('08:00', '08:00')).status, 422);
+  assert.equal((await save('08:00', '18:00')).status, 200);
+  assert.equal((await save('09:00', '12:00')).status, 409);
+  const next = await save('08:30', '12:00', 1);
+  assert.equal(next.status, 200);
+  assert.deepEqual(next.data.current,{start:'06:00',end:'21:00'});
+  assert.deepEqual(next.data.planned,{start:'08:30',end:'12:00'});
+  assert.ok(next.data.effectiveFrom>next.data.today);
+  const schedules = await f.request('GET','/api/admin/reminder-schedules',undefined,f.admin);
+  assert.equal(schedules.status,200);
+  assert.ok(schedules.data.standard.effectivePreview.start.some(event=>event.time==='07:00'));
+  assert.ok(schedules.data.standard.preview.start.every(event=>event.time>='08:30'&&event.time<'12:00'));
+});
+
 integration('WhatsApp template drafts are private, localized, revision checked and independent of dispatch', async t => {
   const f = await fixture(t, {config: {
     whatsappLocaleTemplates: {nl: {name: 'synthetic_hours', language: 'nl'}},
@@ -944,6 +968,9 @@ integration('customer policy sync is optional for old APKs and status notificati
     await applyStatuses(f.db,[{id,state:'delivered',timestamp:'123'}]);
     return {ok:true,json:async()=>({messages:[{id}]})};
   };
+  await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,720,1080,'2026-12-10',1,?)",[instant.toISOString()]);
+  await deliverWorkflowNotifications(f.db,{instant:new Date('2026-12-10T10:59:00Z'),fetchImpl});
+  assert.equal(payloads.length,0);
   await Promise.all([deliverWorkflowNotifications(f.db,{instant,fetchImpl}),deliverWorkflowNotifications(f.db,{instant,fetchImpl})]);
   assert.equal(payloads.length,3);
   assert.deepEqual(new Set(payloads.map(p=>p.template.components[0].parameters[1].text)),new Set(['Correction required','Manager review complete','Entry cancelled']));

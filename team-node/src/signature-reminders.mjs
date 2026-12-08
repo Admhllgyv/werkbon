@@ -3,6 +3,7 @@ import {tokenHash} from './auth.mjs';
 import {monday,unsignedProjectWork} from './people.mjs';
 import {instantDate,localParts} from './reminders.mjs';
 import {clockMinutes,inSendingWindow} from './reminder-schedule.mjs';
+import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {customerWorkflowForProject} from './customer-workflows.mjs';
 import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
@@ -86,7 +87,7 @@ export async function planSignatureReminders(db,instant=new Date()){
     if(!enabled(config)){
       await c.execute("UPDATE signature_reminders SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE,[stamp]);return 0;
     }
-    if(!inSendingWindow(parts))return 0;
+    if(!inSendingWindow(parts,await effectiveWhatsAppWindow(c,parts.day)))return 0;
     const users=await c.query("SELECT * FROM users WHERE role='employee' AND active=1");
     let inserted=0;
     for(const user of users){
@@ -119,11 +120,13 @@ export async function deliverSignatureReminders(db,{instant,fetchImpl=globalThis
   const clock=instant===undefined?()=>new Date():()=>instantDate(instant);
   const config=db.config,result={examined:0,accepted:0,uncertain:0};
   const started=localParts(clock());
-  if(!enabled(config)||!inSendingWindow(started))return result;
+  if(!enabled(config))return result;
+  const window=await effectiveWhatsAppWindow(db,started.day);
+  if(!inSendingWindow(started,window))return result;
   const items=await db.query("SELECT id FROM signature_reminders WHERE work_date=? AND status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[started.day,limit]);
   for(const item of items){
     const time=clock(),parts=localParts(time),stamp=time.toISOString();
-    if(!inSendingWindow(parts))break;
+    if(parts.day!==started.day||!inSendingWindow(parts,window))break;
     result.examined++;
     const claim=await db.transaction(async c=>{
       await lock(c);

@@ -6,9 +6,11 @@ import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mj
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminderScheduleView, saveReminderSchedule } from './reminder-settings.mjs';
+import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
+import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
@@ -168,10 +170,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   read('get', '/api/me', false, async (_req, user) => {
     const admin=user.role==='admin';
+    const day=todayAmsterdam(), window=await effectiveWhatsAppWindow(db,day);
     const defaults=await readWorkerDefaults(db,user.id);
     const {schedule,timing,preview}=reminderScheduleView(
-      await effectiveReminderSchedule(db,admin?DEFAULT_SCOPE:user.id,todayAmsterdam()),admin?undefined:defaults??undefined);
-    const question=phase=>preview?preview[phase].find(event=>event.kind==='question')?.time??null:schedule[phase][0];
+      await effectiveReminderSchedule(db,admin?DEFAULT_SCOPE:user.id,day),admin?undefined:defaults??undefined,window);
+    const question=phase=>preview?preview[phase].find(event=>event.kind==='question')?.time??null:
+      schedule[phase].slice(0,2).find(clock=>{
+        const minute=clockMinutes(clock);
+        return minute>=window.start&&minute<window.end;
+      })??null;
     return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
       workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
       startReminder:question('start'),endReminder:question('end'),reminderSchedule:schedule,reminderPreview:preview,retryMinutes:timing?.retryMinutes??30,
@@ -847,6 +854,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
+  });
+  read('get','/api/admin/whatsapp-window',true,async()=>readWhatsAppWindow(db,todayAmsterdam()));
+  write('put','/api/admin/whatsapp-window',whatsappWindowSchema,true,async(_req,p,c,admin)=>{
+    const stamp=nowIso();
+    return saveWhatsAppWindow(c,db,admin,p,todayAmsterdam(new Date(stamp)),stamp);
   });
   read('get','/api/admin/whatsapp-templates/:locale',true,async req=>listTemplateDrafts(db,config,req.params.locale));
   write('put','/api/admin/whatsapp-templates/:locale/:kind',templateDraftSchema,true,async(req,p,c,admin)=>{
