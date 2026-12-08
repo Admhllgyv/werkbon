@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Employee WhatsApp acknowledgement of portal work
+
+- A committed employee portal submission can queue one opt-in acknowledgement. Pending edits refresh its revision. Drafts, administrator-entered work, already-reviewed entries and ordinary WhatsApp replies do not produce another delivered acknowledgement. Only the date and portal link enter the approved template. Each user, company and customer preference is applied, and the feature is off by default.
+- Schema 21 preserves earlier history. Isolated migration from actual schema 20 and rollback using its verified backup passed. Continue with the remaining weekly and manager notification cases, screen comparisons and authorized external acceptance.
+
 ## APK project details and work history
 
 - The project detail follows the approved worker, daily history, receipts and documents order. A worker opens their project-specific hours, and a work row opens the recorded times, break, hours, revenue and worker pay. Existing date-effective calculations and document actions are reused. Android tests passed 217/217, including a real seeded record and its unchanged stored values after viewing.

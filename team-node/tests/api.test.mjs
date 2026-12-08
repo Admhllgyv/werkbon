@@ -71,7 +71,8 @@ integration('WhatsApp workflow settings are admin-only and company and employee 
   assert.equal((await save(f.uid,['bestelling_received'])).status,422);
   assert.equal((await save('company',['work_approved','work_approved'])).status,422);
   const first=(await get(f.uid)).data;
-  assert.equal(first.events.length,5);
+  assert.deepEqual(first.events.map(event=>event.key),
+    ['work_approved','work_returned','work_cancelled','work_received','signature_missing','leave_decision']);
   assert.ok(first.events.every(event=>event.enabled&&event.companyEnabled));
   assert.equal((await save('company',['work_approved'])).status,200);
   assert.equal((await save('company',[])).status,409);
@@ -148,7 +149,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 13);
+  assert.equal(initial.data.templates.length, 14);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -171,6 +172,66 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM workflow_notifications')).n), 0);
   assert.equal((await put('nl', 'start_question', '', 1)).status, 200);
   assert.deepEqual([select(await read('nl')).message, select(await read('nl')).revision], ['', 2]);
+});
+
+integration('portal submission receipts honor consent, pending revisions, event switches and the local window', async t=>{
+  const f=await fixture(t,{config:{
+    outboundEnabled:true,whatsappWorkReceivedEnabled:true,whatsappPilotPhones:'+32470000001',
+    whatsappToken:'synthetic',whatsappPhoneId:'1234',whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',
+    whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappWorkReceivedTemplates:{en:{name:'synthetic_received_en',language:'en'}},
+  }});
+  const sync={workers:[{name:'Synthetic worker',userId:f.uid,rateCents:2000}],
+    projects:[{sourceKey:'synthetic-project',code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic customer'}],work:[],
+    customerWorkflows:[{customerName:'Synthetic customer',signatureRequired:false,signatureReminder:false,whatsappUpdates:true}]};
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',sync,f.admin)).status,200);
+  const outbox=()=>f.db.query("SELECT entry_id,entry_revision,status FROM workflow_notifications WHERE event='received'");
+  const create=(day,extra={})=>f.entry({clientId:'received-'+day,workDate:day,...extra});
+  const edit=(row,extra={})=>f.request('PUT','/api/entries/'+row.id,
+    f.entryBody({clientId:row.clientId,workDate:row.workDate,revision:row.revision,...extra}),f.employee);
+  await create('2026-12-01');
+  assert.deepEqual(await outbox(),[]);
+  assert.equal((await f.request('PUT','/api/profile',{preferredLanguage:'nl',whatsappOptIn:true},f.employee)).status,200);
+  const draft=await create('2026-12-02',{status:'draft',end:null});
+  assert.deepEqual(await outbox(),[]);
+  const submitted=await edit(draft,{note:'Synthetic private note'});
+  assert.equal(submitted.status,200,JSON.stringify(submitted.data));
+  const updated=await edit(submitted.data.entry,{end:'16:00',note:'Synthetic private correction'});
+  assert.equal(updated.status,200,JSON.stringify(updated.data));
+  assert.deepEqual(await outbox(),[{entry_id:draft.id,entry_revision:updated.data.entry.revision,status:'pending'}]);
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-received-'+messages.length}]})};
+  };
+  const deliver=async(hour='12')=>{
+    await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-08T02:00:00.000Z' WHERE status IN ('pending','waiting_setup')");
+    await deliverWorkflowNotifications(f.db,{instant:new Date(`2026-12-08T${hour}:00:00.000Z`),fetchImpl});
+  };
+  await deliver('03');
+  assert.equal((await outbox())[0].status,'pending');
+  await deliver();
+  assert.equal((await outbox())[0].status,'waiting_setup');
+  assert.deepEqual(messages,[]);
+  f.config.whatsappWorkReceivedTemplates.nl={name:'synthetic_received_nl',language:'nl'};
+  const reviewed=await create('2026-12-03');
+  assert.equal((await f.request('POST','/api/admin/entries/'+reviewed.id+'/approve',{revision:reviewed.revision},f.admin)).status,200);
+  await deliver();await deliver();
+  assert.equal((await outbox()).find(row=>row.entry_id===reviewed.id).status,'cancelled');
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].to,'32470000001');
+  assert.equal(messages[0].template.name,'synthetic_received_nl');
+  assert.deepEqual(messages[0].template.components[0].parameters.map(p=>p.text),['2026-12-02','https://example.test']);
+  const alreadySent=await edit(updated.data.entry,{end:'16:30'});
+  assert.equal(alreadySent.status,200);
+  assert.equal((await outbox()).filter(row=>row.entry_id===draft.id).length,1);
+  const stopped=await create('2026-12-04');
+  assert.equal((await f.request('PUT','/api/admin/whatsapp-event-settings/'+f.uid,{disabled:['work_received'],revision:0},f.admin)).status,200);
+  await deliver();
+  assert.equal((await outbox()).find(row=>row.entry_id===stopped.id).status,'cancelled');
+  await create('2026-12-05');
+  assert.equal((await outbox()).length,3);
+  assert.equal(messages.length,1);
 });
 
 integration('leave decisions use only their own approved language, honor consent and revisions, and never leak notes', async t=>{

@@ -108,23 +108,25 @@ test('v18 workflow CHECK expands to leave decisions without modifying queued wor
   await assert.rejects(insert('c','unknown_event'));
 });
 
-test('named v19 workflow CHECK upgrades to manager alerts and keeps earlier decisions',{skip:!hasTestDb},async t=>{
+for(const [versionNumber,existingEvent,nextEvent] of [[19,'leave_approved','leave_requested'],[20,'leave_requested','received']]){
+test(`named v${versionNumber} workflow CHECK adds ${nextEvent} and keeps ${existingEvent}`,{skip:!hasTestDb},async t=>{
   const {db}=await testDatabase(t);
   const [[version]]=await db.pool.query('SELECT VERSION() AS version');
   const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
-  // The actual v19 constraint already used the same public name.
   await db.pool.query("ALTER TABLE workflow_notifications "+drop+" workflow_event_allowed");
-  await db.pool.query("ALTER TABLE workflow_notifications ADD CONSTRAINT workflow_event_allowed CHECK(event IN ('returned','approved','cancelled','leave_approved','leave_rejected'))");
-  await db.execute('DELETE FROM schema_versions WHERE version>=20');
-  await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(19,'2026-12-08T00:00:00.000Z')");
+  const pastEvents=versionNumber===20?",'leave_requested'":"";
+  await db.pool.query("ALTER TABLE workflow_notifications ADD CONSTRAINT workflow_event_allowed CHECK(event IN ('returned','approved','cancelled','leave_approved','leave_rejected'"+pastEvents+"))");
+  await db.execute('DELETE FROM schema_versions WHERE version>?',[versionNumber]);
+  await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(?,'2026-12-08T00:00:00.000Z')",[versionNumber]);
   const owner=await db.createAdmin('migration-owner','Synthetic owner','Migration-test-password-2026');
   const insert=(id,event)=>db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,'source',1,?,?,'pending','2026-12-08','2026-12-08')",
     [id.repeat(64),owner,event,'f'.repeat(64)]);
-  await insert('a','leave_approved');
-  await assert.rejects(insert('b','leave_requested'));
+  await insert('a',existingEvent);
+  await assert.rejects(insert('b',nextEvent));
   await db.init();await db.init();
-  await insert('b','leave_requested');
+  await insert('b',nextEvent);
   assert.deepEqual((await db.query('SELECT event FROM workflow_notifications ORDER BY id')).map(row=>row.event),
-    ['leave_approved','leave_requested']);
+    [existingEvent,nextEvent]);
   await assert.rejects(insert('c','unknown_event'));
 });
+}

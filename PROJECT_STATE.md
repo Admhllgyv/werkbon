@@ -375,6 +375,8 @@ New portal and WhatsApp-confirmed leave requests can notify one explicitly nomin
 
 An optional HTTPS link opens the exact pending request on an APK previously paired with that portal. The landing page displays generic instructions and never reads a request. The API requires a manager APK credential and the decision still requires confirmation. The option remains off by default and schema 20 is unchanged. Targeted isolated MariaDB tests passed for delivery routing, landing-page privacy and credential boundaries. The approved Meta template format and physical Android/WhatsApp behavior remain open.
 
+- [GitHub Actions 48087520219](https://github.com/Admhllgyv/werkbon/actions/runs/48087520219) passed all five jobs for `28367acbae05abff3bed4241ea912cb829c125b9` and published [matched artifact 16180147822](https://github.com/Admhllgyv/werkbon/actions/runs/48087520219/artifacts/16180147822). Local checks passed 216 Android and 401 Node/MariaDB tests. This was the direct-link stage on schema 20.
+
 ### 2026-12-08 — employee portal profile
 
 Compared the real profile with the original 320/393 px reference. The card now groups the default shift and shows the employee’s own available customer names and current Timewax availability. Customer names come from the already filtered project list. APK-managed fields are read-only and existing personal language and consent actions remain available. Chromium verified the layout across the seven languages, including long names at 320 px and Timewax access before and after revocation. No account selector or prototype data is used. The production portal was untouched.
@@ -386,3 +388,7 @@ Compared new and edit forms with the approved 320/393 px HTML reference. The sel
 ### 2026-12-08 — APK project details and work history
 
 Restored the approved order of worker totals, daily work history, receipts and documents. Project worker contribution uses the published rates effective on the actual work dates. The worker and work-record rows open the matching entry details, with hours, contribution inputs and unknown amounts handled explicitly. The existing document archive, Billit history and protected archive/delete behavior remain available. All 217 Android checks passed. The history test confirms that browsing does not modify recorded work.
+
+### 2026-12-08 — employee WhatsApp acknowledgement of portal work
+
+The optional receipt event acknowledges a committed, awaiting-review portal submission without sharing private notes, customer details or pay. Drafts and manager-created work do not enqueue it. A saved edit retains one pending message and a reviewed, superseded or opted-out record cannot send. Delivery uses the existing local sending window, unique consenting pilot phone and a dedicated approved language template. The APK includes company and employee controls and a separate template-readiness indicator. Schema 21 preserves the previous journal and supports schema 20 backups. The isolated upgrade from actual schema 20 and rollback from its verified backup both passed. The feature remains off by default.

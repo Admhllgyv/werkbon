@@ -16,6 +16,7 @@ import org.json.JSONObject
 
 private val eventTitles = mapOf(
     "work_approved" to "Çalışma onayı veya aktarımı",
+    "work_received" to "Çalışma kaydı alındı",
     "work_returned" to "Düzeltme için iade",
     "work_cancelled" to "Çalışma iptali",
     "signature_missing" to "Eksik müşteri imzası",

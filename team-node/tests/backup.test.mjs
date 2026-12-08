@@ -555,3 +555,24 @@ integration('new manager alerts restore as uncertain and cannot appear in a sche
   assert.equal((await restoreBackup(restored.db,older)).schemaVersion,19);
   assert.equal((await restored.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'submitted');
 });
+
+integration('work received messages restore as uncertain and schema 20 keeps its earlier notification journal',async t=>{
+  const f=await seed(t),stamp=nowIso();
+  const insert=(event,status)=>f.db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,1,?,?,?,?,?)",
+    [HASH(event),f.uid,f.eid,event,HASH('+32470000001'),status,stamp,stamp]);
+  await insert('received','pending');
+  await insert('approved','delivered');
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
+  assert.equal((await target.db.one("SELECT status FROM workflow_notifications WHERE event='received'")).status,'uncertain');
+  const rows=readSyntheticRecords(await fs.readFile(report.path));
+  rows[0].schemaVersion=20;
+  const older=path.join(f.dir,'v20.admbak');
+  await fs.writeFile(older,encryptSyntheticRecords(rows));
+  await assert.rejects(verifyBackup(older,SECRET),/durum bildirimi geçersiz/);
+  await fs.writeFile(older,encryptSyntheticRecords(rows.filter(row=>row.table!=='workflow_notifications'||row.values[0]!==HASH('received'))));
+  const restored=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(restored.db,older)).schemaVersion,20);
+  assert.deepEqual(await restored.db.query('SELECT event,status FROM workflow_notifications'),[{event:'approved',status:'delivered'}]);
+});

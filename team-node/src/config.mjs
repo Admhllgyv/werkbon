@@ -61,6 +61,7 @@ export function configFromEnv(env = process.env) {
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
+    whatsappWorkReceivedEnabled: flag(env.ADM_WORK_RECEIVED_NOTIFICATIONS_ENABLED),
     whatsappLeaveDecisionEnabled: flag(env.ADM_LEAVE_NOTIFICATIONS_ENABLED),
     whatsappLeaveRequestEnabled: flag(env.ADM_LEAVE_REQUEST_ALERTS_ENABLED),
     whatsappLeaveRequestAppLinks: flag(env.ADM_LEAVE_REQUEST_APP_LINKS_ENABLED),
@@ -108,6 +109,15 @@ export function configFromEnv(env = process.env) {
       if(!name&&!language)return [];
       if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
         throw new Error('WhatsApp durum şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
+    whatsappWorkReceivedTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_WORK_RECEIVED_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_WORK_RECEIVED_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp kayıt alındı şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
     whatsappLeaveDecisionTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{

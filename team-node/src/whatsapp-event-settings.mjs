@@ -2,7 +2,7 @@ import {fail} from './api-support.mjs';
 import {LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION} from './schema.mjs';
 
 const COMPANY = 'company';
-const WORK_EVENTS = ['work_approved', 'work_returned', 'work_cancelled'];
+const WORK_EVENTS = ['work_approved', 'work_returned', 'work_cancelled', 'work_received'];
 const EMPLOYEE_EVENTS = [...WORK_EVENTS, 'signature_missing', 'leave_decision'];
 const COMPANY_EVENTS = [...EMPLOYEE_EVENTS, 'bestelling_received', LEAVE_REQUEST_NOTIFICATION];
 const scopes = scope => scope === COMPANY ? COMPANY_EVENTS : EMPLOYEE_EVENTS;

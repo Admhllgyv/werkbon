@@ -97,6 +97,10 @@ internal fun TeamWhatsAppPanel() {
             AdmSection("Durum bildirimleri", Icons.Default.Notifications)
             WhatsAppCheck("Çalışma durumu gönderimi açık",data.optBoolean("workflowEnabled"))
             WhatsAppCheck("Çalışma durumu şablonu ve bağlantısı",data.optBoolean("workflowConfigured"))
+            if (data.has("workReceivedEnabled")) {
+                WhatsAppCheck("Çalışma kaydı alındı gönderimi açık",data.optBoolean("workReceivedEnabled"))
+                WhatsAppCheck("Çalışma kaydı alındı şablonu ve bağlantısı",data.optBoolean("workReceivedConfigured"))
+            }
             if (data.has("leaveDecisionEnabled")) {
                 WhatsAppCheck("İzin kararı gönderimi açık",data.optBoolean("leaveDecisionEnabled"))
                 WhatsAppCheck("İzin kararı şablonu ve bağlantısı",data.optBoolean("leaveDecisionConfigured"))
@@ -127,6 +131,7 @@ internal fun TeamWhatsAppPanel() {
                 val label = mapOf("tr" to "Türkçe", "nl" to "Hollandaca", "ro" to "Romence", "en" to "İngilizce", "fr" to "Fransızca", "de" to "Almanca", "bg" to "Bulgarca")[language] ?: language
                 WhatsAppCheck("$label · ${row.optInt("consentingWorkers")} izinli çalışan", row.optBoolean("templateConfigured"))
                 if(row.has("workflowTemplateConfigured")) WhatsAppCheck("$label · durum şablonu",row.optBoolean("workflowTemplateConfigured"))
+                if(row.has("workReceivedTemplateConfigured")) WhatsAppCheck("$label · çalışma kaydı alındı şablonu",row.optBoolean("workReceivedTemplateConfigured"))
                 if(row.has("leaveDecisionTemplateConfigured")) WhatsAppCheck("$label · izin kararı şablonu",row.optBoolean("leaveDecisionTemplateConfigured"))
                 if(row.has("leaveRequestTemplateConfigured")) WhatsAppCheck("$label · yeni izin talebi şablonu",row.optBoolean("leaveRequestTemplateConfigured"))
             }

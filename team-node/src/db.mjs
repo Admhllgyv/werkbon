@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORKFLOW_EVENT_CHECK} from './schema.mjs';
+import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WORKFLOW_EVENT_CHECK} from './schema.mjs';
 import {passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
 
 export function connectionOptions(config) {
@@ -75,7 +75,8 @@ export class Database {
         for (const statement of SCHEMA) await conn.query(statement);
         await migrateEntryStatus(conn);
         await extendCheck(conn,{
-          table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,added:[...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION],
+          table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,
+          added:[...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION],
           name:'workflow_event_allowed',check:WORKFLOW_EVENT_CHECK,label:'WhatsApp bildirim türü',
         });
         // Existing Hostinger databases keep their users; CREATE IF NOT EXISTS does not add columns.
