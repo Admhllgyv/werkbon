@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Latest owner acceptance review — 8 December 2026
+
+- **Read [OWNER_ACCEPTANCE_2026-12-08.md](./OWNER_ACCEPTANCE_2026-12-08.md) now.** The owner reviewed the APK and supplied a complete eight-section correction list. It overrides older conflicting checkpoints. All reported defects remain open for device acceptance; previous issue #4 automated fixes do not close the reported problem. Preserve approved layouts, fix the shared contribution calculation, circular picker, hours-only Werkbon, local document CRUD, employee CRUD/account/phone and Timewax permission selection. Verify Bestelling and Timewax honestly. See the document for precise cases.
+- Last verified build 571b8b13: [run 48145001236](https://github.com/Admhllgyv/werkbon/actions/runs/48145001236) all five jobs passed, but not physical acceptance. This documentation update is not a new tested APK. Keep changes on this branch, no production deployment or real data cleanup. Private roster/pay values are in the owner's private task message, not GitHub. Deliver one tested candidate and Turkish per-section status.
+
 ## Current release priority — owner-confirmed, 8 December 2026
 
 - **Release blocker: [issue #4](https://github.com/Admhllgyv/werkbon/issues/4).** The installed manager APK shows the imported-work guard when saving already approved portal hours in Werkbon. The owner requires direct edit and delete in the same Werkbon screen, regardless of record origin; the separate Ekip menu is not an acceptable replacement. The identical guard predates Codex (source `8608c68a`). The installed build is not yet identified. This is a confirmed usability problem, not a completed fix.

@@ -3,6 +3,9 @@
 ## Start here, every task
 Read CODEX_HANDOFF.md, REQUIREMENTS.md, DESIGN.md and TESTS.md; then read the latest relevant entries in PROJECT_STATE.md and docs/ADM_QUALITY_GATE.md. Check current branch HEAD and CI, not a stale chat summary. Work from this branch or a focused child branch. Do not restart or redesign the application. The last known successful source baseline is a594ee4f245fa7b11591d6728430556b0f819df0; later commits may supersede it.
 
+## Latest owner review — mandatory
+Read OWNER_ACCEPTANCE_2026-12-08.md first. This is the latest device feedback and takes precedence over conflicting older formulas, picker designs, PDF fields, staff management workflows and delivery priorities. Preserve approved screens; fix every reported core defect and report each as verified, failed or blocked. Do not ask the owner to repeat the list. Never publish real staff names, salaries or credentials. Do not claim a green CI result is a working installed app.
+
 ## Immediate delivery instruction (overrides older task order)
 Read the current release-priority section at the top of CODEX_HANDOFF.md and open issue #4 first. APK is the independent primary management system. Fix the confirmed direct Werkbon edit/delete blocker before optional feature development. Finish a small, tested matched candidate and hand it over for device testing. Avoid repeated general audits, redundant builds and CI polling; record pending CI links and return control to the owner. Never skip failing checks or claim production readiness without evidence.
 
