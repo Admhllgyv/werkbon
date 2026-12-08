@@ -46,6 +46,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var mailReviewed by rememberSaveable { mutableStateOf(false) }
     val mailSnapshot by BestellingInbox.snapshot.collectAsState()
     val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount,orderYear.takeIf{it>0})
+    var draftId by rememberSaveable { mutableStateOf("") }
+    var deletingDraft by remember { mutableStateOf<InvoiceDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -177,6 +179,36 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         reviewed=currentReview;confirmRevision=workRevision;liveApproved=false;liveExceptionApproved=false;liveSignatureChecked=false;confirm=true
     }
 
+    fun openDraft(draft: InvoiceDraft) {
+        draftId = draft.id
+        selectedProject = draft.project
+        selectedYear = draft.year
+        selectedWeek = draft.week
+        reference = draft.reference
+        description = draft.description
+        manual = draft.manualAmount != null
+        manualAmount = draft.manualAmount.orEmpty()
+        btwRate = draft.vatRate
+        reverseCharge = draft.reverseCharge
+        orderNumber = ""; orderProject = ""; orderWeek = 0; orderAmount = 0.0; orderYear = 0
+        mailSourceKey = ""; mailProformaId = ""; mailReviewed = false
+        liveMode = false; liveNumber = ""; liveApproved = false
+        confirm = false; reviewed = null
+    }
+
+    fun saveDraft() {
+        val draft = InvoiceDraft(draftId.ifBlank { java.util.UUID.randomUUID().toString() },
+            selectedProject, selectedYear, selectedWeek, reference.trim(), description.trim(),
+            manualAmount.takeIf { manual }, btwRate, reverseCharge)
+        val current = latestState
+        val drafts = current.invoiceDrafts
+        latestOnChange(current.copy(invoiceDrafts = if (drafts.none { it.id == draft.id }) drafts + draft
+            else drafts.map { if (it.id == draft.id) draft else it }))
+        draftId = draft.id
+        message = "Fatura taslağı telefona kaydedildi."
+        messageError = false
+    }
+
     fun sendInvoice() {
         if (!canSend || busy || !reviewValid || (liveMode&&!productionConsent)) return
         if(confirmRevision!=workRevision||WeekStore.changes.value!=workRevision||ExpenseStore.load(ctx)[weekKey].orEmpty()!=expenseSnapshot){
@@ -195,7 +227,9 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
             approvedProduction=production&&productionConsent,approvedPartyId=if(production)livePartyId else "",
             selectedWorkYear=selectedYear,selectedWorkWeek=selectedWeek,expectedExpenses=expenseSnapshot) { responseState ->
             // The journal already persisted and verified the merged ledger and proforma.
-            latestOnChange(responseState)
+            val issuedDraftId = draftId
+            latestOnChange(responseState.copy(invoiceDrafts = responseState.invoiceDrafts.filterNot { it.id == issuedDraftId }))
+            draftId = ""
             message = if(production)"Canlı fatura Billit'te oluşturuldu ve doğrulandı: $invNumber. Teslimi ayrıca kontrol edin." else "Fatura Billit sandbox'a kaydedildi: $invNumber"
             messageError = false
             if(production){liveNumber="";liveMode=false;liveApproved=false}
@@ -282,6 +316,26 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 AdmField("Billit sıradaki fatura numarası",liveNumber,{liveNumber=it},icon=Icons.Default.Tag,placeholder="Billit hesabından doğrulayın")
                 Text("Test sayacı kullanılmaz. Billit'teki sırayı ve eski faturaları kontrol edin.",style=MaterialTheme.typography.bodySmall)
             }
+        }
+        AdmAction(if (draftId.isBlank()) "Fatura taslağını kaydet" else "Taslak değişikliklerini kaydet",
+            ::saveDraft, Modifier.fillMaxWidth(), Icons.Default.Save, primary = false,
+            enabled = !busy && !reading && selectedProjectInfo != null && customer != null)
+        if (state.invoiceDrafts.isNotEmpty()) {
+            AdmSection("Yerel fatura taslakları", Icons.Default.EditNote)
+            AdmCard(padding = 0.dp) {
+                state.invoiceDrafts.asReversed().forEachIndexed { index, draft ->
+                    if (index > 0) AdmDivider()
+                    AdmListRow(draft.project, "${draft.year} · Hafta ${draft.week} · Düzenle", Icons.Default.Edit,
+                        onClick = { if (!busy && !reading) openDraft(draft) }, trailing = {
+                            IconButton({ deletingDraft = draft }, enabled = !busy && !reading) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Fatura taslağını sil")
+                            }
+                        })
+                }
+            }
+            if (draftId.isNotBlank()) AdmAction("Yeni fatura taslağı", {
+                openDraft(InvoiceDraft("", "", WeekNav.year, WeekNav.week, "", "", null, 0.0, true))
+            }, icon = Icons.Default.Add, primary = false, enabled = !busy && !reading)
         }
         AdmAction(if (busy) "Billit işlemi devam ediyor…" else if(liveMode)"Canlı faturayı oluştur" else "Faturayı Billit'e gönder", { openReview() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
         Text(if(liveMode)"Billit canlı · gerçek fatura" else "Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -373,6 +427,16 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         }
         AdmAction(if(liveMode)"Onayla · gerçek fatura oluştur" else if(bestellingUnverified) "Manuel istisna · gönder" else "Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend&&reviewValid&&(!liveMode||productionConsent))
         AdmAction("Geri dön", { confirm = false }, Modifier.fillMaxWidth(), primary = false)
+    }
+
+    deletingDraft?.let { draft ->
+        AdmConfirm("Fatura taslağını sil", "Telefondaki taslak silinecek.", "Sil",
+            onDismiss = { deletingDraft = null }, onConfirm = {
+                val current = latestState
+                latestOnChange(current.copy(invoiceDrafts = current.invoiceDrafts.filterNot { it.id == draft.id }))
+                if (draftId == draft.id) openDraft(InvoiceDraft("", "", WeekNav.year, WeekNav.week, "", "", null, 0.0, true))
+                deletingDraft = null
+            })
     }
 
     historyRecord?.let { inv ->

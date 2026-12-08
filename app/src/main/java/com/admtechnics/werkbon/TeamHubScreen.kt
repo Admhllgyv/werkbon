@@ -78,7 +78,8 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             val work = if (monthly) allWork.filter { YearMonth.from(it.date) == month }
                 else allWork.filter { it.year == year && it.week == week }
             val costs = datedWorkforceCosts(state, work)
-            val missing = reportMissing(state, work)
+            val contribution = contributionWork(state, work)
+            val missing = reportMissing(state, contribution)
             if (monthly) ReportMonthPicker(month) { month = it }
             else AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
             AdmPeriodModeSwitch(monthly, { monthly = false }, {
@@ -93,8 +94,8 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                         TeamBandMetric("Kayıtlı çalışma", "${hoursText(work.sumOf { it.entry.hours() })} sa", Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TeamBandMetric(if (missing.isEmpty()) "İşçilik cirosu" else "Kısmi ciro", money(reportAmount(state,work)), Modifier.weight(1f))
-                        TeamBandMetric("ADM katkısı",if(missing.isEmpty()&&costs.missingWorkers.isEmpty())money(reportAmount(state,work)-costs.total) else "—",Modifier.weight(1f))
+                        TeamBandMetric(if (missing.isEmpty()) "İşçilik cirosu" else "Kısmi ciro", money(contributionRevenue(state, contribution)), Modifier.weight(1f))
+                        TeamBandMetric("ADM katkısı",if(missing.isEmpty()&&costs.missingWorkers.isEmpty())money(contributionRevenue(state, contribution)-costs.total) else "—",Modifier.weight(1f))
                     }
                 }
             }

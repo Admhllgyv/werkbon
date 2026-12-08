@@ -2,6 +2,7 @@ package com.admtechnics.werkbon
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +65,7 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
     var loading by remember(session,reload){mutableStateOf(session!=null)}
     var error by remember(session,reload){mutableStateOf("")}
     var edit by remember(session){mutableStateOf(false)}
+    var editingUser by remember(session){mutableStateOf<String?>(null)}
     val today=LocalDate.now()
     var year by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR))}
     var week by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))}
@@ -86,7 +89,7 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
         },style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        AdmAction("Timewax erişimleri",{edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading)
+        AdmAction("Timewax erişimleri",{editingUser=null;edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading)
         AdmAction("Bağlantı durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=session!=null&&!loading)
         if(session==null)Text("Ayarlar → Bağlantılar → Ekip portalı üzerinden bağlanın. Yetki verilmeden plan gösterilmez.",style=MaterialTheme.typography.bodySmall)
     }
@@ -98,14 +101,15 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
         }
         AdmCard{
             AdmSection("Çalışan erişim durumu",Icons.Default.PersonOutline)
-            if(data.accounts.isEmpty())Text("Henüz yönetilebilir hesap yok.",style=MaterialTheme.typography.bodySmall)
-            else data.accounts.forEachIndexed{i,a->
-                AdmListRow(a.name,a.statusText,Icons.Default.PersonOutline)
-                if(i<data.accounts.lastIndex)AdmDivider()
+            val accounts=data.accounts.filter{it.active}
+            if(accounts.isEmpty())Text("Henüz yönetilebilir hesap yok.",style=MaterialTheme.typography.bodySmall)
+            else accounts.forEachIndexed{i,a->
+                AdmListRow(a.name,a.statusText,Icons.Default.PersonOutline,onClick={editingUser=a.id;edit=true})
+                if(i<accounts.lastIndex)AdmDivider()
             }
         }
     }
-    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++})
+    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++},onlyUserId=editingUser)
 }
 
 @Composable
@@ -124,7 +128,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
         try{
             val data=TeamApi(session).json(endpoint)
             configured=data.getBoolean("configured")
-            accounts=TimewaxAccount.parse(data).filter{onlyUserId==null||it.id==onlyUserId}
+            accounts=TimewaxAccount.parse(data).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)}
         }catch(e:CancellationException){throw e}
         catch(e:Exception){error=e.message?:"Timewax ayarları alınamadı."}
         finally{loading=false}
@@ -145,15 +149,19 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                 AdmSection("Hesaplara göre erişim",Icons.Default.CalendarToday)
                 if(list.isEmpty())Text(if(onlyUserId==null)"Henüz web hesabı yok." else "Bu hesap Timewax için yönetilebilir listede bulunamadı.",style=MaterialTheme.typography.bodySmall)
                 list.forEachIndexed{index,a->
-                    val checked=draft[a.id]?:a.available
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Checkbox(checked=checked,onCheckedChange={draft=draft+(a.id to it)},
-                            enabled=!saving&&a.active&&a.configured)
+                    val checked=draft[a.id]?:if(a.configured)a.available else a.enabled
+                    val selectable=!saving&&a.active
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                        .toggleable(checked,enabled=selectable,role=Role.Checkbox,onValueChange={draft=draft+(a.id to it)}),
+                        verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(checked=checked,onCheckedChange=null,enabled=selectable)
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)){
                             Text(a.name,style=MaterialTheme.typography.titleSmall)
                             Text(when{
                                 !a.active->"Hesap kapalı"
-                                !a.configured->"Takvim kaynağı tanımlanmamış"
+                                !a.configured&&checked->"İzin seçildi · plan kaynağı bekleniyor"
+                                !a.configured->"Plan kaynağı bekleniyor"
                                 a.sourceChanged->"Kaynak değişti · yeniden onay gerekli"
                                 checked->"Salt okunur erişim açık"
                                 else->"Erişim kapalı"
@@ -168,7 +176,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
             }
             val changes=list.mapNotNull{a->
                 val chosen=draft[a.id]?:return@mapNotNull null
-                if(chosen==a.enabled&&!(chosen&&a.sourceChanged))return@mapNotNull null
+                if(chosen==a.enabled&&!(chosen&&a.configured&&a.sourceChanged))return@mapNotNull null
                 JSONObject().put("userId",a.id).put("enabled",chosen).put("expectedEnabled",a.enabled)
             }
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -178,10 +186,10 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                         saving=true;error=""
                         try{
                             val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
-                            val updated=TimewaxAccount.parse(result).filter{onlyUserId==null||it.id==onlyUserId}
+                            val updated=TimewaxAccount.parse(result).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)}
                             require(changes.all{change->
                                 val a=updated.singleOrNull{it.id==change.getString("userId")}
-                                a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available)
+                                a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available||!a.configured)
                             }){"Timewax erişimi doğrulanamadı; listeyi yenileyin."}
                             accounts=updated
                             draft=emptyMap()

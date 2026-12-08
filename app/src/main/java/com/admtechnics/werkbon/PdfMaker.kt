@@ -50,7 +50,7 @@ object PdfMaker {
     internal fun workPages(ctx: Context, state: AppState, projectLabel: String,
         weekEntries: List<WorkEntry>, weekExpenses: List<Expense>, year: Int, week: Int,
         signatures: List<PdfSignature> = emptyList(), excludedSignatures: Int = 0): AdmPdfPages {
-        val s = AdmPdfStyle(ctx,state,projectLabel,year,week)
+        val s = AdmPdfStyle(ctx,state,projectLabel,year,week,minimalCustomer = true)
         val plan = AdmPdfPages(s)
         try {
             val entries = weekEntries.filter { it.project == projectLabel }.sortedWith(compareBy({ it.worker }, { it.day }, { it.start }))
@@ -59,7 +59,7 @@ object PdfMaker {
             val withImage = docs.filter { it.first.image.isNotBlank() }
             require(entries.all { it.day in 0..6 } && expenses.all { it.day in 0..6 })
             val left = Paint.Align.LEFT; val center = Paint.Align.CENTER; val right = Paint.Align.RIGHT
-            val flow = AdmPdfFlow(plan,"WERKBON","Weekstaat · Manuren & kosten","Werkbon")
+            val flow = AdmPdfFlow(plan,"WERKBON","Weekstaat · Manuren","Werkbon")
             val dates = entries.map { s.monday.plusDays(it.day.toLong()) }
             val dateRange = if (dates.isEmpty()) "" else dates.minOrNull()!!.format(pdfShortDate) + " – " + dates.maxOrNull()!!.format(pdfDate)
             val workTable = AdmPdfTable(s,listOf(88f,153f,66f,66f,66f,s.width-439f),
@@ -71,13 +71,12 @@ object PdfMaker {
             if (docs.isNotEmpty()) {
                 val expensesTable = AdmPdfTable(s,listOf(80f,153f,160f,s.width-393f),
                     listOf("Document","Dag / datum","Omschrijving","Bedrag (€)"),listOf(left,left,left,right),19f,16f)
-                flow.table("02","Materialen en kosten",docs.size.toString()+" documenten",expensesTable,docs.map { (e,code) ->
+                flow.table("02","Materialen en bonnetjes",docs.size.toString()+" documenten",expensesTable,docs.map { (e,code) ->
                     listOf(code,dayNl[e.day]+" "+s.monday.plusDays(e.day.toLong()).format(pdfShortDate),e.category,pdfEuro(e.amount))
                 })
             }
             val workers = entries.groupBy { it.worker }.map { (name, rows) -> name to rows.sumOf { it.hours() } }
             val totalHours = entries.sumOf { it.hours() }
-            val totalCost = expenses.sumOf { it.amount }
             val groups = workers.chunked(20).ifEmpty { listOf(emptyList()) }
             groups.forEachIndexed { groupIndex, group ->
                 val heights = group.map { (name,_) -> max(22f, s.wrap(name,151f,10f).size*12f+8f) }
@@ -99,9 +98,6 @@ object PdfMaker {
                         s.rect(c,split,y,s.width-253f,h,s.navy);s.rect(c,split,y,3f,h,s.orange)
                         s.label(c,"TOTALE UREN",split+13f,y+15f,s.white)
                         s.fit(c,pdfHours(totalHours),s.right-12f,y+31f,s.right-split-26f,23f,true,s.white,right)
-                        s.rule(c,split+13f,y+39f,s.right-12f,color=s.muted)
-                        s.label(c,"TOTALE KOSTEN",split+13f,y+57f,s.white)
-                        s.money(c,totalCost,s.right-12f,y+57f,s.right-split-110f,15f,s.white)
                     }
                 }
             }

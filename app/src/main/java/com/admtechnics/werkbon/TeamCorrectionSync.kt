@@ -103,17 +103,24 @@ internal object TeamCorrectionSync {
         require(project.isNotBlank()&&worker.isNotBlank())
         return Located(date,WorkEntry(date.dayOfWeek.value-1,project,worker,start,pause,end,source))
     }
-    private data class Journal(val url:String,val op:JSONObject,val before:Located,val after:Located?)
+    private data class Journal(val url:String,val op:JSONObject?,val before:Located,val after:Located?,val revision:Int=0)
     private fun journal(raw:JSONObject):Journal? {
         if(raw.length()==0)return null
         require(raw.getInt("version")==1)
         val url=TeamApi.normalizeUrl(raw.getString("url"))
-        val op=raw.getJSONObject("operation")
+        val before=decode(raw.getJSONObject("before"))
+        val after=raw.optJSONObject("after")?.let(::decode)
+        val op=raw.optJSONObject("operation")
+        if(op==null){
+            require(raw.optBoolean("queued"))
+            require(after==null||after.date==before.date&&after.row.sourceId==before.row.sourceId&&after.row.worker==before.row.worker)
+            val revision=raw.optInt("revision")
+            require(revision>=0)
+            return Journal(url,null,before,after,revision)
+        }
         val original=op.getJSONObject("original");val change=op.getJSONObject("change")
         TeamApi.id(op.getString("id"))
         require(op.getString("state")=="prepared"&&original.getInt("revision")>=1&&change.getInt("revision")==original.getInt("revision"))
-        val before=decode(raw.getJSONObject("before"))
-        val after=raw.optJSONObject("after")?.let(::decode)
         require(before.row.sourceId=="team:"+TeamApi.id(original.getString("id")))
         fun matches(loc:Located,r:JSONObject)=loc.date.toString()==r.getString("workDate")&&
             loc.row.start==TeamImport.minutes(r.getString("start"))&&loc.row.end==TeamImport.minutes(r.getString("end"))&&loc.row.pause==r.getInt("breakMinutes")
@@ -178,10 +185,11 @@ internal object TeamCorrectionSync {
     private suspend fun finish(ctx:Context,session:TeamConnection):Boolean {
         val j=DataFiles.withLock{journal(read(ctx))}?:return false
         check(j.url==session.url) { "Yarım kalan düzeltme başka bir ekip bağlantısına ait." }
-        val api=TeamApi(session);val id=TeamApi.id(j.op.getString("id"))
+        val operation=j.op ?: return prepareQueued(ctx,session,j)
+        val api=TeamApi(session);val id=TeamApi.id(operation.getString("id"))
         val current=api.json("/api/admin/work-corrections/$id").getJSONObject("correction")
-        check(current.getString("id")==id&&same(current.getJSONObject("original"),j.op.getJSONObject("original"))&&same(current.getJSONObject("change"),j.op.getJSONObject("change"))) { "Sunucu düzeltmesi değişti." }
-        val original=j.op.getJSONObject("original");val change=j.op.getJSONObject("change")
+        check(current.getString("id")==id&&same(current.getJSONObject("original"),operation.getJSONObject("original"))&&same(current.getJSONObject("change"),operation.getJSONObject("change"))) { "Sunucu düzeltmesi değişti." }
+        val original=operation.getJSONObject("original");val change=operation.getJSONObject("change")
         val bindings=TeamCatalogSync.projectBindings(api)
         DataFiles.withLock {
             check(locations(ctx,session,original,change,bindings)==(j.before to j.after)) { "Çalışan veya proje bağlantısı değişti." }
@@ -206,21 +214,52 @@ internal object TeamCorrectionSync {
             try { finish(ctx,session) } finally { endCorrection() }
         }
     }
-    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?):Unit=withContext(Dispatchers.IO){
-        val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
-        check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
-        val j=DataFiles.withLock{journal(read(ctx))}
-        if(j!=null){
-            val expected=replacement?.let{Located(before.date,it)}
-            check(j.before==before&&j.after==expected){"Önce Werkbon’daki yarım kalan düzeltmeyi tamamlayın."}
-            resume(ctx,session)
-            return@withContext
+    fun canDiscardQueued(ctx:Context):Boolean=DataFiles.withLock {
+        journal(read(ctx))?.let { it.op==null&&it.revision==0 }==true
+    }
+
+    fun discardQueued(ctx:Context)=DataFiles.withLock {
+        requireIdleLedger()
+        check(canDiscardQueued(ctx)) { "Gönderilmiş düzeltme önce portalda doğrulanmalı." }
+        DataFiles.writeText(ctx,FILE,"{}")
+    }
+
+    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?):Unit=mutex.withLock{
+        withContext(Dispatchers.IO){
+            val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
+            check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+            val after=replacement?.let{Located(before.date,it)}
+            beginCorrection()
+            try {
+                stageFromWerkbon(ctx,session.url,before,after)
+                finish(ctx,session)
+            } finally { endCorrection() }
         }
+    }
+
+    internal fun stageFromWerkbon(ctx:Context,url:String,before:Located,after:Located?)=DataFiles.withLock {
+        val current=journal(read(ctx))
+        if(current!=null) {
+            check(current.before==before&&current.after==after){"Önce Werkbon’daki yarım kalan düzeltmeyi tamamlayın."}
+        } else {
+            validateLocal(ctx,before,after,false)
+            val queued=JSONObject().put("version",1).put("url",url).put("queued",true)
+                .put("before",encode(before)).put("after",after?.let(::encode)?:JSONObject.NULL)
+            journal(queued)
+            DataFiles.writeText(ctx,FILE,queued.toString())
+        }
+    }
+
+    private suspend fun prepareQueued(ctx:Context,session:TeamConnection,saved:Journal):Boolean {
+        val before=saved.before
+        val replacement=saved.after?.row
         val id=TeamApi.id(before.row.sourceId.removePrefix("team:"))
         val api=TeamApi(session)
         val row=api.json("/api/admin/entries/$id/werkbon").getJSONObject("entry")
         check(row.getString("id")==id){"Sunucudaki kaynak kayıt uyuşmuyor."}
-        val request=JSONObject().put("revision",row.getInt("revision"))
+        val revision=row.getInt("revision")
+        check(saved.revision==0||saved.revision==revision){"Portal kaydının sürümü değişti. Bekleyen işlem uygulanmadı."}
+        val request=JSONObject().put("revision",revision)
         if(replacement==null) request.put("action","cancel").put("reason","Yönetici kaydı Werkbon’dan iptal etti.")
         else {
             check(replacement.worker==before.row.worker&&replacement.day==before.row.day&&replacement.sourceId==before.row.sourceId)
@@ -233,7 +272,8 @@ internal object TeamCorrectionSync {
                 .put("workDate",before.date.toString()).put("projectId",project.projectId)
                 .put("start",hm(replacement.start)).put("end",hm(replacement.end)).put("breakMinutes",replacement.pause)
         }
-        change(ctx,session,row,request,before)
+        prepare(ctx,session,row,request,before,saved)
+        return finish(ctx,session)
     }
     suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject,expected:Located?=null)=mutex.withLock{
         withContext(Dispatchers.IO){
@@ -241,29 +281,39 @@ internal object TeamCorrectionSync {
             requireClear(ctx)
             beginCorrection()
             try {
-            val api=TeamApi(session);val id=TeamApi.id(row.getString("id"))
-            require(row.getString("status") in setOf("approved","imported")&&request.getInt("revision")==row.getInt("revision"))
-            val bindings=TeamCatalogSync.projectBindings(api)
-            DataFiles.withLock{
-                val (before,after)=locations(ctx,session,row,request,bindings)
-                check(expected==null||expected==before){"Telefondaki kayıt ve portalın güncel saatleri farklı; değişiklik uygulanmadı."}
-                validateLocal(ctx,before,after,false)
-            }
-            val op=api.json("/api/admin/entries/$id/prepare-correction","POST",request).getJSONObject("correction")
-            val original=op.getJSONObject("original");val change=op.getJSONObject("change")
-            require(op.getString("state")=="prepared"&&original.getString("id")==id&&original.getInt("revision")==row.getInt("revision"))
-            for(k in listOf("workerId","projectId","workDate","start","end","breakMinutes","revision"))check(original.getString(k)==row.getString(k))
-            for(k in request.keys().asSequence())check(request.getString(k)==change.getString(k))
-            DataFiles.withLock{
-                val (before,after)=locations(ctx,session,original,change,bindings)
-                validateLocal(ctx,before,after,false)
-                val saved=JSONObject().put("version",1).put("url",session.url).put("operation",op).put("before",encode(before))
-                    .put("after",after?.let(::encode)?:JSONObject.NULL)
-                journal(saved)
-                DataFiles.writeText(ctx,FILE,saved.toString())
-            }
-            finish(ctx,session)
+                prepare(ctx,session,row,request,expected,null)
+                finish(ctx,session)
             } finally { endCorrection() }
+        }
+    }
+
+    private suspend fun prepare(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject,expected:Located?,queued:Journal?){
+        val api=TeamApi(session);val id=TeamApi.id(row.getString("id"))
+        require(row.getString("status") in setOf("approved","imported")&&request.getInt("revision")==row.getInt("revision"))
+        val bindings=TeamCatalogSync.projectBindings(api)
+        DataFiles.withLock{
+            val (before,after)=locations(ctx,session,row,request,bindings)
+            check(expected==null||expected==before){"Telefondaki kayıt ve portalın güncel saatleri farklı; değişiklik uygulanmadı."}
+            validateLocal(ctx,before,after,false)
+            if(queued!=null) {
+                check(queued.before==before&&queued.after==after) { "Bekleyen düzeltme, güncel çalışan veya proje bağlantısıyla eşleşmiyor." }
+                val record=read(ctx).put("revision",request.getInt("revision"))
+                journal(record)
+                DataFiles.writeText(ctx,FILE,record.toString())
+            }
+        }
+        val op=api.json("/api/admin/entries/$id/prepare-correction","POST",request).getJSONObject("correction")
+        val original=op.getJSONObject("original");val change=op.getJSONObject("change")
+        require(op.getString("state")=="prepared"&&original.getString("id")==id&&original.getInt("revision")==row.getInt("revision"))
+        for(k in listOf("workerId","projectId","workDate","start","end","breakMinutes","revision"))check(original.getString(k)==row.getString(k))
+        for(k in request.keys().asSequence())check(request.getString(k)==change.getString(k))
+        DataFiles.withLock{
+            val (before,after)=locations(ctx,session,original,change,bindings)
+            validateLocal(ctx,before,after,false)
+            val saved=JSONObject().put("version",1).put("url",session.url).put("operation",op).put("before",encode(before))
+                .put("after",after?.let(::encode)?:JSONObject.NULL)
+            journal(saved)
+            DataFiles.writeText(ctx,FILE,saved.toString())
         }
     }
 }

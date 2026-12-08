@@ -430,7 +430,7 @@ class DesignRenderTest {
         compose.onNodeWithText("Web hesabı").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Timewax erişimi").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Çalışma düzeni").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Pasife al").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Çalışanı sil").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Kişisel bilgiler").performScrollTo()
         captureScreenRoboImage("build/outputs/design/25-worker-card.png")
     }

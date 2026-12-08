@@ -89,6 +89,8 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 onChange(state.copy(projects = state.projects.toMutableList().also { it[index] = updated })); selectedIndex = null
             }, {
                 onChange(state.copy(projects = state.projects.toMutableList().also { it.removeAt(index) })); selectedIndex = null
+            }, onExportProforma = { id ->
+                onChange(state.copy(proformas = state.proformas.map { if (it.id == id) it.copy(exported = true) else it }))
             })
         }
     }
@@ -97,7 +99,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
 @Composable
 private fun ProjectDetails(
     project: Project, state: AppState, weeks: Map<String, List<WorkEntry>>, expenses: Map<String, List<Expense>>,
-    onDismiss: () -> Unit, onSave: (Project) -> Unit, onDelete: () -> Unit
+    onDismiss: () -> Unit, onSave: (Project) -> Unit, onDelete: () -> Unit, onExportProforma: (String) -> Unit
 ) {
     val ctx = LocalContext.current
     var edit by rememberSaveable(project) { mutableStateOf(false) }
@@ -114,6 +116,7 @@ private fun ProjectDetails(
     var invoiceDetail by remember { mutableStateOf<SentInvoice?>(null) }
     var proformaDetail by remember { mutableStateOf<Proforma?>(null) }
     var activePdf by remember { mutableStateOf<File?>(null) }
+    var pdfOwner by remember { mutableStateOf("") }
     var documentRevision by remember { mutableStateOf(0) }
     var chooseWerkbon by rememberSaveable { mutableStateOf(false) }
     val historyScope=rememberCoroutineScope()
@@ -138,7 +141,10 @@ private fun ProjectDetails(
     val codeUsed = weeks.values.flatten().any { referencesCode(it.project) } || expenses.values.flatten().any { referencesCode(it.project) } ||
         state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || it.workProjectCode.equals(project.code, true) } ||
         allDocuments.any { referencesCode(it.projectLabel) || it.projectCode.equals(project.code, true) } || legacyWerkbonReferencesCode(ctx, project.code)
-    val wages = datedWorkforceCosts(state, work)
+    val contributionRows = contributionWork(state, work)
+    val wages = datedWorkforceCosts(state, contributionRows)
+    val contribution = contributionRevenue(state, contributionRows)
+    val contributionMissing = reportMissing(state, contributionRows)
     val missingRevenue = reportMissing(state, work)
     val labor = reportAmount(state, work)
     val expenseTotal = r2(costs.sumOf { it.expense.amount })
@@ -146,7 +152,7 @@ private fun ProjectDetails(
 
     fun openDocument(document: GeneratedDocument) {
         val file = DocumentStore.file(ctx, document)
-        if (file != null) { history = ""; activePdf = file }
+        if (file != null) { history = ""; pdfOwner = document.recordId; activePdf = file }
         else Toast.makeText(ctx, "Bu kaydın orijinal PDF dosyası bulunamadı veya doğrulanamadı. Yedekten geri yükleyebilirsiniz.", Toast.LENGTH_LONG).show()
     }
 
@@ -170,8 +176,8 @@ private fun ProjectDetails(
         } else {
             AdmSummaryBand(expandToContent=true){
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("Tüm kayıtlar · ADM katkısı",color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.bodySmall)
-                    Text(if(missingRevenue.isEmpty()&&wages.missingWorkers.isEmpty())money(r2(labor-wages.total)) else "—",color=MaterialTheme.colorScheme.inversePrimary,style=MaterialTheme.typography.headlineSmall)
+                    Text("ADM katkısı · sabit maaş öncesi",color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.bodySmall)
+                    Text(if(contributionMissing.isEmpty()&&wages.missingWorkers.isEmpty())money(r2(contribution-wages.total)) else "—",color=MaterialTheme.colorScheme.inversePrimary,style=MaterialTheme.typography.headlineSmall)
                     HorizontalDivider(color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.18f))
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                         AdmHeroMetric("Çalışma",hoursText(work.sumOf{it.entry.hours()})+" sa",Modifier.weight(1f))
@@ -192,11 +198,11 @@ private fun ProjectDetails(
             AdmSection("Çalışanlar", Icons.Default.Groups)
             if (wages.lines.isEmpty()) AdmEmpty("Kayıt yok", "Bu projede çalışma bulunamadı.", Icons.Default.Groups)
             else AdmCard(padding = 0.dp) {
-                val byWorker = work.groupBy { it.entry.worker }
+                val byWorker = contributionRows.groupBy { it.entry.worker }
                 wages.lines.sortedBy { it.name }.forEachIndexed { index, worker ->
                     val rows = byWorker.getValue(worker.name)
                     val contribution = worker.amount?.takeIf { reportMissing(state, rows).isEmpty() }
-                        ?.let { r2(reportAmount(state, rows) - it) }
+                        ?.let { r2(contributionRevenue(state, rows) - it) }
                     AdmListRow(worker.name, "${hoursText(worker.hours)} sa", Icons.Default.PersonOutline,
                         trailing = { Text(contribution?.let(::money) ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
                         onClick = { historyWorker = worker.name })
@@ -345,7 +351,7 @@ private fun ProjectDetails(
             if (record.note.isNotBlank()) Text(record.note)
             if (record.reference.isNotBlank()) FinanceNotice("Referans: ${record.reference}")
             if (record.invoiceNumber.isNotBlank()) FinanceNotice("Fatura: ${record.invoiceNumber}")
-            if (original != null) AdmAction("Orijinal PDF’yi aç", { proformaDetail = null; activePdf = original }, icon = Icons.Default.PictureAsPdf)
+            if (original != null) AdmAction("Orijinal PDF’yi aç", { proformaDetail = null; pdfOwner = record.id; activePdf = original }, icon = Icons.Default.PictureAsPdf)
             else FinanceNotice("Bu eski kaydın orijinal PDF dosyası bulunamadı. Yeni PDF oluşturmak için Proforma ekranında ilgili dönemi seçebilirsiniz.")
         }
     }
@@ -375,7 +381,11 @@ private fun ProjectDetails(
             }
         }
     }
-    activePdf?.let { file -> PdfActionDialog(file) { activePdf = null } }
+    activePdf?.let { file ->
+        PdfActionDialog(file, onExport = { if (pdfOwner.isNotBlank()) onExportProforma(pdfOwner) }) {
+            activePdf = null; pdfOwner = ""
+        }
+    }
     if(confirmArchive)AdmConfirm(if(project.archived)"Projeyi etkinleştir" else "Projeyi arşivle",if(project.archived)"Proje yeniden yeni çalışma seçimlerinde görünecek." else "Yeni çalışma ve fiş seçimlerinden kalkar. Portal eşitlendiğinde yeni kayıt girişi de kapanır. Geçmiş kayıtlar silinmez.",if(project.archived)"Etkinleştir" else "Arşivle",{confirmArchive=false;onSave(project.copy(archived=!project.archived))},{confirmArchive=false},destructive=!project.archived)
     if (confirmDelete && !codeUsed) AdmConfirm("Proje silinsin mi?", "${project.code} · ${project.name} proje listesinden kaldırılacak. Bu projeye bağlı geçmiş kayıt bulunmuyor.", "Projeyi sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
 }

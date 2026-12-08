@@ -264,7 +264,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
                 1 -> OzetScreen(state, "Özet")
                 2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;"signatures"->6;"corrections"->7;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
                 3 -> ProjectsScreen(state, onChange)
-                4 -> ProformaScreen(state, onChange, "Proforma") { requestOrderPdf = true; tab = 5 }
+                4 -> ProformaScreen(state, onChange, "Proforma", onOrderPdf = { requestOrderPdf = true; tab = 5 })
                 5 -> InvoicesScreen(state, onChange, "Faturalar", requestOrderPdf) { requestOrderPdf = false }
                 6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored, portalConnection = target == "portal-settings")
                 else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->

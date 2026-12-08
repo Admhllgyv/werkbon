@@ -544,6 +544,29 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return projectIds;
   }
   // Project publication is independent of wage/worker mapping and never deletes APK work.
+  write('post','/api/admin/apk-worker-account',{
+    name:{type:'string',min:1,max:100},username:{type:'string',min:2,max:64},
+    password:{type:'string',min:12,max:256},phone:{type:'string',min:0,max:30},
+    rateCents:{type:'integer',min:0,max:10000000},
+  },true,async(_req,p,c,admin)=>{
+    const name=nonBlank(p.name),username=p.username.trim().toLowerCase(),phone=requirePhone(p.phone);
+    if(!/^[a-z0-9._-]{2,64}$/.test(username))fail(422,'Kullanıcı adı geçersiz.');
+    const existing=await c.one('SELECT * FROM users WHERE username=?',[username]);
+    const link=await c.one('SELECT user_id,source_worker FROM apk_worker_links WHERE source_worker=?',[name]);
+    if(existing||link){
+      if(existing?.role==='employee'&&Number(existing.active)===1&&link?.user_id===existing.id&&link.source_worker===name&&
+        existing.phone===phone&&await passwordValid(p.password,existing.password_hash))
+        return {user:await userJson(c,existing)};
+      fail(409,'Kullanıcı adı veya çalışan için mevcut bir hesap var. Aynı işlem yeniden deneniyorsa önceki bilgileri kullanın.');
+    }
+    if(phone&&await c.one('SELECT id FROM users WHERE phone=?',[phone]))fail(409,'Bu telefon başka bir hesaba bağlı.');
+    const id=newId(),stamp=nowIso();
+    await c.execute("INSERT INTO users(id,username,name,role,password_hash,phone,work_days,created_at) VALUES(?,?,?,'employee',?,?,?,?)",
+      [id,username,name,await passwordHash(p.password),phone,JSON.stringify([0,1,2,3,4,5]),stamp]);
+    await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',[id,name,p.rateCents,stamp]);
+    await db.audit(c,admin.id,'apk_worker_account_created',id);
+    return {user:await userJson(c,await c.one('SELECT * FROM users WHERE id=?',[id]))};
+  });
   write('put','/api/admin/apk-worker-rates',{workers:{type:'array',max:100,items:{type:'object',schema:{name:{type:'string',min:1,max:100},userId:{type:'string',min:1,max:100},rateCents:{type:'integer',min:0,max:10000000}}}}},true,async(_req,p,c,admin)=>{
     const seen=new Set(),names=new Set(),stamp=nowIso();
     for(const w of p.workers){

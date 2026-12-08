@@ -2039,6 +2039,39 @@ integration('Timewax requires an explicit grant, isolates resource plans and can
   assert.equal(calls.length,before);
 });
 
+integration('Timewax selection survives reopening with no source and denies planning until exact source approval',async t=>{
+  const f=await fixture(t),url='/api/admin/timewax-access';
+  const request=(enabled,expectedEnabled)=>f.request('PUT',url,{changes:[{userId:f.uid,enabled,expectedEnabled}]},f.admin);
+  const read=async()=> (await f.request('GET',url,undefined,f.admin)).data.accounts.find(a=>a.id===f.uid);
+  assert.equal((await request(true,false)).status,200);
+  assert.equal((await read()).enabled,true);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.settings.timewaxAvailable,false);
+  Object.assign(f.config,{timewaxEnabled:true,timewaxGoogleClientId:'test',timewaxGoogleClientSecret:'test',
+    timewaxGoogleRefreshToken:'test',timewaxMappings:[{userId:f.uid,calendarId:'work@example.test',titlePrefix:'[TEST-RESOURCE] '}]});
+  assert.equal((await read()).sourceChanged,true);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.settings.timewaxAvailable,false);
+  assert.equal((await request(true,true)).status,200);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.settings.timewaxAvailable,true);
+  assert.equal((await request(false,true)).status,200);
+  assert.equal((await read()).enabled,false);
+});
+
+integration('APK owner can provision a portal account and rate together and recover an identical retry',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-worker-account';
+  const payload={name:'Synthetic hire',username:'synthetic-hire',password:'Synthetic-pilot-password-012',phone:'+32470000202',rateCents:2898};
+  assert.equal((await f.request('POST',url,payload,f.employee)).status,403);
+  const created=await f.request('POST',url,payload,f.admin);
+  assert.equal(created.status,200,JSON.stringify(created.data));
+  const id=created.data.user.id;
+  assert.equal((await f.request('POST',url,payload,f.admin)).data.user.id,id);
+  assert.equal((await f.request('POST',url,{...payload,password:'Different-pilot-password-012'},f.admin)).status,409);
+  const token=await f.login(payload.username,payload.password);
+  assert.equal((await f.request('GET','/api/me',undefined,token)).data.user.phone,payload.phone);
+  assert.equal((await f.request('GET','/api/worker-report',undefined,token)).data.rateCents,payload.rateCents);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-deactivate',{name:payload.name,userId:id},f.admin)).status,200);
+  assert.equal((await f.request('GET','/api/me',undefined,token)).status,401);
+});
+
 
 integration('explicit archived project stays linked and retains history on every full catalog sync',async t=>{
   const f=await fixture(t),url='/api/admin/apk-project-catalog';

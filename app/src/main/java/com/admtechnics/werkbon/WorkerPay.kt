@@ -3,8 +3,6 @@ package com.admtechnics.werkbon
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
-import java.time.YearMonth
-import java.time.temporal.ChronoUnit
 
 enum class WorkerPayKind(val label:String,val hourly:Boolean,val field:Boolean){
     HOURLY("Saatlik çalışan",true,true),SUBCONTRACTOR("Taşeron",true,true),
@@ -71,19 +69,8 @@ internal object WorkerPay {
         val a=row.getJSONArray("payRevisions");require(a.length()<=5000)
         return (0 until a.length()).map{i->val r=a.getJSONObject(i);WorkerPayRevision(decodeTerm(r.getJSONObject("previous")),r.getString("action"),r.getString("changedAt"))}
     }
-    /** Approved HTML: full week monthly*12/52; monthly by actual days; do not round per day. */
-    fun fixed(worker:Worker,first:LocalDate,last:LocalDate,monthly:Boolean):Double{
-        require(last>=first&&ChronoUnit.DAYS.between(first,last)<=31)
-        if(monthly)require(first==YearMonth.from(first).atDay(1)&&last==YearMonth.from(first).atEndOfMonth())
-        else require(ChronoUnit.DAYS.between(first,last)==6L)
-        val days=ChronoUnit.DAYS.between(first,last).toInt()+1
-        val history=terms(worker)
-        return (0 until days).sumOf{i->
-            val term=history.lastOrNull{it.start<=first.plusDays(i.toLong()).toString()}
-            val amount=term?.monthly?:0.0
-            if(monthly)amount/days else amount*12.0/52.0/7.0
-        }
-    }
+    fun ownerDaily(worker:Worker,date:LocalDate):Double =
+        at(worker,date)?.takeIf{it.kind==WorkerPayKind.OWNER}?.monthly?.let{it*12.0/261.0}?:0.0
 }
 
 internal data class AdmPayLine(val name:String,val hours:Double,val revenue:Double?,val hourly:Double?,val fixed:Double,val role:WorkerPayKind?)
@@ -93,29 +80,45 @@ internal data class AdmPeriodFinance(val hours:Double,val revenue:Double,val hou
     val left get()=contribution-fixed
     val complete get()=missingProjects.isEmpty()&&missingWorkers.isEmpty()
 }
+private fun personForWork(state:AppState,name:String):Worker? =
+    state.workers.singleOrNull { it.name.trim().equals(name.trim(),true) }
+
+internal fun contributionWork(state:AppState,work:List<ReportWork>):List<ReportWork> =
+    work.filter { row -> personForWork(state,row.entry.worker)?.let{WorkerPay.kind(it,row.date)}!=WorkerPayKind.OFFICE }
+
+internal fun contributionRevenue(state:AppState,work:List<ReportWork>):Double =
+    contributionWork(state,work).sumOf { row ->
+        val rate=customerForProject(state,row.entry.project)?.let{billingRate(it,row.year)}
+        row.entry.netMinutes()/60.0*(rate?.takeIf{it.isFinite()&&it>=0.0}?:0.0)
+    }
+
 internal fun datedWorkforceCosts(state:AppState,work:List<ReportWork>):WorkforceCosts {
-    val lines=work.groupBy{it.entry.worker}.map{(name,rows)->
-        val person=state.workers.singleOrNull{it.name.trim().equals(name.trim(),true)}
-        val rates=rows.map{person?.let{w->WorkerPay.hourly(w,it.date)}}
-        val hours=rows.sumOf{it.entry.hours()}
-        val amount=if(rates.any{it==null})null else rows.indices.sumOf{i->rows[i].entry.hours()*rates[i]!!}
+    val lines=contributionWork(state,work).groupBy{it.entry.worker}.map{(name,rows)->
+        val person=personForWork(state,name)
+        val rates=rows.map{row->person?.let{w->
+            if(WorkerPay.kind(w,row.date).hourly)WorkerPay.hourly(w,row.date) else 0.0
+        }}
+        val hours=rows.sumOf{it.entry.netMinutes()}/60.0
+        val amount=if(rates.any{it==null})null else rows.indices.sumOf{i->rows[i].entry.netMinutes()/60.0*rates[i]!!}
         WorkerCostLine(name,hours,rates.filterNotNull().distinct().singleOrNull(),amount)
     }
     return WorkforceCosts(lines.sumOf{it.amount?:0.0},lines,lines.filter{it.amount==null}.map{it.name})
 }
-internal fun periodFinance(state:AppState,work:List<ReportWork>,first:LocalDate,last:LocalDate,monthly:Boolean):AdmPeriodFinance{
-    require(work.all{it.date>=first&&it.date<=last})
-    val costs=datedWorkforceCosts(state,work)
-    val missing=reportMissing(state,work)
-    val names=(work.map{it.entry.worker}+state.workers.filter{WorkerPay.fixed(it,first,last,monthly)>0}.map{it.name}).distinct()
-    val fixed=state.workers.sumOf{WorkerPay.fixed(it,first,last,monthly)}
+internal fun periodFinance(state:AppState,work:List<ReportWork>,first:LocalDate,last:LocalDate):AdmPeriodFinance{
+    require(last>=first&&work.all{it.date>=first&&it.date<=last})
+    val included=contributionWork(state,work)
+    val dates=included.filter{it.entry.netMinutes()>0}.map{it.date}.distinct()
+    val fixedByWorker=state.workers.associateWith{worker->dates.sumOf{WorkerPay.ownerDaily(worker,it)}}
+    val costs=datedWorkforceCosts(state,included)
+    val names=(included.map{it.entry.worker}+fixedByWorker.filterValues{it>0}.keys.map{it.name}).distinct()
     val lines=names.map{name->
-        val rows=work.filter{it.entry.worker==name}
-        val person=state.workers.singleOrNull{it.name.trim().equals(name.trim(),true)}
+        val rows=included.filter{it.entry.worker==name}
+        val person=personForWork(state,name)
         val cost=costs.lines.singleOrNull{it.name==name}
-        AdmPayLine(name,rows.sumOf{it.entry.hours()},reportAmount(state,rows).takeIf{reportMissing(state,rows).isEmpty()},
-            if(rows.isEmpty())0.0 else cost?.amount,person?.let{WorkerPay.fixed(it,first,last,monthly)}?:0.0,
+        AdmPayLine(name,rows.sumOf{it.entry.netMinutes()}/60.0,contributionRevenue(state,rows).takeIf{reportMissing(state,rows).isEmpty()},
+            if(rows.isEmpty())0.0 else cost?.amount,person?.let{fixedByWorker[it]}?:0.0,
             person?.let{WorkerPay.kind(it,last)})
     }
-    return AdmPeriodFinance(work.sumOf{it.entry.hours()},reportAmount(state,work),costs.total,fixed,missing,costs.missingWorkers,lines)
+    return AdmPeriodFinance(work.sumOf{it.entry.netMinutes()}/60.0,contributionRevenue(state,included),costs.total,
+        fixedByWorker.values.sum(),reportMissing(state,included),costs.missingWorkers,lines)
 }

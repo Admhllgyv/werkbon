@@ -54,7 +54,8 @@ internal val pdfDutch: Locale = Locale.forLanguageTag("nl-NL")
 internal class AdmPdfStyle(
     ctx: Context, private val state: AppState, private val projectLabel: String,
     private val year: Int, private val week: Int,
-    private val minimumProjectTop: Float = 205f
+    private val minimumProjectTop: Float = 205f,
+    private val minimalCustomer: Boolean = false
 ) : AutoCloseable {
     val navy = Color.rgb(16, 38, 56)
     val orange = Color.rgb(237, 107, 9)
@@ -206,7 +207,7 @@ internal class AdmPdfStyle(
             row(listOf(country(state.compCountry), state.compBtw.takeIf { it.isNotBlank() }?.let { "BTW " + it }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")),
             row(state.compEmail, 8.5f, color = muted), row(state.compGsm, 8.5f, color = muted)
         ).filter { it.value.isNotBlank() } else customer?.let {
-            listOf(row(it.name, 11f, true), row(address(it.street, it.houseNumber, it.zipCode, it.city)),
+            if (minimalCustomer) listOf(row(it.name, 11f, true)) else listOf(row(it.name, 11f, true), row(address(it.street, it.houseNumber, it.zipCode, it.city)),
                 row(country(it.country)), row(it.btw.takeIf { v -> v.isNotBlank() }?.let { v -> "BTW " + v }.orEmpty(), 8.5f, color = muted))
                 .filter { v -> v.value.isNotBlank() }
         } ?: listOf(row("Niet gekoppeld", 11f, true))

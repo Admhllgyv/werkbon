@@ -57,5 +57,12 @@ internal fun changeTestArchive(
  * or unlinked historical previews. The append-only document index is unchanged. */
 internal fun visibleProjectDocuments(state:AppState,documents:List<GeneratedDocument>):List<GeneratedDocument> {
     val archived=state.proformas.filter { it.testArchived&&it.id.isNotBlank()&&state.proformas.count { p->p.id==it.id }==1 }.map{it.id}.toSet()
-    return documents.filterNot { it.type!=DocumentType.WERKBON&&it.recordId in archived }
+    val current = state.proformas.groupBy { it.id }
+    return documents.filter { document ->
+        if (document.type == DocumentType.WERKBON || document.recordId.isBlank()) true
+        else {
+            val record = current[document.recordId]?.singleOrNull()
+            record != null && record.id !in archived && (record.pdfId.isBlank() || record.pdfId == document.id)
+        }
+    }
 }

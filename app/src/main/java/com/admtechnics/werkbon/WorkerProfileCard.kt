@@ -30,6 +30,9 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     var sub by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf(false)}
     var email by remember(worker.profile){mutableStateOf(worker.profile.email)}
+    var phone by remember(worker.profile){mutableStateOf(worker.profile.phone)}
+    var username by remember(worker.name){mutableStateOf("")}
+    var password by remember(worker.name){mutableStateOf("")}
     var field by remember(worker.profile,worker.payTerms){mutableStateOf(worker.profile.fieldOverride?:WorkerPay.kind(worker,today).field)}
     val defaults=worker.workDefaults()
     var start by remember(worker.profile){mutableStateOf(hm(defaults[0]))}
@@ -80,21 +83,19 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             Switch(field,{field=it},enabled=!busy)
             Spacer(Modifier.width(10.dp));Text("Saha çalışanı")
         }
-        AdmListRow(account?.optString("phone")?.ifBlank{"Telefon yok"}?:"Telefon doğrulanmadı",
-            account?.optString("preferredLanguage")?.uppercase()?:"Dil · web hesabından",Icons.Default.Phone)
-        if(account!=null)AdmAction("Telefon ve dili düzenle",{sub="account"},icon=Icons.Default.Edit,primary=false,enabled=!busy)
+        LaunchedEffect(account?.optString("phone")) {
+            if(phone.isBlank()&&worker.profile.phone.isBlank())phone=account?.optString("phone").orEmpty()
+        }
+        AdmField("Telefon",phone,{phone=it},icon=Icons.Default.Phone,keyboardType=KeyboardType.Phone,placeholder="+32… / +31…")
     }
     AdmCard(padding=0.dp){
         AdmListRow("Ücret ve maliyet","Bugün: "+(term?.let(::payTermLabel)?:money(worker.rate)+"/sa"),
             Icons.Default.Payments,onClick=onPay)
-        WorkerPay.terms(worker).firstOrNull{it.start>today.toString()}?.let{next->
-            AdmListRow("Planlanan ücret",next.start+" · "+payTermLabel(next),Icons.Default.Event,onClick=onPay)
-        }
         AdmDivider()
         AdmListRow("Web hesabı",when{account!=null->account.optString("username")+" · "+if(account.optBoolean("active"))"Etkin" else "Kapalı"
             needsBinding->"Mevcut sunucu hesabı · eşleştirme gerekli";conflicting->"Bağlantı doğrulanmadı";session==null->"Portal bağlı değil";else->"Hesap eşleştirilmedi"},
             Icons.Default.Language,onClick={if(!busy)sub="account"})
-        if(account==null)Text("Web hesabı henüz doğrulanmadı. Her bölüm kendi ayar ekranını açar.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
+        if(account==null)Text("Bu karttan çalışan için kullanıcı adı ve şifre oluşturabilirsiniz.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
         AdmDivider()
         AdmListRow("Müşteri yetkileri","BE / NL ayrı · kesin hesap bağlantısı",Icons.Default.Business,onClick={if(!busy)sub="customer"})
         AdmDivider()
@@ -122,33 +123,40 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     }
     AdmAction("Kişisel bilgileri kaydet",{
         try{
-            val profile=worker.profile.copy(email=email.trim(),fieldOverride=field.takeUnless{it==WorkerPay.kind(worker,today).field},
+            val profile=worker.profile.copy(email=email.trim(),phone=workerPhone(phone,state.compCountry),fieldOverride=field.takeUnless{it==WorkerPay.kind(worker,today).field},
                 start=TeamImport.minutes(start.trim()),pause=TeamImport.minutes(pause.trim()),end=TeamImport.minutes(end.trim()))
             onSave(worker.copy(profile=profile));message="Yerel çalışan bilgileri güncellendi."
-        }catch(_:Exception){message="E-posta ve HH:mm biçimindeki çalışma saatlerini kontrol edin."}
+            if(session!=null&&account!=null&&profile.phone!=account.optString("phone"))scope.launch{
+                busy=true
+                try {
+                    TeamApi(session).json("/api/admin/users/"+TeamApi.id(account.getString("id")),"PUT",JSONObject().put("phone",profile.phone))
+                    reload++
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){message="Telefon APK’ya kaydedildi. Portal güncellemesi bekliyor. Bağlantı geldiğinde tekrar kaydedin."}
+                finally{busy=false}
+            }
+        }catch(e:Exception){message=e.message?:"E-posta, telefon ve çalışma saatlerini kontrol edin."}
     },icon=Icons.Default.Check,enabled=!busy)
-    AdmAction(if(worker.profile.active)"Pasife al" else "Etkinleştir",{confirm=true},icon=Icons.Default.Inventory2,primary=false,enabled=!busy&&!loading)
-    Text("Pasife alma yeni saha seçimlerini kapatır. Bağlı portal hesabı doğrulanırsa kapatılır. Maaş ödemesi bağımsızdır; geçmiş kayıtlar silinmez.",style=MaterialTheme.typography.bodySmall)
-    if(session==null||users==null)Text("Portal durumu doğrulanamadı; bağlı bir hesap varsa ayrıca kapatılmalıdır.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+    if(worker.profile.active)AdmAction("Çalışanı sil",{confirm=true},icon=Icons.Default.DeleteOutline,primary=false,enabled=!busy&&!loading)
     AdmAction("Hesap durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!busy&&!loading)
-    if(confirm)AdmConfirm(if(worker.profile.active)"Çalışanı pasife al" else "Çalışanı etkinleştir",
-        if(worker.profile.active)if(account!=null)"Bu kesin bağlı portal hesabı ve oturumları kapatılacak. Yeni saha seçimleri kapanır. Maaş planı ve geçmiş korunur." else
-            "Yerel saha seçimi kapanacak. Portal hesabı doğrulanmadı; varsa ayrıca kapatın. Maaş planı ve geçmiş korunur."
-        else "Yerel çalışan tekrar etkin olur. Portal erişimi otomatik açılmaz; ayrı onayla web hesabından açabilirsiniz.",
-        if(worker.profile.active)"Pasife al" else "Etkinleştir",{
+    if(confirm)AdmConfirm("Çalışanı sil",
+        "Çalışan güncel listeden çıkarılacak. Bağlı portal oturumu kapatılacak ve çalışma geçmişi korunacak.",
+        "Sil",{
             confirm=false
             scope.launch{
                 busy=true;message=""
                 try{
                     if(worker.profile.active){
                         check(!conflicting&&!needsBinding){"Önce mevcut hesap bağlantısını doğrulayın."}
+                        check(account!=null||!TeamWorkerLinks.hasSavedAccount(ctx,worker.name)) {
+                            "Kayıtlı portal hesabı doğrulanamadı. Silmeden önce portal bağlantısını yeniden açın."
+                        }
                         if(account!=null&&session!=null){
                             val result=TeamApi(session).json("/api/admin/apk-worker-deactivate","PUT",JSONObject().put("userId",account.getString("id")).put("name",worker.name))
                             require(result.getBoolean("ok")&&!result.getBoolean("active")&&result.getString("userId")==account.getString("id"))
                         }
                     }
-                    onSave(worker.copy(profile=worker.profile.copy(active=!worker.profile.active)))
-                    message=if(worker.profile.active&&account==null)"Yerel çalışan pasife alındı. Portal durumu ayrıca kontrol edilmeli." else "Çalışan durumu güncellendi."
+                    onSave(worker.copy(profile=worker.profile.copy(active=false)))
                     reload++
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){message=e.message?:"Çalışan durumu doğrulanamadı."}
@@ -166,8 +174,28 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             Text(if(session==null)"Portal bağlantısı yok." else if(conflicting||needsBinding)"Hesap bağlantısını kontrol edin." else if(loading)"Hesap doğrulanıyor…" else "Önce bu kişi için web hesabını doğrulayın. Projeleri ve saatleri göndermek gerekmez.")
             selectedAccount?.let{AdmListRow(it.optString("name"),it.optString("username")+" · seçili hesap",Icons.Default.PersonOutline)}
             if(message.isNotBlank())FinanceNotice(message,true)
-            if(canLink)AdmAction("Yalnız bu hesabı bağla",{confirmLink=true},icon=Icons.Default.Link,enabled=!busy&&!loading)
-            AdmAction(if(session==null)"Portal bağlantısını aç" else "Web hesabını seç / oluştur",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
+            if(session==null)AdmAction("Portal bağlantısını aç",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy)
+            else if(conflicting||needsBinding){
+                if(canLink)AdmAction("Mevcut hesabı doğrula",{confirmLink=true},icon=Icons.Default.Link,enabled=!busy&&!loading)
+                else AdmAction("Hesap sorununu incele",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
+            }else if(sub=="account"&&worker.profile.active){
+                AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
+                AdmField("Şifre (en az 12 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
+                AdmAction("Portal hesabı oluştur",{
+                    scope.launch{
+                        busy=true;message=""
+                        try{
+                            val payload=JSONObject().put("name",worker.name).put("username",username.trim()).put("password",password)
+                                .put("phone",workerPhone(phone,state.compCountry)).put("rateCents",kotlin.math.round((WorkerPay.hourly(worker,today)?:0.0)*100).toInt())
+                            val created=TeamApi(session).json("/api/admin/apk-worker-account","POST",payload).getJSONObject("user")
+                            TeamWorkerLinks.confirm(ctx,session.url,mapOf(worker.name to TeamApi.id(created.getString("id"))))
+                            password="";sub="";message="Portal hesabı oluşturuldu.";reload++
+                        }catch(e:CancellationException){throw e}
+                        catch(e:Exception){message=e.message?:"Portal hesabı bekliyor. Aynı bilgilerle tekrar deneyin."}
+                        finally{busy=false}
+                    }
+                },icon=Icons.Default.PersonAdd,enabled=!busy&&!loading&&username.isNotBlank()&&password.length>=12)
+            }
         }else{
             val done:(String)->Unit={notice->sub="";message=notice;reload++}
             when(sub){

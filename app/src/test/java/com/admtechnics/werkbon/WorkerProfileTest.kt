@@ -15,7 +15,7 @@ class WorkerProfileTest{
         val worker=Worker("Synthetic owner",0.0,listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1000.0)))
         val inactive=worker.copy(profile=WorkerProfile(active=false))
         assertTrue(worker.isField(d));assertFalse(inactive.isField(d))
-        assertEquals(WorkerPay.fixed(worker,d,d.plusDays(6),false),WorkerPay.fixed(inactive,d,d.plusDays(6),false),.001)
+        assertEquals(WorkerPay.ownerDaily(worker,d),WorkerPay.ownerDaily(inactive,d),.001)
         val office=worker.copy(payTerms=listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OFFICE)))
         assertFalse(office.isField(d))
         assertTrue(office.copy(profile=WorkerProfile(fieldOverride=true)).isField(d))

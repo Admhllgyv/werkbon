@@ -19,6 +19,13 @@ internal object TeamWorkerLinks {
     @Synchronized
     fun hasDraft(ctx: Context, url: String): Boolean = prefs(ctx).contains(draftKey(url))
 
+    @Synchronized
+    fun hasSavedAccount(ctx:Context,name:String):Boolean = prefs(ctx).all.any{(key,value)->
+        val source=value as? String ?: return@any false
+        if(key.startsWith("draft|"))runCatching{JSONObject(source).optString(name).isNotBlank()}.getOrDefault(true)
+        else key.endsWith("|"+name)&&source.isNotBlank()
+    }
+
     private fun draft(ctx: Context,url: String): Map<String,String>? {
         val raw=prefs(ctx).getString(draftKey(url),null) ?: return null
         val json=JSONObject(raw)

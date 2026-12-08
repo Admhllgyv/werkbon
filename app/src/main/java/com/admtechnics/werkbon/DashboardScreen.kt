@@ -60,7 +60,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
     val costs=remember(year,week,workRevision){ExpenseStore.load(ctx)["$year-W$week"].orEmpty()}
     val start=mondayOf(year,week)
     val work=reportWork(mapOf("$year-W$week" to entries))
-    val finance=periodFinance(state,work,start,start.plusDays(6),false)
+    val finance=periodFinance(state,work,start,start.plusDays(6))
     val labels=(entries.map{it.project}+costs.map{it.project}).distinct()
     val docs=remember(year,week,state,workRevision){DocumentStore.load(ctx).filter{it.year==year&&it.week==week}}
     val pros=state.visibleProformas.filter{it.year==year&&it.week==week}

@@ -43,7 +43,7 @@ fun OzetScreen(state: AppState, title: String) {
     val work = if (workerFilter.isBlank()) periodWork else periodWork.filter { it.entry.worker == workerFilter }
     val first=if(monthly)month.atDay(1) else monday
     val last=if(monthly)month.atEndOfMonth() else monday.plusDays(6)
-    val finance=periodFinance(state,periodWork,first,last,monthly)
+    val finance=periodFinance(state,periodWork,first,last)
     var payDetail by remember { mutableStateOf<String?>(null) }
     val expenses = if (monthly) allExpenses.filter { YearMonth.from(it.date) == month } else allExpenses.filter { it.date >= monday && it.date < monday.plusWeeks(1) }
     val invoiceCount = state.visibleInvoices.count { invoice -> invoiceDate(invoice)?.let { date -> if (monthly) YearMonth.from(date) == month else date >= monday && date < monday.plusWeeks(1) } ?: false }
@@ -113,14 +113,16 @@ fun OzetScreen(state: AppState, title: String) {
             }
         }
         AdmSection("Proje bazında çalışma",Icons.Default.FolderOpen)
+        Text("Proje katkısı · sabit maaş öncesi", style=MaterialTheme.typography.bodySmall)
         AdmCard(padding=0.dp){
             if(work.isEmpty())AdmEmpty("Proje yok","Seçilen dönemde çalışma yok.",Icons.Default.FolderOpen)
             work.groupBy{it.entry.project}.entries.forEachIndexed{index,(label,rows)->
-                val cost=datedWorkforceCosts(state,rows)
-                val revenue=reportAmount(state,rows)
+                val contributionRows=contributionWork(state,rows)
+                val cost=datedWorkforceCosts(state,contributionRows)
+                val revenue=contributionRevenue(state,contributionRows)
                 if(index>0)AdmDivider()
                 AdmListRow(label,hoursText(rows.sumOf{it.entry.hours()})+" sa · "+money(revenue)+" ciro",Icons.Default.FolderOpen,
-                    trailing={Text(if(cost.missingWorkers.isEmpty()&&reportMissing(state,rows).isEmpty())money(revenue-cost.total) else "—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)},onClick={details=true})
+                    trailing={Text(if(cost.missingWorkers.isEmpty()&&reportMissing(state,contributionRows).isEmpty())money(revenue-cost.total) else "—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)},onClick={details=true})
             }
         }
         AdmCard {

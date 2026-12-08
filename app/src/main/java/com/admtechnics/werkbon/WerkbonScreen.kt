@@ -42,7 +42,10 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoField
 import java.time.temporal.IsoFields
 
-data class WorkEntry(val day: Int, val project: String, val worker: String, val start: Int, val pause: Int, val end: Int, val sourceId: String = "") { fun hours(): Double { val net = end - start - pause; return if (net <= 0) 0.0 else r2(net / 60.0) } }
+data class WorkEntry(val day: Int, val project: String, val worker: String, val start: Int, val pause: Int, val end: Int, val sourceId: String = "") {
+    fun netMinutes():Int=(end-start-pause).coerceAtLeast(0)
+    fun hours():Double=r2(netMinutes()/60.0)
+}
 object WeekNav { var year: Int = LocalDate.now().get(IsoFields.WEEK_BASED_YEAR); var week: Int = LocalDate.now().get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) }
 object WeekStore {
     private const val WEEKS_FILE = "werkbon_weeks.json"
@@ -112,47 +115,15 @@ private fun TimeButton(label: String, minutes: Int, onClick: () -> Unit, modifie
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkTimePickerContent(minutes: Int, pause: Boolean, onApply: (Int) -> Unit) {
-    var selected by rememberSaveable(minutes) { mutableStateOf(minutes.coerceIn(0, 1439)) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WorkTimeDropdown("Saat", selected / 60, 0..23, { selected = it * 60 + selected % 60 }, Modifier.weight(1f))
-        WorkTimeDropdown("Dakika", selected % 60, 0..59, { selected = selected / 60 * 60 + it }, Modifier.weight(1f))
+private fun WorkTimePickerContent(minutes: Int, onApply: (Int) -> Unit) {
+    val safeMinutes = minutes.coerceIn(0, 1439)
+    val time = rememberTimePickerState(safeMinutes / 60, safeMinutes % 60, is24Hour = true)
+    Box(Modifier.fillMaxWidth().testTag("work-clock"), contentAlignment = Alignment.Center) {
+        TimePicker(time)
     }
-    Text("Hızlı seçim", style = MaterialTheme.typography.labelLarge)
-    val presets = if (pause) listOf(0, 30, 45, 60, 90, 105) else listOf(330, 420, 720, 945, 1020, 1065)
-    for (row in presets.chunked(3)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (value in row) {
-                AdmAction(hm(value), { onApply(value) }, Modifier.weight(1f), primary = false)
-            }
-        }
-    }
-    AdmAction("Tamam", { onApply(selected) }, icon = Icons.Default.Check)
-}
-
-@Composable
-private fun WorkTimeDropdown(label: String, value: Int, options: IntRange, onSelect: (Int) -> Unit, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            Surface(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("work-time-$label"),
-                shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(value.toString().padStart(2, '0'), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    Icon(Icons.Default.ExpandMore, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 288.dp)) {
-                for (option in options) DropdownMenuItem(text = { Text(option.toString().padStart(2, '0')) }, onClick = {
-                    onSelect(option)
-                    open = false
-                })
-            }
-        }
-    }
+    AdmAction("Tamam", { onApply(time.hour * 60 + time.minute) }, icon = Icons.Default.Check)
 }
 
 @Composable
@@ -188,9 +159,9 @@ private fun WorkEntryEditor(
             if (!busy) { if (editorPage == "entry") onDismiss() else editorPage = "entry" }
         }, sheetSubtitle) {
             when (editorPage) {
-                "pause" -> WorkTimePickerContent(draft.pause, pause = true) { draft = draft.copy(pause = it); editorPage = "entry" }
-                "start" -> WorkTimePickerContent(draft.start, pause = false) { draft = draft.copy(start = it); editorPage = "entry" }
-                "end" -> WorkTimePickerContent(draft.end, pause = false) { draft = draft.copy(end = it); editorPage = "entry" }
+                "pause" -> WorkTimePickerContent(draft.pause) { draft = draft.copy(pause = it); editorPage = "entry" }
+                "start" -> WorkTimePickerContent(draft.start) { draft = draft.copy(start = it); editorPage = "entry" }
+                "end" -> WorkTimePickerContent(draft.end) { draft = draft.copy(end = it); editorPage = "entry" }
                 else -> {
                     Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { if(!busy) draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
                     if(entry.sourceId.startsWith("team:")) AdmListRow("Çalışan",entry.worker,Icons.Default.PersonOutline)
@@ -253,6 +224,7 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     var workBusy by remember { mutableStateOf(false) }
     var workError by remember { mutableStateOf("") }
     var recoveryPending by remember { mutableStateOf(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)) }
+    var discardCorrection by remember { mutableStateOf(false) }
     var showSunday by rememberSaveable(year, week) { mutableStateOf(false) }
     var expenseRevision by remember { mutableStateOf(0) }
     val weekKey = "$year-W$week"
@@ -331,13 +303,25 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
-        if(recoveryPending) AdmAction("Yarım kalan düzeltmeyi tamamla", {
+        if(recoveryPending) {
+            FinanceNotice("Portal düzeltmesi bekliyor. Bağlantı sağlandığında tekrar deneyin.")
+            AdmAction("Yarım kalan düzeltmeyi tamamla", {
             runWorkOperation{
                 check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
                 val session=TeamCredentials.load(ctx)?:error("Kayıtlı Ekip portalına bağlanın.")
                 TeamCorrectionSync.resume(ctx,session)
             }
         },icon=Icons.Default.Sync,enabled=!workBusy)
+            if(runCatching { TeamCorrectionSync.canDiscardQueued(ctx) }.getOrDefault(false))
+                AdmAction("Bekleyen düzeltmeyi iptal et",{discardCorrection=true},primary=false,enabled=!workBusy)
+        }
+        if(discardCorrection)AdmConfirm("Bekleyen düzeltmeyi iptal et","Mevcut çalışma kaydı korunacak.","İptal et",
+            onDismiss={discardCorrection=false},onConfirm={
+                runCatching { TeamCorrectionSync.discardQueued(ctx) }
+                    .onSuccess { recoveryPending=false }
+                    .onFailure { workError=it.message.orEmpty() }
+                discardCorrection=false
+            })
         if(workError.isNotBlank()&&editing==null&&newEntry==null)Text(workError,color=MaterialTheme.colorScheme.error)
         val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0,if(showSunday)6 else 0)
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)){

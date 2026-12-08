@@ -53,6 +53,122 @@ class WorkUiRegressionTest {
         compose.waitForIdle()
     }
 
+    private fun chooseClock(hour:String,minute:String) {
+        val dial=hasAnyAncestor(hasTestTag("work-clock"))
+        val hourNode=dial and hasClickAction() and hasAnyDescendant(hasContentDescription("${hour.toInt()} saat")) and !hasContentDescription("Saat seçin")
+        compose.onNode(hourNode,useUnmergedTree=true).performTouchInput { click() }
+        compose.onNodeWithContentDescription("Dakikayı seçin").performClick()
+        val minuteNode=dial and hasClickAction() and hasAnyDescendant(hasContentDescription("${minute.toInt()} dakika")) and !hasContentDescription("Dakikayı seçin")
+        compose.onNode(minuteNode,useUnmergedTree=true).performTouchInput { click() }
+        compose.onNodeWithText("Tamam").performScrollTo().performClick()
+    }
+
+    @Test fun managerKeepsAnOfflineCorrectionWithoutChangingTheOriginal() {
+        val imported=original.copy(sourceId="team:"+"a".repeat(32))
+        val before=TeamCorrectionSync.Located(mondayOf(2026,48),imported)
+        val edited=before.copy(row=imported.copy(pause=35))
+        WeekStore.save(context,mapOf("2026-W48" to listOf(imported)))
+        TeamCorrectionSync.stageFromWerkbon(context,"https://portal.example.invalid",before,edited)
+        TeamCorrectionSync.validate(context)
+        assertTrue(TeamCorrectionSync.pending(context))
+        assertTrue(TeamCorrectionSync.canDiscardQueued(context))
+        TeamCorrectionSync.stageFromWerkbon(context,"https://portal.example.invalid",before,edited)
+        assertEquals(listOf(imported),WeekStore.load(context).getValue("2026-W48"))
+        TeamCorrectionSync.discardQueued(context)
+        assertFalse(TeamCorrectionSync.pending(context))
+        assertEquals(listOf(imported),WeekStore.load(context).getValue("2026-W48"))
+    }
+
+    @Test fun invoiceDraftCanBeSavedReopenedEditedAndDeleted() {
+        compose.setContent {
+            var state by remember { mutableStateOf(Store.load(context)) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                InvoicesScreen(state,{ changed -> Store.save(context,changed);state=Store.load(context) },"Faturalar")
+            }
+        }
+        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performClick()
+        compose.onNodeWithText("Fatura taslağını kaydet").performScrollTo().performClick()
+        val draft=Store.load(context).invoiceDrafts.single()
+        assertEquals(projectLabel,draft.project)
+        assertTrue(Store.load(context).sentInvoices.isEmpty())
+        compose.onNodeWithText("Yeni fatura taslağı").performScrollTo().performClick()
+        compose.onNodeWithText("2026 · Hafta 48 · Düzenle").performScrollTo().performClick()
+        compose.onNodeWithText("Referans ve açıklama").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("BE26… / E26…")).performTextInput("SYNTHETIC-REF")
+        compose.onNodeWithText("Tamam").performScrollTo().performClick()
+        compose.onNodeWithText("Taslak değişikliklerini kaydet").performScrollTo().performClick()
+        assertEquals("SYNTHETIC-REF",Store.load(context).invoiceDrafts.single().reference)
+        compose.onNodeWithContentDescription("Fatura taslağını sil").performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performClick()
+        assertTrue(Store.load(context).invoiceDrafts.isEmpty())
+    }
+
+    @Test fun proformaDraftUpdatesTheActivePdfAndCanBeDeleted() {
+        compose.setContent {
+            var state by remember { mutableStateOf(Store.load(context)) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                ProformaScreen(state,{ changed -> Store.save(context,changed);state=Store.load(context) },"Proforma",
+                    writePdf={ _, file ->
+                        // Robolectric exercises the Android Canvas plan separately, but cannot serialize PdfDocument.
+                        PDDocument().use { document ->
+                            document.addPage(PDPage())
+                            document.documentInformation.title=java.util.UUID.randomUUID().toString()
+                            document.save(file)
+                        }
+                    })
+            }
+        }
+        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performClick()
+        compose.onNodeWithText("Proforma oluştur").performScrollTo().performClick()
+        compose.onNodeWithText("Kapat").performScrollTo().performClick()
+        val draft=Store.load(context).proformas.single()
+        assertNotNull(originalProformaPdf(context,draft))
+        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Düzenle").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Açıklama (isteğe bağlı)")).performScrollTo().performTextInput("Synthetic revision")
+        compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.onNodeWithText("Kapat").performScrollTo().performClick()
+        val updated=Store.load(context).proformas.single()
+        assertEquals(draft.id,updated.id)
+        assertEquals("Synthetic revision",updated.note)
+        assertNotEquals(draft.pdfId,updated.pdfId)
+        assertNotNull(originalProformaPdf(context,draft))
+        assertNotNull(originalProformaPdf(context,updated))
+        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performClick()
+        assertTrue(Store.load(context).proformas.isEmpty())
+        assertNotNull(originalProformaPdf(context,draft))
+    }
+
+    @Test fun workerManagementAddsPhoneAndRemovesUnusedWorkerWithoutHidingHistory() {
+        TeamCredentials.clear(context)
+        compose.setContent {
+            var state by remember { mutableStateOf(Store.load(context)) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                SettingsScreen(state,{ changed -> Store.save(context,changed);state=Store.load(context) },"Ayarlar")
+            }
+        }
+        compose.onNodeWithText("Çalışanlar").performScrollTo().performClick()
+        compose.onNodeWithText("Çalışan ekle").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Çalışan adı")).performTextInput("Synthetic new worker")
+        compose.onNodeWithText("Ücret bilgilerini kaydet").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("+32… / +31…")).performScrollTo().performTextInput("0470 00 00 12")
+        compose.onNodeWithText("Kişisel bilgileri kaydet").performScrollTo().performClick()
+        assertEquals("+32470000012",Store.load(context).workers.single { it.name=="Synthetic new worker" }.profile.phone)
+        compose.onNodeWithText("Çalışanı sil").performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performClick()
+        assertFalse(Store.load(context).workers.any { it.name=="Synthetic new worker" })
+        compose.onNodeWithText(original.worker).performScrollTo().performClick()
+        compose.onNodeWithText("Çalışanı sil").performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performClick()
+        assertFalse(Store.load(context).workers.single { it.name==original.worker }.profile.active)
+        assertEquals(original,WeekStore.load(context).getValue("2026-W48").single())
+        compose.onNodeWithText(original.worker).assertDoesNotExist()
+    }
+
     @Test fun managerCreatesEditsAndDeletesSundayWorkWithSyncPausedAndNoPortal() {
         val second=Worker("Synthetic worker",22.0)
         val other=Project("TEST-2","Synthetic site","GÖZEN")
@@ -74,7 +190,7 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Proje").performClick()
         compose.onNodeWithText(TeamProjectKeys.label(other)).performClick()
         compose.onNodeWithText("Mola").performClick()
-        compose.onNodeWithText("00:30").performClick()
+        chooseClock("00","30")
         compose.onNodeWithText("Kaydet").performScrollTo().performClick()
         val changed=WeekStore.load(context).getValue("2026-W48").single()
         assertEquals(initial.copy(worker=second.name,project=TeamProjectKeys.label(other),
@@ -99,11 +215,11 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Pazartesi").performClick()
         compose.onNodeWithText("Adem").performClick()
         compose.onNodeWithText("Başlangıç").performClick()
-        compose.onNodeWithText("05:30").performClick()
+        chooseClock("05","30")
         compose.onNodeWithText("Bitiş").performClick()
-        compose.onNodeWithText("17:00").performClick()
+        chooseClock("17","00")
         compose.onNodeWithText("Mola").performClick()
-        compose.onNodeWithText("01:00").performClick()
+        chooseClock("01","00")
         compose.onNodeWithText("Kaydet").performScrollTo().performClick()
         compose.onNodeWithText("Test bağlantısı koptu.").assertExists()
         assertEquals(listOf(imported,manual),WeekStore.load(context).getValue("2026-W48"))
@@ -122,11 +238,11 @@ class WorkUiRegressionTest {
         showMonday()
         compose.onNodeWithText("Adem").performClick()
         compose.onNodeWithText("Mola").performClick()
-        compose.onNodeWithText("Hızlı seçim").assertIsDisplayed()
+        compose.onNodeWithTag("work-clock").assertIsDisplayed()
         compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         captureScreenRoboImage("build/outputs/design/17-pause-picker.png")
-        compose.onNodeWithText("00:30").performClick()
+        chooseClock("00","30")
         compose.waitForIdle()
         assertEquals("Changing the draft must not rewrite the saved record", original,
             WeekStore.load(context).getValue("2026-W48").single())
@@ -157,25 +273,19 @@ class WorkUiRegressionTest {
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
     }
 
-    @Test fun startTimeSupportsExactMinutesAndQuickChoicesWithoutAKeyboard() {
+    @Test fun startTimeUsesCircularPickerAndCancelsWithoutSaving() {
         showMonday()
         compose.onNodeWithText("Adem").performClick()
         compose.onNodeWithText("Başlangıç").performClick()
-        compose.onNodeWithText("Hızlı seçim").assertIsDisplayed()
+        compose.onNodeWithTag("work-clock").assertIsDisplayed()
         compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         captureScreenRoboImage("build/outputs/design/16-time-picker.png")
-        compose.onNodeWithTag("work-time-Dakika").performClick()
-        compose.onNode(hasClickAction() and hasText("03")).performClick()
-        compose.onNodeWithText("Tamam").performClick()
-        compose.onNodeWithText("07:03").assertIsDisplayed()
-        compose.onNodeWithText("Başlangıç").performClick()
-        compose.onNodeWithText("05:30").performClick()
+        chooseClock("05","30")
         compose.onNodeWithText("05:30").assertIsDisplayed()
         compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
         compose.onNodeWithText("Mola").performClick()
-        compose.onNodeWithTag("work-time-Dakika").performClick()
-        compose.onNode(hasClickAction() and hasText("03")).performClick()
+        compose.onNodeWithTag("work-clock").assertIsDisplayed()
         compose.onNode(hasContentDescription("Kapat") and SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button
         )).performClick()

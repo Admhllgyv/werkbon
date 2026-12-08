@@ -76,9 +76,15 @@ fun originalProformaPdf(ctx: Context, record: Proforma): File? {
     val associated = DocumentStore.load(ctx).filter {
         it.recordId == record.id && it.type in setOf(DocumentType.PROFORMA, DocumentType.WORK_STATEMENT)
     }
+    if (record.pdfId.isNotBlank()) return associated.singleOrNull { it.id == record.pdfId }
+        ?.let { DocumentStore.file(ctx, it) }
     if (associated.size > 1) return null
     val generated = associated.singleOrNull()
     generated?.let { DocumentStore.file(ctx, it) }?.let { return it }
     val legacy = DataFiles.resolve(ctx, "proforma_pdfs/Proforma_${safeId}.pdf")
     return legacy.takeIf { DocumentStore.matchesOriginal(it, generated?.sha256.orEmpty()) }
 }
+
+
+internal fun Proforma.canEditLocally(): Boolean =
+    !testArchived && !exported && invoiceNumber.isBlank() && reference.isBlank()

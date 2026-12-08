@@ -7,17 +7,25 @@ import java.time.LocalDate
 class WorkerPayTest{
     private val first=LocalDate.of(2026,12,7)
     private val last=first.plusDays(6)
-    @Test fun fixedWeeklyAndMonthlyAmountsAreNotRoundedPerDay(){
-        val a=Worker("Owner",0.0,listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0,extra=200.0,meal=220.0)))
-        val b=Worker("Office",0.0,listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OFFICE,salaryEnabled=false,salary=1200.0,extra=200.0,meal=220.0)))
-        assertEquals(512.31,r2(WorkerPay.fixed(a,first,last,false)),.001)
-        assertEquals(0.0,WorkerPay.fixed(b,first,last,false),.001)
-        assertEquals(2220.0,WorkerPay.fixed(a,LocalDate.of(2026,12,1),LocalDate.of(2026,12,31),true),.001)
-        val on=WorkerPay.append(b,WorkerPayTerm("2026-12-07",WorkerPayKind.OFFICE,salaryEnabled=true,salary=1200.0,extra=200.0,meal=220.0))
-        assertEquals(886.15,r2(WorkerPay.fixed(a,first,last,false)+WorkerPay.fixed(on,first,last,false)),.001)
-        val off=WorkerPay.append(a,WorkerPayTerm("2026-12-10",WorkerPayKind.OWNER))
-        assertEquals(2220.0*12/52*3/7,WorkerPay.fixed(off,first,last,false),.001)
-        assertEquals(0.0,WorkerPay.fixed(off,first.plusWeeks(1),last.plusWeeks(1),false),.001)
+    @Test fun ownerCostIsDeductedOncePerWorkedDateAndOfficeIsExcluded(){
+        val owner=Worker("Owner",0.0,listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1600.0,extra=150.0,meal=210.0)))
+        val office=Worker("Office",0.0,listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OFFICE,salaryEnabled=true,salary=900.0)))
+        val field=Worker("Crew",37.0)
+        val state=Store.defaults().copy(workers=listOf(owner,office,field),
+            customers=listOf(Customer("Synthetic",btw="",rate=51.0)),projects=listOf(Project("T1","One","Synthetic"),Project("T2","Two","Synthetic")))
+        fun row(day:Int,name:String,project:String)=ReportWork(first.plusDays(day.toLong()),2026,50,
+            WorkEntry(day,project,name,420,0,480))
+        val work=listOf(row(0,"Crew","T1 - One"),row(0,"Owner","T2 - Two"),
+            row(1,"Crew","T1 - One"),row(2,"Office","T2 - Two"))
+        val week=periodFinance(state,work,first,last)
+        assertEquals(153.0,week.revenue,.001)
+        assertEquals(74.0,week.hourly,.001)
+        assertEquals(1960.0*12/261*2,week.fixed,.001)
+        assertTrue(week.lines.none{it.name=="Office"})
+        assertEquals(week.left,periodFinance(state,work,first.withDayOfMonth(1),last.withDayOfMonth(31)).left,.001)
+        assertEquals(0.0,periodFinance(state,emptyList(),first,last).fixed,.001)
+        val disabled=WorkerPay.append(owner,WorkerPayTerm(first.plusDays(1).toString(),WorkerPayKind.OWNER))
+        assertEquals(1960.0*12/261,periodFinance(state.copy(workers=listOf(disabled,office,field)),work,first,last).fixed,.001)
     }
     @Test fun rateChangesNeverRewriteLegacyOrFutureTerms(){
         val w=Worker("Synthetic",40.0)

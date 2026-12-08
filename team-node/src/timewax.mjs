@@ -29,6 +29,7 @@ export function timewaxConfigured(c){
 }
 const mapping=(c,id)=>timewaxConfigured(c)?c.timewaxMappings.find(r=>r.userId===id):null;
 const sourceHash=r=>createHash('sha256').update(JSON.stringify([r.userId,r.calendarId,r.titlePrefix])).digest('hex');
+const pendingSource='0'.repeat(64);
 export async function timewaxAvailable(db,c,user){
   const rule=user&&mapping(c,user.id);
   return !!user&&Number(user.active)===1&&!!rule&&!!await db.one('SELECT 1 FROM timewax_access WHERE user_id=? AND source_hash=?',[user.id,sourceHash(rule)]);
@@ -50,9 +51,12 @@ export async function updateTimewaxAccess(db,store,c,admin,changes){
     const a=byId.get(change.userId);
     if(!a)fail(404,'Timewax hesabı bulunamadı.');
     if(a.enabled!==change.expectedEnabled)fail(409,'Timewax erişimi değişmiş. Listeyi yenileyin.');
-    if(change.enabled&&(!a.configured||!a.active))fail(422,'Önce doğrulanmış Timewax takvim kaynağı tanımlanmalı.');
+    if(change.enabled&&!a.active)fail(422,'Yalnızca etkin çalışanlara Timewax izni verilebilir.');
     if(change.enabled===a.enabled&&!a.sourceChanged)continue;
-    if(change.enabled)await db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE source_hash=VALUES(source_hash),updated_at=VALUES(updated_at)',[a.id,sourceHash(mapping(c,a.id)),nowIso()]);
+    if(change.enabled){
+      const rule=mapping(c,a.id);
+      await db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE source_hash=VALUES(source_hash),updated_at=VALUES(updated_at)',[a.id,rule?sourceHash(rule):pendingSource,nowIso()]);
+    }
     else await db.execute('DELETE FROM timewax_access WHERE user_id=?',[a.id]);
     await store.audit(db,admin.id,'timewax_access_updated',a.id,{enabled:change.enabled});
   }
