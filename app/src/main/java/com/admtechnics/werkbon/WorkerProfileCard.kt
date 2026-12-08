@@ -120,7 +120,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             AdmListRow("Normal çalışma günleri",selected.joinToString(" · ").ifBlank{"Seçili gün yok"},Icons.Default.DateRange,onClick={sub="account"})
         }
     }
-    AdmAction("Değişiklikleri kaydet",{
+    AdmAction("Kişisel bilgileri kaydet",{
         try{
             val profile=worker.profile.copy(email=email.trim(),fieldOverride=field.takeUnless{it==WorkerPay.kind(worker,today).field},
                 start=TeamImport.minutes(start.trim()),pause=TeamImport.minutes(pause.trim()),end=TeamImport.minutes(end.trim()))

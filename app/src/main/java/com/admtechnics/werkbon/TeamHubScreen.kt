@@ -31,14 +31,9 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
     var refresh by remember{mutableStateOf(0)}
     val session=remember(refresh){runCatching{TeamCredentials.load(ctx)}.getOrNull()}
     var counts by remember(session,refresh){mutableStateOf<TeamOperationCounts?>(null)}
-    var accounts by remember(session,refresh){mutableStateOf<List<TimewaxAccount>?>(null)}
     val scope=rememberCoroutineScope()
-    LaunchedEffect(session,refresh,section,syncStatus.checkedAt){
-        if(session!=null&&section==-1){
-            counts=loadTeamCounts(session)
-            accounts=try{TimewaxAccount.parse(TeamApi(session).json("/api/admin/timewax-access")).filter{it.available}}
-            catch(e:CancellationException){throw e}catch(_:Exception){null}
-        }
+    LaunchedEffect(session,refresh,section,plan,syncStatus.checkedAt){
+        if(session!=null&&section==-1&&!plan)counts=loadTeamCounts(session)
     }
     var monthly by rememberSaveable { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -49,8 +44,9 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
     val last=if(monthly)month.atEndOfMonth() else first.plusDays(6)
     var dateString by rememberSaveable{mutableStateOf(first.toString())}
     val selectedDay=runCatching{LocalDate.parse(dateString)}.getOrDefault(first).let{if(it<first||it>last)first else it}
-    BackHandler(enabled = section != -1) { section = -1;refresh++ }
+    BackHandler(enabled = section != -1||plan) { if(section!=-1){section=-1;refresh++}else plan=false }
 
+    key(section,plan){
     AdmScreen {
         if (section >= 0) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -73,6 +69,9 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 6 -> TeamSignatureOverview(state,first,last)
                 else -> TeamSettings(state, initialPage = if(section==7)5 else section,initialHistory=section==1)
             }
+        } else if(plan){
+            AdmAction("Ekip takvimine dön",{plan=false},icon=Icons.Default.CalendarToday,primary=false)
+            TeamTimewaxStatusPanel(session,showPlanning=true)
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
             val allWork = remember(state,workRevision) { reportWork(WeekStore.load(ctx)) }
@@ -110,15 +109,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 AdmAction("Ekip takvimi",{plan=false},Modifier.weight(1f).fillMaxHeight(),Icons.Default.CalendarToday,primary=!plan)
                 AdmAction("Timewax",{plan=true},Modifier.weight(1f).fillMaxHeight(),Icons.Default.CalendarMonth,primary=plan)
             }
-            if(plan){
-                val available=accounts
-                if(session!=null&&available!=null&&available.isNotEmpty())TeamTimewaxCalendar(session,available,first,last)
-                else AdmCard{
-                    AdmSection("Timewax · Salt okunur",Icons.Default.CalendarToday)
-                    Text(if(session==null)"Ekip bağlantısı kurulmamış." else if(available==null)"Plan kaynağı henüz doğrulanmadı." else "Yetkilendirilmiş Timewax kaynağı yok.",style=MaterialTheme.typography.bodySmall)
-                    Text("Gerçek saatler ve planlar birbirinden ayrıdır.",style=MaterialTheme.typography.bodySmall)
-                }
-            }else TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
+            TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmSection("Ekip kayıtları",Icons.Default.Groups)
             val countsNow=counts
             val tiles=listOf(Triple("Gelen kayıtlar",countsNow?.incoming,0),Triple("Aktarılan",countsNow?.imported,1),Triple("Eksikler",countsNow?.missing,2),
@@ -198,6 +189,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
         }
     }
 
+    }
 }
 
 @Composable

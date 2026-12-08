@@ -145,6 +145,20 @@ class DesignRenderTest {
         compose.onNodeWithText("Aylık hafta dökümü").performScrollTo().assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/design/06-monthly.png")
     }
+    @Test fun timewaxIsReachableWithoutAProviderAndReturnsToActualWeek(){
+        launch(7)
+        compose.onNodeWithText("Timewax").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertIsDisplayed()
+        compose.onNodeWithText("Ekip bağlantısı kurulmamış.").assertExists()
+        compose.onNodeWithText("Timewax erişimleri").assertIsNotEnabled()
+        compose.onNodeWithText("Planlanan işler").assertDoesNotExist()
+        captureScreenRoboImage("build/outputs/design/27-timewax-not-configured.png")
+        compose.onNodeWithText("Ekip takvimine dön").performClick()
+        compose.onNodeWithText("2026 · Hafta 48").assertExists()
+        compose.onNodeWithText("Kayıtlı çalışma").assertExists()
+        compose.onNodeWithText("Timewax").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertIsDisplayed()
+    }
     @Test fun teamCalendarOpensFromHub() {
         launch(2)
         compose.onNodeWithText("Ekip takvimi").performScrollTo().performClick()
@@ -276,7 +290,7 @@ class DesignRenderTest {
         for((tag,value) in listOf("pay-salary" to "1800","pay-extra" to "200","pay-meal" to "220")){
             compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),useUnmergedTree=true).performScrollTo().performTextReplacement(value)
         }
-        compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.onNodeWithText("Ücret bilgilerini kaydet").performScrollTo().performClick()
         compose.onNodeWithText("Düzeltmeyi kaydet").performClick()
         compose.waitForIdle()
         val loaded=Store.load(ctx).workers.first()

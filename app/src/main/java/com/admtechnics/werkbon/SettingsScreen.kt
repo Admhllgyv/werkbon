@@ -110,17 +110,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         AdmListRow("Senkronizasyon",if(TeamRestoreGate.paused(ctx))"Geri yükleme sonrası duraklatıldı" else if(sync.checkedAt>0)"Son sunucu kontrolü mevcut" else "Bağlantı doğrulanmadı",Icons.Default.Sync,onClick={profileName=null;fromConnections=true;section=9})
                     }
                 }
-                14 -> {
-                    val session=remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()}
-                    var edit by remember{mutableStateOf(false)}
-                    AdmCard{
-                        Text("Timewax · Salt okunur planlama",style=MaterialTheme.typography.titleMedium)
-                        Text("Doğrulanmış Google çalışma takvimi sunucuda tanımlanır. Bu ekran gerçek saatlere kayıt oluşturmaz.",style=MaterialTheme.typography.bodySmall)
-                        AdmAction("Timewax erişimleri",{edit=true},icon=Icons.Default.CalendarToday,enabled=session!=null)
-                        if(session==null)FinanceNotice("Önce ekip bağlantısını kurun.")
-                    }
-                    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false})
-                }
+                14 -> TeamTimewaxStatusPanel(remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()})
                 15 -> {
                     val mail by BestellingInbox.snapshot.collectAsState()
                     val scope=rememberCoroutineScope()

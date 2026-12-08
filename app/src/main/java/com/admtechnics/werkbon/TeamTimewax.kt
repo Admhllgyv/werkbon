@@ -23,6 +23,13 @@ import java.time.YearMonth
 
 internal data class TimewaxAccount(val id:String,val name:String,val active:Boolean,val configured:Boolean,val enabled:Boolean,val sourceChanged:Boolean){
     val available get()=active&&configured&&enabled&&!sourceChanged
+    val statusText get()=when{
+        !active->"Hesap kapalı"
+        !configured->"Plan kaynağı tanımlanmamış"
+        sourceChanged->"Kaynak değişti · yeniden onay gerekli"
+        !enabled->"Erişim kapalı"
+        else->"Salt okunur erişim açık"
+    }
     companion object{
         fun parse(json:JSONObject):List<TimewaxAccount>{
             val rows=json.getJSONArray("accounts")
@@ -39,18 +46,80 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
     }
 }
 
+internal data class TimewaxAccessSnapshot(val configured:Boolean,val accounts:List<TimewaxAccount>){
+    val available get()=if(configured)accounts.filter{it.available} else emptyList()
+    companion object{
+        fun parse(json:JSONObject):TimewaxAccessSnapshot=
+            TimewaxAccessSnapshot(json.getBoolean("configured"),TimewaxAccount.parse(json))
+    }
+}
+
+/** Permission controls remain visible even when the provider is unavailable.
+ * A missing permission or failed connection is never shown as an empty plan. */
+@Composable
+internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean=false){
+    var reload by remember(session){mutableStateOf(0)}
+    var snapshot by remember(session,reload){mutableStateOf<TimewaxAccessSnapshot?>(null)}
+    var loading by remember(session,reload){mutableStateOf(session!=null)}
+    var error by remember(session,reload){mutableStateOf("")}
+    var edit by remember(session){mutableStateOf(false)}
+    val today=LocalDate.now()
+    var year by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR))}
+    var week by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))}
+    LaunchedEffect(session,reload){
+        if(session==null)return@LaunchedEffect
+        try{snapshot=TimewaxAccessSnapshot.parse(TeamApi(session).json("/api/admin/timewax-access"))}
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){error=e.message?:"Timewax durumu doğrulanamadı."}
+        finally{loading=false}
+    }
+    AdmCard{
+        AdmSection("Timewax · Salt okunur planlama",Icons.Default.CalendarToday)
+        Text("Timewax planları, ADM gerçek saatleri, maaşlar ve faturalar birbirinden ayrıdır.",style=MaterialTheme.typography.bodySmall)
+        Text(when{
+            session==null->"Ekip bağlantısı kurulmamış."
+            loading->"Kaynak ve çalışan izinleri kontrol ediliyor…"
+            error.isNotBlank()->"Timewax bağlantısı doğrulanamadı."
+            snapshot?.configured!=true->"Sunucuda Timewax plan kaynağı henüz tanımlı değil."
+            snapshot?.available.orEmpty().isEmpty()->"Yetkili ve etkin plan kaynağı yok."
+            else->"Kaynak tanımlı · "+snapshot?.available.orEmpty().size+" yetkili hesap. Gerçek plan okuma ayrıca doğrulanır."
+        },style=MaterialTheme.typography.bodySmall)
+        if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        AdmAction("Timewax erişimleri",{edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading)
+        AdmAction("Bağlantı durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=session!=null&&!loading)
+        if(session==null)Text("Ayarlar → Bağlantılar → Ekip portalı üzerinden bağlanın. Yetki verilmeden plan gösterilmez.",style=MaterialTheme.typography.bodySmall)
+    }
+    snapshot?.let{data->
+        if(showPlanning&&session!=null&&data.available.isNotEmpty()){
+            AdmWeekPicker(year,week){y,w->year=y;week=w}
+            val first=mondayOf(year,week)
+            TeamTimewaxCalendar(session,data.available,first,first.plusDays(6))
+        }
+        AdmCard{
+            AdmSection("Çalışan erişim durumu",Icons.Default.PersonOutline)
+            if(data.accounts.isEmpty())Text("Henüz yönetilebilir hesap yok.",style=MaterialTheme.typography.bodySmall)
+            else data.accounts.forEachIndexed{i,a->
+                AdmListRow(a.name,a.statusText,Icons.Default.PersonOutline)
+                if(i<data.accounts.lastIndex)AdmDivider()
+            }
+        }
+    }
+    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++})
+}
+
 @Composable
 internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit,onlyUserId:String?=null){
     val scope=rememberCoroutineScope()
     val endpoint="/api/admin/timewax-access"
-    var accounts by remember(session){mutableStateOf<List<TimewaxAccount>?>(null)}
-    var draft by remember(session){mutableStateOf<Map<String,Boolean>>(emptyMap())}
-    var loading by remember(session){mutableStateOf(true)}
-    var saving by remember(session){mutableStateOf(false)}
-    var configured by remember(session){mutableStateOf(false)}
-    var reload by remember(session){mutableStateOf(0)}
-    var error by remember(session){mutableStateOf("")}
-    LaunchedEffect(session,reload){
+    var accounts by remember(session,onlyUserId){mutableStateOf<List<TimewaxAccount>?>(null)}
+    var draft by remember(session,onlyUserId){mutableStateOf<Map<String,Boolean>>(emptyMap())}
+    var loading by remember(session,onlyUserId){mutableStateOf(true)}
+    var saving by remember(session,onlyUserId){mutableStateOf(false)}
+    var configured by remember(session,onlyUserId){mutableStateOf(false)}
+    var reload by remember(session,onlyUserId){mutableStateOf(0)}
+    var error by remember(session,onlyUserId){mutableStateOf("")}
+    LaunchedEffect(session,onlyUserId,reload){
         loading=true;error="";accounts=null;draft=emptyMap()
         try{
             val data=TeamApi(session).json(endpoint)
@@ -74,6 +143,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
         accounts?.let{list->
             AdmCard{
                 AdmSection("Hesaplara göre erişim",Icons.Default.CalendarToday)
+                if(list.isEmpty())Text(if(onlyUserId==null)"Henüz web hesabı yok." else "Bu hesap Timewax için yönetilebilir listede bulunamadı.",style=MaterialTheme.typography.bodySmall)
                 list.forEachIndexed{index,a->
                     val checked=draft[a.id]?:a.available
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -108,7 +178,12 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                         saving=true;error=""
                         try{
                             val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
-                            accounts=TimewaxAccount.parse(result).filter{onlyUserId==null||it.id==onlyUserId}
+                            val updated=TimewaxAccount.parse(result).filter{onlyUserId==null||it.id==onlyUserId}
+                            require(changes.all{change->
+                                val a=updated.singleOrNull{it.id==change.getString("userId")}
+                                a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available)
+                            }){"Timewax erişimi doğrulanamadı; listeyi yenileyin."}
+                            accounts=updated
                             draft=emptyMap()
                             onSaved("Timewax erişimleri güncellendi.")
                         }catch(e:CancellationException){throw e}
@@ -155,14 +230,16 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
     var reload by remember{mutableStateOf(0)}
     val first=periodFirst?:month.atDay(1);val last=periodLast?:month.atEndOfMonth()
     require(!last.isBefore(first)&&java.time.temporal.ChronoUnit.DAYS.between(first,last)<=34)
-    var bookings by remember(account.id,first,last,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
-    var loading by remember(account.id,first,last,reload){mutableStateOf(true)}
-    var error by remember(account.id,first,last,reload){mutableStateOf("")}
-    var selected by remember(account.id,first,last,reload){mutableStateOf<LocalDate?>(null)}
+    var bookings by remember(session,account.id,first,last,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
+    var loading by remember(session,account.id,first,last,reload){mutableStateOf(true)}
+    var error by remember(session,account.id,first,last,reload){mutableStateOf("")}
+    var selected by remember(session,account.id,first,last,reload){mutableStateOf<LocalDate?>(null)}
+    var fetchedAt by remember(session,account.id,first,last,reload){mutableStateOf<String?>(null)}
     LaunchedEffect(session,account.id,first,last,reload){
         try{
             val data=TeamApi(session).json("/api/admin/timewax?workerId="+TeamApi.id(account.id)+"&start=$first&end=$last")
             bookings=TimewaxBooking.parse(data,first,last)
+            fetchedAt=runCatching{java.time.Instant.parse(data.getString("fetchedAt")).atZone(java.time.ZoneId.of("Europe/Amsterdam")).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}.getOrNull()
         }catch(e:CancellationException){throw e}
         catch(e:Exception){bookings=null;error=e.message?:"Timewax planı alınamadı."}
         finally{loading=false}
@@ -174,10 +251,18 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         Text("FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nden yönet.",style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+        fetchedAt?.let{Text("Son başarılı plan okuma: "+it,style=MaterialTheme.typography.bodySmall)}
         AdmAction("Yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!loading)
     }
     bookings?.let{rows->
-        AdmCard(padding=8.dp){
+        if(java.time.temporal.ChronoUnit.DAYS.between(first,last)==6L)AdmCard(padding=0.dp){
+            (0..6).forEach{i->
+                val day=first.plusDays(i.toLong());val items=rows.filter{it.on(day)}
+                AdmListRow(dayTr[day.dayOfWeek.value-1]+" · "+day.toString(),items.joinToString(" · "){it.title}.ifBlank{"Plan yok"},
+                    Icons.Default.CalendarToday,onClick={selected=day})
+                if(i<6)AdmDivider()
+            }
+        }else AdmCard(padding=8.dp){
             Row(Modifier.fillMaxWidth()){
                 listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz").forEach{label->
                     Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Text(label,style=MaterialTheme.typography.labelSmall)}

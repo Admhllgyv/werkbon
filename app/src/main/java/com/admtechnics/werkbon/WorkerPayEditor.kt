@@ -66,7 +66,7 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
             Text("Kapalı veya sıfır maaş için düşüm yapılmaz. Saatlik ücret uygulanmaz.",style=MaterialTheme.typography.bodySmall)
         }
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        AdmAction("Değişiklikleri kaydet",{
+        AdmAction("Ücret bilgilerini kaydet",{
             try{
                 require(name.isNotBlank()&&others.none{it.name.trim().equals(name.trim(),true)}){"Çalışan adı boş veya tekrarlı."}
                 fun number(s:String)=s.trim().replace(',','.').toDoubleOrNull()?.takeIf{it.isFinite()&&it>=0}?:error("Geçerli ücret girin.")

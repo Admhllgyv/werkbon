@@ -23,6 +23,15 @@ class TeamTimewaxTest{
         assertFalse(account(row(enabled=false)).available)
         assertFalse(account(row(changed=true)).available)
     }
+    @Test fun missingProviderNeverMakesAStaleGrantAvailable(){
+        val row=JSONObject().put("id","a".repeat(32)).put("name","Synthetic").put("active",true).put("configured",true).put("enabled",true).put("sourceChanged",false)
+        val data=JSONObject().put("configured",false).put("accounts",JSONArray(listOf(row)))
+        val unavailable=TimewaxAccessSnapshot.parse(data)
+        assertFalse(unavailable.configured);assertTrue(unavailable.available.isEmpty())
+        assertEquals(1,TimewaxAccessSnapshot.parse(data.put("configured",true)).available.size)
+        row.put("sourceChanged",true)
+        assertTrue(TimewaxAccessSnapshot.parse(data).available.isEmpty())
+    }
     @Test fun bookingsUseCalendarDaysNotWorkEntries(){
         val first=LocalDate.of(2026,12,1);val last=first.plusDays(30)
         val row=JSONObject().put("title","Synthetic plan").put("startDate","2026-12-07").put("endDate","2026-12-08").put("endAtDate","2026-12-08")
