@@ -3,7 +3,7 @@ import {newId,nowIso} from './auth.mjs';
 import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
 import {validateReviewWork} from './entry-review.mjs';
 import {periodBounds,encodeSnapshot,readPeriodSnapshot,signatureHash} from './period-signatures.mjs';
-import {enqueueLeaveDecision} from './workflow-notifications.mjs';
+import {enqueueLeaveDecision,enqueueLeaveRequest,advanceQueuedLeaveRequest} from './workflow-notifications.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -261,7 +261,9 @@ export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
     await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
       [id,p.clientId,user.id,p.startDate,p.endDate,p.kind,p.note,'submitted',stamp,stamp]);
     await db.audit(c,user.id,'leave_requested',id,{start:p.startDate,end:p.endDate,kind:p.kind});
-    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[id]))};
+    const created=await c.one('SELECT * FROM leave_requests WHERE id=?',[id]);
+    await enqueueLeaveRequest(c,config,created,stamp);
+    return {request:reportLeave(created)};
   });
   write('put','/api/leave/:id',schemas.leave,false,async(req,p,c,user)=>{
     normalLeave(p.startDate,p.endDate,p.kind);
@@ -271,9 +273,13 @@ export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
     if(row.client_id!==p.clientId)fail(409,'Talep kimliği değiştirilemez.');
     if(await c.one("SELECT id FROM leave_requests WHERE user_id=? AND id!=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1",[user.id,row.id,p.endDate,p.startDate]))fail(409,'Bu tarihlerde başka izin var.');
     // Changed approved leave returns to review, preserving the previous decision in audit.
-    await c.execute("UPDATE leave_requests SET start_date=?,end_date=?,kind=?,note=?,status='submitted',decision_note='',decided_by=NULL,decided_at=NULL,revision=revision+1,updated_at=? WHERE id=?",[p.startDate,p.endDate,p.kind,p.note,nowIso(),row.id]);
+    const stamp=nowIso();
+    await c.execute("UPDATE leave_requests SET start_date=?,end_date=?,kind=?,note=?,status='submitted',decision_note='',decided_by=NULL,decided_at=NULL,revision=revision+1,updated_at=? WHERE id=?",[p.startDate,p.endDate,p.kind,p.note,stamp,row.id]);
     await db.audit(c,user.id,'leave_changed',row.id,{previousStatus:row.status,previousStart:row.start_date,previousEnd:row.end_date,previousKind:row.kind,previousDecision:row.decision_note,previousDecidedBy:row.decided_by});
-    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
+    const updated=await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]);
+    if(row.status==='submitted')await advanceQueuedLeaveRequest(c,updated,stamp);
+    else await enqueueLeaveRequest(c,config,updated,stamp);
+    return {request:reportLeave(updated)};
   });
   write('delete','/api/leave/:id',schemas.leaveCancel,false,async(req,p,c,user)=>{
     const row=await c.one('SELECT * FROM leave_requests WHERE id=? AND user_id=?',[req.params.id,user.id]);

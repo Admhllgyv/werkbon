@@ -13,7 +13,8 @@ import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsa
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
-import {enqueueWorkflowNotification,workflowReady,workflowTemplate,leaveDecisionReady,leaveDecisionTemplate} from './workflow-notifications.mjs';
+import {enqueueWorkflowNotification,workflowReady,workflowTemplate,leaveDecisionReady,leaveDecisionTemplate,
+  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
@@ -852,9 +853,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       remindersEnabled:!!config.outboundEnabled,remindersConfigured:whatsappReady(),
       workflowEnabled:!!config.whatsappWorkflowEnabled&&!!config.outboundEnabled,workflowConfigured:workflowReady(config),
       leaveDecisionEnabled:!!config.whatsappLeaveDecisionEnabled&&!!config.outboundEnabled,leaveDecisionConfigured:leaveDecisionReady(config),
+      leaveRequestEnabled:!!config.whatsappLeaveRequestEnabled&&!!config.outboundEnabled,leaveRequestConfigured:leaveRequestReady(config),
+      leaveRequestRecipientReady:await leaveRequestRecipientReady(db,config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         leaveDecisionTemplateConfigured:!!leaveDecisionTemplate(config,{preferred_language:code}),
+        leaveRequestTemplateConfigured:!!leaveRequestTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });

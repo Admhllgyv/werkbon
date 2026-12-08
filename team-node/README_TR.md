@@ -265,7 +265,7 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 19 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 19 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 20 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 20 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
@@ -298,3 +298,7 @@ Ayarlar → Bağlantılar → WhatsApp → İş akışı bildirimleri, çalışm
 ### WhatsApp izin kararı bildirimi (şema 19)
 
 Yönetici izin talebini onayladığında veya reddettiğinde, çalışan izin verdiyse karar bildirimi kurumun gönderim aralığında sıradan işlenebilir. Bu özellik varsayılan kapalıdır. Pilot alıcısı, ADM_OUTBOUND_ENABLED, ADM_LEAVE_NOTIFICATIONS_ENABLED ve çalışan dilinde ayrıca onaylanmış WHATSAPP_LEAVE_TEMPLATE_<DİL> ile WHATSAPP_LEAVE_LANGUAGE_<DİL> gerekir. APK İş akışı bildirimleri bölümünde şirket ve kişisel izin kararı tercihi ayrı denetlenir. İzin şablonu sırasıyla tarih aralığı, sabit karar metni ve HTTPS portal bağlantısı alır. İzin türü, çalışan notu ve karar açıklaması portaldadır. Değişen karar sürümleri sırada iptal edilir. Şablon taslağı gönderim ayarını değiştirmez.
+
+### Yöneticiye yeni izin talebi bildirimi (şema 20)
+
+Yeni portal talebi ve WhatsApp üzerinden onaylı yeni talep, Ekip → İzin talepleri bölümüne yönlendiren genel bir mesaj için sıraya alınabilir. Yöneticiye isim, tarih, izin türü ve açıklama WhatsApp ile gönderilmez. Varsayılan kapalıdır. Pilot denemesi için ADM_OUTBOUND_ENABLED, ADM_LEAVE_REQUEST_ALERTS_ENABLED, ADM_LEAVE_REQUEST_ALERT_ADMIN ve yöneticinin diline uygun ayrı onaylanmış WHATSAPP_LEAVE_REQUEST_TEMPLATE_<DİL> ile WHATSAPP_LEAVE_REQUEST_LANGUAGE_<DİL> gerekir. Yönetici hesabı tekil pilot numarasıyla kendi bildirim iznini verir. Şablonda sırasıyla genel mesaj ve HTTPS portal bağlantısı kullanılır. APK Bağlantılar → WhatsApp → İş akışı bildirimleri üzerinden kapatılabilir.

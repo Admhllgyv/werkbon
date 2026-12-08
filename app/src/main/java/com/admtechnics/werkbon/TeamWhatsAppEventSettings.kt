@@ -20,7 +20,8 @@ private val eventTitles = mapOf(
     "work_cancelled" to "Çalışma iptali",
     "signature_missing" to "Eksik müşteri imzası",
     "bestelling_received" to "Yeni sipariş belgesi",
-    "leave_decision" to "İzin kararı"
+    "leave_decision" to "İzin kararı",
+    "leave_requested" to "Yöneticiye yeni izin talebi"
 )
 
 private data class EventSetting(val key: String, val enabled: Boolean, val companyEnabled: Boolean)

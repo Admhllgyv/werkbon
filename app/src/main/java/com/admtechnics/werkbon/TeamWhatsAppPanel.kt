@@ -101,6 +101,11 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("İzin kararı gönderimi açık",data.optBoolean("leaveDecisionEnabled"))
                 WhatsAppCheck("İzin kararı şablonu ve bağlantısı",data.optBoolean("leaveDecisionConfigured"))
             }
+            if (data.has("leaveRequestEnabled")) {
+                WhatsAppCheck("Yöneticiye yeni izin talebi gönderimi açık",data.optBoolean("leaveRequestEnabled"))
+                WhatsAppCheck("Yeni izin talebi şablonu ve bağlantısı",data.optBoolean("leaveRequestConfigured"))
+                WhatsAppCheck("Yönetici hesabı gönderime uygun",data.optBoolean("leaveRequestRecipientReady"))
+            }
             val rows=data.optJSONArray("workflowLast24Hours")
             val labels=mapOf("pending" to "Sırada","waiting_setup" to "Şablon bekliyor","dispatching" to "Gönderiliyor",
                 "accepted" to "Meta isteği kabul etti","sent" to "Gönderildi","delivered" to "Teslim edildi","read" to "Okundu",
@@ -123,6 +128,7 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("$label · ${row.optInt("consentingWorkers")} izinli çalışan", row.optBoolean("templateConfigured"))
                 if(row.has("workflowTemplateConfigured")) WhatsAppCheck("$label · durum şablonu",row.optBoolean("workflowTemplateConfigured"))
                 if(row.has("leaveDecisionTemplateConfigured")) WhatsAppCheck("$label · izin kararı şablonu",row.optBoolean("leaveDecisionTemplateConfigured"))
+                if(row.has("leaveRequestTemplateConfigured")) WhatsAppCheck("$label · yeni izin talebi şablonu",row.optBoolean("leaveRequestTemplateConfigured"))
             }
             Text("Yeşil durum yalnızca şablon ayarının tanımlandığını gösterir; Meta onayı panelden kontrol edilir.", style = MaterialTheme.typography.bodySmall)
         }

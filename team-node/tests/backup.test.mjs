@@ -521,7 +521,7 @@ integration('schema 19 restores pending leave notifications without replay, and 
     [HASH(id),f.uid,id,HASH('+32470000001'),stamp,stamp]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,19);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.deepEqual(await target.db.one('SELECT status,event FROM workflow_notifications WHERE entry_id=?',[id]),{status:'uncertain',event:'leave_approved'});
   const rows=readSyntheticRecords(await fs.readFile(report.path));rows[0].schemaVersion=18;
   const legacy=path.join(f.dir,'v18-leave.admbak');
@@ -533,4 +533,25 @@ integration('schema 19 restores pending leave notifications without replay, and 
   assert.equal((await restoreBackup(restored.db,olderPath)).schemaVersion,18);
   assert.equal((await restored.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'approved');
   assert.equal(await restored.db.one('SELECT id FROM workflow_notifications WHERE entry_id=?',[id]),null);
+});
+
+integration('new manager alerts restore as uncertain and cannot appear in a schema 19 archive',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  await f.db.execute("INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,status,created_at,updated_at) VALUES(?,?,?,'2026-12-10','2026-12-10','leave','submitted',?,?)",
+    [id,'synthetic-manager-leave',f.uid,stamp,stamp]);
+  await f.db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,1,'leave_requested',?,'pending',?,?)",
+    [HASH(id),f.uid,id,HASH('+32470000009'),stamp,stamp]);
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
+  assert.equal((await target.db.one('SELECT status FROM workflow_notifications WHERE entry_id=?',[id])).status,'uncertain');
+  const rows=readSyntheticRecords(await fs.readFile(report.path));rows[0].schemaVersion=19;
+  const invalid=path.join(f.dir,'v19-with-manager-alert.admbak');
+  await fs.writeFile(invalid,encryptSyntheticRecords(rows));
+  await assert.rejects(verifyBackup(invalid,SECRET),/durum bildirimi geçersiz/);
+  const older=path.join(f.dir,'v19-no-manager-alert.admbak');
+  await fs.writeFile(older,encryptSyntheticRecords(rows.filter(row=>row.table!=='workflow_notifications')));
+  const restored=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(restored.db,older)).schemaVersion,19);
+  assert.equal((await restored.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'submitted');
 });

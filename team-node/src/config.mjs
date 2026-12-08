@@ -62,6 +62,8 @@ export function configFromEnv(env = process.env) {
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappLeaveDecisionEnabled: flag(env.ADM_LEAVE_NOTIFICATIONS_ENABLED),
+    whatsappLeaveRequestEnabled: flag(env.ADM_LEAVE_REQUEST_ALERTS_ENABLED),
+    whatsappLeaveRequestAdmin: (env.ADM_LEAVE_REQUEST_ALERT_ADMIN||'').trim().toLowerCase(),
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
     timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),
     timewaxGoogleClientId: env.ADM_TIMEWAX_GOOGLE_CLIENT_ID||'',
@@ -114,6 +116,15 @@ export function configFromEnv(env = process.env) {
       if(!name&&!language)return [];
       if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
         throw new Error('WhatsApp izin kararı şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
+    whatsappLeaveRequestTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_LEAVE_REQUEST_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_LEAVE_REQUEST_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp yeni izin talebi şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
     // Dedicated signature template: never repurpose an approval or ordinary time reminder.

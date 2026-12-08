@@ -7,6 +7,7 @@ import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,ex
 import {place,activeRequest,storeWorkRequest} from './whatsapp-work.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
+import {enqueueLeaveRequest} from './workflow-notifications.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
 const BUTTON_ID=/^adm:[a-f0-9]{32}:(confirm|edit|cancel)$/;
@@ -138,7 +139,7 @@ async function advance(c,u,s,copy,config,instant){
   return display(s,copy,p);
 }
 function conflict(){return Object.assign(new Error('Conflict'),{status:409});}
-async function submit(c,db,u,s,key,saveEntry,instant){
+async function submit(c,db,config,u,s,key,saveEntry,instant){
   const today=todayAmsterdam(instant);
   if(s.kind==='leave'){
     normalLeave(s.startDate,s.endDate,'leave');
@@ -150,6 +151,7 @@ async function submit(c,db,u,s,key,saveEntry,instant){
     await c.execute('INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,note,status,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       [id,'wa:'+key,u.id,s.startDate,s.endDate,'leave','','submitted','whatsapp',stamp,stamp]);
     await db.audit(c,u.id,'leave_requested',id,{source:'whatsapp'});
+    await enqueueLeaveRequest(c,config,{id,user_id:u.id,status:'submitted',revision:1},stamp);
     return;
   }
   if(s.day>today||s.day<plusDays(today,-1))throw conflict();
@@ -191,7 +193,7 @@ async function converse(c,db,config,u,event,saveEntry,instant){
     if(s.step==='confirm'){
       if(event.buttonId===buttonId(s.nonce,'confirm')&&/^[a-f0-9]{32}$/.test(s.nonce||'')){
         await c.execute('SAVEPOINT assistant_write');
-        try{await submit(c,db,u,s,event.key,saveEntry,instant);}
+        try{await submit(c,db,config,u,s,event.key,saveEntry,instant);}
         catch(error){
           await c.execute('ROLLBACK TO SAVEPOINT assistant_write');
           if(![400,403,404,409,422].includes(error.status))throw error;

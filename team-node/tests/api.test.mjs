@@ -148,7 +148,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 12);
+  assert.equal(initial.data.templates.length, 13);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -242,6 +242,67 @@ integration('leave decisions use only their own approved language, honor consent
   await deliver();
   assert.equal((await f.db.one('SELECT status FROM workflow_notifications WHERE entry_id=?',[paused.row.id])).status,'cancelled');
   assert.equal(sent.length,2);
+});
+
+integration('new leave alerts reach only the named consenting manager and contain no employee details', async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{
+    outboundEnabled:true,whatsappLeaveRequestEnabled:true,whatsappLeaveRequestAdmin:'owner',
+    whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',whatsappGraphVersion:'v99.0',
+    whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappLeaveRequestTemplates:{tr:{name:'synthetic_leave_alert',language:'tr'}},
+  }});
+  const status=async()=>(await f.request('GET','/api/admin/whatsapp-status',undefined,f.admin)).data;
+  const write=(day,body={})=>f.request('POST','/api/leave',{
+    clientId:'manager-leave-'+day,startDate:day,endDate:day,kind:'sick',note:'Synthetic private health detail',...body,
+  },f.employee);
+  const request=async day=>{
+    const r=await write(day);assert.equal(r.status,200,JSON.stringify(r.data));return r.data.request;
+  };
+  const rows=()=>f.db.query("SELECT * FROM workflow_notifications WHERE event='leave_requested' ORDER BY entry_revision");
+  assert.equal((await status()).leaveRequestRecipientReady,false);
+  await request('2026-12-17');assert.equal((await rows()).length,0);
+  assert.equal((await f.request('PUT','/api/admin/users/'+f.ownerId,{phone},f.admin)).status,200);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.admin)).status,200);
+  assert.equal((await status()).leaveRequestRecipientReady,true);
+  assert.doesNotMatch(JSON.stringify(await status()),/32470000009|\bowner\b/);
+  const pending=await request('2026-12-18');
+  assert.equal((await write('2026-12-18')).data.request.id,pending.id);
+  const changed=await f.request('PUT','/api/leave/'+pending.id,
+    {clientId:pending.clientId,startDate:'2026-12-18',endDate:'2026-12-19',kind:'sick',revision:pending.revision},f.employee);
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  assert.equal((await rows()).length,1);
+  assert.equal((await rows())[0].entry_revision,changed.data.request.revision);
+  assert.equal((await rows())[0].user_id,f.ownerId);
+  const alreadyDecided=await request('2026-12-20');
+  assert.equal((await f.request('POST','/api/admin/leave/'+alreadyDecided.id+'/decide',{revision:alreadyDecided.revision,decision:'approved'},f.admin)).status,200);
+  const sent=[],instant=new Date('2026-12-10T12:00:00Z');
+  const fetchImpl=async(_url,options)=>{
+    sent.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-manager-alert-'+sent.length}]})};
+  };
+  const deliver=async()=>{
+    await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-10T10:00:00.000Z' WHERE status IN ('pending','waiting_setup')");
+    return deliverWorkflowNotifications(f.db,{instant,fetchImpl});
+  };
+  await deliver();await deliver();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to,phone.slice(1));
+  assert.equal(sent[0].template.name,'synthetic_leave_alert');
+  assert.equal(sent[0].template.language.code,'tr');
+  assert.equal(sent[0].template.components[0].parameters.length,2);
+  assert.doesNotMatch(JSON.stringify(sent),/health|sick|2026-12-18|\bÇalışan\b/);
+  assert.equal((await rows()).find(row=>row.entry_id===alreadyDecided.id).status,'cancelled');
+  const revoked=await request('2026-12-21');
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.admin)).status,200);
+  await deliver();
+  assert.equal((await rows()).find(row=>row.entry_id===revoked.id).status,'cancelled');
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.admin)).status,200);
+  const paused=await request('2026-12-22');
+  assert.equal((await f.request('PUT','/api/admin/whatsapp-event-settings/company',
+    {revision:0,disabled:['leave_requested']},f.admin)).status,200);
+  await deliver();assert.equal(sent.length,1);
+  assert.equal((await rows()).find(row=>row.entry_id===paused.id).status,'cancelled');
 });
 
 integration('missing public assets do not expose absolute hosting paths to anonymous visitors', async t => {
@@ -675,6 +736,10 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   const next=new Date(todayAmsterdam()+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+30);
   const from=next.toISOString().slice(0,10);next.setUTCDate(next.getUTCDate()+5);const to=next.toISOString().slice(0,10);
   const sentence='izin '+from+' '+to;
+  assert.equal((await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:'+32470000009'},f.admin)).status,200);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.admin)).status,200);
+  Object.assign(f.config,{outboundEnabled:true,whatsappLeaveRequestEnabled:true,whatsappLeaveRequestAdmin:'owner',
+    whatsappPilotPhones:'+32470000001,+32470000009'});
   assert.equal((await send(sentence)).status,200);
   assert.equal(await count('leave_requests'),0);
   assert.equal((await tap(action('cancel'))).status,200);
@@ -687,6 +752,8 @@ integration('WhatsApp pilot: authenticated message, confirmation, approval queue
   assert.equal(await count('leave_requests'),1);
   assert.equal(leave.status,'submitted');assert.equal(leave.source,'whatsapp');assert.equal(leave.start_date,from);
   assert.equal(leave.end_date,to);
+  assert.deepEqual(await f.db.query("SELECT user_id,entry_id FROM workflow_notifications WHERE event='leave_requested'"),
+    [{user_id:f.ownerId,entry_id:leave.id}]);
   assert.equal((await f.request('GET','/api/admin/leave',undefined,f.admin)).data.requests[0].id,leave.id);
   const decision=await f.request('POST','/api/admin/leave/'+leave.id+'/decide',{revision:leave.revision,decision:'approved'},f.admin);
   assert.equal(decision.status,200);

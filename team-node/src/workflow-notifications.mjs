@@ -8,7 +8,7 @@ import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -32,10 +32,21 @@ const LEAVE_COPY=Object.freeze({
   de:['Ihr Urlaubsantrag wurde genehmigt','Ihr Urlaubsantrag wurde abgelehnt'],
   bg:['Заявката ви за отпуск е одобрена','Заявката ви за отпуск е отхвърлена'],
 });
+const REQUEST_COPY=Object.freeze({
+  tr:'Yeni izin talebi var. Werkbon’da Ekip → İzin talepleri bölümünü açın.',
+  nl:'Er is een nieuwe verlofaanvraag. Open Team → Verlof in Werkbon.',
+  ro:'Există o nouă cerere de concediu. Deschideți Echipă → Concedii în Werkbon.',
+  en:'A new leave request is waiting. Open Team → Leave in Werkbon.',
+  fr:'Une nouvelle demande de congé est en attente. Ouvrez Équipe → Congés dans Werkbon.',
+  de:'Ein neuer Urlaubsantrag wartet. Öffnen Sie Team → Urlaub in Werkbon.',
+  bg:'Има нова заявка за отпуск. Отворете Екип → Отпуски в Werkbon.',
+});
 const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
 const leaveEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveDecisionEnabled===true;
+const leaveRequestEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveRequestEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappLeaveRequestAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -49,6 +60,7 @@ function localizedTemplate(templates,user){
 }
 export const workflowTemplate=(config,user)=>localizedTemplate(config.whatsappWorkflowTemplates,user);
 export const leaveDecisionTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveDecisionTemplates,user);
+export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveRequestTemplates,user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -61,6 +73,7 @@ function ready(config,getTemplate){
 }
 export const workflowReady=config=>enabled(config)&&ready(config,workflowTemplate);
 export const leaveDecisionReady=config=>leaveEnabled(config)&&ready(config,leaveDecisionTemplate);
+export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config,leaveRequestTemplate);
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -68,13 +81,25 @@ function validEvent(row,event){
 function validLeave(row,event){
   return isLeave(event)&&event==='leave_'+row.status;
 }
-async function recipient(c,config,userId){
-  const user=await c.one('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE id=?',[userId]);
-  if(!user||user.role!=='employee'||!Number(user.active)||!Number(user.whatsapp_opt_in)||
+async function consentingRecipient(c,config,user,role){
+  if(!user||user.role!==role||!Number(user.active)||!Number(user.whatsapp_opt_in)||
     !PHONE.test(user.phone||'')||!pilotPhoneAllowed(config,user.phone))return null;
   const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
   return owners.length===1&&owners[0].id===user.id?user:null;
 }
+async function recipient(c,config,userId){
+  const user=await c.one('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE id=?',[userId]);
+  return consentingRecipient(c,config,user,'employee');
+}
+async function managerRecipient(c,config){
+  const user=await c.one('SELECT id,username,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE username=?',
+    [config.whatsappLeaveRequestAdmin]);
+  return user?.username===config.whatsappLeaveRequestAdmin?consentingRecipient(c,config,user,'admin'):null;
+}
+export async function leaveRequestRecipientReady(c,config){
+  return leaveRequestEnabled(config)&&Boolean(await managerRecipient(c,config));
+}
+const activeRequester=(c,userId)=>c.one("SELECT id FROM users WHERE id=? AND role='employee' AND active=1",[userId]);
 async function eligibleWorkRecipient(c,config,row){
   const user=await recipient(c,config,row.user_id);
   if(!user)return null;
@@ -97,6 +122,16 @@ export async function enqueueLeaveDecision(c,config,row,stamp){
   const user=await recipient(c,config,row.user_id);
   return enqueue(c,user,row,event,'leave-status-v1',stamp);
 }
+export async function enqueueLeaveRequest(c,config,row,stamp){
+  if(!leaveRequestEnabled(config)||row.status!=='submitted'||
+    !await allowedWhatsAppEvent(c,LEAVE_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id))return false;
+  return enqueue(c,await managerRecipient(c,config),row,LEAVE_REQUEST_NOTIFICATION,'leave-request-v1',stamp);
+}
+// A pending edit updates the same alert. A sent or cancelled alert is never reopened.
+export async function advanceQueuedLeaveRequest(c,row,stamp){
+  await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND event=? AND status IN ${ACTIVE}`,
+    [row.revision,stamp,row.id,LEAVE_REQUEST_NOTIFICATION]);
+}
 async function enqueue(c,user,row,event,namespace,stamp){
   if(!user)return false;
   const id=tokenHash(JSON.stringify([namespace,row.id,Number(row.revision),event]));
@@ -113,6 +148,11 @@ function buildLeaveTemplate(config,user,row,event){
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
       [date,LEAVE_COPY[locale][LEAVE_NOTIFICATION_EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]},
   };
+}
+function buildLeaveRequestTemplate(config,user,template){
+  return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
+    template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
+      [REQUEST_COPY[user.preferred_language||'tr'],config.publicUrl].map(text=>({type:'text',text}))}]}};
 }
 export function buildWorkflowTemplate(config,user,row,projectCode,event){
   if(!workflowReady(config)||!Number(user.active)||!Number(user.whatsapp_opt_in)||user.role!=='employee'||
@@ -151,8 +191,9 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       [stamp,new Date(started.getTime()-86400000).toISOString()]);
     if(!enabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?,?)",[stamp,...EVENTS]);
     if(!leaveEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...LEAVE_NOTIFICATION_EVENTS]);
+    if(!leaveRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,LEAVE_REQUEST_NOTIFICATION]);
   });
-  if(!enabled(config)&&!leaveEnabled(config))return result;
+  if(!enabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const rows=await db.query("SELECT id FROM workflow_notifications WHERE status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[limit]);
@@ -166,6 +207,20 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       if(!n||!['pending','waiting_setup'].includes(n.status))return null;
       const setStatus=status=>c.execute('UPDATE workflow_notifications SET status=?,updated_at=? WHERE id=?',[status,time.toISOString(),n.id]);
       if(Date.parse(n.created_at)<=time.getTime()-86400000){await setStatus('expired');return null;}
+      if(n.event===LEAVE_REQUEST_NOTIFICATION){
+        const row=await c.one('SELECT id,user_id,status,revision FROM leave_requests WHERE id=?',[n.entry_id]);
+        if(!leaveRequestEnabled(config)||!row||row.status!=='submitted'||Number(row.revision)!==Number(n.entry_revision)||
+          !await allowedWhatsAppEvent(c,LEAVE_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const template=leaveRequestTemplate(config,admin);
+        if(!template||!leaveRequestReady(config)){await setStatus('waiting_setup');return null;}
+        const payload=buildLeaveRequestTemplate(config,admin,template);
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
       const leave=isLeave(n.event);
       const row=await c.one(leave?'SELECT * FROM leave_requests WHERE id=? AND user_id=?':'SELECT * FROM entries WHERE id=? AND user_id=?',[n.entry_id,n.user_id]);
       if(!(leave?leaveEnabled(config):enabled(config))||!row||Number(row.revision)!==Number(n.entry_revision)||

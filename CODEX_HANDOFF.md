@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Administrator WhatsApp alerts for new leave requests
+
+- Portal submissions and confirmed WhatsApp leave requests can now queue a generic manager alert. The manager is selected by an explicit account setting, must be active, consenting and uniquely linked to a pilot phone, and needs a dedicated approved language template. The alerts are off by default. Names, dates, types and leave notes stay in the app.
+- A pending edit updates the queued revision without adding a second alert. Closed or outdated requests and lost permissions are checked again before sending. Company opt-out cancels queued alerts. The message points to the authenticated Werkbon Ekip → İzin talepleri screen by name. Schema 20 expands the queue event constraint while retaining prior notifications and backups. Six focused MariaDB tests passed, including portal and confirmed-chat paths and the existing schema 19 constraint migration.
+
 ## Employee portal leave decision details
 
 - The employee day sheet now shows the current approval, pending request or decline with an explicitly labeled private manager note when available. Deliberately show declined leave without blocking work or applying the approved-leave calendar mark. The day and calendar use the same own-account date scope. Editable and cancelable requests retain their existing controls.
