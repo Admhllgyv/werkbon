@@ -12,20 +12,26 @@ import kotlinx.coroutines.launch
 /** Same cards, sheet and button dimensions as existing financial screens. */
 @Composable
 internal fun BestellingInboxPanel(state:AppState,enabled:Boolean,onSelect:((BestellingMailMatch)->Unit)?=null) {
-    if(BestellingMailMatching.tracked(state).isEmpty())return
+    val tracked=BestellingMailMatching.tracked(state)
     val ctx=LocalContext.current
     val snapshot by BestellingInbox.snapshot.collectAsState()
-    val matches=remember(state,snapshot){BestellingMailMatching.matches(state,snapshot.candidates)}
+    val matches=remember(state,snapshot){if(tracked.isEmpty())emptyList() else BestellingMailMatching.matches(state,snapshot.candidates)}
     val scope=rememberCoroutineScope()
     var open by remember{mutableStateOf(false)}
     AdmListRow("Bestelling e-postaları",
         when{
+            tracked.isEmpty()->"Müşteri bazında posta takibi kapalı"
             snapshot.busy->"Posta kontrol ediliyor…"
             snapshot.message.isNotBlank()->snapshot.message
             snapshot.configured->matches.count{it.ready}.toString()+" eşleşen aday · "+matches.size+" PDF"
             else->"Posta bağlantısı kontrol edilecek"
         },Icons.Default.Email,onClick={if(enabled)open=true})
     if(open)AdmSheet("Bestelling e-postaları",{open=false},"Otomatik eşleşme · manuel kaynak kontrolü") {
+        if(tracked.isEmpty()){
+            FinanceNotice("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.")
+            Text("Ayarlar → Müşteri firmaları bölümünden Bestelling isteyen müşteri için posta takibini açabilirsiniz. Ardından Bağlantılar → Bestelling e-postaları üzerinden bağlantıyı kontrol edin.",style=MaterialTheme.typography.bodyMedium)
+            AdmAction("Kapat",{open=false},primary=false)
+        }else{
         FinanceNotice("E-posta gönderen adresi tek başına kimlik doğrulaması değildir. PDF kaynağını ve çalışma yılını kontrol edin. Fatura otomatik gönderilmez.")
         FinanceNotice(if(snapshot.alertsConfigured)"Sunucu bildirim ayarları mevcut; teslimat ayrıca doğrulanmalıdır." else "Kapalı APK bildirimi henüz yapılandırılmadı.")
         if(snapshot.message.isNotBlank())FinanceNotice(snapshot.message,true)
@@ -46,5 +52,6 @@ internal fun BestellingInboxPanel(state:AppState,enabled:Boolean,onSelect:((Best
             }
         }
         if(onSelect==null&&matches.any{it.ready})FinanceNotice("Eşleşen siparişi Faturalar ekranından kontrol edebilirsiniz.")
+        }
     }
 }

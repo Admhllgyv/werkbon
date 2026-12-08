@@ -18,3 +18,6 @@ Aynı test dalı ve aynı commit üzerinden APK + portal paketi. Canlı dal ayr�
 | Paket | Build, team-service, hostinger-node, portal-layout, tested-bundle; aynı commit ve checksum | Yeni CI gerekli |
 
 Gerçek telefon kabulünde mevcut uygulamayı kaldırmadan yedek al; ücret ve ayarları kapat/aç; eski verileri sayısal olarak karşılaştır. Sağlam yedeği doğrula. Canlı portal dağıtımını ancak ayrı onayla yap. Timewax için izinli gerçek salt okunur kaynak gereklidir; kaynak yokken boş plan varmış gibi davranma. WhatsApp/Billit/posta canlı işlemleri ayrı kontrollü testlerdir.
+
+### HTML görsel kabulü
+Referans: `ADM_Technics_APK_Prototip_Final(2).html`, SHA256 `19c9656f0f1d617e1fd208790445be836383db48c1d1a6bf40f6514ce1fb382a`. 393x820 Chromium render ile 48000056240 çalıştırmasının 8 ana Android ekranı karşılaştırıldı; Android 208/208, beş aşama başarılı. HTML örnek veri içerir; gerçek tutarlar karşılaştırılmaz. Ortak başlık/alt menü tutarlı (Android üst ayırıcı 1px); yeni fark düzeltmeleri: gün kartları, grafik saat ekseni, Ekip değer rengi, Bestelling görünürlüğü, logo genişliği. Yeni paket için taze görsel ve otomatik kabul şart. Güvenli gerçek işlem kontrolleri/durumları korunur. Timewax canlı kaynağı ve gerçek cihaz ayrı kabul.

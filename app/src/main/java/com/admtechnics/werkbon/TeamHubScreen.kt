@@ -196,6 +196,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
 private fun TeamBandMetric(label: String, value: String, modifier: Modifier) {
     Column(modifier) {
         Text(label, color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f), style = MaterialTheme.typography.labelSmall)
-        Text(value, color = MaterialTheme.colorScheme.inversePrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(value, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }

@@ -219,6 +219,46 @@ class DesignRenderTest {
         launch(7,1.3f);assertApprovedHomeAndWerkbonChrome()
         captureScreenRoboImage("build/outputs/design/20-werkbon-large-text.png")
     }
+    @Test fun approvedHtmlChartAndSeparateWorkDayCards(){
+        launch(7)
+        compose.onNodeWithTag("adm-hour-chart").performScrollTo().assertIsDisplayed()
+        val maximum=WeekStore.load(ApplicationProvider.getApplicationContext<Context>())["2026-W48"].orEmpty()
+            .groupBy{it.day}.values.maxOfOrNull{rows->rows.sumOf{it.hours()}}?:0.0
+        val top=maxOf(2.0,kotlin.math.ceil(maximum/6.0)*2.0)*3.0
+        compose.onNodeWithTag("adm-chart-tick-0").assertTextEquals(hoursText(top))
+        compose.onNodeWithTag("adm-chart-tick-3").assertTextEquals(hoursText(0.0))
+        compose.onNodeWithText("Werkbon").performClick();compose.waitForIdle()
+        val monday=compose.onNodeWithTag("work-day-0",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val tuesday=compose.onNodeWithTag("work-day-1",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        assertEquals(monday.width,tuesday.width,0f)
+        assertTrue("Days are separate cards, not divider-only rows",tuesday.top-monday.bottom>=10f)
+    }
+
+    @Test fun allEightMainPagesShareChrome(){
+        launch(7)
+        fun bounds(tag:String)=compose.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val header=bounds("adm-app-header");val nav=bounds("adm-app-nav")
+        for(tab in 0..7){
+            compose.onNodeWithTag("adm-nav-"+tab,useUnmergedTree=true).performClick()
+            compose.waitForIdle()
+            assertEquals("Header differs on tab "+tab,header,bounds("adm-app-header"))
+            assertEquals("Navigation differs on tab "+tab,nav,bounds("adm-app-nav"))
+        }
+    }
+
+    @Test fun bestellingCenterVisibleEvenBeforeCustomerTrackingIsEnabled(){
+        assertTrue(BestellingMailMatching.tracked(fixture).isEmpty())
+        launch(4)
+        compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
+        compose.onNodeWithText("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.").assertExists()
+        compose.onNodeWithText("Postayı yenile").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithTag("adm-nav-5",useUnmergedTree=true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
+        compose.onNodeWithText("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.").assertExists()
+    }
+
     @Test fun approvedHomeActionsAndOperationsAreReachable(){
         launch(7)
         compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()

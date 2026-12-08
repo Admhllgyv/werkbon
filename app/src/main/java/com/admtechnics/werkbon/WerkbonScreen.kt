@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import org.json.JSONArray
@@ -298,10 +299,11 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
-        AdmCard(padding = 0.dp) {
-            val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0)
+        val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0)
+        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             for (day in 0..lastDay) {
                 key(weekKey, day) {
+                    AdmCard(Modifier.testTag("work-day-"+day),padding=0.dp){
                     var expanded by rememberSaveable(weekKey, day) { mutableStateOf(initialAction in listOf("work","receipt")&&day==initialDay) }
                     val rows = entries.withIndex().filter { it.value.day == day }
                     val dailyTotal = rows.sumOf { it.value.hours() }
@@ -331,7 +333,7 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
                             ExpensesSection(state, weekKey, day,openNew=initialAction=="receipt"&&day==initialDay&&!quickConsumed,onQuickOpened={quickConsumed=true}) { expenseRevision++ }
                         }
                     }
-                    if (day < lastDay) AdmDivider()
+                    }
                 }
             }
         }

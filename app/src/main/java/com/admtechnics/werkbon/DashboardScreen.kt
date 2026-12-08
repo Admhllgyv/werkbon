@@ -96,7 +96,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 if(url!=null&&Uri.parse(url).scheme=="https"){
                     runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}
                         .onFailure{message="Ekip portalı açılamadı."}
-                }else{message="Portal bağlantısını Ayarlar → Çalışanlar bölümünde kurun."}
+                }else{message="Portal bağlantısını Ayarlar → Bağlantılar → Ekip portalı bölümünde kurun."}
             },Modifier.weight(1f),Icons.Default.Language,primary=false)
         }
         AdmWeekPicker(year,week,::chooseWeek)

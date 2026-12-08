@@ -246,7 +246,7 @@ fun AdmAppHeader(title: String) {
                     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
                 Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.inverseOnSurface)
             }
-            Image(painterResource(R.drawable.adm_logo), "ADM Technics logosu", Modifier.width(78.dp).height(46.dp))
+            Image(painterResource(R.drawable.adm_logo), "ADM Technics logosu", Modifier.width(82.dp).height(48.dp))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .08f)))
     }

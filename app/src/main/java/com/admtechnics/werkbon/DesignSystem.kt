@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -409,19 +411,55 @@ fun AdmHero(label: String, value: String, detail: String = "", icon: ImageVector
 
 @Composable
 fun AdmBarChart(labels: List<String>, values: List<Double>, unit: String = "sa") {
-    val maximum = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-        labels.forEachIndexed { i, label ->
-            val value = values.getOrElse(i) { 0.0 }.coerceAtLeast(0.0)
-            Column(Modifier.weight(1f).semantics { contentDescription = "$label: ${hoursText(value)} $unit" }, horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(hoursText(value), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                Box(Modifier.height(76.dp).fillMaxWidth(.7f), contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)))
-                    if (value > 0) Box(Modifier.fillMaxWidth().height((76 * value / maximum).toFloat().dp.coerceAtLeast(5.dp))
-                        .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .72f), MaterialTheme.colorScheme.primary)), RoundedCornerShape(7.dp)))
+    // Match the approved HTML: four dashed hour guides, a rounded even step,
+    // a zero baseline and the same seven equal-width day columns.
+    val hours=labels.indices.map{values.getOrElse(it){0.0}.takeIf{v->v.isFinite()&&v>=0.0}?:0.0}
+    val step=maxOf(2.0,kotlin.math.ceil((hours.maxOrNull()?:0.0)/6.0)*2.0)
+    val maximum=step*3.0
+    val scale=LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val plotHeight=99.dp
+    val topInset=(20f*scale).dp
+    val bottomInset=(8f*scale).dp
+    val axisWidth=(30f*scale).dp
+    val totalHeight=plotHeight+topInset+bottomInset
+    val lineColor=MaterialTheme.colorScheme.outlineVariant
+    val accent=MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().testTag("adm-hour-chart"),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Row(Modifier.fillMaxWidth().height(totalHeight)){
+            Column(Modifier.width(axisWidth).fillMaxHeight().padding(top=topInset-8.dp,bottom=0.dp,end=5.dp).testTag("adm-chart-axis"),
+                horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.SpaceBetween){
+                (0..3).forEach{i->Text(hoursText(maximum-step*i),Modifier.testTag("adm-chart-tick-"+i),
+                    color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelSmall,maxLines=1)}
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()){
+                Canvas(Modifier.matchParentSize().padding(top=topInset,bottom=bottomInset)){
+                    (0..3).forEach{i->
+                        val y=size.height*i/3f
+                        drawLine(lineColor,androidx.compose.ui.geometry.Offset(0f,y),androidx.compose.ui.geometry.Offset(size.width,y),
+                            strokeWidth=1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),4.dp.toPx())))
+                    }
                 }
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Row(Modifier.fillMaxSize().padding(bottom=bottomInset),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.Bottom){
+                    hours.forEachIndexed{i,value->
+                        Column(Modifier.weight(1f).semantics{contentDescription=labels[i]+": "+hoursText(value)+" "+unit},
+                            horizontalAlignment=Alignment.CenterHorizontally){
+                            if(value>0.0)Text(hoursText(value),style=MaterialTheme.typography.labelSmall,maxLines=1,
+                                overflow=TextOverflow.Clip,fontWeight=FontWeight.Bold)
+                            Box(Modifier.fillMaxWidth(.62f).height((plotHeight.value*value/maximum).toFloat().dp.coerceAtLeast(1.dp))
+                                .background(if(value>0.0)accent else lineColor,RoundedCornerShape(4.dp)))
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()){
+            Spacer(Modifier.width(axisWidth))
+            Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                labels.forEach{label->
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.Center){
+                        Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                    }
+                }
             }
         }
     }
