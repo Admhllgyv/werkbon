@@ -4,6 +4,7 @@
 
 - The employee day sheet now shows the current approval, pending request or decline with an explicitly labeled private manager note when available. Deliberately show declined leave without blocking work or applying the approved-leave calendar mark. The day and calendar use the same own-account date scope. Editable and cancelable requests retain their existing controls.
 - Verified against synthetic browser fixtures and a separately seeded real Node/MariaDB plus browser test. Two employees received different decisions and each could only read and display their own. An in-place isolated migration from the actual schema 18 build preserved the original journal and rollback from the pre-upgrade backup passed.
+- [GitHub Actions 48059245103](https://github.com/Admhllgyv/werkbon/actions/runs/48059245103) passed all five jobs and published [matched artifact 16167491124](https://github.com/Admhllgyv/werkbon/actions/runs/48059245103/artifacts/16167491124) for source `a172164ba6681ea6cf6ba413e40282fd7172dede`, schema 19. Local checks passed 214 Android, 397 Node/MariaDB and 16 browser tests. Resume with new administrator-facing leave and other notification events, remaining screen pairs and isolated device/provider acceptance. The verification commit updates Markdown only.
 
 ## Employee WhatsApp leave decisions
 
