@@ -4,6 +4,8 @@
 
 - Aligned the day detail to its private HTML reference. Work and leave row actions use equal-width controls. The receipt summary appears before the full-width work and leave actions and opens the existing upload/gallery sheet. Both receipt screens use the same own-account and selected-date filter. Future dates retain the existing safe work restrictions.
 - The browser regression checks same-row 44 px controls and receipt privacy at the rendered day. The isolated browser/MariaDB smoke confirmed real work submission, a single import and linked correction. The actual prior schema 17 upgrade and rollback rehearsal also passed for schema 18.
+- Source `b4a879e418646009fc57416001542e273d9edc05` is the matched 2.5.1-rc1 candidate on `werkbon-2.5.1-codex`. Local tests passed Android 214/214, Node/MariaDB 394/394 and Chromium 16/16. Package integrity and matching the previous test APK certificate passed. Physical compatibility is still unverified.
+- [GitHub Actions 48056490106](https://github.com/Admhllgyv/werkbon/actions/runs/48056490106) passed all five jobs and published [matched artifact 16165609810](https://github.com/Admhllgyv/werkbon/actions/runs/48056490106/artifacts/16165609810). The verification checkpoint changes project records only. Resume with new notification events, remaining screen pairs and isolated device/provider acceptance.
 
 ## Non-shift WhatsApp controls
 
