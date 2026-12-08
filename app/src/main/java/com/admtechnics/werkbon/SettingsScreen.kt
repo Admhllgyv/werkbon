@@ -48,7 +48,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var profileName by rememberSaveable{mutableStateOf<String?>(null)}
     var reminderUser by rememberSaveable{mutableStateOf<String?>(null)}
     var showInactive by rememberSaveable{mutableStateOf(false)}
-    var editingCategory by remember { mutableStateOf<Int?>(null) }
+    var editingCategory by rememberSaveable { mutableStateOf<Int?>(null) }
     var deletingCustomer by remember { mutableStateOf<Int?>(null) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
@@ -218,18 +218,18 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         }
     }
     editingCategory?.let { index ->
-        var name by remember(index) { mutableStateOf(state.categories.getOrNull(index).orEmpty()) }
-        AdmSheet(if (index < 0) "Kategori ekle" else "Kategori düzenle", { editingCategory = null }) {
-            AdmField("Kategori adı", name, { name = it }, icon = Icons.Default.Category)
+        var name by rememberSaveable(index) { mutableStateOf(state.categories.getOrNull(index).orEmpty()) }
+        val value = name.trim()
+        val duplicate = state.categories.withIndex().any { it.index != index && it.value.equals(value,true) }
+        AdmSheet(if (index < 0) "Kategori ekle" else "Gider kategorisi", { editingCategory = null }) {
+            AdmField("Kategori adı", name, { name = it })
+            if (duplicate) Text("Bu kategori zaten var.", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
             AdmAction("Kaydet", {
-                val value = name.trim()
-                if (state.categories.filterIndexed { i, _ -> i != index }.any { it.equals(value, true) }) toast(ctx, "Bu kategori zaten var.")
-                else {
-                    val list = state.categories.toMutableList()
-                    if (index in list.indices) list[index] = value else list.add(value)
-                    onChange(state.copy(categories = list)); editingCategory = null
-                }
-            }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = name.isNotBlank())
+                val list = state.categories.toMutableList()
+                if (index in list.indices) list[index] = value else list.add(value)
+                onChange(state.copy(categories = list)); editingCategory = null
+            }, Modifier.fillMaxWidth(), Icons.Default.Check, enabled = value.isNotBlank() && !duplicate)
             if (index >= 0 && state.categories.size > 1) TextButton(onClick = { editingCategory = null; deletingCategory = index }, modifier = Modifier.fillMaxWidth()) {
                 Text("Kategoriyi sil", color = MaterialTheme.colorScheme.error)
             }

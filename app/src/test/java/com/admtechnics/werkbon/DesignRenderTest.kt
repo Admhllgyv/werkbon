@@ -362,8 +362,10 @@ class DesignRenderTest {
             compose.onNodeWithContentDescription("Tüm ayarlar").performClick()
         }
         compose.onNodeWithText("Bağlantılar").performScrollTo().performClick()
+        compose.onRoot().captureRoboImage("build/outputs/design/31-connections.png")
         compose.onNodeWithText("Ekip portalı").performScrollTo().performClick()
         compose.onNodeWithText("Ekip bağlantısı").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/design/32-portal-connection.png")
         compose.onNodeWithText("Projeleri ve saatleri siteye eşitle").assertDoesNotExist()
         compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
         compose.onNodeWithText("Senkronizasyon").performScrollTo().performClick()
@@ -371,12 +373,14 @@ class DesignRenderTest {
         compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
         compose.onNodeWithText("Timewax").performScrollTo().performClick()
         compose.onNodeWithText("Timewax · Salt okunur planlama").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/design/33-timewax-connection.png")
         compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
         compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
         compose.onNodeWithText("Posta durumunu yenile").assertExists()
         compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
         compose.onNodeWithText("WhatsApp sekreteri").performScrollTo().performClick()
         compose.onNodeWithText("Bağlantı durumu").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/design/34-whatsapp-secretary.png")
     }
     @Test fun unlinkedWorkerSectionsStayOnTheirOwnScreens(){
         launch(6)

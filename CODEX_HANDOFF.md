@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Expense category editor
+
+- The category editor follows the approved title and field styling, presents duplicate errors inline, and preserves historical receipts. Added actual connection settings screenshots for portal, Timewax and WhatsApp review. Use the private reference screen pair when adjusting the home portal entry.
+
 ## Manager customer-signature alerts
 
 - A portal signature can queue one generic manager notice for its latest saved revision. The exact image and time range stay behind the existing manager credential. APK shows the exact evidence and its current status only after matching the saved portal. Schema 24 preserves earlier queues. Actual schema 23 upgrade and rollback passed locally. Continue with remaining notification cases, screen comparisons and authorized external acceptance.

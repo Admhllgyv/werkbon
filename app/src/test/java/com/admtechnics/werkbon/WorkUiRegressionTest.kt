@@ -171,6 +171,28 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Best · GÖZEN").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun editingAnExpenseCategoryRejectsDuplicatesAndKeepsHistoricalReceipts() {
+        val initial = fixture.copy(categories = listOf("Synthetic parking", "Synthetic material"))
+        val oldExpense = Expense("synthetic-category-history", 0, projectLabel, initial.categories.first(), 15.0, "")
+        ExpenseStore.save(context,mapOf("2026-W48" to listOf(oldExpense)))
+        compose.setContent {
+            var current by remember { mutableStateOf(initial) }
+            WerkbonTheme(getPrimaryColor("orange")) { SettingsScreen(current,{ current = it; Store.save(context,it) },"Ayarlar") }
+        }
+        compose.onNodeWithText("Gider kategorileri").performScrollTo().performClick()
+        compose.onNodeWithText(initial.categories.first()).performClick()
+        compose.onNodeWithText("Gider kategorisi").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/30-expense-category.png")
+        compose.onNode(hasSetTextAction()).performTextReplacement(" synthetic material ")
+        compose.onNodeWithText("Bu kategori zaten var.").assertIsDisplayed()
+        compose.onNodeWithText("Kaydet").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextReplacement(" Synthetic transport ")
+        compose.onNodeWithText("Kaydet").performClick()
+        compose.onNodeWithText("Synthetic transport").assertIsDisplayed()
+        assertEquals(listOf("Synthetic transport","Synthetic material"),Store.load(context).categories)
+        assertEquals(oldExpense,ExpenseStore.load(context).getValue("2026-W48").single())
+    }
+
     @Test fun projectFiguresDoNotSubtractReimbursedExpensesTwiceAndInvoiceLinkIsLocalHistory() {
         val invoice = SentInvoice("2026W47-01-001", "24/11/2026", "GÖZEN", projectLabel, 276.0,
             workYear = 2026, workWeek = 47, workProjectCode = "G26001", workCustomerVat = "BE0123456789")

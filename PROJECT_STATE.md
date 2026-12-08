@@ -422,3 +422,7 @@ An unreadable receipt date now stays distinct from the chosen calendar day. The 
 ### 2026-12-08 — manager notification for customer signatures
 
 The saved portal signature can queue a separate generic notice to one nominated consenting manager. Before delivery, the journal rejects a superseded revision and rechecks the recipient, company switch, local sending window and approved language. The optional landing page never reads a signature. The matched manager APK can open the exact immutable evidence on its saved portal and display whether the signed hours still match. No personal details or image enter WhatsApp. Focused isolated Node/MariaDB tests verified two independent periods, stale revisions, access scope and generic delivery. The actual prior schema 23 migrated in place and the verified rollback restored on a separate schema 23 database. Outbound remains off by default.
+
+### 2026-12-08 — expense category editor and connection screen evidence
+
+The expense category form uses the approved title and field presentation. A duplicate receives an inline message and cannot be saved. Edits are trimmed and survive reopening from storage while prior receipt categories remain intact. Added a rendered comparison of the actual category editor and captures of the actual portal, Timewax, WhatsApp and connection settings. The Android suite passed with the category persistence check.
