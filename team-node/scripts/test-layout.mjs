@@ -30,6 +30,15 @@ const server=createServer(async(req,res)=>{
   catch{res.statusCode=404;res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
+async function capturePortal(page,name){
+  // A rendered route may recreate the header image; wait until that exact
+  // image is decoded so the visual acceptance artifact never omits the logo.
+  const logo=page.locator('.app-header .brand img');
+  await logo.waitFor({state:'visible'});
+  await page.waitForFunction(()=>{const img=document.querySelector('.app-header .brand img');return img?.complete&&img.naturalWidth>0;});
+  await logo.evaluate(img=>img.decode());
+  await page.screenshot({path:new URL(name,screenshotDir).pathname});
+}
 let browser;
 try{
  browser=await chromium.launch({headless:true});
@@ -91,7 +100,7 @@ try{
   if(lang==='tr'&&viewport.width===384){
     for(const tab of ['calendar','weekly','monthly']){
       await page.locator('[data-tab="'+tab+'"]').click();
-      await page.screenshot({path:new URL('portal-'+tab+'.png',screenshotDir).pathname});
+      await capturePortal(page,'portal-'+tab+'.png');
     }
     await page.locator('[data-tab="calendar"]').click();
   }
@@ -250,7 +259,7 @@ try{
    await page.locator('[data-tw-date="2026-08-13"]').waitFor();
    assert.equal(await page.locator('[data-tw-date]').count(),7);
    assert.equal(await page.locator('[data-tw-date="2026-08-10"]').count(),1);
-   if(lang==='tr')await page.screenshot({path:new URL('portal-timewax.png',screenshotDir).pathname});
+   if(lang==='tr')await capturePortal(page,'portal-timewax.png');
    assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
    assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'timewax');
    const geometry=()=>page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
