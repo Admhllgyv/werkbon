@@ -895,13 +895,35 @@ function staffSignRangeDialog(projectId,title,first,last){
     body.append(el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),notice(st('signRangeHint')),error,next);
   });
 }
+// Approved reference: weekly day rows and monthly week rows are navigation,
+ // not separate ledgers. Display only actual records in the chosen period.
+const periodListCopy={
+  tr:['Projeler','Günler','Haftalar','Haftanın planı','Planlanan gün','Son başarılı okuma'],
+  nl:['Projecten','Dagen','Weken','Weekplanning','Geplande dagen','Laatst succesvol gelezen'],
+  ro:['Proiecte','Zile','Săptămâni','Planul săptămânii','Zile planificate','Ultima citire reușită'],
+  en:['Projects','Days','Weeks','Weekly plan','Planned days','Last successful read'],
+  fr:['Projets','Jours','Semaines','Planning de la semaine','Jours planifiés','Dernière lecture réussie'],
+  de:['Projekte','Tage','Wochen','Wochenplanung','Geplante Tage','Letzter erfolgreicher Abruf'],
+  bg:['Проекти','Дни','Седмици','Седмичен план','Планирани дни','Последно успешно прочитане']
+};
+for(const [lang,copy] of Object.entries(periodListCopy))Object.assign(STAFF_COPY[lang],Object.fromEntries(
+  ['listProjects','listDays','listWeeks','twWeekPlan','twPlannedDays','twLastRead'].map((key,i)=>[key,copy[i]])));
+function staffPeriodRow({title,subtitle,value,onClick,attrs={}}){
+  return el('button',{type:'button',class:'staff-period-row',onClick,...attrs},
+    el('span',{class:'staff-period-row-icon'},icon('calendar')),
+    el('span',{class:'staff-period-row-copy'},el('strong',{},title),el('small',{},subtitle)),
+    el('strong',{class:'staff-period-row-value'},value||''),icon('chevron'));
+}
+function staffActualMinutes(rows){
+  return rows.filter(r=>r.end&&!['cancelled','rejected'].includes(r.status)).reduce((n,r)=>n+workMinutes(r),0);
+}
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');
   const period=staffRangeLabel(week,end);
   main.append(staffPageHeading(st('weekly'),period),
     staffPeriodNav(period,async()=>{state.date=addDays(state.date,-7);await refresh();},
       async()=>{state.date=addDays(state.date,7);await refresh();},true),
-    staffSummary(records));
+    staffSummary(records),el('div',{class:'section-label'},st('listProjects')));
   const groups=new Map();
   for(const r of records){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
@@ -912,6 +934,14 @@ function staffWeekly(main){
     staffAppendSignControls(box,key,items,week,end);
     main.append(box);
   }
+  main.append(el('div',{class:'section-label'},st('listDays')),
+    el('section',{class:'card staff-period-list'},...Array.from({length:7},(_,i)=>{
+      const date=addDays(week,i),rows=records.filter(r=>r.workDate===date&&r.status!=='rejected');
+      const labels=[...new Set(rows.map(r=>[r.projectCity,r.projectName].filter(Boolean).join(' ')))].filter(Boolean);
+      return staffPeriodRow({title:staffDate(date,{weekday:'long',day:'numeric',month:'short'}),subtitle:labels.join(' · ')||st('emptyDay'),
+        value:rows.length?duration(staffActualMinutes(rows)):'',attrs:{'data-week-day':date},
+        onClick:()=>{state.date=date;render();staffDayDialog(date,staffDayHolidays(date));}});
+    })));
 }
 function staffSignDialog(projectId,title,startDate,endDate,preview){
   const previous=preview.previous,snapshot=preview.snapshot;
@@ -967,10 +997,18 @@ function staffMonthly(main){
     staffPeriodNav(period,async()=>{state.date=staffMonthShift(state.date,-1);await refresh();},
       async()=>{state.date=staffMonthShift(state.date,1);await refresh();}),
     staffSummary(rows));
+  const monthEnd=addDays(staffMonthShift(state.date,1),-1);
+  const weeks=[];
+  for(let week=mondayOf(month+'-01');week<=monthEnd;week=addDays(week,7)){
+    const start=week,end=addDays(week,6),items=rows.filter(r=>r.workDate>=start&&r.workDate<=end);
+    weeks.push(staffPeriodRow({title:staffRangeLabel(start,end),subtitle:staffEarnings(items),value:duration(staffActualMinutes(items)),
+      attrs:{'data-report-week':start},onClick:async()=>{state.date=start;state.page='weekly';await refresh();}}));
+  }
+  main.append(el('div',{class:'section-label'},st('listWeeks')),el('section',{class:'card staff-period-list'},...weeks),
+    el('div',{class:'section-label'},st('listProjects')));
   const groups=new Map();
   for(const r of rows){const key=r.projectId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
   if(!groups.size)main.append(empty(st('noHours'),st('addHours'),'calendar'));
-  const monthEnd=addDays(staffMonthShift(state.date,1),-1);
   for(const [project,items] of groups){
     const box=staffProjectCard(items);
     staffAppendSignControls(box,project,items,month+'-01',monthEnd);
@@ -998,36 +1036,42 @@ function timewaxEventCard(r){
     el('strong',{},r.title),el('p',{class:'inline-meta'},period)));
 }
 function staffTimewax(main){
-  const first=(state.timewaxDate||todayISO()).slice(0,7)+'-01',next=staffMonthShift(first,1),last=addDays(next,-1);
-  main.append(staffPageHeading('Timewax',st('twReadonly')),
-    staffPeriodNav(staffDate(first,{month:'long',year:'numeric'}),
-      ()=>{state.timewaxDate=staffMonthShift(first,-1);render();},()=>{state.timewaxDate=next;render();}),
-    el('section',{class:'card card-pad timewax-notice'},el('strong',{},st('twReadonly')),el('p',{class:'inline-meta'},st('twNotice'))));
-  const content=el('div',{class:'timewax-content'},el('p',{class:'inline-meta'},st('twLoading')));
-  main.append(content);
+  const first=mondayOf(state.timewaxDate||todayISO()),last=addDays(first,6),next=addDays(first,7),period=staffRangeLabel(first,last);
+  main.append(staffPageHeading('Timewax',period),
+    staffPeriodNav(period,()=>{state.timewaxDate=addDays(first,-7);render();},()=>{state.timewaxDate=next;render();},true));
+  const summary=el('section',{class:'card card-pad timewax-notice'},el('strong',{},st('twReadonly')),
+    el('p',{class:'inline-meta'},st('twNotice')),el('p',{class:'inline-meta'},st('twLoading')));
+  const content=el('div',{class:'timewax-content'});
+  main.append(summary,content);
   const userId=state.user.id;
   (async()=>{
     try{
       const data=await api('/api/timewax?start='+first+'&end='+last);
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
       if(data.source!=='Timewax'||!Array.isArray(data.events)||data.start!==first||data.end!==last)throw new Error('Invalid planning response');
-      const rows=data.events,grid=el('div',{class:'month-grid'}),weekday=new Intl.DateTimeFormat(staffLocale(),{weekday:'short',timeZone:'UTC'});
-      for(let j=0;j<7;j++)grid.append(el('span',{class:'calendar-weekday'},weekday.format(new Date(addDays('2026-08-10',j)+'T12:00:00Z'))));
-      const firstOffset=(new Date(first+'T12:00:00Z').getUTCDay()+6)%7,days=Number(last.slice(-2));
-      for(let j=0;j<firstOffset;j++)grid.append(el('span',{class:'calendar-blank'}));
-      for(let j=0;j<days;j++){
-        const day=addDays(first,j),items=rows.filter(r=>r.startDate<=day&&r.endDate>=day);
-        grid.append(el('button',{type:'button',class:'calendar-day '+(items.length?'project-colored timewax-planned':'free')+(day===todayISO()?' today-mark':''),'data-tw-date':day,
-          'aria-label':day+' · '+items.length+' '+st('twBooking'),onClick:()=>showModal(staffDate(day),body=>{
-            body.append(el('p',{class:'inline-meta'},st('twReadonly')), ...(items.length?items.map(timewaxEventCard):[el('p',{},st('twEmpty'))]));
-          })},el('strong',{class:'calendar-date-number'},j+1),el('small',{class:'calendar-hours'},items.length?String(items.length):''),el('span',{class:'country-marker'})));
+      const rows=data.events,days=Array.from({length:7},(_,i)=>addDays(first,i));
+      const onDay=day=>rows.filter(r=>r.startDate<=day&&r.endDate>=day);
+      summary.replaceChildren(el('strong',{},'FVDL · '+st('twReadonly')),
+        el('p',{class:'inline-meta'},st('twNotice')),
+        el('div',{class:'timewax-stat-row'},el('span',{},st('twPlannedDays')),el('strong',{},String(days.filter(d=>onDay(d).length>0).length))));
+      const fetched=typeof data.fetchedAt==='string'?new Date(data.fetchedAt):null;
+      if(fetched&&Number.isFinite(fetched.getTime())){
+        const formatted=new Intl.DateTimeFormat(staffLocale(),{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'}).format(fetched);
+        summary.append(el('div',{class:'timewax-stat-row'},el('span',{},st('twLastRead')),el('strong',{},formatted)));
       }
-      content.replaceChildren(el('section',{class:'card staff-calendar-card'},grid),
-        el('div',{class:'section-label'},st('twBooking'),el('small',{},rows.length)),
-        rows.length?el('section',{class:'card card-pad'},rows.map(timewaxEventCard)):el('p',{class:'inline-meta'},st('twEmpty')));
+      content.replaceChildren(el('div',{class:'section-label'},st('twWeekPlan')),
+        el('section',{class:'card staff-period-list'},...days.map(day=>{
+          const items=onDay(day);
+          return staffPeriodRow({title:staffDate(day,{weekday:'long',day:'numeric',month:'short'}),
+            subtitle:items.map(r=>r.title).join(' · ')||st('twEmpty'),value:items.length?String(items.length):'',
+            attrs:{'data-tw-date':day},onClick:()=>showModal(staffDate(day),body=>{
+              body.append(el('p',{class:'inline-meta'},st('twReadonly')),...(items.length?items.map(timewaxEventCard):[el('p',{},st('twEmpty'))]));
+            })});
+        })));
     }catch(e){
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
       if(e.status===403){closeModal();state.settings.timewaxAvailable=false;state.page='calendar';render();return;}
+      summary.replaceChildren(el('strong',{},st('twReadonly')),el('p',{class:'inline-meta'},st('twNotice')));
       content.replaceChildren(notice(st('twError'),'amber'),button(st('refresh'),()=>render(),'full','refresh'));
     }
   })();

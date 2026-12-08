@@ -63,6 +63,13 @@ jobs:
         working-directory: team-node
       - run: node scripts/test-layout.mjs
         working-directory: team-node
+      - name: Portal visual acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-layout-screenshots
+          path: team-node/layout-screenshots/*.png
+          if-no-files-found: warn
   team-service:
     runs-on: ubuntu-latest
     steps:

@@ -508,3 +508,11 @@ summary { cursor:pointer; min-height:32px; }
 .staff-layout .calendar-day.timewax-planned{--project-bg:#e3efff;--project-ink:#1d518f;--project-border:#a5c9f5}
 .staff-layout .timewax-event{display:flex;align-items:flex-start;gap:10px;padding:10px 0;min-width:0}
 .staff-layout .timewax-event>div{min-width:0;overflow-wrap:anywhere}
+
+/* Approved portal period lists: common controls, safe wrapping and 48px targets. */
+.staff-period-list{padding:0;overflow:hidden}
+.staff-period-row{width:100%;min-height:64px;display:grid;grid-template-columns:32px minmax(0,1fr) auto 16px;align-items:center;gap:8px;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;text-align:start;font:inherit;cursor:pointer}
+.staff-period-row:last-child{border-bottom:0}.staff-period-row:focus-visible{outline:2px solid #ed6b09;outline-offset:-3px}
+.staff-period-row-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#fff0e4;color:#b9550b}.staff-period-row-icon svg{width:18px;height:18px}
+.staff-period-row-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.staff-period-row-copy strong{font-size:.85rem}.staff-period-row-copy small{color:var(--muted);font-size:.73rem;line-height:1.35}.staff-period-row-value{font-size:.82rem;white-space:nowrap;color:var(--orange-dark)}.staff-period-row>svg{width:16px;height:16px;color:var(--muted)}
+.timewax-stat-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:8px;font-size:.8rem;flex-wrap:wrap}.timewax-stat-row span{color:var(--muted)}

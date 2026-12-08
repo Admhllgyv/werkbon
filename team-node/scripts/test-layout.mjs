@@ -1,8 +1,9 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 const root=new URL('../public/',import.meta.url);
+const screenshotDir=new URL('../layout-screenshots/',import.meta.url);await mkdir(screenshotDir,{recursive:true});
 const fixtureProjects=[{id:'one',code:'E260001',city:'Groningen',name:'Kruidvat Groningen',customerName:'Synthetic customer',signatureRequired:true},{id:'two',code:'E260002',city:'Antwerpen',name:'Antwerpen IPXL',customerName:'Synthetic optional customer',signatureRequired:false}];
 const fixtureRows=[
   {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'approved',rateCents:1600,kind:'apk',sourceId:'a'},
@@ -87,6 +88,22 @@ try{
     assert.deepEqual(clipping,[],'Summary numeric text must fit its slot');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal document overflow');
   }
+  if(lang==='tr'&&viewport.width===384){
+    for(const tab of ['calendar','weekly','monthly']){
+      await page.locator('[data-tab="'+tab+'"]').click();
+      await page.screenshot({path:new URL('portal-'+tab+'.png',screenshotDir).pathname});
+    }
+    await page.locator('[data-tab="calendar"]').click();
+  }
+  await page.locator('[data-tab="monthly"]').click();
+  assert.equal(await page.locator('[data-report-week]').count(),6);
+  await page.locator('[data-report-week="2026-08-10"]').click();
+  await page.locator('[data-week-day="2026-08-13"]').waitFor();
+  assert.equal(await page.locator('[data-week-day]').count(),7);
+  await page.locator('[data-week-day="2026-08-13"]').click();
+  assert.equal(await page.locator('.modal .staff-day-project h2').textContent(),'Groningen Kruidvat');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tab="calendar"]').click();
   const days=await page.locator('.calendar-day').count();
   assert.equal(days,31,'Six-row August calendar');
   // Larger touch targets may require vertical scroll on small phones, not a smaller font.
@@ -225,12 +242,15 @@ try{
      const q=new URL(route.request().url()).searchParams;
      requests.push(route.request().method());
      return permitted?route.fulfill({json:{source:'Timewax',start:q.get('start'),end:q.get('end'),
-       events:q.get('start')==='2026-08-01'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false},{title:'Synthetic second plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'16:00',endTime:'17:00',allDay:false}]:[]}}):
+       events:q.get('start')==='2026-08-10'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false},{title:'Synthetic second plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'16:00',endTime:'17:00',allDay:false}]:[]}}):
        route.fulfill({status:403,json:{detail:'Access revoked'}});
    });
    await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
    await page.goto('http://127.0.0.1:'+server.address().port);
    await page.locator('[data-tw-date="2026-08-13"]').waitFor();
+   assert.equal(await page.locator('[data-tw-date]').count(),7);
+   assert.equal(await page.locator('[data-tw-date="2026-08-10"]').count(),1);
+   if(lang==='tr')await page.screenshot({path:new URL('portal-timewax.png',screenshotDir).pathname});
    assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
    assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'timewax');
    const geometry=()=>page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
@@ -242,9 +262,9 @@ try{
    assert.equal(await page.locator('.modal input,.modal textarea,.modal select,.modal .staff-sign-trigger').count(),0);
    await page.keyboard.press('Escape');
    await page.locator('.staff-period-nav .icon-button').last().click();
-   await page.locator('[data-tw-date="2026-09-01"]').waitFor();
+   await page.locator('[data-tw-date="2026-08-17"]').waitFor();
    assert.equal(await page.locator('.timewax-event').count(),0);
-   await page.locator('[data-tw-date="2026-09-01"]').click();
+   await page.locator('[data-tw-date="2026-08-17"]').click();
    assert.equal(await page.locator('.modal .timewax-event').count(),0);
    assert.equal(await page.locator('.modal .modal-body > p').count(),2);
    await page.keyboard.press('Escape');
@@ -255,7 +275,7 @@ try{
    await page.locator('[data-tab="calendar"]').click();
    assert.equal(await page.locator('[data-date="2026-08-13"]').count(),1,'Independent ADM month');
    await page.locator('[data-tab="timewax"]').click();
-   await page.locator('[data-tw-date="2026-09-01"]').waitFor();
+   await page.locator('[data-tw-date="2026-08-17"]').waitFor();
    permitted=false;
    await page.locator('.header-actions .icon-button').first().click();
    await page.locator('[data-tab="timewax"]').waitFor({state:'detached'});
