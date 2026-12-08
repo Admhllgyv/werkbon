@@ -218,7 +218,26 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }, icon = Icons.Default.PersonAdd, enabled = !busy && newWorker.isNotBlank() &&
                     newUsername.isNotBlank() && newPassword.length >= 12)
             }
-            AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
+            if(focusWorker!=null){
+                val chosen=workerLinks[focusWorker].orEmpty()
+                val candidate=siteUsers.singleOrNull{it.optString("id")==chosen}
+                var confirmBinding by remember{mutableStateOf(false)}
+                AdmAction("Yalnız bu hesabı bağla",{confirmBinding=true},icon=Icons.Default.Link,enabled=!busy&&chosen.isNotBlank()&&candidate!=null)
+                Text("Bu işlem yalnız hesap eşleşmesini ve saatlik ücreti doğrular. Toplu çalışma aktarımı genel senkronizasyon ekranından ayrı yapılır.",style=MaterialTheme.typography.bodySmall)
+                if(confirmBinding)AlertDialog(onDismissRequest={confirmBinding=false},title={Text("Web hesabını doğrula")},
+                    text={Text(focusWorker+" → "+candidate?.optString("username").orEmpty()+"\n\nProje ve çalışma geçmişi gönderilmez.")},
+                    confirmButton={TextButton(onClick={
+                        confirmBinding=false
+                        val active=connection
+                        if(active!=null)scope.launch{
+                            busy=true;error="";notice=""
+                            try{TeamCatalogSync.bindForManagement(ctx,active,focusWorker,chosen);notice="Hesap doğrulandı. Çalışan kartına dönebilirsiniz.";refresh++}
+                            catch(e:kotlinx.coroutines.CancellationException){throw e}
+                            catch(e:Exception){error=e.message?:"Hesap doğrulanamadı."}
+                            finally{busy=false}
+                        }
+                    }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmBinding=false}){Text("Vazgeç")}})
+            }else AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
                 val active = connection ?: return@AdmAction
                 scope.launch {
                     busy = true; error = ""; notice = ""

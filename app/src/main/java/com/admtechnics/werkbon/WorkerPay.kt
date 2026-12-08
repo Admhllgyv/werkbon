@@ -20,6 +20,9 @@ data class WorkerPayTerm(val start:String,val kind:WorkerPayKind,val hourlyRate:
     }
     val monthly get()=if(!kind.hourly&&salaryEnabled)salary+extra+meal else 0.0
 }
+data class WorkerPayRevision(val previous:WorkerPayTerm,val action:String,val changedAt:String){
+    init{require(action in listOf("CORRECTED","CANCELLED_SCHEDULE"));java.time.Instant.parse(changedAt)}
+}
 internal object WorkerPay {
     fun terms(worker:Worker):List<WorkerPayTerm>{
         val sorted=worker.payTerms.sortedBy{it.start}
@@ -37,16 +40,35 @@ internal object WorkerPay {
         require(old.none{it.start==term.start}){"Bu tarihte bir ücret kaydı var. Farklı bir başlangıç tarihi seçin; geçmiş silinmez."}
         return worker.copy(payTerms=(old+term).sortedBy{it.start})
     }
-    fun encode(worker:Worker)=JSONArray(terms(worker).map{t->JSONObject().put("start",t.start).put("kind",t.kind.name)
-        .put("hourlyRate",t.hourlyRate).put("salaryEnabled",t.salaryEnabled).put("salary",t.salary).put("extra",t.extra).put("meal",t.meal)})
+    fun correct(worker:Worker,expected:WorkerPayTerm,replacement:WorkerPayTerm,stamp:String=java.time.Instant.now().toString()):Worker{
+        require(expected.start==replacement.start&&terms(worker).singleOrNull{it.start==expected.start}==expected){"Ücret kaydı değişmiş; yeniden açın."}
+        if(expected==replacement)return worker
+        require(worker.payRevisions.size<5000){"Ücret değişiklik geçmişi dolu; destek gerekli."}
+        return worker.copy(payTerms=terms(worker).map{if(it.start==expected.start)replacement else it},
+            payRevisions=worker.payRevisions+WorkerPayRevision(expected,"CORRECTED",stamp))
+    }
+    fun cancelScheduled(worker:Worker,expected:WorkerPayTerm,today:LocalDate,stamp:String=java.time.Instant.now().toString()):Worker{
+        require(LocalDate.parse(expected.start)>today&&terms(worker).singleOrNull{it.start==expected.start}==expected){"Yalnız henüz başlamamış planlanan kayıt kaldırılabilir."}
+        require(worker.payRevisions.size<5000)
+        return worker.copy(payTerms=terms(worker).filterNot{it.start==expected.start},payRevisions=worker.payRevisions+WorkerPayRevision(expected,"CANCELLED_SCHEDULE",stamp))
+    }
+    private fun encodeTerm(t:WorkerPayTerm)=JSONObject().put("start",t.start).put("kind",t.kind.name)
+        .put("hourlyRate",t.hourlyRate).put("salaryEnabled",t.salaryEnabled).put("salary",t.salary).put("extra",t.extra).put("meal",t.meal)
+    private fun decodeTerm(t:JSONObject)=WorkerPayTerm(t.getString("start"),WorkerPayKind.valueOf(t.getString("kind")),t.getDouble("hourlyRate"),
+        t.getBoolean("salaryEnabled"),t.getDouble("salary"),t.getDouble("extra"),t.getDouble("meal"))
+    fun encode(worker:Worker)=JSONArray(terms(worker).map(::encodeTerm))
     fun decode(row:JSONObject):List<WorkerPayTerm>{
         if(!row.has("payTerms"))return emptyList()
         val a=row.getJSONArray("payTerms");require(a.length()<=1000)
-        val rows=(0 until a.length()).map{i->val t=a.getJSONObject(i)
-            WorkerPayTerm(t.getString("start"),WorkerPayKind.valueOf(t.getString("kind")),t.getDouble("hourlyRate"),
-                t.getBoolean("salaryEnabled"),t.getDouble("salary"),t.getDouble("extra"),t.getDouble("meal"))}
+        val rows=(0 until a.length()).map{i->decodeTerm(a.getJSONObject(i))}
         require(rows.map{it.start}.distinct().size==rows.size)
         return rows.sortedBy{it.start}
+    }
+    fun encodeRevisions(worker:Worker)=JSONArray(worker.payRevisions.map{r->JSONObject().put("previous",encodeTerm(r.previous)).put("action",r.action).put("changedAt",r.changedAt)})
+    fun decodeRevisions(row:JSONObject):List<WorkerPayRevision>{
+        if(!row.has("payRevisions"))return emptyList()
+        val a=row.getJSONArray("payRevisions");require(a.length()<=5000)
+        return (0 until a.length()).map{i->val r=a.getJSONObject(i);WorkerPayRevision(decodeTerm(r.getJSONObject("previous")),r.getString("action"),r.getString("changedAt"))}
     }
     /** Approved HTML: full week monthly*12/52; monthly by actual days; do not round per day. */
     fun fixed(worker:Worker,first:LocalDate,last:LocalDate,monthly:Boolean):Double{

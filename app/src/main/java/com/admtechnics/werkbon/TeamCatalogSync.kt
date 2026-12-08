@@ -86,6 +86,30 @@ internal object TeamCatalogSync {
             answer
         }
 
+    // Explicit single-account binding. Never mark the full-history draft as confirmed.
+    suspend fun bindForManagement(ctx:Context,session:TeamConnection,name:String,id:String):Unit=
+        synchronizationLock.withLock{
+            require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
+            val state=DataFiles.withLock{Store.load(ctx)}
+            val worker=state.workers.singleOrNull{it.name==name}?:error("Çalışan kaydı bulunamadı.")
+            val names=state.workers.map{it.name}
+            val selected=TeamWorkerLinks.selection(ctx,session.url,names)
+            val confirmed=TeamWorkerLinks.confirmed(ctx,session.url,names)
+            val api=TeamApi(session)
+            fun rows(data:JSONObject):List<JSONObject>{val a=data.getJSONArray("users");return (0 until a.length()).map{a.getJSONObject(it)}}
+            val users=rows(api.json("/api/admin/users"))
+            WorkerAccountResolution.validateChoice(worker,id,confirmed,selected,users)
+            check(TeamWorkerLinks.selection(ctx,session.url,names)==selected){"Hesap seçimi değişti."}
+            if(WorkerAccountResolution.bound(name,confirmed[name].orEmpty(),id,users)==null){
+                TeamWorkerLinks.saveDraft(ctx,session.url,selected)
+                val result=api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",JSONArray().put(
+                    JSONObject().put("name",name).put("userId",id).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))))
+                require(result.optBoolean("ok")&&result.optInt("workers")==1){"Hesap eşleştirmesi doğrulanamadı."}
+            }
+            val fresh=rows(api.json("/api/admin/users"))
+            require(WorkerAccountResolution.bound(name,confirmed[name].orEmpty(),id,fresh)?.optString("id")==id){"Sunucu hesabı doğrulanamadı."}
+        }
+
     private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>): JSONObject {
         val api = TeamApi(session)
         val users = api.json("/api/admin/users").optJSONArray("users")?.let { rows ->

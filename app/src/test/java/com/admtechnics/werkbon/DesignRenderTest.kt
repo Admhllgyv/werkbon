@@ -260,6 +260,22 @@ class DesignRenderTest {
         compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun unlinkedWorkerSectionsStayOnTheirOwnScreens(){
+        launch(6)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText(fixture.workers.first().name).performClick()
+        for((label,body) in listOf(
+            "Web hesabı" to "Bu kişinin portal kullanıcı hesabı ve giriş bilgileri burada yönetilir.",
+            "Müşteri yetkileri" to "Bu kişiye ait BE/NL müşteri ve proje erişimleri burada yönetilir.",
+            "Timewax erişimi" to "Bu kişiye ait salt okunur planlama erişimi burada yönetilir.",
+            "WhatsApp ve hatırlatmalar" to "Bu kişiye ait telefon, iletişim izni ve hatırlatmalar burada yönetilir.")){
+            compose.onNodeWithText(label).performScrollTo().performClick()
+            compose.onNodeWithText(body).assertExists()
+            compose.onNodeWithText("Projeleri ve saatleri siteye eşitle").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Kapat").performClick()
+            compose.waitForIdle()
+        }
+    }
     @Test fun singleWorkerCardShowsPersonalPayAccessAndWorkDefaults(){
         launch(6)
         compose.onNodeWithText("Çalışanlar").performClick()

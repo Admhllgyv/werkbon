@@ -46,11 +46,18 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
         finally{loading=false}
     }
     val localId=session?.let{TeamWorkerLinks.confirmed(ctx,it.url,listOf(worker.name))[worker.name]}.orEmpty()
+    val selectedId=session?.let{TeamWorkerLinks.selection(ctx,it.url,listOf(worker.name))[worker.name]}.orEmpty()
     val bound=users?.singleOrNull{it.optString("apkSourceWorker")==worker.name}
-    // An existing exact server binding can be reselected via synchronization after restoring a phone.
-    val account=bound?.takeIf{localId.isNotBlank()&&it.optString("id")==localId}
-    val conflicting=localId.isNotBlank()&&account==null
+    val account=users?.let{WorkerAccountResolution.bound(worker.name,localId,selectedId,it)}
+    val conflicting=(localId.isNotBlank()||selectedId.isNotBlank()&&bound!=null)&&account==null
     val needsBinding=bound!=null&&account==null
+    val selectedAccount=users?.singleOrNull{it.optString("id")==selectedId}
+    var confirmLink by remember{mutableStateOf(false)}
+    val canLink=worker.profile.active&&users?.let{rows->
+        val names=state.workers.map{it.name}
+        session!=null&&runCatching{WorkerAccountResolution.validateChoice(worker,selectedId,
+            TeamWorkerLinks.confirmed(ctx,session.url,names),TeamWorkerLinks.selection(ctx,session.url,names),rows)}.isSuccess
+    }==true
     val term=WorkerPay.at(worker,today)
     val status=if(worker.profile.active)"Aktif" else "Pasif"
     AdmSummaryBand(expandToContent=true){
@@ -78,20 +85,23 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
         if(account!=null)AdmAction("Telefon ve dili düzenle",{sub="account"},icon=Icons.Default.Edit,primary=false,enabled=!busy)
     }
     AdmCard(padding=0.dp){
-        AdmListRow("Ücret ve maliyet",term?.let{t->if(t.kind.hourly)money(t.hourlyRate)+"/sa" else if(t.salaryEnabled)money(t.monthly)+"/ay" else "Maaş kapalı"}?:money(worker.rate)+"/sa",
+        AdmListRow("Ücret ve maliyet","Bugün: "+(term?.let(::payTermLabel)?:money(worker.rate)+"/sa"),
             Icons.Default.Payments,onClick=onPay)
+        WorkerPay.terms(worker).firstOrNull{it.start>today.toString()}?.let{next->
+            AdmListRow("Planlanan ücret",next.start+" · "+payTermLabel(next),Icons.Default.Event,onClick=onPay)
+        }
         AdmDivider()
         AdmListRow("Web hesabı",when{account!=null->account.optString("username")+" · "+if(account.optBoolean("active"))"Etkin" else "Kapalı"
             needsBinding->"Mevcut sunucu hesabı · eşleştirme gerekli";conflicting->"Bağlantı doğrulanmadı";session==null->"Portal bağlı değil";else->"Hesap eşleştirilmedi"},
-            Icons.Default.Language,onClick={if(!busy){if(account==null)onLink() else sub="account"}})
-        if(account==null)Text("Hesap açma/eşleştirme ve senkronizasyon için web hesabı satırına dokunun.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
+            Icons.Default.Language,onClick={if(!busy)sub="account"})
+        if(account==null)Text("Web hesabı henüz doğrulanmadı. Her bölüm kendi ayar ekranını açar.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
         AdmDivider()
-        AdmListRow("Müşteri yetkileri","BE / NL ayrı · kesin hesap bağlantısı",Icons.Default.Business,onClick={if(!busy){if(account==null)onLink() else sub="customer"}})
+        AdmListRow("Müşteri yetkileri","BE / NL ayrı · kesin hesap bağlantısı",Icons.Default.Business,onClick={if(!busy)sub="customer"})
         AdmDivider()
-        AdmListRow("Timewax erişimi","Salt okunur · doğrulanmış kaynak",Icons.Default.CalendarToday,onClick={if(!busy){if(account==null)onLink() else sub="timewax"}})
+        AdmListRow("Timewax erişimi","Salt okunur · doğrulanmış kaynak",Icons.Default.CalendarToday,onClick={if(!busy)sub="timewax"})
         AdmDivider()
         AdmListRow("WhatsApp ve hatırlatmalar",if(account?.optBoolean("whatsappOptIn")==true)"İletişim izni mevcut" else "İzin yok / doğrulanmadı",Icons.Default.Chat,onClick={
-            if(!busy){if(account==null)onLink() else sub="account"}
+            if(!busy)sub="whatsapp"
         })
         if(account!=null)AdmAction("Kişiye özel hatırlatma saatleri",{onReminders(account.getString("id"))},icon=Icons.Default.Schedule,primary=false,enabled=!busy,modifier=Modifier.padding(10.dp).fillMaxWidth())
     }
@@ -145,12 +155,44 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                 finally{busy=false}
             }
         },{confirm=false},destructive=worker.profile.active)
-    if(session!=null&&account!=null){
-        val done:(String)->Unit={notice->sub="";message=notice;reload++}
-        when(sub){
-            "account"->TeamWorkerAccountEditor(session,account,users.orEmpty(),{sub=""},done,allowEnable=worker.profile.active)
-            "customer"->TeamCustomerAccessEditor(session,account,{sub=""},done)
-            "timewax"->TeamTimewaxAccessEditor(session,{sub=""},done,onlyUserId=account.getString("id"))
+    if(sub.isNotBlank()){
+        val title=when(sub){"account"->"Web hesabı";"customer"->"Müşteri yetkileri";"timewax"->"Timewax erişimi";else->"WhatsApp ve hatırlatmalar"}
+        if(session==null||account==null)AdmSheet(title,{if(!busy)sub=""},worker.name){
+            Text(when(sub){"customer"->"Bu kişiye ait BE/NL müşteri ve proje erişimleri burada yönetilir."
+                "timewax"->"Bu kişiye ait salt okunur planlama erişimi burada yönetilir."
+                "whatsapp"->"Bu kişiye ait telefon, iletişim izni ve hatırlatmalar burada yönetilir."
+                else->"Bu kişinin portal kullanıcı hesabı ve giriş bilgileri burada yönetilir."},style=MaterialTheme.typography.bodyMedium)
+            if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(if(session==null)"Portal bağlantısı yok." else if(conflicting||needsBinding)"Hesap bağlantısını kontrol edin." else if(loading)"Hesap doğrulanıyor…" else "Önce bu kişi için web hesabını doğrulayın. Projeleri ve saatleri göndermek gerekmez.")
+            selectedAccount?.let{AdmListRow(it.optString("name"),it.optString("username")+" · seçili hesap",Icons.Default.PersonOutline)}
+            if(message.isNotBlank())FinanceNotice(message,true)
+            if(canLink)AdmAction("Yalnız bu hesabı bağla",{confirmLink=true},icon=Icons.Default.Link,enabled=!busy&&!loading)
+            AdmAction(if(session==null)"Portal bağlantısını aç" else "Web hesabını seç / oluştur",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
+        }else{
+            val done:(String)->Unit={notice->sub="";message=notice;reload++}
+            when(sub){
+                "account"->TeamWorkerAccountEditor(session,account,users.orEmpty(),{sub=""},done,allowEnable=worker.profile.active)
+                "customer"->TeamCustomerAccessEditor(session,account,{sub=""},done)
+                "timewax"->TeamTimewaxAccessEditor(session,{sub=""},done,onlyUserId=account.getString("id"))
+                "whatsapp"->AdmSheet("WhatsApp ve hatırlatmalar",{sub=""},worker.name){
+                    AdmListRow(account.optString("phone").ifBlank{"Telefon tanımlı değil"},if(account.optBoolean("whatsappOptIn"))"İletişim izni mevcut" else "İletişim izni yok",Icons.Default.Phone)
+                    Text("Dil: "+account.optString("preferredLanguage","tr").uppercase())
+                    AdmAction("Telefon ve iletişim izni",{sub="account"},icon=Icons.Default.Edit,primary=false)
+                    AdmAction("Kişiye özel hatırlatma saatleri",{sub="";onReminders(account.getString("id"))},icon=Icons.Default.Schedule)
+                }
+            }
         }
     }
+    if(confirmLink)AlertDialog(onDismissRequest={confirmLink=false},title={Text("Web hesabını doğrula")},
+        text={Text(worker.name+" → "+selectedAccount?.optString("username").orEmpty()+"\n\nYalnız hesap kimliği ve mevcut saatlik ücret sunucuda eşleştirilir. Proje ve çalışma geçmişi gönderilmez.")},
+        confirmButton={TextButton(onClick={
+            confirmLink=false
+            if(session!=null&&canLink)scope.launch{
+                busy=true;message=""
+                try{TeamCatalogSync.bindForManagement(ctx,session,worker.name,selectedId);message="Hesap doğrulandı. Toplu eşitleme ayrı işlemdir.";reload++}
+                catch(e:CancellationException){throw e}
+                catch(e:Exception){message=e.message?:"Hesap doğrulanamadı."}
+                finally{busy=false}
+            }
+        }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmLink=false}){Text("Vazgeç")}})
 }
