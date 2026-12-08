@@ -17,7 +17,7 @@ import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSetting
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,managerMissingReady,managerMissingTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
-  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
+  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
@@ -283,10 +283,26 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     }
     return { entry: await entryJson(c, saved) };
   }
+  async function cancelWork(c,row,actor,reason,action){
+    const stamp=nowIso();
+    const receiptIds=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(link=>link.receipt_id);
+    await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?",[reason,stamp,row.id]);
+    // Release receipt links so receipts can be reused; keep images and record the old links.
+    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
+    await cancelPendingWorkNotices(c,row.id,stamp);
+    await db.audit(c,actor.id,action,row.id,{reason,priorStatus:row.status,receiptIds});
+    return c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+  }
   write('post', '/api/entries', schemas.entry, false, saveEntry);
   write('delete', '/api/entries/:id', schemas.revision, false, async (req,p,c,user)=>{
     const old = await owned(c,'entries',req.params.id,user);
-    if(old.revision!==p.revision || !['draft','rejected'].includes(old.status)) fail(409,'Gönderilmiş veya onaylanmış saat silinemez; yöneticiden düzeltme isteyin.');
+    if(old.revision!==p.revision)fail(409,'Kayıt değişti. Güncel kaydı yeniden açın.');
+    const withdraw=old.status==='submitted'&&user.role==='employee'&&old.user_id===user.id;
+    if(withdraw){
+      await cancelWork(c,old,user,'','entry_withdrawn');
+      return {ok:true};
+    }
+    if(!['draft','rejected'].includes(old.status)) fail(409,'Onaylanmış, aktarılmış veya iptal edilmiş saat silinemez; yöneticiden düzeltme isteyin.');
     await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[old.id]);
     await c.execute('DELETE FROM entries WHERE id=?',[old.id]);
     await db.audit(c,user.id,'entry_deleted',old.id);
@@ -750,13 +766,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('post','/api/admin/entries/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
     if(row.revision!==p.revision||!['draft','submitted','rejected'].includes(row.status))fail(409,'Yalnızca taslak, bekleyen veya iade edilmiş kayıt burada iptal edilebilir.');
-    const reason=nonBlank(p.reason);
-    await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,updated_at=? WHERE id=?",[reason,nowIso(),row.id]);
-    // Release receipt links so receipts can be reused; keep images and record the old links.
-    const links=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(r=>r.receipt_id);
-    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
-    await db.audit(c,admin.id,'entry_cancelled',row.id,{reason,priorStatus:row.status,receiptIds:links});
-    const updated=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    const updated=await cancelWork(c,row,admin,nonBlank(p.reason),'entry_cancelled');
     await enqueueWorkflowNotification(c,config,updated,'cancelled');
     return {entry:await entryJson(c,updated)};
   });

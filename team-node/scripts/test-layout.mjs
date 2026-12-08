@@ -213,12 +213,25 @@ try{
   await page.locator('.modal .staff-work .entry-actions button').last().click();
   await checkStaffSheet(page,viewport);
   await checkStaffFooter(page);
+  assert.ok(await page.locator('.modal-heading p').isVisible());
+  assert.ok(await page.locator('.modal .notice.amber').isVisible());
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-delete-confirm.png');
   await page.locator('.modal-actions button').first().click();
   await page.locator('.modal .staff-day-project').waitFor();
   if(lang==='tr')assert.equal(await page.locator('.modal .staff-work .status').textContent(),'Onay bekliyor');
   assert.equal(await page.locator('.modal .staff-sign-trigger').count(),1);
   assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
+  if(lang==='tr'&&[320,393].includes(viewport.width)){
+    await page.locator('.modal .staff-work .entry-actions button').first().click();
+    await checkStaffFooter(page);
+    assert.equal(await page.locator('.modal h2').textContent(),'Çalışmayı düzenle');
+    assert.equal(await page.locator('.modal-heading p').textContent(),'13 Ağustos Perşembe');
+    assert.equal(await page.locator('.modal [name="projectId"]').inputValue(),'one');
+    assert.equal(await page.locator('.modal [name="start"]').inputValue(),'07:00');
+    await capturePortal(page,`portal-work-edit-${viewport.width}.png`);
+    await page.locator('.modal-actions button[type="button"]').click();
+    await page.locator('.modal .staff-day-project').waitFor();
+  }
   await page.locator('.modal .staff-day-work-button').click();
   await checkStaffSheet(page,viewport);
   await checkStaffFooter(page,{scroll:viewport.width===320});
@@ -228,6 +241,7 @@ try{
   const customer=page.locator('.modal select[name="customer"]');
   assert.equal(await customer.inputValue(),'');
   assert.equal(await select.isDisabled(),true);
+  if(lang==='tr')assert.equal(await select.locator('option').textContent(),'Önce müşteri seç');
   assert.equal(await page.locator('.modal input[name="workDate"]').count(),0);
   assert.equal(await page.locator('.modal input[name="start"]').inputValue(),'06:30');
   assert.equal(await page.locator('.modal input[name="end"]').inputValue(),'16:00');
@@ -334,8 +348,14 @@ try{
   const signPeriod=async(day)=>{
     await project.locator('.staff-sign-trigger').click();
     const picker=page.locator('.modal');
+    await checkStaffFooter(page);
+    assert.equal(await picker.locator('.staff-sheet-footer button').count(),2);
     await picker.locator('[name=signatureStart]').fill(day);
     await picker.locator('[name=signatureEnd]').fill(day);
+    const summary=picker.locator('.staff-sign-range-summary');
+    assert.equal(await summary.locator('.staff-sign-range-row').count(),2,'One selected shift and its total');
+    assert.match(await summary.textContent(),/07:00/);
+    if(lang==='tr'&&[320,393].includes(viewport.width)&&posted.length===0)await capturePortal(page,`portal-signature-range-${viewport.width}.png`);
     await picker.locator('.staff-sign-preview-button').click();
     await page.locator('.client-sign-preview').waitFor();
     await checkStaffSheet(page,viewport);
@@ -408,12 +428,34 @@ try{
     await page.locator('[data-date="2026-08-13"]').click();
     await page.getByRole('button',{name:'Düzeltme talebi',exact:true}).click();
     await checkStaffSheet(page,viewport);
+    await checkStaffFooter(page);
+    assert.ok(await page.locator('.modal .notice.amber').isVisible());
+    assert.equal(await page.locator('.modal-heading p').textContent(),'13 Ağustos Perşembe');
     await capturePortal(page,'portal-correction-request.png');
     await page.locator('.modal textarea[name="reason"]').fill('Synthetic correction explanation');
     await page.locator('.modal button[type="submit"]').click();
     await page.getByText('Talep bekliyor',{exact:true}).waitFor();
     assert.deepEqual(requests[0],{targetType:'work',targetId:'b',revision:3,action:'edit',
       reason:'Synthetic correction explanation',targetRevision:3,state:'pending'});
+    await page.keyboard.press('Escape');
+    let withdrawn=false;
+    const currentWork=()=>({...fixtureRows[1],status:withdrawn?'cancelled':'submitted'});
+    await page.route('**/api/worker-report',route=>route.fulfill({json:{rateCents:1600,records:[currentWork()]}}));
+    await page.route('**/api/entries',route=>route.fulfill({json:{entries:[{...currentWork(),id:'b',revision:withdrawn?5:4}]}}));
+    await page.route('**/api/entries/b',async route=>{
+      assert.equal(route.request().method(),'DELETE');
+      assert.deepEqual(route.request().postDataJSON(),{revision:4});
+      withdrawn=true;
+      await route.fulfill({json:{ok:true}});
+    });
+    await page.locator('.header-actions .icon-button').first().click();
+    await page.locator('[data-date="2026-08-13"]').click();
+    await page.locator('.staff-work').getByRole('button',{name:'Kaydı geri çek'}).click();
+    await page.locator('.staff-sheet-footer .danger').click();
+    await page.locator('.staff-day-work-button').waitFor();
+    assert.equal(withdrawn,true);
+    assert.equal(await page.locator('.modal .staff-work .status').textContent(),'İptal edildi');
+    assert.equal(await page.locator('.modal .staff-work button,.modal .staff-sign-trigger').count(),0);
     await page.keyboard.press('Escape');
   }
   assert.deepEqual(errors,[]);

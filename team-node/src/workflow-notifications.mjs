@@ -193,6 +193,10 @@ export async function recordManagerWork(c,config,previous,row,stamp){
   if(previous?.status==='submitted')return advanceQueuedWork(c,previous,row,MANAGER_WORK_NOTIFICATION,stamp);
   return enqueue(c,await managerRecipient(c,config,config.whatsappManagerWorkAdmin),row,MANAGER_WORK_NOTIFICATION,'manager-work-v1',stamp);
 }
+export async function cancelPendingWorkNotices(c,entryId,stamp){
+  await c.execute(`UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE entry_id=? AND event IN (?,?) AND status IN ${ACTIVE}`,
+    [stamp,entryId,WORK_RECEIVED_NOTIFICATION,MANAGER_WORK_NOTIFICATION]);
+}
 /** The leave decision and its notification commit together. */
 export async function enqueueLeaveDecision(c,config,row,stamp){
   const event='leave_'+row.status;

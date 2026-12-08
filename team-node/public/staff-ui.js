@@ -691,7 +691,7 @@ function staffDayDialog(day,holidays=[]){
         if(r.kind==='site'&&['draft','rejected','submitted'].includes(r.status)){
           if(original)row.append(el('div',{class:'entry-actions staff-day-paired'},
             button(r.end?st('edit'):st('finishWork'),()=>entryDialog(original,day,false,true),'small','edit'),
-            button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
+            button(st(original.status==='submitted'?'withdrawWork':'delete'),()=>staffConfirmRemoval(day,original.status==='submitted'?'withdraw':'record',
               '/api/entries/'+encodeURIComponent(original.id),original.revision),'small danger','close')));
         }else if(original&&['approved','imported'].includes(original.status)){
           const back=()=>staffDayDialog(day,staffDayHolidays(day));
@@ -699,7 +699,10 @@ function staffDayDialog(day,holidays=[]){
         }
         box.append(row);
       }
-      staffAppendSignControls(box,projectId,items.map(r=>({...r,signatureRequired:project?.signatureRequired??r.signatureRequired})),day,day);
+      if(items.some(row=>row.status!=='cancelled')){
+        staffAppendSignControls(box,projectId,items.map(r=>({...r,signatureRequired:project?.signatureRequired??r.signatureRequired})),day,day,
+          ()=>staffDayDialog(day,staffDayHolidays(day)));
+      }
       body.append(box);
     }
     const leaves=staffLeavesOn(day).filter(leave=>['submitted','approved','rejected'].includes(leave.status));
@@ -712,7 +715,7 @@ function staffDayDialog(day,holidays=[]){
         leave.status!=='submitted'&&leave.decisionNote
           ?el('div',{class:'staff-leave-decision-note'},el('strong',{},st('leaveDecisionNote')),el('p',{},leave.decisionNote)):null);
       card.append(el('div',{class:'entry-actions staff-day-paired'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),
-        button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
+        button(st('cancelLeave'),()=>staffConfirmRemoval(day,'leave',
           '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'small danger','close')));
       body.append(card);
     }
@@ -739,6 +742,27 @@ function staffDayDialog(day,holidays=[]){
     body.append(actions);
   });
 }
+const SHEET_COPY={
+  tr:['Önce müşteri seç','Çalışma notu','Kaydı sil','Onaylı veya aktarılmış kayıtlar için yöneticiye düzeltme ya da iptal talebi gönderilir.','Talep gönder','Yalnız seçilen proje ve tarih aralığı imzalanır.','Çalışma özeti','İmza ekranına geç'],
+  nl:['Kies eerst een klant','Werknotitie','Registratie verwijderen','De beheerder ontvangt een wijzigings- of annuleringsverzoek voor goedgekeurde of overgezette registraties.','Verzoek versturen','Alleen het gekozen project en datumbereik worden ondertekend.','Werkoverzicht','Verder naar ondertekenen'],
+  ro:['Alege mai întâi clientul','Notă de lucru','Șterge înregistrarea','Administratorul primește o cerere de corectare sau anulare pentru înregistrările aprobate ori transferate.','Trimite cererea','Se semnează doar proiectul și intervalul selectat.','Rezumatul lucrării','Continuă la semnare'],
+  en:['Choose a customer first','Work note','Delete entry','For approved or imported entries, a correction or cancellation request goes to the manager.','Send request','Only the selected project and date range will be signed.','Work summary','Continue to signing'],
+  fr:['Choisissez d’abord un client','Note de travail','Supprimer la saisie','Pour une saisie approuvée ou transférée, une demande de correction ou d’annulation est envoyée au responsable.','Envoyer la demande','Seuls le projet et la période sélectionnés seront signés.','Récapitulatif du travail','Passer à la signature'],
+  de:['Zuerst einen Kunden auswählen','Arbeitsnotiz','Eintrag löschen','Für genehmigte oder übernommene Einträge erhält die Leitung einen Korrektur- oder Stornierungsantrag.','Antrag senden','Unterschrieben werden nur das gewählte Projekt und der Zeitraum.','Arbeitsübersicht','Weiter zur Unterschrift'],
+  bg:['Първо изберете клиент','Бележка за работата','Изтриване на записа','За одобрените или прехвърлените записи се изпраща искане за корекция или отмяна до ръководителя.','Изпрати искането','Подписват се само избраният проект и период.','Обобщение на работата','Продължи към подписване'],
+};
+for(const [lang,copy] of Object.entries(SHEET_COPY))Object.assign(STAFF_COPY[lang],Object.fromEntries(
+  ['chooseCustomerFirst','workNote','deleteEntry','lockedRequestHint','sendRequest','signSelection','workSummary','signContinue'].map((key,i)=>[key,copy[i]])));
+for(const [lang,[withdrawWork,withdrawConfirm]] of Object.entries({
+  tr:['Kaydı geri çek','Bu çalışma kaydı onay sırasından çıkarılsın mı?'],
+  nl:['Registratie intrekken','Deze urenregistratie uit de goedkeuringslijst halen?'],
+  ro:['Retrage înregistrarea','Retragi această înregistrare din lista de aprobare?'],
+  en:['Withdraw entry','Remove this work entry from the approval queue?'],
+  fr:['Retirer la saisie','Retirer cette saisie de la liste des approbations ?'],
+  de:['Eintrag zurückziehen','Diesen Eintrag aus der Genehmigungsliste entfernen?'],
+  bg:['Оттегли записа','Да се премахне ли този запис от списъка за одобрение?'],
+}))Object.assign(STAFF_COPY[lang],{withdrawWork,withdrawConfirm});
+const staffSheetDate=day=>day?staffDate(day,{weekday:'long',day:'numeric',month:'long'}):'';
 const CORRECTION_COPY={
   tr:['Düzeltme talebi','Talep açıklaması','Talep bekliyor','Talep incelendi','Talep reddedildi','İptal talebi'],
   nl:['Correctieverzoek','Reden voor het verzoek','Verzoek in behandeling','Verzoek beoordeeld','Verzoek afgewezen','Annuleringsverzoek'],
@@ -756,10 +780,12 @@ function staffCorrectionControls(container,type,record,onBack,onSaved){
     return;
   }
   container.append(el('div',{class:'entry-actions'},button(title,()=>showModal(title,body=>{
-    const choice=field(title,'action','select','edit',{options:[{value:'edit',label:title},{value:'cancel',label:cancelLabel}]});
-    const reason=field(reasonLabel,'reason','textarea','',{required:true,attrs:{maxlength:500}});
-    const error=el('div',{class:'modal-form-error'}),send=el('button',{class:'button primary',type:'submit'},icon('check'),st('send'));
-    const form=el('form',{},choice.wrap,reason.wrap,error,el('div',{class:'modal-actions'},button(st('cancel'),onBack),send));
+    const choice=field(title,'action','select','edit',{wide:true,options:[{value:'edit',label:title},{value:'cancel',label:cancelLabel}]});
+    const reason=field(reasonLabel,'reason','textarea','',{required:true,wide:true,attrs:{maxlength:500}});
+    const error=el('div',{class:'modal-form-error'}),send=el('button',{class:'button primary',type:'submit'},icon('check'),st('sendRequest'));
+    const form=el('form',{},notice(st('lockedRequestHint'),'amber'),
+      el('div',{class:'form-grid'},choice.wrap,reason.wrap),error,
+      el('div',{class:'modal-actions'},button(st('cancel'),onBack),send));
     form.addEventListener('submit',async e=>{
       e.preventDefault();
       if(send.disabled||!form.reportValidity()||!reason.input.value.trim())return;
@@ -771,19 +797,20 @@ function staffCorrectionControls(container,type,record,onBack,onSaved){
       }catch(err){formError(error,err);}finally{send.disabled=false;}
     });
     body.append(form);
-  }),'small','edit')));
+  },false,staffSheetDate(type==='work'?record.workDate:record.receiptDate||record.createdAt?.slice(0,10))),'small','edit')));
 }
-function staffConfirmRemoval(day,label,path,revision,returnToDay=()=>staffDayDialog(day,staffDayHolidays(day))){
-  showModal(label,body=>{
-    body.append(el('p',{},st('deleteConfirm')),el('div',{class:'modal-actions'},
-      button(st('cancel'),returnToDay,'','back'),
-      button(label,async()=>{
+function staffConfirmRemoval(day,kind,path,revision,returnToDay=()=>staffDayDialog(day,staffDayHolidays(day))){
+  const leave=kind==='leave';
+  const withdraw=kind==='withdraw';
+  showModal(st(leave?'cancelLeave':withdraw?'withdrawWork':'deleteEntry'),body=>{
+    body.append(notice(st(withdraw?'withdrawConfirm':'deleteConfirm'),'amber'),el('div',{class:'modal-actions'},
+      button(st('cancel'),returnToDay),
+      button(st('confirm'),async()=>{
         await api(path,'DELETE',{revision});
         closeModal();await refresh();returnToDay();
       },'danger','close')));
-  });
+  },false,staffSheetDate(day));
 }
-const receiptSheetDate = day => staffDate(day,{weekday:'long',day:'numeric',month:'long'});
 function staffDayReceiptPreview(receipt,day){
   const back=()=>staffDayReceipts(day);
   showModal(st('receiptDetail'),body=>{
@@ -793,7 +820,7 @@ function staffDayReceiptPreview(receipt,day){
     if(['approved','imported'].includes(receipt.status))staffCorrectionControls(body,'receipt',receipt,
       ()=>staffDayReceiptPreview(receipt,day),()=>staffDayReceiptPreview(receipt,day));
     body.append(el('div',{class:'modal-actions'},button(st('backToReceipts'),back,'','back')));
-  },false,receiptSheetDate(day));
+  },false,staffSheetDate(day));
 }
 function staffDayReceipts(day){
   const back=()=>staffDayReceipts(day);
@@ -806,7 +833,7 @@ function staffDayReceipts(day){
       const actions=el('div',{class:'staff-receipt-actions'},
         button(st('view'),()=>staffDayReceiptPreview(receipt,day),'small','photo'),
         editable?button(st('edit'),()=>receiptDialog(receipt,false,day),'small','edit'):null,
-        canDelete?button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
+        canDelete?button(st('delete'),()=>staffConfirmRemoval(day,'record',
           '/api/receipts/'+encodeURIComponent(receipt.id),receipt.revision,back),'small danger','close'):null);
       list.append(el('article',{class:'card card-pad staff-receipt-row','data-receipt-id':receipt.id},
         el('div',{class:'staff-project-heading'},el('span',{class:'entry-icon'},icon('receipt')),
@@ -826,7 +853,7 @@ function staffDayReceipts(day){
     add.setAttribute('aria-expanded','false');
     body.append(list,add,photoOptions,el('div',{class:'modal-actions'},
       button(st('backToDay'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back')));
-  },false,receiptSheetDate(day));
+  },false,staffSheetDate(day));
 }
 for(const [lang,[addReceipt,editReceipt,backToDay,backToReceipts,receiptPhotoUnavailable]] of Object.entries({
   tr:['Fiş ekle','Fişi düzenle','Güne dön','Fişlere dön','Fiş fotoğrafı yüklenemedi.'],
@@ -868,7 +895,7 @@ function staffLeaveDialog(leave=null,day=state.date){
     const save=el('button',{class:'button primary',type:'submit'},icon('check'),st('save'));
     f.append(el('div',{class:'form-grid'},kind.wrap,start.wrap,end.wrap,note.wrap),error,
       el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back'),save,
-        leave?button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
+        leave?button(st('cancelLeave'),()=>staffConfirmRemoval(day,'leave',
           '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'danger','close'):null));
     f.addEventListener('submit',async e=>{
       e.preventDefault();if(!f.reportValidity())return;
@@ -881,7 +908,7 @@ function staffLeaveDialog(leave=null,day=state.date){
       }catch(err){formError(error,err);}finally{save.disabled=false;}
     });
     body.append(f);
-  },false,staffDate(day,{weekday:'long',day:'numeric',month:'long'}));
+  },false,staffSheetDate(day));
 }
 function staffEarnings(rows){
   rows=rows.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
@@ -970,7 +997,7 @@ function staffSignatureCoverage(projectId,items){
   }
   return {signed,unsigned};
 }
-function staffAppendSignControls(box,projectId,items,start,end){
+function staffAppendSignControls(box,projectId,items,start,end,onBack=closeModal){
   const rows=items.filter(r=>r.status!=='cancelled');
   const {signed,unsigned}=staffSignatureCoverage(projectId,rows);
   const completed=rows.filter(staffSignable),required=findProject(projectId)?.signatureRequired??rows[0]?.signatureRequired;
@@ -993,39 +1020,58 @@ function staffAppendSignControls(box,projectId,items,start,end){
   }
   const candidates=(unsigned.length?unsigned:completed).map(r=>r.workDate).sort();
   const first=candidates[0]||start,last=candidates.at(-1)||start;
-  const sign=button(st('sign'),()=>staffSignRangeDialog(projectId,staffProjectTitle(items[0]),first,last),required===true&&!full?'primary full':'full','edit');
+  const sign=button(st('sign'),()=>staffSignRangeDialog(projectId,staffProjectTitle(items[0]),first,last,onBack),required===true&&!full?'primary full':'full','edit');
   sign.classList.add('staff-sign-trigger');sign.disabled=!completed.length;
   if(required===true){
     box.append(sign);
     if(!completed.length)box.append(el('p',{class:'inline-meta'},st('pendingSignature')));
   }
 }
-function staffSignRangeDialog(projectId,title,first,last){
-  showModal(st('signPeriod')+' · '+title,(body,modal)=>{
+function staffSignRangeDialog(projectId,title,first,last,onBack){
+  showModal(st('sign'),(body,modal)=>{
     const today=todayISO();
     const start=field(st('signStart'),'signatureStart','date',first,{required:true,attrs:{min:'2000-01-01',max:today}});
     const end=field(st('signEnd'),'signatureEnd','date',last,{required:true,attrs:{min:first,max:today}});
+    const summary=el('section',{class:'card card-pad staff-sign-range-summary','aria-live':'polite'});
+    const validSelection=()=>start.input.validity.valid&&end.input.validity.valid&&start.input.value<=end.input.value&&
+      Date.parse(end.input.value)-Date.parse(start.input.value)<31*86400000;
+    const updateSummary=()=>{
+      const a=start.input.value,b=end.input.value;
+      summary.hidden=!validSelection();
+      if(summary.hidden)return;
+      const rows=(state.report?.records||[]).filter(row=>row.projectId===projectId&&row.workDate>=a&&row.workDate<=b&&staffSignable(row))
+        .sort((left,right)=>left.workDate.localeCompare(right.workDate)||left.start.localeCompare(right.start));
+      const total=rows.reduce((sum,row)=>sum+workMinutes(row),0);
+      summary.replaceChildren(el('h3',{},st('workSummary')),
+        ...rows.map(row=>el('div',{class:'staff-sign-range-row'},el('span',{},staffDate(row.workDate,{day:'numeric',month:'short'})),
+          el('strong',{},row.start+' – '+row.end+' · '+duration(workMinutes(row))))),
+        rows.length?el('div',{class:'staff-sign-range-row'},el('span',{},st('total')),el('strong',{},duration(total))):
+          el('p',{class:'inline-meta'},st('noHours')));
+    };
     start.input.addEventListener('change',()=>{
       end.input.min=start.input.value;
       if(end.input.value<start.input.value)end.input.value=start.input.value;
+      updateSummary();
     });
+    end.input.addEventListener('change',updateSummary);
+    updateSummary();
     const error=el('div',{class:'modal-form-error','aria-live':'polite'});
-    const next=button(st('signPreview'),async()=>{
+    const next=button(st('signContinue'),async()=>{
       error.replaceChildren();
       const a=start.input.value,b=end.input.value;
-      if(!start.input.checkValidity()||!end.input.checkValidity()||!a||!b||b<a||b>todayISO()||Date.parse(b)-Date.parse(a)>=31*86400000){
+      if(!validSelection()||b>todayISO()){
         formError(error,new Error(st('signRangeHint')));return;
       }
       try{
         const query=new URLSearchParams({projectId,startDate:a,endDate:b});
         const preview=await api('/api/period-signatures/preview?'+query.toString());
-        if(modal.isConnected)staffSignDialog(projectId,title,a,b,preview);
+        if(modal.isConnected&&a===start.input.value&&b===end.input.value)staffSignDialog(projectId,title,a,b,preview);
       }catch(e){if(modal.isConnected)formError(error,e);}
-    },'primary full','check');
+    },'primary','edit');
     next.classList.add('staff-sign-preview-button');
-    body.append(el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),notice(st('signRangeHint')),error,
-      el('div',{class:'modal-actions'},next));
-  });
+    body.append(notice(st('signSelection'),'amber'),el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),summary,error,
+      el('div',{class:'modal-actions'},button(st('cancel'),onBack),next));
+  },false,title);
 }
 // Approved reference: weekly day rows and monthly week rows are navigation,
  // not separate ledgers. Display only actual records in the chosen period.

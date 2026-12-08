@@ -113,53 +113,43 @@ private fun TimeButton(label: String, minutes: Int, onClick: () -> Unit, modifie
 }
 
 @Composable
-private fun PausePickerContent(minutes: Int, onApply: (Int) -> Unit) {
-    var duration by rememberSaveable(minutes) { mutableStateOf(minutes.coerceIn(0, 1439)) }
-    val presets = listOf(0 to "Yok", 15 to "15 dk", 30 to "30 dk", 45 to "45 dk", 60 to "1 sa", 90 to "90 dk", 105 to "105 dk", 120 to "2 sa")
-    presets.chunked(4).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row.forEach { (value, text) ->
-                FilterChip(selected = duration == value, onClick = { duration = value }, label = { Text(text, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.weight(1f))
+private fun WorkTimePickerContent(minutes: Int, pause: Boolean, onApply: (Int) -> Unit) {
+    var selected by rememberSaveable(minutes) { mutableStateOf(minutes.coerceIn(0, 1439)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkTimeDropdown("Saat", selected / 60, 0..23, { selected = it * 60 + selected % 60 }, Modifier.weight(1f))
+        WorkTimeDropdown("Dakika", selected % 60, 0..59, { selected = selected / 60 * 60 + it }, Modifier.weight(1f))
+    }
+    Text("Hızlı seçim", style = MaterialTheme.typography.labelLarge)
+    val presets = if (pause) listOf(0, 30, 45, 60, 90, 105) else listOf(330, 420, 720, 945, 1020, 1065)
+    for (row in presets.chunked(3)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (value in row) {
+                AdmAction(hm(value), { onApply(value) }, Modifier.weight(1f), primary = false)
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        DurationStepper("Saat", duration / 60, 23, { duration = it * 60 + duration % 60 }, Modifier.weight(1f))
-        DurationStepper("Dakika", duration % 60, 59, { duration = (duration / 60) * 60 + it }, Modifier.weight(1f))
-    }
-    AdmAction("Molayı uygula", { onApply(duration) }, icon = Icons.Default.Check)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ClockPickerContent(minutes: Int, onApply: (Int) -> Unit) {
-    val time = rememberTimePickerState(initialHour = minutes / 60, initialMinute = minutes % 60, is24Hour = true)
-    var numericInput by rememberSaveable(minutes) { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        if (numericInput) TimeInput(time) else TimePicker(time)
-    }
-    TextButton(onClick = { numericInput = !numericInput; focus.clearFocus(); keyboard?.hide() }, modifier = Modifier.fillMaxWidth()) {
-        Icon(if (numericInput) Icons.Default.Schedule else Icons.Default.Keyboard, null, Modifier.size(19.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(if (numericInput) "Saat kadranına dön" else "Klavyeyle gir")
-    }
-    AdmAction("Saati uygula", { focus.clearFocus(); keyboard?.hide(); onApply(time.hour * 60 + time.minute) }, icon = Icons.Default.Check)
+    AdmAction("Tamam", { onApply(selected) }, icon = Icons.Default.Check)
 }
 
 @Composable
-private fun DurationStepper(label: String, value: Int, maximum: Int, onChange: (Int) -> Unit, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = { onChange(value + 1) }, enabled = value < maximum) {
-                Icon(Icons.Default.KeyboardArrowUp, "$label artır", tint = if (value < maximum) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+private fun WorkTimeDropdown(label: String, value: Int, options: IntRange, onSelect: (Int) -> Unit, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box {
+            Surface(onClick = { open = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("work-time-$label"),
+                shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(value.toString().padStart(2, '0'), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Default.ExpandMore, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Text(value.toString().padStart(2, '0'), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = { onChange(value - 1) }, enabled = value > 0) {
-                Icon(Icons.Default.KeyboardArrowDown, "$label azalt", tint = if (value > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 288.dp)) {
+                for (option in options) DropdownMenuItem(text = { Text(option.toString().padStart(2, '0')) }, onClick = {
+                    onSelect(option)
+                    open = false
+                })
             }
         }
     }
@@ -180,13 +170,12 @@ private fun WorkEntryEditor(
     fun openPage(page: String) { focus.clearFocus(); keyboard?.hide(); editorPage = page }
     val sheetTitle = when (editorPage) {
         "start" -> "Başlangıç"
-        "pause" -> "Mola süresi"
+        "pause" -> "Mola"
         "end" -> "Bitiş"
         else -> if (isNew) "Çalışma ekle" else "Çalışmayı düzenle"
     }
     val sheetSubtitle = when (editorPage) {
-        "pause" -> "Süreyi seçin · klavye gerektirmez"
-        "start", "end" -> "24 saat biçimi"
+        "start", "pause", "end" -> "Saat ve dakika seç"
         else -> dayTr.getOrElse(entry.day) { "Çalışma" }
     }
     // Only one sheet is mounted. Keeping the draft above this key preserves it while
@@ -197,9 +186,9 @@ private fun WorkEntryEditor(
             if (editorPage == "entry") onDismiss() else editorPage = "entry"
         }, sheetSubtitle) {
             when (editorPage) {
-                "pause" -> PausePickerContent(draft.pause) { draft = draft.copy(pause = it); editorPage = "entry" }
-                "start" -> ClockPickerContent(draft.start) { draft = draft.copy(start = it); editorPage = "entry" }
-                "end" -> ClockPickerContent(draft.end) { draft = draft.copy(end = it); editorPage = "entry" }
+                "pause" -> WorkTimePickerContent(draft.pause, pause = true) { draft = draft.copy(pause = it); editorPage = "entry" }
+                "start" -> WorkTimePickerContent(draft.start, pause = false) { draft = draft.copy(start = it); editorPage = "entry" }
+                "end" -> WorkTimePickerContent(draft.end, pause = false) { draft = draft.copy(end = it); editorPage = "entry" }
                 else -> {
                     Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
                     Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->

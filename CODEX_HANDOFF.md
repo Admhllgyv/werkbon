@@ -1,5 +1,12 @@
 # Current checkpoint — 8 December 2026
 
+## Work entry, time controls and signature range
+
+- The APK hour and break sheets match the approved hour/minute selectors and six shortcuts. Exact minutes are still available without a keyboard. Choosing a time updates the edit form, and only saving that form changes the work record.
+- Portal work forms show their day in the sheet header. The correction and removal sheets use fixed actions, and the signature range sheet previews its selected work and total before requesting the authoritative signer preview.
+- An employee can withdraw their own current pending submission. The cancelled record remains visible in history, linked receipts and original images are preserved, and queued submission alerts are cancelled. Existing approval and import revision checks prevent a withdrawn or stale record from being processed.
+- Android compile/render tests and an isolated real Chromium and MariaDB start-only, finish, withdraw, replace, approve and import-acknowledgement flow passed. See the latest GitHub Actions run for this source before distributing a matched package. Continue with the remaining manager notification events and visual pairs.
+
 ## Latest verified test package
 
 - `f4c66c7953d6c83c694feb5480ccdf1dfa4824d4` is the matched APK 2.5.1-rc1, versionCode 30 and Hostinger schema 26 source on `werkbon-2.5.1-codex`. [GitHub Actions 48100382888](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888) passed all five jobs and published [matched artifact 16186503603](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888/artifacts/16186503603).

@@ -1316,6 +1316,30 @@ integration('cancelled work remains in history, cannot be revived, and allows a 
   assert.equal((await f.request('GET','/api/admin/pending',undefined,f.admin)).data.entries.length,1);
   assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
 });
+integration('an employee can withdraw current pending work without losing its receipt or approval history',async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappManagerWorkEnabled:true,
+    whatsappManagerWorkAdmin:'owner',whatsappPilotPhones:phone}});
+  await f.db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?',[phone,f.ownerId]);
+  const r=await f.upload();
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{revision:1,amount:12.1,receiptDate:'2026-12-07',
+    projectId:f.pid,category:'Material'},f.employee)).status,200);
+  const entry=await f.entry({receiptIds:[r.id]});
+  const url='/api/entries/'+entry.id,review='/api/admin/entries/'+entry.id+'/approve';
+  const notice=()=>f.db.one("SELECT status FROM workflow_notifications WHERE entry_id=? AND event='work_submitted'",[entry.id]);
+  assert.equal((await notice()).status,'pending');
+  assert.equal((await f.request('DELETE',url,{revision:2},f.employee)).status,409);
+  assert.equal((await f.request('DELETE',url,{revision:1},f.admin)).status,409);
+  assert.equal((await f.request('DELETE',url,{revision:1},f.employee)).status,200);
+  assert.equal((await notice()).status,'cancelled');
+  assert.equal((await f.request('POST',review,{revision:1},f.admin)).status,409);
+  const history=await f.request('GET','/api/admin/entry-review-history',undefined,f.admin);
+  assert.equal(history.data.entries.find(row=>row.id===entry.id).status,'cancelled');
+  assert.deepEqual((await f.request('GET','/api/receipts/'+r.id+'/image?original=1',undefined,f.employee)).bytes,PNG);
+  const replacement=await f.entry({clientId:'replacement-after-withdrawal',receiptIds:[r.id]});
+  assert.equal((await f.request('POST','/api/admin/entries/'+replacement.id+'/approve',{revision:1},f.admin)).status,200);
+  assert.equal((await f.request('DELETE','/api/entries/'+replacement.id,{revision:2},f.employee)).status,409);
+});
 integration('review approval and edit reject hours overlapping synced APK records',async t=>{
   const f=await fixture(t),entry=await f.entry(),url='/api/admin/entries/'+entry.id;
   await f.db.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',

@@ -424,10 +424,9 @@ function entryCard(e,admin=false) {
 function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
   if(!state.projects.length&&!entry?.projectId){toast(st('noProject'),true);return;}
   showModal(entry?(entry.end?st('editWork'):st('finishWork')):st('newWork'),(body)=>{
-    const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
+    const form=el('form',{}),grid=el('div',{class:returnToDay?'form-grid staff-work-form':'form-grid'}),error=el('div',{class:'modal-form-error'});
     const clientId=entry?.clientId||newClientId();
     const workDate=field(st('workDay'),'workDate','date',entry?.workDate||date,{required:true,wide:true,attrs:{max:todayISO()}});
-    if(returnToDay)body.append(el('p',{class:'staff-fixed-day'},staffDate(date,{day:'numeric',month:'long',weekday:'long'})));
     // A previous site is not today's assignment. Require an explicit project choice for new work.
     const defaultProject=entry?.projectId || '';
     const existingProject=findProject(defaultProject);
@@ -435,12 +434,12 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const customerOptions=[...new Set(state.projects.map(staffCustomerKey))].sort((a,b)=>a.localeCompare(b,staffLocale()));
     if(oldCustomer&&!customerOptions.includes(oldCustomer))customerOptions.push(oldCustomer);
     const customer=field(st('customerChoice'),'customer','select',oldCustomer,{required:true,wide:true,options:[{value:'',label:st('chooseCustomer')},...customerOptions.map(value=>({value,label:value===STAFF_UNLINKED_CUSTOMER?st('unlinkedCustomer'):value}))]});
-    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:oldCustomer?projectOptions(entry,oldCustomer):[{value:'',label:st('chooseProject')}]});
+    const project=field(st('project'),'projectId','select',defaultProject,{required:true,wide:true,options:oldCustomer?projectOptions(entry,oldCustomer):[{value:'',label:st('chooseCustomerFirst')}]});
     project.input.value=defaultProject;
     project.input.disabled=!oldCustomer;
     customer.input.addEventListener('change',()=>{
       const key=customer.input.value;
-      project.input.replaceChildren(...(key?projectOptions(null,key):[{value:'',label:st('chooseProject')}]).map(o=>el('option',{value:o.value},o.label)));
+      project.input.replaceChildren(...(key?projectOptions(null,key):[{value:'',label:st('chooseCustomerFirst')}]).map(o=>el('option',{value:o.value},o.label)));
       project.input.value='';project.input.disabled=!key;updatePolicy();
     });
     const policyHint=el('div',{class:'staff-project-policy wide','aria-live':'polite'});
@@ -465,11 +464,12 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const end=field(st('end'),'end','time',entry?entry.end||'':defaults.end,{attrs:{step:60}});
     const previousBreak=Number(entry?entry.breakMinutes??45:defaults.breakMinutes);
     const breakChoices=[...new Set([...Array.from({length:145},(_,i)=>i*5),previousBreak])].filter(v=>Number.isInteger(v)&&v>=0&&v<=720).sort((a,b)=>a-b);
-    const pause=field(st('break')+' (min)','breakMinutes','select',previousBreak,{required:true,options:breakChoices.map(value=>({value,label:value+' min'}))});
+    const breakLabel=new Intl.NumberFormat(staffLocale(),{style:'unit',unit:'minute',unitDisplay:'long'});
+    const pause=field(st('break'),'breakMinutes','select',previousBreak,{required:true,options:breakChoices.map(value=>({value,label:breakLabel.format(value)}))});
     const total=el('strong',{},'—');
-    const totalBox=el('div',{class:'computed-total'},el('span',{},st('netWork')),total);
-    const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},st('total')),totalBox);
-    const note=field(st('optionalNote'),'note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000}});
+    const totalBox=el('div',{class:'computed-total','aria-live':'polite'},total);
+    const totalWrap=el('div',{class:'field'},el('span',{class:'field-label'},st('netWork')),totalBox);
+    const note=field(st('optionalNote'),'note','textarea',entry?.note||'',{wide:true,attrs:{maxlength:1000,placeholder:st('workNote')}});
     const estimated=el('strong',{},'—');
     const estimateWrap=el('div',{class:'field wide'},el('span',{class:'field-label'},st('earnings')),el('div',{class:'computed-total'},estimated));
     const calculate=()=>{
@@ -490,7 +490,7 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const actions=el('div',{class:'modal-actions'},
       returnToDay?button(st('cancel'),()=>staffDayDialog(date,staffDayHolidays(date)),'','back'):null,
       admin?null:save,submit);
-    form.append(el('p',{class:'inline-meta'},admin?st('editWork'):st('saveStart')+' / '+st('send')),error,actions);
+    form.append(error,actions);
     form.addEventListener('submit',async evt=>{
       evt.preventDefault();if(!form.reportValidity()||!customer.input.value||!project.input.value)return;
       const startOnly=!admin&&evt.submitter?.dataset.action==='start-only';
@@ -507,7 +507,7 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
         if(returnToDay)staffDayDialog(payload.workDate,staffDayHolidays(payload.workDate));
       } catch(e){formError(error,e);}finally{save.disabled=false;submit.disabled=false;}
     });body.append(form);
-  });
+  },false,returnToDay?staffSheetDate(date):'');
 }
 function snoozeDialog(phase) {
   showModal(phase==='start'?'Henüz başlamadım':'Çalışmam devam ediyor',body=>{
@@ -655,7 +655,7 @@ function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
       form.append(el('div',{class:'modal-actions'},button(st('close'),()=>day?staffDayReceipts(day):closeModal(),'primary')));
     }
     body.append(form);
-  },false,dayEditor?receiptSheetDate(day):'');
+  },false,dayEditor?staffSheetDate(day):'');
 }
 
 function renderAdmin(main) {
