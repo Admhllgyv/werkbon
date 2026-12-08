@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import {SCHEMA, SCHEMA_VERSION} from './schema.mjs';
+import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, WORKFLOW_EVENT_CHECK} from './schema.mjs';
 import {passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
 
 export function connectionOptions(config) {
@@ -29,21 +29,27 @@ function handle(connection) {
 }
 /** Replace only the old status CHECK, preserving the table, rows and other checks.
  * MariaDB and MySQL use different DROP CHECK syntax. Run under the schema lock. */
-export async function migrateEntryStatus(conn) {
-  const [constraints]=await conn.query(
-    "SELECT tc.CONSTRAINT_NAME AS name,cc.CHECK_CLAUSE AS clause FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON tc.CONSTRAINT_SCHEMA=cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME=cc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME='entries' AND tc.CONSTRAINT_TYPE='CHECK'");
-  const candidates=constraints.filter(r=>/\bstatus\b/i.test(r.clause)&&['draft','submitted','rejected','approved','imported'].every(s=>r.clause.includes("'"+s+"'")));
+async function extendCheck(conn,{table,column,legacy,added,name,check,label}) {
+  const [constraints]=await conn.execute(
+    "SELECT tc.CONSTRAINT_NAME AS name,cc.CHECK_CLAUSE AS clause FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON tc.CONSTRAINT_SCHEMA=cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME=cc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME=? AND tc.CONSTRAINT_TYPE='CHECK'",
+    [table]);
+  const candidates=constraints.filter(r=>column.test(r.clause)&&legacy.every(s=>r.clause.includes("'"+s+"'")));
   // MariaDB can use per-table names; de-duplicate the join results.
   const byName=new Map(candidates.map(r=>[r.name,r]));
-  if(byName.size!==1)throw new Error('Çalışma durumu veritabanı kuralı doğrulanamadı.');
+  if(byName.size!==1)throw new Error(label+' veritabanı kuralı doğrulanamadı.');
   const old=[...byName.values()][0];
-  if(old.clause.includes("'cancelled'"))return;
-  if(!/^[A-Za-z0-9_]+$/.test(old.name))throw new Error('Çalışma durumu kural adı geçersiz.');
+  if(added.every(s=>old.clause.includes("'"+s+"'")))return;
+  if(!/^[A-Za-z0-9_]+$/.test(old.name))throw new Error(label+' kural adı geçersiz.');
   const [[version]]=await conn.query('SELECT VERSION() AS version');
   const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
   const quoted='\x60'+old.name+'\x60';
-  await conn.query("ALTER TABLE entries "+drop+" "+quoted+
-    ", ADD CONSTRAINT entries_status_allowed CHECK(status IN ('draft','submitted','rejected','approved','imported','cancelled'))");
+  await conn.query("ALTER TABLE "+table+" "+drop+" "+quoted+", ADD CONSTRAINT "+name+" "+check);
+}
+export async function migrateEntryStatus(conn) {
+  await extendCheck(conn,{
+    table:'entries',column:/\bstatus\b/i,legacy:['draft','submitted','rejected','approved','imported'],added:['cancelled'],
+    name:'entries_status_allowed',check:"CHECK(status IN ('draft','submitted','rejected','approved','imported','cancelled'))",label:'Çalışma durumu',
+  });
 }
 
 export class Database {
@@ -68,6 +74,10 @@ export class Database {
         if (Number(versions[0].version) > SCHEMA_VERSION) throw new Error('Veritabanı daha yeni bir uygulama sürümüne ait.');
         for (const statement of SCHEMA) await conn.query(statement);
         await migrateEntryStatus(conn);
+        await extendCheck(conn,{
+          table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,added:LEAVE_NOTIFICATION_EVENTS,
+          name:'workflow_event_allowed',check:WORKFLOW_EVENT_CHECK,label:'WhatsApp bildirim türü',
+        });
         // Existing Hostinger databases keep their users; CREATE IF NOT EXISTS does not add columns.
         const [languageColumn] = await conn.execute(
           "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='preferred_language'");

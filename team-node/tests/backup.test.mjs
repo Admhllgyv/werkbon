@@ -7,7 +7,7 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync }
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { backupDatabase, verifyBackup, restoreBackup, pruneBackups } from '../src/backup.mjs';
 import { passwordValid, newId, nowIso } from '../src/auth.mjs';
-import { TABLES } from '../src/schema.mjs';
+import { SCHEMA_VERSION, TABLES } from '../src/schema.mjs';
 import {encodeSnapshot,signatureHash} from '../src/period-signatures.mjs';
 import { tick } from '../src/reminders.mjs';
 import { main as manage } from '../manage.mjs';
@@ -401,7 +401,7 @@ integration('v12 Timewax grants survive encrypted restore; v11 backups have no i
   await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,HASH('synthetic source'),nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_access,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,18);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.equal((await target.db.one('SELECT source_hash FROM timewax_access WHERE user_id=?',[f.uid])).source_hash,HASH('synthetic source'));
   const rows=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='timewax_access');rows[0].schemaVersion=11;
   const old=path.join(f.dir,'v11.admbak');await fs.writeFile(old,encryptSyntheticRecords(rows));
@@ -417,7 +417,7 @@ integration('v13 personal work defaults are restored; v12 backup has no implicit
   await f.db.execute('INSERT INTO apk_worker_defaults(user_id,start_min,pause_min,end_min,updated_at) VALUES(?,?,?,?,?)',[f.uid,390,50,960,nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.apk_worker_defaults,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,18);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   const row=await target.db.one('SELECT start_min,pause_min,end_min FROM apk_worker_defaults WHERE user_id=?',[f.uid]);
   assert.deepEqual([Number(row.start_min),Number(row.pause_min),Number(row.end_min)],[390,50,960]);
   const records=readSyntheticRecords(await fs.readFile(report.path));
@@ -438,7 +438,7 @@ integration('v14 correction requests preserve their review and v13 still restore
     [id,f.uid,'receipt',f.rid,1,'2026-12-03','edit','Check image','reviewed','Checked',f.uid,stamp,stamp]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,18);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.equal((await target.db.one('SELECT decision_note FROM staff_correction_requests WHERE id=?',[id])).decision_note,'Checked');
   const v13=readSyntheticRecords(await fs.readFile(report.path)).filter(row=>row.table!=='staff_correction_requests');
   v13[0].schemaVersion=13;
@@ -454,7 +454,7 @@ integration('template drafts survive encrypted restore and schema 14 keeps an em
     ['end_question', 'nl', 'Hallo @isim', 'pending_review', 3, nowIso()]);
   const report = await backupDatabase(f.db);
   const target = await testDatabase(t, {backupPassphrase: SECRET});
-  assert.equal((await restoreBackup(target.db, report.path)).schemaVersion, 18);
+  assert.equal((await restoreBackup(target.db, report.path)).schemaVersion, SCHEMA_VERSION);
   const restored = await target.db.one('SELECT * FROM whatsapp_template_drafts');
   assert.deepEqual([restored.locale, restored.message, restored.state, restored.revision], ['nl', 'Hallo @isim', 'pending_review', 3]);
   const rows = readSyntheticRecords(await fs.readFile(report.path));
@@ -477,7 +477,7 @@ integration('company WhatsApp window survives backup and prior archives use defa
   await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,390,1170,'2026-12-09',1,?)",[nowIso()]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,18);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.deepEqual(await target.db.one('SELECT start_min,end_min FROM whatsapp_delivery_window'),{start_min:390,end_min:1170});
   const rows=readSyntheticRecords(await fs.readFile(report.path));
   const invalid=structuredClone(rows);invalid.find(row=>row.table==='whatsapp_delivery_window').values[4]=380;
@@ -498,7 +498,7 @@ integration('workflow switches survive encrypted restore and schema 17 archives 
     [f.uid,'["work_approved"]',null,1,stamp]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,18);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   const company=await target.db.one("SELECT bestelling_from FROM whatsapp_event_settings WHERE scope_id='company'");
   assert.equal(company.bestelling_from,stamp);
   assert.equal((await target.db.one('SELECT disabled_json FROM whatsapp_event_settings WHERE scope_id=?',[f.uid])).disabled_json,'["work_approved"]');
@@ -511,4 +511,26 @@ integration('workflow switches survive encrypted restore and schema 17 archives 
   const restored=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(restored.db,olderPath)).schemaVersion,17);
   assert.equal(Number((await restored.db.one('SELECT COUNT(*) AS n FROM whatsapp_event_settings')).n),0);
+});
+
+integration('schema 19 restores pending leave notifications without replay, and schema 18 archives stay readable',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  await f.db.execute("INSERT INTO leave_requests(id,client_id,user_id,start_date,end_date,kind,status,created_at,updated_at) VALUES(?,?,?,'2026-12-10','2026-12-10','leave','approved',?,?)",
+    [id,'synthetic-leave-v19',f.uid,stamp,stamp]);
+  await f.db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,1,'leave_approved',?,'pending',?,?)",
+    [HASH(id),f.uid,id,HASH('+32470000001'),stamp,stamp]);
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,19);
+  assert.deepEqual(await target.db.one('SELECT status,event FROM workflow_notifications WHERE entry_id=?',[id]),{status:'uncertain',event:'leave_approved'});
+  const rows=readSyntheticRecords(await fs.readFile(report.path));rows[0].schemaVersion=18;
+  const legacy=path.join(f.dir,'v18-leave.admbak');
+  await fs.writeFile(legacy,encryptSyntheticRecords(rows));
+  await assert.rejects(verifyBackup(legacy,SECRET),/durum bildirimi geçersiz/);
+  const older=rows.filter(row=>row.table!=='workflow_notifications');
+  const olderPath=path.join(f.dir,'v18.admbak');await fs.writeFile(olderPath,encryptSyntheticRecords(older));
+  const restored=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(restored.db,olderPath)).schemaVersion,18);
+  assert.equal((await restored.db.one('SELECT status FROM leave_requests WHERE id=?',[id])).status,'approved');
+  assert.equal(await restored.db.one('SELECT id FROM workflow_notifications WHERE entry_id=?',[id]),null);
 });

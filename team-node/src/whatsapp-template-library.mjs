@@ -1,6 +1,6 @@
 import {fail} from './api-support.mjs';
 import {reminderTemplate} from './whatsapp.mjs';
-import {workflowTemplate} from './workflow-notifications.mjs';
+import {workflowTemplate,leaveDecisionTemplate} from './workflow-notifications.mjs';
 import {signatureTemplate} from './signature-reminders.mjs';
 import {bestellingTemplate} from './bestelling-alerts.mjs';
 
@@ -8,6 +8,7 @@ const locales = ['tr', 'nl', 'ro', 'en', 'fr', 'de', 'bg'];
 const variables = {
   reminder: ['isim', 'mesaj', 'portal'],
   workflow: ['kayit', 'durum', 'portal'],
+  leave: ['tarih', 'durum', 'portal'],
   signature: ['proje', 'tarih', 'portal'],
   bestelling: ['musteri', 'tarih'],
 };
@@ -16,9 +17,10 @@ const kinds = {
   end_advance: 'reminder', end_question: 'reminder', end_retry: 'reminder',
   work_approved: 'workflow', work_returned: 'workflow', work_cancelled: 'workflow',
   signature_missing: 'signature', bestelling_received: 'bestelling',
+  leave_decision: 'leave',
 };
 const configuredTemplates = {
-  reminder: reminderTemplate, workflow: workflowTemplate,
+  reminder: reminderTemplate, workflow: workflowTemplate, leave: leaveDecisionTemplate,
   signature: signatureTemplate, bestelling: (config, user) => bestellingTemplate(config, user.preferred_language),
 };
 const samples = {

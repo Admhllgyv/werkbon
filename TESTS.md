@@ -12,7 +12,7 @@ Baseline: https://github.com/Admhllgyv/werkbon/actions/runs/48001409539 — five
 | APK exact final HTML comparison | OPEN | Prior comparison and fixes recorded; fresh final render review, all screens. |
 | Portal exact final HTML comparison | OPEN | Private final reference and actual latest screenshots. |
 | Physical phone upgrade / backup | OPEN | Existing install not removed, signing match, backup/restore verified, old records and PDFs preserved. |
-| Staged server upgrade/sync | OPEN | Separate test DB, schema 18, authentication, scopes, import retries, correction requests, signatures, restore pause. |
+| Staged server upgrade/sync | OPEN | Separate test DB, schema 19, authentication, scopes, import retries, correction requests, signatures, restore pause. |
 | Real payroll / project history | OPEN | Owner compares actual counts, dated terms, zero/disabled terms, contribution and project/day detail. |
 | Billit | OPEN | Real sandbox/reconciliation, live GET only until explicit authorized creation and delivery. |
 | Bestelling mail | OPEN | Authorized mailbox/read-only PDF, ambiguous matching, no duplicate, controlled notifications. |

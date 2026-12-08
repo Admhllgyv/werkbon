@@ -1,5 +1,9 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
+export const WORK_NOTIFICATION_EVENTS = Object.freeze(['returned','approved','cancelled']);
+export const LEAVE_NOTIFICATION_EVENTS = Object.freeze(['leave_approved','leave_rejected']);
+export const WORKFLOW_EVENT_CHECK = "CHECK(event IN ('" +
+  [...WORK_NOTIFICATION_EVENTS, ...LEAVE_NOTIFICATION_EVENTS].join("','") + "'))";
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
   'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window', 'whatsapp_event_settings'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -134,7 +138,7 @@ export const SCHEMA = [
     status VARCHAR(32) NOT NULL, message_id VARCHAR(255) UNIQUE,
     created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id), INDEX workflow_notification_queue(status,created_at),
-    CHECK(entry_revision>=1), CHECK(event IN ('returned','approved','cancelled')),
+    CHECK(entry_revision>=1), CONSTRAINT workflow_event_allowed ${WORKFLOW_EVENT_CHECK},
     CHECK(status IN ('pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired')))`,
   `CREATE TABLE IF NOT EXISTS period_signatures (
     id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32) NOT NULL,

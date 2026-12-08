@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Employee WhatsApp leave decisions
+
+- An approved or declined current leave revision can now enqueue a separate employee notification. Delivery still requires an explicitly enabled provider feature, exact approved language template, pilot inclusion, unique consenting employee phone and both event preference scopes. The message carries the dates, generic decision and portal link. Leave type and notes stay in the portal.
+- Reuses the existing outbox, claim, company sending window, delivery evidence and uncertain-restore queue rules. New template drafts and the company/employee switches are visible in the APK. Schema 19 expands the outbox event constraint, preserving earlier entries. Seven focused MariaDB tests passed, including upgrade/restart, opt-out, stale decisions, no duplicates, and protected backup/restore. Provider responses were simulated.
+
 ## Employee portal day details
 
 - Aligned the day detail to its private HTML reference. Work and leave row actions use equal-width controls. The receipt summary appears before the full-width work and leave actions and opens the existing upload/gallery sheet. Both receipt screens use the same own-account and selected-date filter. Future dates retain the existing safe work restrictions.

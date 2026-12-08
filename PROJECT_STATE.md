@@ -352,3 +352,7 @@ The employee portal day sheet now groups that day's receipts before the main wor
 
 - Exact package source `b4a879e418646009fc57416001542e273d9edc05` passed 214 local Android, 394 Node/MariaDB and 16 Chromium tests. Local package archives/checksums and matching the previous test APK certificate were verified. No live system was changed and no actual messages were sent. The visible settings cover existing events. Additional message types and remaining exact visual pairs are separate work.
 - [GitHub Actions 48056490106](https://github.com/Admhllgyv/werkbon/actions/runs/48056490106) passed all five jobs and produced [matched artifact 16165609810](https://github.com/Admhllgyv/werkbon/actions/runs/48056490106/artifacts/16165609810) with APK 2.5.1-rc1, versionCode 30 and portal schema 18. The verification commit updates Markdown only.
+
+### 2026-12-08 — leave decision notification
+
+The employee can receive notification of the current leave approval or decline. Each committed decision is deduplicated and rechecked at delivery; old revisions, missing consent, unapproved language and paused events are blocked. Existing work notifications remain independently configured. Only generic status, dates and portal link enter the dedicated provider template. Schema 19 migration preserves the work journal; encrypted backup restores pending delivery as uncertain and reads schema 18. Seven focused MariaDB tests and the Android build passed. Real provider setup and device acceptance remain open.

@@ -3,6 +3,7 @@ import {newId,nowIso} from './auth.mjs';
 import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
 import {validateReviewWork} from './entry-review.mjs';
 import {periodBounds,encodeSnapshot,readPeriodSnapshot,signatureHash} from './period-signatures.mjs';
+import {enqueueLeaveDecision} from './workflow-notifications.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -208,7 +209,7 @@ async function imageAsPng(base64) {
     .flatten({background:'#ffffff'}).png({compressionLevel:9}).toBuffer();
   return normalized;
 }
-export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
+export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
   read('get','/api/calendar',false,async(req,user)=>{
     const start=validDate(req.query.start),end=validDate(req.query.end);
     if(start>end || (new Date(end)-new Date(start))>370*86400000) fail(422,'Takvim aralığı geçersiz.');
@@ -296,10 +297,13 @@ export function registerPeopleApis({app,db,read,write,getUser,mutate}) {
       const apk=await c.one('SELECT source_id FROM apk_work WHERE user_id=? AND work_date BETWEEN ? AND ? LIMIT 1',[row.user_id,row.start_date,row.end_date]);
       if(site||apk||await c.one("SELECT id FROM whatsapp_work_requests WHERE user_id=? AND work_date BETWEEN ? AND ? AND status IN ('open','submitted') LIMIT 1",[row.user_id,row.start_date,row.end_date]))fail(409,'İzin döneminde çalışma var. Çakışmayı önce Werkbon’da çözün.');
     }
+    const stamp=nowIso();
     await c.execute('UPDATE leave_requests SET status=?,decision_note=?,decided_by=?,decided_at=?,revision=revision+1,updated_at=? WHERE id=?',
-      [p.decision,p.reason,admin.id,nowIso(),nowIso(),row.id]);
+      [p.decision,p.reason,admin.id,stamp,stamp,row.id]);
+    const updated=await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]);
+    await enqueueLeaveDecision(c,config,updated,stamp);
     await db.audit(c,admin.id,'leave_decided',row.id,{decision:p.decision});
-    return {request:reportLeave(await c.one('SELECT * FROM leave_requests WHERE id=?',[row.id]))};
+    return {request:reportLeave(updated)};
   });
   // New range endpoints are additive. Legacy week signatures remain readable and unchanged.
   read('get','/api/period-signatures/preview',false,async(req,user)=>{

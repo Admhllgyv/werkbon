@@ -1,13 +1,13 @@
 # ADM Technics — 2.5.1-rc1 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 18. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
+Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 19. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
 
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
 - [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
 - [ ] Ayrı pilot ortamında otomatik dağıtımı, cron'u ve veri yazımlarını duraklat. Yedekleme ve yükseltme adımlarını bu ortamda uygula.
 - [ ] Pilotun mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş pilot DB'de restore dene.
-- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 18'e yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 19'a yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
 
 ## 2. İzole pilot kurulum
 - [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.
@@ -57,7 +57,7 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 
 - [ ] Tek çalışan kartı: aktif/pasif, saha, tarihli ücret, yeni çalışma varsayılanları, kesin bağlı web hesabı, şifre sıfırlama, müşteri ve Timewax, hatırlatma. Bağlı hesabı pasife alırken gerçek sunucu hesabı ve oturum kapanır; maaş/geçmiş ayrı. Yerel etkinleştirme portalı kendiliğinden açmaz. Bağlı olmayan hesaplar için durum uyarısı. Telefon, dil, gün ve WhatsApp izni sunucudan gelir. Aktif çalışanları onayla ve mevcut kişi kayıtlarını koru.
 
-- [ ] Eşleşen APK/portal ile çalışan kartındaki başlangıç, mola ve bitiş saatlerini değiştir ve tam eşitle. Yeni formda kişisel varsayılanları ve vardiya esaslı hatırlatma önizlemesini kontrol et. Diğer çalışanların varsayılanlarını, kayıtlı sabit hatırlatmaları ve eski kayıtları karşılaştır. v13–v17 yedeklerini ayrı boş pilot veritabanında geri yükle ve yeni şifreli v18 yedeğini doğrula.
+- [ ] Eşleşen APK/portal ile çalışan kartındaki başlangıç, mola ve bitiş saatlerini değiştir ve tam eşitle. Yeni formda kişisel varsayılanları ve vardiya esaslı hatırlatma önizlemesini kontrol et. Diğer çalışanların varsayılanlarını, kayıtlı sabit hatırlatmaları ve eski kayıtları karşılaştır. v13–v18 yedeklerini ayrı boş pilot veritabanında geri yükle ve yeni şifreli v19 yedeğini doğrula.
 
 - [ ] Portalda aktarılmış bir çalışma ve onaylanmış bir fiş için gerekçeli düzeltme veya iptal talebi aç. APK'da Ekip → İade / iptal ekranından bağlı kayıt ve inceleme kararını kontrol et. Kararın portalda görünmesini ve inceleme sırasında kaynak kaydın, imzanın ve finansal geçmişin korunmasını doğrula.
 

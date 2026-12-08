@@ -1,8 +1,9 @@
 import {fail} from './api-support.mjs';
+import {LEAVE_NOTIFICATION_EVENTS} from './schema.mjs';
 
 const COMPANY = 'company';
 const WORK_EVENTS = ['work_approved', 'work_returned', 'work_cancelled'];
-const EMPLOYEE_EVENTS = [...WORK_EVENTS, 'signature_missing'];
+const EMPLOYEE_EVENTS = [...WORK_EVENTS, 'signature_missing', 'leave_decision'];
 const COMPANY_EVENTS = [...EMPLOYEE_EVENTS, 'bestelling_received'];
 const scopes = scope => scope === COMPANY ? COMPANY_EVENTS : EMPLOYEE_EVENTS;
 const validScope = scope => scope === COMPANY || /^[a-f0-9]{32}$/.test(scope);
@@ -68,6 +69,9 @@ async function cancelQueued(c, scope, events, stamp) {
     if (WORK_EVENTS.includes(event)) {
       await c.execute(`UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE ${states} AND event=?${workerFilter}`,
         [stamp, event.slice('work_'.length), ...workerArgs]);
+    } else if (event === 'leave_decision') {
+      await c.execute(`UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE ${states} AND event IN (?,?)${workerFilter}`,
+        [stamp, ...LEAVE_NOTIFICATION_EVENTS, ...workerArgs]);
     } else if (event === 'signature_missing') {
       await c.execute(`UPDATE signature_reminders SET status='cancelled',updated_at=? WHERE ${states}${workerFilter}`, [stamp, ...workerArgs]);
     } else if (event === 'bestelling_received') {

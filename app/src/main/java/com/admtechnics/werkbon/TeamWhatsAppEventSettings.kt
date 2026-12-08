@@ -19,7 +19,8 @@ private val eventTitles = mapOf(
     "work_returned" to "Düzeltme için iade",
     "work_cancelled" to "Çalışma iptali",
     "signature_missing" to "Eksik müşteri imzası",
-    "bestelling_received" to "Yeni sipariş belgesi"
+    "bestelling_received" to "Yeni sipariş belgesi",
+    "leave_decision" to "İzin kararı"
 )
 
 private data class EventSetting(val key: String, val enabled: Boolean, val companyEnabled: Boolean)
@@ -42,7 +43,7 @@ internal fun TeamWhatsAppEventSettings(connection: TeamConnection, userId: Strin
     var open by remember(connection, userId) { mutableStateOf(false) }
     AdmCard(padding = 0.dp) {
         AdmListRow("İş akışı bildirimleri",
-            if (userId == null) "Çalışma, imza ve sipariş" else "Çalışma durumu ve eksik imza", Icons.Default.Notifications,
+            if (userId == null) "Çalışma, izin, imza ve sipariş" else "Çalışma, izin ve imza", Icons.Default.Notifications,
             onClick = { open = true })
     }
     if (open) TeamWhatsAppEventEditor(connection, userId ?: "company") { open = false }

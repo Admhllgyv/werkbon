@@ -15,7 +15,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
-import { SCHEMA_VERSION, TABLES } from './schema.mjs';
+import { SCHEMA_VERSION, TABLES, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS } from './schema.mjs';
 import {defaultsFromRow} from './worker-defaults.mjs';
 import { DEFAULT_SCOPE, validateScheduleRow } from './reminder-settings.mjs';
 
@@ -104,7 +104,7 @@ async function privateDestination(destination, config) {
   if (under(actualDestination, actualStatic) || under(actualDestination, actualRoot) || /(?:^|[\\/])(?:public_html|htdocs|wwwroot|hbuilds)(?:[\\/]|$)/i.test(actualDestination)) bad('Yedek dizini web sitesinin ve uygulama dağıtım klasörünün dışında olmalı.');
 }
 
-function decodeRow(record) {
+function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
   if (!validObject(record, ['type','table','values']) || record.type !== 'row' || !Object.hasOwn(COLUMNS, record.table) || !Array.isArray(record.values)) bad('Yedekte geçersiz kayıt veya tablo var.');
   const columns = COLUMNS[record.table];
   if (record.values.length !== columns.length) bad('Yedek kayıt alanları sürümle uyuşmuyor.');
@@ -143,7 +143,7 @@ function decodeRow(record) {
   if(record.table==='workflow_notifications'){
     if(!/^[a-f0-9]{64}$/.test(row.id)||!/^[a-f0-9]{64}$/.test(row.recipient_hash)||
       !/^[a-f0-9]{32}$/.test(row.entry_id)||!Number.isInteger(row.entry_revision)||row.entry_revision<1||
-      !['returned','approved','cancelled'].includes(row.event)||
+      !(WORK_NOTIFICATION_EVENTS.includes(row.event)||(archiveVersion>=19&&LEAVE_NOTIFICATION_EVENTS.includes(row.event)))||
       !['pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired'].includes(row.status))bad('Yedekte durum bildirimi geçersiz.');
   }
   if (record.table === 'whatsapp_work_requests') {
@@ -290,7 +290,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
         archiveTables = TABLES.filter(table=>(record.schemaVersion>=18||table!=='whatsapp_event_settings')&&(record.schemaVersion>=16||table!=='whatsapp_delivery_window')&&(record.schemaVersion>=15||table!=='whatsapp_template_drafts')&&(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
@@ -303,7 +303,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
         for (const kinds of receipts.values()) if (kinds !== 3) bad('Yedekte fiş fotoğrafı veya orijinali eksik.');
         manifest = record; continue;
       }
-      const row = decodeRow(record), currentIndex = archiveTables.indexOf(record.table);
+      const row = decodeRow(record,metadata.schemaVersion), currentIndex = archiveTables.indexOf(record.table);
       if (currentIndex < 0) bad('Yedek tablosu arşiv sürümüne ait değil.');
       if (currentIndex < tableIndex) bad('Yedek tablo sırası geçersiz.');
       if (currentIndex !== tableIndex) { primarySeen.clear(); tableIndex = currentIndex; }
