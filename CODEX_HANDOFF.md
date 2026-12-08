@@ -1,8 +1,14 @@
 # Current checkpoint — 8 December 2026
 
+## Latest verified test package
+
+- `f4c66c7953d6c83c694feb5480ccdf1dfa4824d4` is the matched APK 2.5.1-rc1, versionCode 30 and Hostinger schema 26 source on `werkbon-2.5.1-codex`. [GitHub Actions 48100382888](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888) passed all five jobs and published [matched artifact 16186503603](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888/artifacts/16186503603).
+- Local checks passed 224 Android, 410 Node/MariaDB and 16 Chromium scenarios. The local APK certificate matched the previous test APK. The extracted portal package passed real local OCR, a confirmed receipt revision, manager approval, import acknowledgement and original-image verification. Migration and backup rollback were rehearsed from the actual schema 25 source.
+- Remaining acceptance includes the physical Android upgrade and data comparison, final visual review of remaining sub-screen pairs, and authorized Billit sandbox, Meta, read-only Bestelling mail and Timewax source pilots. Manager summary and external-service notification cases still need completion. Production Hostinger, existing user data and actual provider sends were untouched.
+
 ## Receipt edit photo and evidence
 
-- The employee receipt editor now opens its real photo on demand and keeps earlier confirmed fields distinct from OCR suggestions. A live local browser and isolated MariaDB confirmed OCR, edit revision, approval, import and intact original bytes. Continue from this source for the matched release and the outstanding physical/provider and visual acceptance.
+- The employee receipt editor now opens its real photo on demand and keeps earlier confirmed fields distinct from OCR suggestions. A local browser and isolated MariaDB confirmed OCR, edit revision, approval, import and intact original bytes.
 
 ## Manager alert after a missing shift
 

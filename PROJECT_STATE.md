@@ -448,3 +448,8 @@ Current due, unresolved daily shift alerts can queue one generic manager message
 ### 2026-12-08 — receipt photo in the edit form
 
 The confirmed receipt editor keeps the form compact and opens the stored photo on demand. A confirmed amount or date is never presented as a fresh OCR suggestion. The actual Chromium and MariaDB flow verified OCR, photo opening, edit revision, approval, import acknowledgement and the original photo after import. A fresh 393 px comparison used the private original edit reference. The receipt date remains an editable stored field.
+
+### 2026-12-08 — matched schema 26 test package
+
+- Exact source `f4c66c7953d6c83c694feb5480ccdf1dfa4824d4` passed all five jobs in [GitHub Actions 48100382888](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888). [Matched artifact 16186503603](https://github.com/Admhllgyv/werkbon/actions/runs/48100382888/artifacts/16186503603) contains APK 2.5.1-rc1/versionCode 30 and the Hostinger portal on schema 26. The Linux environment had no attached physical Android device.
+- Local checks passed 224 Android, 410 Node/MariaDB and all 16 Chromium scenarios. Package integrity and test signing compatibility were verified locally. The extracted portal package passed a real OCR, edit, approval, import and original photo smoke on isolated MariaDB. No live provider traffic or production changes were made.
