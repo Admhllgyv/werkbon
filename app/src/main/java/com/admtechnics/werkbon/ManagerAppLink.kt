@@ -3,7 +3,8 @@ package com.admtechnics.werkbon
 import java.net.URI
 import java.net.URLDecoder
 
-internal data class LeaveAppLink(val requestId: String, private val origin: URI) {
+internal data class ManagerAppLink(val kind: Kind, val requestId: String, private val origin: URI) {
+    enum class Kind(val host: String) { LEAVE("leave"), CORRECTION("correction") }
     fun matchesPortal(configuredUrl: String): Boolean {
         val configured = parseOrigin(configuredUrl) ?: return false
         return origin.host.equals(configured.host, ignoreCase = true) &&
@@ -13,18 +14,19 @@ internal data class LeaveAppLink(val requestId: String, private val origin: URI)
     companion object {
         private val requestPath = Regex("/[a-f0-9]{32}")
 
-        fun parse(value: String): LeaveAppLink? {
+        fun parse(value: String): ManagerAppLink? {
             if (value.length > 1024) return null
             val link = runCatching { URI(value) }.getOrNull() ?: return null
             val path = link.rawPath ?: return null
-            if (link.scheme != "adm-werkbon" || link.rawAuthority != "leave" ||
+            val kind = Kind.entries.firstOrNull { it.host == link.rawAuthority } ?: return null
+            if (link.scheme != "adm-werkbon" ||
                 link.rawFragment != null || !requestPath.matches(path)) return null
             val query = link.rawQuery ?: return null
             if (!query.startsWith("origin=") || '&' in query) return null
             val decoded = runCatching { URLDecoder.decode(query.removePrefix("origin="), "UTF-8") }.getOrNull()
                 ?: return null
             val origin = parseOrigin(decoded) ?: return null
-            return LeaveAppLink(path.drop(1), origin)
+            return ManagerAppLink(kind,path.drop(1),origin)
         }
 
         private fun parseOrigin(value: String): URI? =

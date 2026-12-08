@@ -316,3 +316,9 @@ Meta şablonu talebe özel HTTPS adresini desteklediğinde `ADM_LEAVE_REQUEST_AP
 APK Bağlantılar → WhatsApp → Haftalık eksik çalışma hatırlatması bölümünden gün ve saat seçilir. Varsayılan Cuma 17:45, Belçika ve Hollanda saatidir. Kaydedilen değişiklik ertesi yerel gün uygulanır. Şirketin gönderim aralığının dışındaki saatler kullanılmaz. Seçilen gün, Pazartesi’den o güne kadar tamamlanması gereken kayıtlar kontrol edilir. Henüz bitmemiş bugünkü vardiya, tatil, bekleyen veya onaylı izin, çalışılmayan gün ve tamamlanmış kayıtlar hatırlatma oluşturmaz. Çalışan başına hafta içinde en fazla bir bildirim hazırlanır. Kayıtlar gönderimden hemen önce tekrar kontrol edilir.
 
 Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_WEEKLY_MISSING_ENABLED=1` ve çalışanın dilinde `WHATSAPP_WEEKLY_MISSING_TEMPLATE_<DİL>` ile `WHATSAPP_WEEKLY_MISSING_LANGUAGE_<DİL>` gerekir. Şirket ve çalışan ayrı ayrı bildirimden çıkabilir. Şablonda eksik tarihler ve portal adresi bu sırayla verilir. Gün ve saat yedeğe alınır. Belirsiz teslimat tekrar edilmez.
+
+### Yöneticiye düzeltme veya iptal talebi bildirimi (şema 23)
+
+Çalışan onaylı saat veya fiş için yeni bir talep açtığında, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Kayıt değişirse, talep kapanırsa veya yönetici alıcı izni kalkarsa bekleyen uyarı gönderilmez. Mesajda çalışanın adı, açıklaması, tarih, fiş veya mali veri bulunmaz.
+
+Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_CORRECTION_REQUEST_ALERTS_ENABLED=1`, `ADM_CORRECTION_REQUEST_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_CORRECTION_REQUEST_TEMPLATE_<DİL>` ile `WHATSAPP_CORRECTION_REQUEST_LANGUAGE_<DİL>` gerekir. Şablonda genel mesaj ve HTTPS bağlantısı kullanılır. Meta şablonu uygunsa `ADM_CORRECTION_REQUEST_APP_LINKS_ENABLED=1` ile Ekip → İade / iptal içindeki ilgili talep APK’da açılabilir. İlgili kayıt ve karar, yetkili yönetici APK’sında kalır.

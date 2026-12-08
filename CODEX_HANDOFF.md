@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Manager correction and cancellation alerts
+
+- First correction or cancellation requests for a locked hour or receipt can reach a nominated, consenting pilot administrator. Protected APK navigation opens only the exact pending request on the saved portal. Public links carry no employee data, and stale or closed work stops queued sends. Existing leave links still pass their tests.
+- Schema 23 preserves workflow history and schedule data. Actual schema 22 upgrade and restored rollback passed locally. Continue with required manager events, remaining screen pairs and the physical device/provider pilots.
+
 ## Employee portal receipts
 
 - The per-day receipt list now uses the approved card layout and a clear return to that day. Original photo preview stays authenticated. Edit and deletion respect the existing receipt status and revision rules. Real upload and OCR remain in the validated flow. Chromium passed all 16 cases and the focused employee UI test passed.

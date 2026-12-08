@@ -9,14 +9,14 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminde
 import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
-import {registerLeaveAppLinks} from './leave-app-links.mjs';
+import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,leaveDecisionReady,leaveDecisionTemplate,
-  weeklyMissingReady,weeklyMissingTemplate,
+  weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,
   leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
@@ -24,7 +24,7 @@ import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
-import {staffCorrectionSchemas,listStaffCorrections,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
+import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
 import {parseWorkerDefaults,publishWorkerDefaults,readWorkerDefaults} from './worker-defaults.mjs';
@@ -694,6 +694,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   read('get','/api/correction-requests',false,async(_req,user)=>listStaffCorrections(db,user.id));
   write('post','/api/correction-requests',staffCorrectionSchemas.create,false,async(_req,p,c,user)=>requestStaffCorrection(c,db,user,p));
+  read('get','/api/admin/correction-requests/:id',true,req=>pendingStaffCorrection(db,req.params.id));
   read('get','/api/admin/correction-requests/:id/target',true,async(req,admin)=>{
     const request=await db.one('SELECT * FROM staff_correction_requests WHERE id=?',[req.params.id]);
     if(!request)fail(404,'Düzeltme talebi bulunamadı.');
@@ -862,12 +863,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       leaveDecisionEnabled:!!config.whatsappLeaveDecisionEnabled&&!!config.outboundEnabled,leaveDecisionConfigured:leaveDecisionReady(config),
       leaveRequestEnabled:!!config.whatsappLeaveRequestEnabled&&!!config.outboundEnabled,leaveRequestConfigured:leaveRequestReady(config),
       leaveRequestRecipientReady:await leaveRequestRecipientReady(db,config),
+      correctionRequestEnabled:!!config.whatsappCorrectionRequestEnabled&&!!config.outboundEnabled,
+      correctionRequestConfigured:correctionRequestReady(config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
         weeklyMissingTemplateConfigured:!!weeklyMissingTemplate(config,{preferred_language:code}),
         leaveDecisionTemplateConfigured:!!leaveDecisionTemplate(config,{preferred_language:code}),
         leaveRequestTemplateConfigured:!!leaveRequestTemplate(config,{preferred_language:code}),
+        correctionRequestTemplateConfigured:!!correctionRequestTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });
@@ -909,7 +913,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
 
   registerPeopleApis({app,db,config,read,write,getUser,mutate});
-  registerLeaveAppLinks(app,config);
+  registerManagerAppLinks(app,config);
   registerWhatsAppWebhooks(app, db, config, {saveEntry, assistantSender});
   if (config.staticDir) {
     const staticDir = path.resolve(config.staticDir);

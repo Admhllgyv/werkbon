@@ -567,7 +567,7 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
 
 /** APK is the approval authority for employee leave. Revision prevents stale decisions. */
 @Composable
-internal fun LinkedLeaveSheet(link: LeaveAppLink, onDismiss: () -> Unit) {
+internal fun LinkedLeaveSheet(link: ManagerAppLink, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val connection = remember(link) { TeamCredentials.load(context) }
     var notice by remember { mutableStateOf("") }
@@ -578,6 +578,48 @@ internal fun LinkedLeaveSheet(link: LeaveAppLink, onDismiss: () -> Unit) {
             else -> TeamLeavePanel(connection, 0, targetId = link.requestId) { notice = it }
         }
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+internal fun LinkedCorrectionSheet(state: AppState, link: ManagerAppLink, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val connection = remember(link) { TeamCredentials.load(context) }
+    val verified = connection?.takeIf { link.matchesPortal(it.url) }
+    var request by remember(link) { mutableStateOf<JSONObject?>(null) }
+    var record by remember(link) { mutableStateOf<JSONObject?>(null) }
+    var isReceipt by remember(link) { mutableStateOf(false) }
+    var message by remember(link) { mutableStateOf("") }
+    var error by remember(link) { mutableStateOf("") }
+    LaunchedEffect(verified,link) {
+        if (verified == null) return@LaunchedEffect
+        try {
+            request = TeamApi(verified).json("/api/admin/correction-requests/${TeamApi.id(link.requestId)}")
+                .getJSONObject("request").also { require(it.getString("id") == link.requestId) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (problem: Exception) {
+            error = problem.message ?: "Düzeltme talebi alınamadı."
+        }
+    }
+    val selected = record
+    if (verified != null && selected != null) {
+        val done = { result: String -> record = null; message = result }
+        if (!isReceipt && selected.optString("status") in setOf("draft", "submitted", "rejected", "cancelled", "imported"))
+            TeamPendingWorkReview(state,verified,selected,{ record = null },done)
+        else TeamReviewSheet(state,verified,selected,isReceipt,{ record = null },done)
+    } else AdmSheet("Düzeltme veya iptal talebi", onDismiss, "Werkbon · Ekip") {
+        when {
+            connection == null -> Text("Talebi açmak için Werkbon’da yönetici hesabınıza bağlanın.")
+            verified == null -> Text("Bu bağlantı kayıtlı Ekip sunucunuza ait değil.")
+            error.isNotBlank() -> Text(error,color = MaterialTheme.colorScheme.error)
+            request != null -> StaffCorrectionRequests(verified,listOfNotNull(request), onTarget = { item, receipt ->
+                record = item
+                isReceipt = receipt
+            }) { result -> request = null; message = result }
+            message.isBlank() -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (message.isNotBlank()) Text(message,color = MaterialTheme.colorScheme.primary)
     }
 }
 

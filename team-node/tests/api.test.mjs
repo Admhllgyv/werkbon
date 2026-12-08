@@ -149,7 +149,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 15);
+  assert.equal(initial.data.templates.length, 16);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -300,6 +300,56 @@ integration('weekly reminder timing is admin-only and uses the next local date w
   assert.deepEqual(next.data.current,first.data.current);
   assert.deepEqual(next.data.planned,{weekday:6,clock:'19:30'});
   assert.deepEqual((await f.request('GET',route,undefined,f.admin)).data,next.data);
+});
+
+integration('new correction alerts use one consenting manager and a private exact APK link',async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{
+    outboundEnabled:true,whatsappCorrectionRequestEnabled:true,whatsappCorrectionRequestAppLinks:true,
+    whatsappCorrectionRequestAdmin:'owner',whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',
+    whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappCorrectionRequestTemplates:{tr:{name:'synthetic_correction_tr',language:'tr'}},
+  }});
+  await f.db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?',[phone,f.ownerId]);
+  const make=async(day,action)=>{
+    const entry=await f.entry({clientId:'correction-alert-'+day,workDate:day});
+    const reviewed=await f.request('POST','/api/admin/entries/'+entry.id+'/approve',{revision:entry.revision},f.admin);
+    assert.equal(reviewed.status,200,JSON.stringify(reviewed.data));
+    const body={targetType:'work',targetId:entry.id,revision:reviewed.data.entry.revision,action,reason:'Synthetic private correction reason'};
+    const first=await f.request('POST','/api/correction-requests',body,f.employee);
+    assert.equal(first.status,200,JSON.stringify(first.data));
+    const repeated=await f.request('POST','/api/correction-requests',body,f.employee);
+    assert.equal(repeated.data.request.id,first.data.request.id);
+    return first.data.request;
+  };
+  const created=await make('2026-12-01','edit');
+  const closed=await make('2026-12-02','cancel');
+  const paths=id=>['/open/correction/'+id,'/api/admin/correction-requests/'+id];
+  const [publicPage,protectedPage]=paths(created.id);
+  const landing=await f.request('GET',publicPage);
+  assert.equal(landing.status,200);
+  assert.match(landing.bytes.toString(),new RegExp(`adm-werkbon://correction/${created.id}\\?origin=https%3A%2F%2Fexample.test`));
+  assert.doesNotMatch(landing.bytes.toString(),/Synthetic private correction reason|2026-12-01/);
+  assert.equal((await f.request('GET',protectedPage)).status,401);
+  assert.equal((await f.request('GET',protectedPage,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',protectedPage,undefined,undefined,{Cookie:'adm_session='+f.admin})).status,403);
+  assert.equal((await f.request('GET',protectedPage,undefined,f.admin)).data.request.id,created.id);
+  assert.equal((await f.request('POST',paths(closed.id)[1]+'/decision',{decision:'declined',reason:'Synthetic private decision'},f.admin)).status,200);
+  assert.equal((await f.request('GET',paths(closed.id)[1],undefined,f.admin)).status,404);
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-correction-'+messages.length}]})};
+  };
+  await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-08T10:00:00.000Z'");
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:00:00Z',fetchImpl});
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:05:00Z',fetchImpl});
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].to,phone.slice(1));
+  assert.equal(messages[0].template.name,'synthetic_correction_tr');
+  assert.equal(messages[0].template.components[0].parameters[1].text,'https://example.test'+publicPage);
+  assert.doesNotMatch(JSON.stringify(messages),/Synthetic private|2026-12-01|2026-12-02/);
+  assert.deepEqual((await f.db.query("SELECT status FROM workflow_notifications WHERE event='correction_req' ORDER BY status")).map(row=>row.status),['accepted','cancelled']);
 });
 
 integration('leave decisions use only their own approved language, honor consent and revisions, and never leak notes', async t=>{

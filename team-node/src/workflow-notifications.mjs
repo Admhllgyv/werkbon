@@ -8,9 +8,9 @@ import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
-import {managerLeaveLink} from './leave-app-links.mjs';
+import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -43,6 +43,15 @@ const REQUEST_COPY=Object.freeze({
   de:'Ein neuer Urlaubsantrag wartet. Öffnen Sie Team → Urlaub in Werkbon.',
   bg:'Има нова заявка за отпуск. Отворете Екип → Отпуски в Werkbon.',
 });
+const CORRECTION_COPY=Object.freeze({
+  tr:'Yeni düzeltme veya iptal talebi var. Werkbon’da Ekip → İade / iptal bölümünü açın.',
+  nl:'Er is een nieuw correctie- of annuleringsverzoek. Open Team → Correcties in Werkbon.',
+  ro:'Există o nouă cerere de corectare sau anulare. Deschideți Echipă → Corectări în Werkbon.',
+  en:'A new correction or cancellation request is waiting. Open Team → Corrections in Werkbon.',
+  fr:'Une demande de correction ou d’annulation est en attente. Ouvrez Équipe → Corrections dans Werkbon.',
+  de:'Ein Antrag auf Korrektur oder Stornierung wartet. Öffnen Sie Team → Korrekturen in Werkbon.',
+  bg:'Има ново искане за корекция или отмяна. Отворете Екип → Корекции в Werkbon.',
+});
 const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
@@ -51,6 +60,8 @@ const weeklyMissingEnabled=config=>config.outboundEnabled===true&&config.whatsap
 const leaveEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveDecisionEnabled===true;
 const leaveRequestEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveRequestEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappLeaveRequestAdmin||'');
+const correctionRequestEnabled=config=>config.outboundEnabled===true&&config.whatsappCorrectionRequestEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappCorrectionRequestAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -67,6 +78,7 @@ export const workReceivedTemplate=(config,user)=>localizedTemplate(config.whatsa
 export const weeklyMissingTemplate=(config,user)=>localizedTemplate(config.whatsappWeeklyMissingTemplates,user);
 export const leaveDecisionTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveDecisionTemplates,user);
 export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveRequestTemplates,user);
+export const correctionRequestTemplate=(config,user)=>localizedTemplate(config.whatsappCorrectionRequestTemplates,user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -82,6 +94,7 @@ export const workReceivedReady=config=>workReceivedEnabled(config)&&ready(config
 export const weeklyMissingReady=config=>weeklyMissingEnabled(config)&&ready(config,weeklyMissingTemplate);
 export const leaveDecisionReady=config=>leaveEnabled(config)&&ready(config,leaveDecisionTemplate);
 export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config,leaveRequestTemplate);
+export const correctionRequestReady=config=>correctionRequestEnabled(config)&&ready(config,correctionRequestTemplate);
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -99,10 +112,10 @@ async function recipient(c,config,userId){
   const user=await c.one('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language,work_days FROM users WHERE id=?',[userId]);
   return consentingRecipient(c,config,user,'employee');
 }
-async function managerRecipient(c,config){
+async function managerRecipient(c,config,username=config.whatsappLeaveRequestAdmin){
   const user=await c.one('SELECT id,username,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE username=?',
-    [config.whatsappLeaveRequestAdmin]);
-  return user?.username===config.whatsappLeaveRequestAdmin?consentingRecipient(c,config,user,'admin'):null;
+    [username]);
+  return user?.username===username?consentingRecipient(c,config,user,'admin'):null;
 }
 export async function leaveRequestRecipientReady(c,config){
   return leaveRequestEnabled(config)&&Boolean(await managerRecipient(c,config));
@@ -146,6 +159,12 @@ export async function enqueueLeaveRequest(c,config,row,stamp){
   if(!leaveRequestEnabled(config)||row.status!=='submitted'||
     !await allowedWhatsAppEvent(c,LEAVE_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id))return false;
   return enqueue(c,await managerRecipient(c,config),row,LEAVE_REQUEST_NOTIFICATION,'leave-request-v1',stamp);
+}
+export async function enqueueCorrectionRequest(c,config,row,stamp){
+  if(!correctionRequestEnabled(config)||row.state!=='pending'||
+    !await allowedWhatsAppEvent(c,CORRECTION_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id))return false;
+  return enqueue(c,await managerRecipient(c,config,config.whatsappCorrectionRequestAdmin),
+    {id:row.id,revision:row.target_revision},CORRECTION_REQUEST_NOTIFICATION,'correction-request-v1',stamp);
 }
 // A pending edit updates the same alert. A sent or cancelled alert is never reopened.
 export async function advanceQueuedLeaveRequest(c,row,stamp){
@@ -193,10 +212,10 @@ function buildLeaveTemplate(config,user,row,event){
       [date,LEAVE_COPY[locale][LEAVE_NOTIFICATION_EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]},
   };
 }
-function buildLeaveRequestTemplate(config,user,template,requestId){
+function buildManagerRequestTemplate(config,user,template,requestId,kind,copy){
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-      [REQUEST_COPY[user.preferred_language||'tr'],managerLeaveLink(config,requestId)].map(text=>({type:'text',text}))}]}};
+      [copy[user.preferred_language||'tr'],managerRequestLink(config,kind,requestId)].map(text=>({type:'text',text}))}]}};
 }
 export function buildWorkflowTemplate(config,user,row,projectCode,event){
   if(!workflowReady(config)||!Number(user.active)||!Number(user.whatsapp_opt_in)||user.role!=='employee'||
@@ -238,8 +257,9 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!weeklyMissingEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,WEEKLY_MISSING_NOTIFICATION]);
     if(!leaveEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...LEAVE_NOTIFICATION_EVENTS]);
     if(!leaveRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,LEAVE_REQUEST_NOTIFICATION]);
+    if(!correctionRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,CORRECTION_REQUEST_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
@@ -280,7 +300,26 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
         const template=leaveRequestTemplate(config,admin);
         if(!template||!leaveRequestReady(config)){await setStatus('waiting_setup');return null;}
-        const payload=buildLeaveRequestTemplate(config,admin,template,row.id);
+        const payload=buildManagerRequestTemplate(config,admin,template,row.id,'leave',REQUEST_COPY);
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
+      if(n.event===CORRECTION_REQUEST_NOTIFICATION){
+        const row=await c.one('SELECT * FROM staff_correction_requests WHERE id=?',[n.entry_id]);
+        if(!correctionRequestEnabled(config)||!row||row.state!=='pending'||Number(row.target_revision)!==Number(n.entry_revision)||
+          !await allowedWhatsAppEvent(c,CORRECTION_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config,config.whatsappCorrectionRequestAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const targetTable=row.target_type==='work'?'entries':'receipts';
+        const target=await c.one(`SELECT revision,status FROM ${targetTable} WHERE id=? AND user_id=?`,[row.target_id,row.user_id]);
+        if(!target||target.revision!==row.target_revision||!['approved','imported'].includes(target.status)){
+          await setStatus('cancelled');return null;
+        }
+        const template=correctionRequestTemplate(config,admin);
+        if(!template||!correctionRequestReady(config)){await setStatus('waiting_setup');return null;}
+        const payload=buildManagerRequestTemplate(config,admin,template,row.id,'correction',CORRECTION_COPY);
         await setStatus('dispatching');
         return {id:n.id,payload};
       }

@@ -115,6 +115,10 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("Yeni izin talebi şablonu ve bağlantısı",data.optBoolean("leaveRequestConfigured"))
                 WhatsAppCheck("Yönetici hesabı gönderime uygun",data.optBoolean("leaveRequestRecipientReady"))
             }
+            if (data.has("correctionRequestEnabled")) {
+                WhatsAppCheck("Yöneticiye düzeltme veya iptal talebi gönderimi açık",data.optBoolean("correctionRequestEnabled"))
+                WhatsAppCheck("Düzeltme talebi şablonu ve bağlantısı",data.optBoolean("correctionRequestConfigured"))
+            }
             val rows=data.optJSONArray("workflowLast24Hours")
             val labels=mapOf("pending" to "Sırada","waiting_setup" to "Şablon bekliyor","dispatching" to "Gönderiliyor",
                 "accepted" to "Meta isteği kabul etti","sent" to "Gönderildi","delivered" to "Teslim edildi","read" to "Okundu",
@@ -140,6 +144,7 @@ internal fun TeamWhatsAppPanel() {
                 if(row.has("weeklyMissingTemplateConfigured")) WhatsAppCheck("$label · haftalık eksik kayıt şablonu",row.optBoolean("weeklyMissingTemplateConfigured"))
                 if(row.has("leaveDecisionTemplateConfigured")) WhatsAppCheck("$label · izin kararı şablonu",row.optBoolean("leaveDecisionTemplateConfigured"))
                 if(row.has("leaveRequestTemplateConfigured")) WhatsAppCheck("$label · yeni izin talebi şablonu",row.optBoolean("leaveRequestTemplateConfigured"))
+                if(row.has("correctionRequestTemplateConfigured")) WhatsAppCheck("$label · düzeltme talebi şablonu",row.optBoolean("correctionRequestTemplateConfigured"))
             }
             Text("Yeşil durum yalnızca şablon ayarının tanımlandığını gösterir; Meta onayı panelden kontrol edilir.", style = MaterialTheme.typography.bodySmall)
         }

@@ -1,5 +1,6 @@
 import {fail, nonBlank, owned, validDate} from './api-support.mjs';
 import {newId, nowIso} from './auth.mjs';
+import {enqueueCorrectionRequest} from './workflow-notifications.mjs';
 
 export const staffCorrectionSchemas={
   create:{targetType:{type:'string',min:4,max:7},targetId:{type:'string',min:32,max:32},
@@ -31,6 +32,12 @@ export async function listStaffCorrections(c,userId=null){
     ORDER BY r.created_at DESC,r.id DESC LIMIT 200`,userId?[userId]:[]);
   return {requests:rows.map(requestJson)};
 }
+export async function pendingStaffCorrection(c,requestId){
+  if(!id(requestId))fail(404,'Bekleyen düzeltme talebi bulunamadı.');
+  const row=await c.one("SELECT r.*,u.name AS worker_name FROM staff_correction_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.state='pending'",[requestId]);
+  if(!row)fail(404,'Bekleyen düzeltme talebi bulunamadı.');
+  return {request:requestJson(row)};
+}
 export async function requestStaffCorrection(c,db,user,p){
   if(!id(p.targetId)||!['work','receipt'].includes(p.targetType)||!['edit','cancel'].includes(p.action))fail(422,'Düzeltme hedefi geçersiz.');
   const table=p.targetType==='work'?'entries':'receipts';
@@ -52,6 +59,7 @@ export async function requestStaffCorrection(c,db,user,p){
   await c.execute(`INSERT INTO staff_correction_requests(id,user_id,target_type,target_id,target_revision,work_date,
     action,reason,state,decision_note,decided_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,Object.values(row));
   await db.audit(c,user.id,'staff_correction_requested',row.id,{targetType:p.targetType,targetId:target.id,revision:p.revision});
+  await enqueueCorrectionRequest(c,db.config,row,now);
   return {request:requestJson(row)};
 }
 export async function decideStaffCorrection(c,db,admin,requestId,p){

@@ -47,22 +47,22 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private var startupComplete = false
     private var foreground by mutableStateOf(false)
-    private var leaveLink by mutableStateOf<String?>(null)
+    private var managerLink by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        receiveLeaveLink(intent)
+        receiveManagerLink(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString("pendingLeaveLink", leaveLink)
+        outState.putString("pendingManagerLink", managerLink)
     }
 
-    private fun receiveLeaveLink(intent: Intent?) {
+    private fun receiveManagerLink(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val link = intent.dataString ?: return
-            if (LeaveAppLink.parse(link) != null) leaveLink = link
+            if (ManagerAppLink.parse(link) != null) managerLink = link
         }
     }
 
@@ -80,8 +80,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) receiveLeaveLink(intent)
-        else leaveLink = savedInstanceState.getString("pendingLeaveLink")
+        if (savedInstanceState == null) receiveManagerLink(intent)
+        else managerLink = savedInstanceState.getString("pendingManagerLink") ?: savedInstanceState.getString("pendingLeaveLink")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = BrandNavy.toArgb()
         window.navigationBarColor = BrandNavy.toArgb()
@@ -183,10 +183,13 @@ class MainActivity : ComponentActivity() {
                                 saveError = e.message ?: "Değişiklikler kaydedilemedi."
                             }
                         }
-                        leaveLink?.let { value ->
+                        managerLink?.let { value ->
                             key(value) {
-                                LeaveAppLink.parse(value)?.let { link ->
-                                    LinkedLeaveSheet(link) { leaveLink = null }
+                                ManagerAppLink.parse(value)?.let { link ->
+                                    when (link.kind) {
+                                        ManagerAppLink.Kind.LEAVE -> LinkedLeaveSheet(link) { managerLink = null }
+                                        ManagerAppLink.Kind.CORRECTION -> LinkedCorrectionSheet(current, link) { managerLink = null }
+                                    }
                                 }
                             }
                         }

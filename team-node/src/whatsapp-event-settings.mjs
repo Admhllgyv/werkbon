@@ -1,10 +1,10 @@
 import {fail} from './api-support.mjs';
-import {LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION} from './schema.mjs';
+import {LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION} from './schema.mjs';
 
 const COMPANY = 'company';
 const WORK_EVENTS = ['work_approved', 'work_returned', 'work_cancelled', 'work_received'];
 const EMPLOYEE_EVENTS = [...WORK_EVENTS, 'signature_missing', 'leave_decision', WEEKLY_MISSING_NOTIFICATION];
-const COMPANY_EVENTS = [...EMPLOYEE_EVENTS, 'bestelling_received', LEAVE_REQUEST_NOTIFICATION];
+const COMPANY_EVENTS = [...EMPLOYEE_EVENTS, 'bestelling_received', LEAVE_REQUEST_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION];
 const scopes = scope => scope === COMPANY ? COMPANY_EVENTS : EMPLOYEE_EVENTS;
 const validScope = scope => scope === COMPANY || /^[a-f0-9]{32}$/.test(scope);
 const stored = (c, scope) => c.one('SELECT * FROM whatsapp_event_settings WHERE scope_id=?', [scope]);
@@ -75,7 +75,7 @@ async function cancelQueued(c, scope, events, stamp) {
     } else if (event === WEEKLY_MISSING_NOTIFICATION) {
       await c.execute(`UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE ${states} AND event=?${workerFilter}`,
         [stamp, event, ...workerArgs]);
-    } else if (event === LEAVE_REQUEST_NOTIFICATION) {
+    } else if (event === LEAVE_REQUEST_NOTIFICATION || event === CORRECTION_REQUEST_NOTIFICATION) {
       await c.execute(`UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE ${states} AND event=?`, [stamp, event]);
     } else if (event === 'signature_missing') {
       await c.execute(`UPDATE signature_reminders SET status='cancelled',updated_at=? WHERE ${states}${workerFilter}`, [stamp, ...workerArgs]);
