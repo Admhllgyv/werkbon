@@ -1,6 +1,6 @@
-# ADM Technics — 2.5.1-rc2 pilot kontrol listesi
+# ADM Technics — 2.5.1-rc3 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 31 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
+Bu test paketidir. APK versionCode 32 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
 ## İlk telefon denemesi
 
@@ -68,3 +68,8 @@ Bu test paketidir. APK versionCode 31 ve uygulama kimliği com.admtechnics.werkb
 - [ ] Portalda aktarılmış bir çalışma ve onaylanmış bir fiş için gerekçeli düzeltme veya iptal talebi aç. APK'da Ekip → İade / iptal ekranından bağlı kayıt ve inceleme kararını kontrol et. Kararın portalda görünmesini ve inceleme sırasında kaynak kaydın, imzanın ve finansal geçmişin korunmasını doğrula.
 
 - [ ] Portal aylık haftalar -> haftalık günler -> gün detayına gerçek gezinme; imzalar korunur. Timewax haftalık salt okunur plan listesi, 7 gün, gerçek okuma zamanı varsa göster. Kaynak yoksa hata; sahte plan yok. CI ekran görüntülerini onaylı HTML ile karşılaştır. Timewax Google bağlantısı önceki gerçek denemede veri vermedi; izinli gerçek salt okunur kaynak doğrulanmadan canlı olarak hazır sayılmaz.
+
+## RC3 ek kabul
+- Çalışan ekleme formunda telefon, ücret ve isteğe bağlı web giriş bilgileri. Portal yoksa yerel kayıt yine kaydedilmeli. Var olan kesin hesap bağları yeniden seçilmemeli. Gerçek portal hesabı yaratma, giriş, parola sıfırlama ve silme sadece izinli pilot ortamında sınanır.
+- Timewax izin listesi yalnız APK'daki güncel ve doğrulanmış çalışanlar. Kaynak yetkisi verilmeden gerçek plan gösterilmez. Canlı kaynak #5 kapsamında açık.
+- Eski tarihli yönetici günlük maliyeti, ofis çalışanının katkıdan çıkarılması ve ücret kaydederken ileri planların kaldırılması. Mevcut gerçek kayıtları ve yedekleri koruyun.
