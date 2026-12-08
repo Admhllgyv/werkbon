@@ -10,6 +10,7 @@ Development continues on `werkbon-2.5.1-codex`. The branch and title above descr
 - Owner acceptance changes recorded in [CODEX_HANDOFF.md](CODEX_HANDOFF.md#owner-review-follow-up--251-rc2). The active APK candidate is versionCode 31 with the existing package ID and debug signing configuration. Matching portal schema remains 27.
 - Work in this candidate covers manager correction recovery, analog work entry, shared ADM calculation, hours-only Werkbon PDF, local proforma and invoice drafts, employee setup and removal, and selectable Timewax access.
 - Local validation passed 30 focused Android tests, 416 Node/MariaDB tests, 17 Chromium scenarios, 91 team-service tests and 6 formatting tests. The APK test certificate matches rc1.
+- Test candidate `5fccff8` was pushed to the development branch. [Full test and package run 48184642989](https://github.com/Admhllgyv/werkbon/actions/runs/48184642989) was in progress at handoff.
 - Open gates are physical phone acceptance, complete private visual comparison, imported receipt corrections, and authorized Timewax, Bestelling, Billit and WhatsApp pilots. Production was left untouched.
 
 ## Saved and verified development milestones
