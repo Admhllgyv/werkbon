@@ -80,10 +80,11 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }
                 return@LaunchedEffect
             }
-            if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
+            if(TeamRestoreGate.paused(ctx))notice=TeamRestoreGate.MESSAGE
+            else if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
-            if(!recoverHistory) {
+            if(!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
                 val automatic=TeamAutomaticWork.reconcile(ctx,saved,pending,approved)
                 notice=listOfNotNull(
                     "${automatic.added} çalışma onay gerektirmeden Werkbon'a aktarıldı.".takeIf { automatic.added>0 },
@@ -98,7 +99,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
             try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
             catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
-            if (!recoverHistory) {
+            if (!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
                 val sync = TeamWorkSync.reconcile(ctx, saved, approved)
                 if (sync.added > 0) notice = listOf(notice,"${sync.added} önceden onaylanmış çalışma Werkbon'a işlendi.").filter { it.isNotBlank() }.joinToString(" ")
                 if (sync.unmatched > 0 || sync.warnings.isNotEmpty()) {
@@ -279,6 +280,19 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             Text("Eşitleme mevcut çalışmaları telefondan silmez. Başarılı aktarım bildirimini görmeden ekrandan çıkmayın. Yanlış hesap seçmemek için çalışanları kontrol edin.", style = MaterialTheme.typography.bodySmall)
             }
             if (!accountMode) {
+                if(TeamRestoreGate.paused(ctx)){
+                    FinanceNotice(TeamRestoreGate.MESSAGE,true)
+                    if(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false))AdmAction("Yarım kalan düzeltmeyi kontrol et",{
+                        val active=connection
+                        if(active!=null)scope.launch{
+                            busy=true;error=""
+                            try{if(TeamCorrectionSync.resume(ctx,active))notice="Yarım kalan düzeltme doğrulandı.";refresh++}
+                            catch(e:kotlinx.coroutines.CancellationException){throw e}
+                            catch(e:Exception){error=e.message?:"Düzeltme doğrulanamadı."}
+                            finally{busy=false}
+                        }
+                    },icon=Icons.Default.Restore,primary=false,enabled=!busy)
+                }
                 // Fixed grid tracks instead of content-width chips: selection never shifts the other filters.
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdmAction("Bekleyen", { page = 0 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 0)
@@ -496,14 +510,14 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
                             onDone("Fiş onaylandı. Onaylı bölümünden fiş fotoğrafını kontrol ederek Werkbon'a alın.")
                         } else {
                             val approvedRow = response.getJSONObject("entry")
-                            val resolvedWorker = TeamWorkSync.worker(ctx, session, approvedRow, state)
-                            val resolvedProject = TeamWorkSync.project(ctx, session, approvedRow, state)
+                            val binding=TeamAutomaticWork.resolve(ctx,session,approvedRow,Store.load(ctx),TeamCatalogSync.projectBindings(TeamApi(session)))
+                            val resolvedWorker=binding?.worker;val resolvedProject=binding?.project
                             if (resolvedWorker != null && resolvedProject != null) {
                                 try {
                                     val result = withContext(Dispatchers.IO) {
-                                        TeamImport.work(ctx, approvedRow, resolvedWorker, resolvedProject).also {
-                                            TeamWorkSync.remember(ctx, session, approvedRow, resolvedWorker, resolvedProject)
-                                        }
+                                        val latest=TeamAutomaticWork.resolve(ctx,session,approvedRow,Store.load(ctx),TeamCatalogSync.projectBindings(TeamApi(session)))
+                                        check(latest==binding){"Çalışan veya proje bağlantısı değişti."}
+                                        TeamImport.work(ctx,approvedRow,resolvedWorker,resolvedProject,requireExistingMatches=true)
                                     }
                                     try {
                                         TeamApi(session).acknowledge(entryId = id)

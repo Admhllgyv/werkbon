@@ -140,15 +140,17 @@ internal fun TeamPendingWorkReview(state:AppState,session:TeamConnection,record:
                 if(pending) AdmAction("Elle kontrol et ve aktar",{
                     perform{
                         require(!dirty){"Önce değişiklikleri kaydedin."}
-                        val worker=TeamWorkSync.worker(ctx,session,row,state)
-                        val project=TeamWorkSync.project(ctx,session,row,state)
+                        val binding=TeamAutomaticWork.resolve(ctx,session,row,Store.load(ctx),TeamCatalogSync.projectBindings(TeamApi(session)))
+                        val worker=binding?.worker;val project=binding?.project
                         if(worker!=null&&project!=null)withContext(Dispatchers.IO){TeamImport.checkPendingWork(ctx,row,worker,project)}
                         val approved=TeamApi(session).json("/api/admin/entries/$id/approve","POST",JSONObject().put("revision",row.getInt("revision"))).getJSONObject("entry")
                         if(worker==null||project==null)onDone("Onaylandı. Werkbon eşleştirmesini Onaylı bölümünde tamamlayın.")
                         else {
                             val message=try{
                                 val result=withContext(Dispatchers.IO){
-                                    TeamImport.work(ctx,approved,worker,project).also{TeamWorkSync.remember(ctx,session,approved,worker,project)}
+                                    val latest=TeamAutomaticWork.resolve(ctx,session,approved,Store.load(ctx),TeamCatalogSync.projectBindings(TeamApi(session)))
+                                    check(latest==binding){"Çalışan veya proje bağlantısı değişti."}
+                                    TeamImport.work(ctx,approved,worker,project,requireExistingMatches=true)
                                 }
                                 try{TeamApi(session).acknowledge(entryId=id);if(result.added)"Onaylandı ve Werkbon'a işlendi." else "Kayıt zaten vardı; tekrar eklenmedi."}
                                 catch(e:CancellationException){throw e}

@@ -267,3 +267,7 @@ Previous hotfix run 47996299619 passed all five jobs. Reviewed settings routes, 
 
 ### ADM APK 6 - consolidated quality review: Timewax reachability
 Run 47997934043 portal/Hostinger/service passed, Android 204/205; salary UI test ambiguous because the underlying worker card and salary modal shared the same save label. Renamed both controls and kept the full save/confirm/disk/reopen test. Timewax dedicated manager page reachable from Home and Team regardless of provider setup; access status and management explicitly shown (disabled only without portal session), separate ISO week and plan-only list; shared actual-week controls retained. Global settings reuses status panel. Provider configured does not mean actual read verified; existing Google adapter remains unverified, no fabricated plan or automatic grants. Fresh CI required; no live deployment.
+
+
+### ADM APK 6 - quality review: old import and restore barrier
+Legacy approved-work reconciliation now respects restore gate and transfer lease, requires exact verified project/account bindings and exact already-persisted work before ACK; approval no longer auto-imports by matching display names. Explicit manual mapping remains possible. Paused restore can explicitly recover a pending correction; new corrections are blocked until reviewed sync. Synthetic exact-retry regression added. No live portal changes. Fresh CI required.

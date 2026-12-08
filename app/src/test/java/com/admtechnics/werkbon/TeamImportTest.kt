@@ -87,6 +87,16 @@ class TeamImportTest {
         assertEquals("team:work-1", saved.sourceId)
     }
 
+    @Test fun unattendedLegacyRetryRequiresExactExistingWork(){
+        val first=TeamImport.work(ctx,work(),worker,project,requireExistingMatches=true)
+        assertTrue(first.added)
+        assertFalse(TeamImport.work(ctx,work(),worker,project,requireExistingMatches=true).added)
+        val weeks=WeekStore.load(ctx).toMutableMap()
+        weeks[first.weekKey]=weeks.getValue(first.weekKey).map{it.copy(end=16*60)}
+        WeekStore.save(ctx,weeks)
+        assertThrows(IllegalStateException::class.java){TeamImport.work(ctx,work(),worker,project,requireExistingMatches=true)}
+        assertEquals(16*60,WeekStore.load(ctx).getValue(first.weekKey).single().end)
+    }
     @Test fun automaticImportRecoversOnlyExactSourceAndNeverOverwritesLocalEdit() {
         val raw=work().put("automaticImport",true).put("revision",1)
         assertThrows(IllegalStateException::class.java) { TeamImport.automaticWork(ctx,raw,worker,project,false) }

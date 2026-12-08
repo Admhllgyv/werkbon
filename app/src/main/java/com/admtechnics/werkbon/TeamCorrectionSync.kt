@@ -128,7 +128,7 @@ internal object TeamCorrectionSync {
         fun loc(raw:JSONObject):Located{
             val row=JSONObject(original.toString())
             for(k in listOf("projectId","workDate","start","end","breakMinutes"))row.put(k,raw.get(k))
-            val binding=TeamAutomaticWork.resolve(ctx,session,row,state,bindings)?:error("Kesin çalışan ve proje bağlantısı gerekli.")
+            val binding=TeamAutomaticWork.resolve(ctx,session,row,state,bindings,allowPaused=true)?:error("Kesin çalışan ve proje bağlantısı gerekli.")
             val date=TeamImport.date(row.getString("workDate"))
             val entry=WorkEntry(date.dayOfWeek.value-1,TeamImport.projectLabel(state,binding.project),binding.worker.name,
                 TeamImport.minutes(row.getString("start")),row.getInt("breakMinutes"),TeamImport.minutes(row.getString("end")),source)
@@ -177,6 +177,7 @@ internal object TeamCorrectionSync {
     }
     suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject)=mutex.withLock{
         withContext(Dispatchers.IO){
+            check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
             requireClear(ctx)
             beginCorrection()
             try {

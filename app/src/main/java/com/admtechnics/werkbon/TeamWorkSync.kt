@@ -2,6 +2,7 @@ package com.admtechnics.werkbon
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -82,8 +83,10 @@ internal object TeamWorkSync {
     suspend fun reconcile(ctx: Context, session: TeamConnection, response: JSONObject): Summary =
         withContext(Dispatchers.IO) {
             val rows = response.optJSONArray("entries") ?: return@withContext Summary(0, 0, 0, emptyList())
-            val state = Store.load(ctx)
+            if(!TeamCorrectionSync.tryBeginTransfer(ctx))return@withContext Summary(0,0,0,emptyList())
+            try{
             val api = TeamApi(session)
+            val bindings=TeamCatalogSync.projectBindings(api)
             var added = 0
             var existing = 0
             var unmatched = 0
@@ -91,22 +94,27 @@ internal object TeamWorkSync {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 if (row.optString("status") != "approved"||row.optBoolean("automaticImport")) continue
-                val worker = worker(ctx, session, row, state)
-                val project = project(ctx, session, row, state)
-                if (worker == null || project == null) { unmatched++; continue }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 try {
-                    val result = TeamImport.work(ctx, row, worker, project)
-                    remember(ctx, session, row, worker, project)
+                    val result=DataFiles.withLock{
+                        check(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
+                        val binding=TeamAutomaticWork.resolve(ctx,session,row,Store.load(ctx),bindings)?:return@withLock null
+                        TeamImport.work(ctx,row,binding.worker,binding.project,requireExistingMatches=true)
+                    }
+                    if(result==null){unmatched++;continue}
                     if (result.added) added++ else existing++
                     try { api.acknowledge(entryId = row.getString("id")) }
+                    catch(e:kotlinx.coroutines.CancellationException){throw e}
                     catch (e: Exception) {
                         warnings.add("Sunucuya aktarım işareti iletilemedi: " + (e.message ?: "bağlantı hatası"))
                     }
-                } catch (e: Exception) {
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch (e: Exception) {
                     warnings.add(row.optString("workerName") + " " + row.optString("workDate") + ": " +
                         (e.message ?: "Aktarım tamamlanamadı"))
                 }
             }
             Summary(added, existing, unmatched, warnings)
+            }finally{TeamCorrectionSync.endTransfer()}
         }
 }

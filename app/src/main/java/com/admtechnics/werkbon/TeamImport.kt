@@ -79,13 +79,21 @@ internal object TeamImport {
         }
         work(ctx,raw,worker,project)
     }
-    fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project): Result = DataFiles.withLock {
+    fun work(ctx: Context, raw: JSONObject, worker: Worker, project: Project,requireExistingMatches:Boolean=false): Result = DataFiles.withLock {
         TeamCorrectionSync.requireWorkWriteAllowed(ctx)
         require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
         val source = "team:${TeamApi.id(raw.getString("id"))}"
         val weeks = WeekStore.load(ctx).toMutableMap()
         val existing = weeks.entries.firstOrNull { (_, rows) -> rows.any { it.sourceId == source } }
-        if (existing != null) return@withLock Result(false, existing.key)
+        if(existing!=null){
+            if(requireExistingMatches){
+                val date=date(raw.getString("workDate"))
+                val expected=WorkEntry(date.dayOfWeek.value-1,projectLabel(Store.load(ctx),project),worker.name,minutes(raw.getString("start")),raw.getInt("breakMinutes"),minutes(raw.getString("end")),source)
+                val found=weeks.flatMap{(key,rows)->rows.filter{it.sourceId==source}.map{key to it}}
+                check(found==listOf(weekKey(date) to expected)){"Telefondaki kaynak kayıt farklı. Otomatik aktarım veya onay işareti gönderilmedi."}
+            }
+            return@withLock Result(false,existing.key)
+        }
         val state = Store.load(ctx)
         require(state.workers.count { it.name == worker.name } == 1) { "Yerel çalışan eşleşmesi belirsiz." }
         val date = date(raw.getString("workDate")); val key = weekKey(date); val day = date.dayOfWeek.value - 1
