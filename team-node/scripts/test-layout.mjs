@@ -255,11 +255,22 @@ try{
   assert.equal(await leave.locator('.staff-leave-decision-note p').textContent(),'Synthetic manager decline');
   assert.match(await leave.locator('.status').getAttribute('class'),/\bdanger\b/);
   assert.equal(await page.locator('.staff-day-work-button').isEnabled(),true,'Declined leave does not block work');
-  if(lang==='tr'&&viewport.width===393){
-    await capturePortal(page,'portal-leave-decision.png');
+  if(lang==='tr'&&[320,393].includes(viewport.width)){
+    if(viewport.width===393)await capturePortal(page,'portal-leave-decision.png');
     await leave.locator('.staff-day-paired button').first().click();
+    await checkStaffSheet(page,viewport);
+    await checkStaffFooter(page);
+    assert.equal(await page.locator('.modal h2').textContent(),'İzni düzenle');
     assert.equal(await page.locator('.modal [name="start"]').inputValue(),'2026-08-06');
     assert.equal(await page.locator('.modal [name="note"]').inputValue(),'Synthetic employee note');
+    await capturePortal(page,`portal-leave-edit-${viewport.width}.png`);
+    await page.locator('.staff-sheet-footer button').first().click();
+    await leave.waitFor();
+    await page.getByRole('button',{name:'İzin talebi',exact:true}).click();
+    await checkStaffFooter(page);
+    assert.equal(await page.locator('.modal h2').textContent(),'İzin talebi');
+    assert.equal(await page.locator('.modal [name="end"]').inputValue(),'2026-08-06');
+    await capturePortal(page,`portal-leave-create-${viewport.width}.png`);
     await page.locator('.staff-sheet-footer button').first().click();
     await leave.waitFor();
   }

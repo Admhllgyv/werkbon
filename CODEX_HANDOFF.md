@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Portal leave forms
+
+- The new and edit forms have distinct headings, the selected day in the header, the optional note label and the approved save and back presentation. Confirmed cancellation and revision checks remain in place. Chromium passed all 16 scenarios and captured both forms at 320 and 393 px.
+
 ## Employee portal profile
 
 - Matched the profile’s default shift, break, customer-access summary and Timewax indicator to the approved layout using the signed-in employee’s own data. Keep language and WhatsApp consent controls. Browser tests cover all seven languages, narrow screens and Timewax revocation. Continue with the remaining Android and portal sub-screen pairs.

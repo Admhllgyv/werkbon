@@ -237,15 +237,17 @@ function ownDayReceipts(day=null) {
     .sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
 }
 
-function showModal(title,build,large=false) {
+function showModal(title,build,large=false,subtitle='') {
   closeModal();
   const active=document.activeElement;
   const staff=app.classList.contains('staff-layout');
   const body=el('div',{class:'modal-body'});
   const backdrop=el('div',{class:staff?'modal-backdrop staff-modal-backdrop':'modal-backdrop'});
   const id='dialog-'+(++fieldNumber);
+  const heading=el('h2',{id},title);
   const modal=el('section',{class:'modal'+(large?' large':''),role:'dialog','aria-modal':'true','aria-labelledby':id,tabindex:'-1'},
-    el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close',st('close'),()=>closeModal())),body);
+    el('div',{class:'modal-head'},subtitle?el('div',{class:'modal-heading'},heading,el('p',{},subtitle)):heading,
+      iconButton('close',st('close'),()=>closeModal())),body);
   backdrop.append(modal); modalRoot.append(backdrop); document.body.style.overflow='hidden';app.inert=true;
   const keyHandler=e=>{
     if(e.key==='Escape'){e.preventDefault();closeModal();}

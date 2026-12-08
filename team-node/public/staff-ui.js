@@ -806,14 +806,16 @@ for(const [lang,[leaveDeclined,leaveDecisionNote]] of Object.entries({
   fr:['Refusée','Note du responsable'],de:['Abgelehnt','Hinweis der Leitung'],
   bg:['Отхвърлена','Бележка от ръководителя'],
 })) Object.assign(STAFF_COPY[lang],{leaveDeclined,leaveDecisionNote});
+for(const [lang,editLeave] of Object.entries({tr:'İzni düzenle',nl:'Verlof bewerken',ro:'Editează concediul',
+  en:'Edit leave',fr:'Modifier le congé',de:'Urlaub bearbeiten',bg:'Редактиране на отпуска'})) STAFF_COPY[lang].editLeave=editLeave;
 function staffLeaveDialog(leave=null,day=state.date){
-  showModal(st('leaveTitle'),body=>{
+  showModal(st(leave?'editLeave':'requestLeave'),body=>{
     const f=el('form',{}),error=el('div',{class:'modal-form-error'});
     const start=field(st('leaveStart'),'start','date',leave?.startDate||day,{required:true});
     const end=field(st('leaveEnd'),'end','date',leave?.endDate||day,{required:true});
     const kind=field(st('leaveType'),'kind','select',leave?.kind||'leave',{wide:true,options:[['leave','annual'],['sick','sick'],['off','personal'],['other','other']].map(([value,label])=>({value,label:st(label)}))});
-    const note=field(st('notes'),'note','textarea',leave?.note||'',{wide:true});
-    const save=el('button',{class:'button primary',type:'submit'},st('send'));
+    const note=field(st('optionalNote'),'note','textarea',leave?.note||'',{wide:true});
+    const save=el('button',{class:'button primary',type:'submit'},icon('check'),st('save'));
     f.append(el('div',{class:'form-grid'},kind.wrap,start.wrap,end.wrap,note.wrap),error,
       el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back'),save,
         leave?button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
@@ -829,7 +831,7 @@ function staffLeaveDialog(leave=null,day=state.date){
       }catch(err){formError(error,err);}finally{save.disabled=false;}
     });
     body.append(f);
-  });
+  },false,staffDate(day,{weekday:'long',day:'numeric',month:'long'}));
 }
 function staffEarnings(rows){
   rows=rows.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));

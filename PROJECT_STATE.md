@@ -378,3 +378,7 @@ An optional HTTPS link opens the exact pending request on an APK previously pair
 ### 2026-12-08 — employee portal profile
 
 Compared the real profile with the original 320/393 px reference. The card now groups the default shift and shows the employee’s own available customer names and current Timewax availability. Customer names come from the already filtered project list. APK-managed fields are read-only and existing personal language and consent actions remain available. Chromium verified the layout across the seven languages, including long names at 320 px and Timewax access before and after revocation. No account selector or prototype data is used. The production portal was untouched.
+
+### 2026-12-08 — portal leave forms
+
+Compared new and edit forms with the approved 320/393 px HTML reference. The selected date now sits in the header, the edit title is distinct, the optional note is labelled, and the save and back controls share the fixed footer. Cancellation remains a separate confirmed action in the edit form. Chromium passed all 16 cases, including captured create and edit layouts at both widths. The portal continues sending the original revision and validating through the existing API.

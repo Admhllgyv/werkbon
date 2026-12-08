@@ -530,6 +530,8 @@ summary { cursor:pointer; min-height:32px; }
 .staff-sheet-footer .button svg { flex:none; }
 .staff-sheet-footer > :only-child, .staff-sheet-footer > :nth-child(3):last-child { grid-column:1/-1; }
 .staff-modal-backdrop .modal .notice { margin-bottom:10px; }
+.staff-modal-backdrop .modal-heading { min-width:0; }
+.staff-modal-backdrop .modal-heading p { margin-top:3px; color:var(--muted); font-size:.8rem; }
 .staff-profile-details { margin-bottom:12px; padding:4px 12px; }
 .staff-profile-detail { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; padding:8px 0; overflow-wrap:anywhere; }
 .staff-profile-detail strong { text-align:end; }
