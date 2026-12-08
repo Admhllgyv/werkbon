@@ -58,10 +58,11 @@ internal object TeamCatalogSync {
             require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
             val catalogResult=api.json("/api/admin/apk-project-catalog","PUT",catalog)
             require(catalogResult.optBoolean("ok")) { "Proje listesi sunucuya aktarılamadı." }
-            // Publishing projects and employee-facing policy does not require worker/rate mappings.
-            // A draft still is not permission to change linked workers or publish rates.
+            // Recover existing authoritative links without another manual selection.
+            val remoteRows = api.json("/api/admin/users").getJSONArray("users")
+            val users = (0 until remoteRows.length()).map { remoteRows.getJSONObject(it) }
+            val links = TeamWorkerLinks.reconcileVerified(ctx,session.url,latest.workers.map { it.name },users)
             if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
-            val links = TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map { it.name })
             val confirmedRates=JSONArray()
             latest.workers.forEach { worker ->
                 val userId=links[worker.name].orEmpty()
@@ -119,6 +120,32 @@ internal object TeamCatalogSync {
             }
             val fresh=rows(api.json("/api/admin/users"))
             require(WorkerAccountResolution.bound(name,confirmed[name].orEmpty(),id,fresh)?.optString("id")==id){"Sunucu hesabı doğrulanamadı."}
+            require(TeamWorkerLinks.reconcileVerified(ctx,session.url,names,fresh)[name]==id){"Doğrulanan hesap telefona kaydedilemedi."}
+            }finally{TeamRestoreGate.endPublication()}
+        }
+
+    /** Create the login only for a saved employee. Never persist the password. */
+    suspend fun createEmployeeAccount(ctx:Context,session:TeamConnection,name:String,username:String,password:String,phone:String):String =
+        synchronizationLock.withLock {
+            check(TeamRestoreGate.tryBeginPublication(ctx,allowPaused=true)){"Başka bir portal işlemi devam ediyor."}
+            try {
+                require(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+                val state=DataFiles.withLock{Store.load(ctx)}
+                val worker=state.workers.singleOrNull{it.name==name&&it.profile.active}?:error("Önce çalışanı APK'ya kaydedin.")
+                val login=username.trim().lowercase(java.util.Locale.ROOT)
+                require(login.matches(Regex("[a-z0-9._-]{2,64}"))){"Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli."}
+                require(password.length in 12..200){"Şifre 12–200 karakter olmalı."}
+                val api=TeamApi(session)
+                val result=api.json("/api/admin/apk-worker-account","POST",JSONObject().put("name",worker.name)
+                    .put("username",login).put("password",password).put("phone",workerPhone(phone,state.compCountry))
+                    .put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))).getJSONObject("user")
+                val id=TeamApi.id(result.getString("id"))
+                val rows=api.json("/api/admin/users").getJSONArray("users")
+                val users=(0 until rows.length()).map{rows.getJSONObject(it)}
+                val exact=users.singleOrNull{it.optString("id")==id&&it.optString("apkSourceWorker")==name&&it.optString("username")==login&&it.optBoolean("active")}
+                require(exact!=null&&exact.optString("role")=="employee"){"Oluşturulan portal hesabı doğrulanamadı."}
+                require(TeamWorkerLinks.reconcileVerified(ctx,session.url,state.workers.map{it.name},users)[name]==id){"Hesap oluşturuldu ancak eski bağlantı çakışıyor. Hesabı tekrar oluşturmayın."}
+                id
             }finally{TeamRestoreGate.endPublication()}
         }
 

@@ -48,6 +48,47 @@ internal object TeamWorkerLinks {
         }
     }
 
+    /**
+     * Recover exact identities already established by the server, never display-name guesses.
+     * Consume verified draft entries individually; retain genuinely conflicting choices.
+     */
+    @Synchronized
+    fun reconcileVerified(ctx: Context, url: String, names: List<String>, users: List<JSONObject>): Map<String,String> {
+        require(names.distinct().size == names.size) { "Aynı çalışan adı birden fazla kayıtlı." }
+        val saved = confirmed(ctx,url,names)
+        val pending = draft(ctx,url)
+        val updated = saved.toMutableMap()
+        val remaining = pending?.toMutableMap()
+        val edit = prefs(ctx).edit()
+        var dirty = false
+        for (name in names) {
+            val row = WorkerAccountResolution.bound(name,saved[name].orEmpty(),pending?.get(name).orEmpty(),users) ?: continue
+            val id = row.getString("id")
+            if (saved.any { (other,value) -> other != name && value == id } ||
+                pending?.any { (other,value) -> other != name && value == id } == true) continue
+            if (saved[name] != id) {
+                edit.putString(confirmedKey(url,name),id)
+                updated[name] = id
+                dirty = true
+            }
+            if (remaining?.containsKey(name) == true) {
+                remaining.remove(name)
+                dirty = true
+            }
+        }
+        if (remaining != null) {
+            val blanks = remaining.filter { (name,id) -> id.isBlank() && saved[name].orEmpty().isBlank() }.keys
+            if (blanks.isNotEmpty()) { blanks.forEach { remaining.remove(it) }; dirty = true }
+            if (dirty || remaining.isEmpty()) {
+                if (remaining.isEmpty()) edit.remove(draftKey(url))
+                else edit.putString(draftKey(url),JSONObject(remaining).toString())
+                dirty = true
+            }
+        }
+        if (dirty) check(edit.commit()) { "Doğrulanan hesap bağlantısı telefona kaydedilemedi." }
+        return updated
+    }
+
     /** Called only after the server returns ok=true. Retain any newer edit made meanwhile. */
     @Synchronized
     fun confirm(ctx: Context,url: String,links: Map<String,String>,optional:Set<String> = emptySet()) {

@@ -53,4 +53,32 @@ class TeamWorkerLinksTest {
         assertEquals(incomplete,TeamWorkerLinks.selection(ctx,url,names))
         assertTrue(TeamWorkerLinks.hasDraft(ctx,url))
     }
+    @Test fun authoritativeServerLinkIsRecoveredWithoutAnotherManualSelection(){
+        val users=listOf(org.json.JSONObject().put("id","account-a").put("apkSourceWorker","Worker A"))
+        TeamWorkerLinks.saveDraft(ctx,url,mapOf("Worker A" to "account-a","Worker B" to ""))
+        val links=TeamWorkerLinks.reconcileVerified(ctx,url,names,users)
+        assertEquals("account-a",links["Worker A"])
+        assertEquals("",links["Worker B"])
+        assertFalse(TeamWorkerLinks.hasDraft(ctx,url))
+        assertEquals(links,TeamWorkerLinks.confirmed(ctx,url,names))
+    }
+
+    @Test fun exactRecoveryNeverOverwritesConflictingChoiceOrMatchesDisplayName(){
+        val users=listOf(org.json.JSONObject().put("id","account-a").put("apkSourceWorker","Worker A"),
+            org.json.JSONObject().put("id","account-b").put("name","Worker B"))
+        TeamWorkerLinks.saveDraft(ctx,url,mapOf("Worker A" to "different","Worker B" to "account-b"))
+        val links=TeamWorkerLinks.reconcileVerified(ctx,url,names,users)
+        assertTrue(links.values.all{it.isBlank()})
+        assertTrue(TeamWorkerLinks.hasDraft(ctx,url))
+        assertEquals("different",TeamWorkerLinks.selection(ctx,url,names)["Worker A"])
+    }
+
+    @Test fun exactRecoveryPreservesAnotherWorkersUnresolvedDraft(){
+        val users=listOf(org.json.JSONObject().put("id","account-a").put("apkSourceWorker","Worker A"))
+        TeamWorkerLinks.saveDraft(ctx,url,choices)
+        assertEquals("account-a",TeamWorkerLinks.reconcileVerified(ctx,url,names,users)["Worker A"])
+        assertTrue(TeamWorkerLinks.hasDraft(ctx,url))
+        assertEquals(choices,TeamWorkerLinks.selection(ctx,url,names))
+        assertEquals("",TeamWorkerLinks.confirmed(ctx,url,names)["Worker B"])
+    }
 }

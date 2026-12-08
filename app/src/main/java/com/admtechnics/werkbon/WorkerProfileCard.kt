@@ -43,7 +43,9 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
         try{
             val rows=TeamApi(session).json("/api/admin/users").getJSONArray("users")
             require(rows.length()<=1000)
-            users=(0 until rows.length()).map{rows.getJSONObject(it)}
+            val verified=(0 until rows.length()).map{rows.getJSONObject(it)}
+            TeamWorkerLinks.reconcileVerified(ctx,session.url,state.workers.map{it.name},verified)
+            users=verified
         }catch(e:CancellationException){throw e}
         catch(_:Exception){users=null;message="Web hesabı doğrulanamadı. Yerel kayıtlar korunuyor."}
         finally{loading=false}
@@ -93,7 +95,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             Icons.Default.Payments,onClick=onPay)
         AdmDivider()
         AdmListRow("Web hesabı",when{account!=null->account.optString("username")+" · "+if(account.optBoolean("active"))"Etkin" else "Kapalı"
-            needsBinding->"Mevcut sunucu hesabı · eşleştirme gerekli";conflicting->"Bağlantı doğrulanmadı";session==null->"Portal bağlı değil";else->"Hesap eşleştirilmedi"},
+            needsBinding->"Mevcut sunucu hesabı · eşleştirme gerekli";conflicting->"Bağlantı doğrulanmadı";session==null->"Portal bağlı değil";else->"Henüz portal hesabı yok"},
             Icons.Default.Language,onClick={if(!busy)sub="account"})
         if(account==null)Text("Bu karttan çalışan için kullanıcı adı ve şifre oluşturabilirsiniz.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
         AdmDivider()
@@ -185,11 +187,8 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                     scope.launch{
                         busy=true;message=""
                         try{
-                            val payload=JSONObject().put("name",worker.name).put("username",username.trim()).put("password",password)
-                                .put("phone",workerPhone(phone,state.compCountry)).put("rateCents",kotlin.math.round((WorkerPay.hourly(worker,today)?:0.0)*100).toInt())
-                            val created=TeamApi(session).json("/api/admin/apk-worker-account","POST",payload).getJSONObject("user")
-                            TeamWorkerLinks.confirm(ctx,session.url,mapOf(worker.name to TeamApi.id(created.getString("id"))))
-                            password="";sub="";message="Portal hesabı oluşturuldu.";reload++
+                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,phone)
+                            password="";sub="";message="Portal hesabı oluşturuldu ve bağlandı.";reload++
                         }catch(e:CancellationException){throw e}
                         catch(e:Exception){message=e.message?:"Portal hesabı bekliyor. Aynı bilgilerle tekrar deneyin."}
                         finally{busy=false}

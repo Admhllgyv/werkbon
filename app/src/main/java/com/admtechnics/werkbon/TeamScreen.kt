@@ -76,8 +76,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     require(who.getString("role")=="admin"){"Yönetici oturumu doğrulanamadı."}
                     notice="Yönetici oturumu doğrulandı."
                 }else{
-                    workerLinks = TeamWorkerLinks.selection(ctx,saved.url,state.workers.map { it.name })
                     siteUsers = api.json("/api/admin/users").rows("users")
+                    val names=state.workers.map{it.name}
+                    TeamWorkerLinks.reconcileVerified(ctx,saved.url,names,siteUsers)
+                    workerLinks = TeamWorkerLinks.selection(ctx,saved.url,names)
                 }
                 return@LaunchedEffect
             }
@@ -156,7 +158,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             }
             if (accountMode&&!connectionOnly) {
             Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
-            for (worker in state.workers.filter{focusWorker==null||it.name==focusWorker}) {
+            for (worker in state.workers.filter{it.profile.active&&(focusWorker==null||it.name==focusWorker)}) {
                 val assigned = workerLinks[worker.name].orEmpty()
                 val choices = siteUsers.filter { u->(u.optBoolean("active",true)||u.optString("id")==assigned)&&
                     (u.optString("apkSourceWorker").isBlank()||u.optString("apkSourceWorker")==worker.name)&&
