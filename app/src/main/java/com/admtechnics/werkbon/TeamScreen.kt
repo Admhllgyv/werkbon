@@ -25,7 +25,7 @@ private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.
 }.orEmpty()
 
 @Composable
-internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false, focusWorker:String?=null) {
+internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false, focusWorker:String?=null,connectionOnly:Boolean=false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountMode = initialPage == 4
@@ -70,8 +70,14 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         try {
             val api = TeamApi(saved)
             if (accountMode) {
-                workerLinks = TeamWorkerLinks.selection(ctx,saved.url,state.workers.map { it.name })
-                siteUsers = api.json("/api/admin/users").rows("users")
+                if(connectionOnly){
+                    val who=api.json("/api/me").getJSONObject("user")
+                    require(who.getString("role")=="admin"){"Yönetici oturumu doğrulanamadı."}
+                    notice="Yönetici oturumu doğrulandı."
+                }else{
+                    workerLinks = TeamWorkerLinks.selection(ctx,saved.url,state.workers.map { it.name })
+                    siteUsers = api.json("/api/admin/users").rows("users")
+                }
                 return@LaunchedEffect
             }
             if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
@@ -137,6 +143,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     } else {
         AdmCard {
             AdmSection("${connection?.name.orEmpty()} · Yönetici", Icons.Default.VerifiedUser)
+            if(connectionOnly)Text("Bu ekran yalnız portal bağlantısı ve yönetici oturumunu kontrol eder. Toplu aktarım ayrı Senkronizasyon bölümündedir.",style=MaterialTheme.typography.bodySmall)
             Text(connection?.url.orEmpty(), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AdmAction("Yenile", { refresh++ }, Modifier.weight(1f), Icons.Default.Refresh, primary = false, enabled = !busy)
@@ -145,7 +152,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                         .onFailure { error = "Tarayıcı açılamadı." }
                 }, Modifier.weight(1f), Icons.Default.OpenInBrowser, primary = false)
             }
-            if (accountMode) {
+            if (accountMode&&!connectionOnly) {
             Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
             for (worker in state.workers.filter{focusWorker==null||it.name==focusWorker}) {
                 val assigned = workerLinks[worker.name].orEmpty()
@@ -237,22 +244,33 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                             finally{busy=false}
                         }
                     }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmBinding=false}){Text("Vazgeç")}})
-            }else AdmAction(if (busy) "Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle", {
-                val active = connection ?: return@AdmAction
+            }else{
+            val paused=TeamRestoreGate.paused(ctx)
+            var restoreReview by remember{mutableStateOf(false)}
+            fun synchronize(approveRestoredSnapshot:Boolean){
+                val active = connection ?: return
                 scope.launch {
                     busy = true; error = ""; notice = ""
                     try {
                         val snapshot = state.workers.associate { it.name to workerLinks[it.name].orEmpty() }
                         val answer = withContext(Dispatchers.IO) {
                             TeamWorkerLinks.saveDraft(ctx,active.url,snapshot)
-                            TeamCatalogSync.synchronizeSelected(ctx,active,snapshot)
+                            TeamCatalogSync.synchronizeSelected(ctx,active,snapshot,approveRestoredSnapshot=approveRestoredSnapshot)
                         }
                         notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
                         refresh++
                     } catch (e: Exception) { error = e.message ?: "Site eşitleme başarısız." }
                     finally { busy = false }
                 }
-            }, icon = Icons.Default.Sync, enabled = !busy && siteUsers.isNotEmpty())
+            }
+            if(paused)FinanceNotice(TeamRestoreGate.MESSAGE,true)
+            AdmAction(if(busy)"Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle",{
+                if(paused)restoreReview=true else synchronize(false)
+            },icon=Icons.Default.Sync,enabled=!busy&&siteUsers.isNotEmpty())
+            if(restoreReview)AlertDialog(onDismissRequest={restoreReview=false},title={Text("Geri yükleme sonrası eşitleme")},
+                text={Text("Telefon yedeği eski olabilir. Tam eşitleme sunucudaki APK çalışma kopyasını ve proje durumlarını değiştirebilir. Telefon ve portal kayıtlarını karşılaştırdınız, sunucu yedeğiniz mevcut ve telefondaki kayıtların esas alınmasını istiyor musunuz?")},
+                confirmButton={TextButton(onClick={restoreReview=false;synchronize(true)}){Text("Kontrol ettim, eşitle")}},dismissButton={TextButton(onClick={restoreReview=false}){Text("Vazgeç")}})
+            }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
@@ -276,13 +294,17 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (accountMode) {
-            if(focusWorker==null)AdmCard {
+            if(focusWorker==null&&!connectionOnly)AdmCard {
                 AdmSection("Çalışan web hesapları", Icons.Default.PersonOutline)
                 Text("Telefon, dil, çalışma günleri, müşteri erişimleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
                 var showTimewaxAccess by remember { mutableStateOf(false) }
                 AdmListRow("Timewax erişimleri", "Kişi bazında salt okunur planlama", Icons.Default.CalendarToday, onClick = { if (!busy && connection!=null) showTimewaxAccess=true })
-                if (siteUsers.none { it.optString("role") == "employee" } && !busy)
-                    AdmEmpty("Henüz çalışan hesabı yok", "Yukarıdaki formdan web hesabı oluşturabilirsiniz.", Icons.Default.PersonAdd)
+                val employees=siteUsers.filter{it.optString("role")=="employee"}
+                if(employees.isEmpty()&&!busy)AdmEmpty("Henüz çalışan hesabı yok","Yukarıdaki formdan web hesabı oluşturabilirsiniz.",Icons.Default.PersonAdd)
+                if(employees.any{it.optString("apkSourceWorker").isNotBlank()})Text("Bağlı çalışan hesaplarını ilgili çalışan kartından düzenleyin.",style=MaterialTheme.typography.bodySmall)
+                employees.filter{u->u.optString("apkSourceWorker").isNotBlank()&&state.workers.none{it.name==u.optString("apkSourceWorker")}}.forEach{u->
+                    FinanceNotice(u.optString("name")+": Bağlı yerel çalışan bulunamadı. Mevcut sunucu hesabı korunuyor; eşleşmeyi kontrol edin.",true)
+                }
                 var editingUser by remember { mutableStateOf<String?>(null) }
                 var accessUser by remember { mutableStateOf<String?>(null) }
                 siteUsers.filter { it.optString("role") == "employee"&&it.optString("apkSourceWorker").isBlank() }.forEach { user ->
@@ -377,7 +399,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             TeamCredentials.clear(ctx); connection = null; pending = JSONObject(); approved = JSONObject(); notice = ""
         }, enabled = !busy) { Text("Ekip bağlantısından çıkış yap") }
     }
-    if (connection == null || !accountMode) {
+    if (connection == null || !accountMode || connectionOnly) {
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }

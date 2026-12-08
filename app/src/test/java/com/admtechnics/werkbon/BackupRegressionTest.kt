@@ -29,6 +29,7 @@ class BackupRegressionTest {
         context.filesDir.listFiles().orEmpty().forEach { it.deleteRecursively() }
         context.cacheDir.listFiles().orEmpty().forEach { it.deleteRecursively() }
         context.getSharedPreferences("werkbon_backup_status_v1", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(TeamRestoreGate.PREFS,Context.MODE_PRIVATE).edit().clear().commit()
     }
     private fun fixture(): AppState {
         val state = Store.defaults().copy(compName = "Restore fixture", compLogoPath = File(context.filesDir, "logos/logo.img").path,
@@ -65,6 +66,30 @@ class BackupRegressionTest {
         assertArrayEquals(receipts, File(context.filesDir,"receipts/receipt.jpg").readBytes())
     }
 
+    @Test fun restoringOldBackupPausesAutomaticPublicationAndTransferUntilExplicitReview(){
+        val old=fixture()
+        val archive=BackupManager.createBackup(context)
+        Store.save(context,old.copy(compName="Newer fixture"))
+        assertFalse(TeamRestoreGate.paused(context))
+        assertTrue(TeamRestoreGate.tryBeginPublication(context))
+        try{
+            assertThrows(IllegalStateException::class.java){BackupManager.restoreData(context,archive)}
+            assertEquals("Newer fixture",Store.load(context).compName)
+        }finally{TeamRestoreGate.endPublication()}
+        BackupManager.restoreData(context,archive)
+        assertEquals(old.compName,Store.load(context).compName)
+        assertTrue(TeamRestoreGate.paused(context))
+        assertFalse(TeamRestoreGate.tryBeginPublication(context))
+        assertFalse(TeamCorrectionSync.tryBeginTransfer(context))
+        assertTrue(TeamRestoreGate.tryBeginPublication(context,allowPaused=true))
+        TeamRestoreGate.endPublication()
+        assertTrue("An unsuccessful review or management-only publication must not clear the barrier",TeamRestoreGate.paused(context))
+        assertTrue(TeamRestoreGate.tryBeginPublication(context,allowPaused=true))
+        try{TeamRestoreGate.finishReviewedPublication(context)}finally{TeamRestoreGate.endPublication()}
+        assertFalse(TeamRestoreGate.paused(context))
+        assertTrue(TeamRestoreGate.tryBeginPublication(context))
+        TeamRestoreGate.endPublication()
+    }
     @Test fun emptyOptionalActivityMetadataSupportsBackupAndRestore(){
         Store.save(context,Store.defaults())
         DataFiles.writeText(context,ProjectActivity.FILE,"{}")

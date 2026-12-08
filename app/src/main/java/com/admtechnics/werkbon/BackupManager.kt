@@ -268,6 +268,8 @@ object BackupManager {
             active.add(key(ctx)); publish(ctx)
             DataFiles.withLock {
                 TeamCorrectionSync.requireInvoiceRestoreSafe(ctx)
+                // Set the durable barrier before replacing a single byte. On failure it remains safe.
+                TeamRestoreGate.pauseBeforeRestore(ctx)
                 val current = if (incoming.legacy) emptyList() else currentTransactionFiles(ctx)
                 val paths = (incoming.paths + current + incoming.paths.flatMap { listOf(it + ".bak", it + ".new") }.filter { File(ctx.filesDir, it).exists() }).distinct().sorted()
                 val records = paths.map { path -> JSONObject().put("path", path).put("existed", File(ctx.filesDir, path).exists()) }
@@ -315,6 +317,7 @@ object BackupManager {
             }
             val journal = JSONObject(AtomicFile(journalFile).openRead().bufferedReader().use { it.readText() })
             check(journal.getInt("version") == 1) { "Geri yükleme kurtarma kaydı tanınmıyor." }
+            TeamRestoreGate.pauseBeforeRestore(ctx)
             if (journal.getString("phase") == "committed") preserveRollback(ctx, transaction)
             else {
                 check(journal.getString("phase") == "applying") { "Geri yükleme durumu tanınmıyor." }

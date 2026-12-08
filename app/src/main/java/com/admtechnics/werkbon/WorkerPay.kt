@@ -37,6 +37,7 @@ internal object WorkerPay {
     fun kind(worker:Worker,date:LocalDate)=at(worker,date)?.kind?:WorkerPayKind.HOURLY
     fun append(worker:Worker,term:WorkerPayTerm):Worker{
         val old=terms(worker)
+        require(old.size<1000){"Ücret geçmişi dolu; destek gerekli."}
         require(old.none{it.start==term.start}){"Bu tarihte bir ücret kaydı var. Farklı bir başlangıç tarihi seçin; geçmiş silinmez."}
         return worker.copy(payTerms=(old+term).sortedBy{it.start})
     }

@@ -181,7 +181,12 @@ class MainActivity : ComponentActivity() {
                     text = { Text("${saveError.orEmpty()}\n\nDeğişikliğiniz bellekte bekliyor. Cihazın depolama alanını kontrol edip yeniden deneyin.") },
                     confirmButton = { TextButton(onClick = {
                         try {
-                            pendingSave?.let { Store.save(ctx, it); state = it }
+                            pendingSave?.let { updated ->
+                                Store.save(ctx,updated);state=updated
+                                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch{
+                                    runCatching{TeamCatalogSync.synchronize(ctx,updated)}.onFailure{android.util.Log.w("ADM-TeamSync","Retry synchronization deferred")}
+                                }
+                            }
                             pendingSave = null; saveError = null
                         } catch (e: Exception) { saveError = e.message ?: "Kaydetme başarısız." }
                     }) { Text("Yeniden kaydet") } },

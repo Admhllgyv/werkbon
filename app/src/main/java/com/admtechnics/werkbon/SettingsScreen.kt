@@ -53,9 +53,9 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
     var fromConnections by rememberSaveable{mutableStateOf(false)}
-    fun backSection() { section = when { section==16->{profileName=null;5}; section==17->{reminderUser=null;16}; section in 14..15 -> 13; section==9&&profileName!=null->16; section in 9..11 -> if(fromConnections)13 else 5; section == 12 -> 1; else -> -1 } }
+    fun backSection() { section = when { section==16->{profileName=null;5}; section==17->{reminderUser=null;16}; section in 14..15||section==18 -> 13; section==9&&profileName!=null->16; section in 9..11 -> if(fromConnections)13 else 5; section == 12 -> 1; else -> -1 } }
     BackHandler(enabled = section != -1) { backSection() }
-    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları","Bağlantılar","Timewax bağlantısı","Bestelling e-postaları","Çalışan kartı","Kişisel hatırlatma saatleri")
+    val sectionTitles = listOf("Tema ayarları", "Billit entegrasyonu", "Yedekleme", "Firma bilgilerim", "Müşteri firmaları", "Çalışanlar", "Gider kategorileri", "Müşteri ücretleri", "Uygulama bilgisi", "Hesaplar ve senkronizasyon", "WhatsApp hatırlatma saatleri", "WhatsApp sekreteri", "Test kayıtları","Bağlantılar","Timewax bağlantısı","Bestelling e-postaları","Çalışan kartı","Kişisel hatırlatma saatleri","Ekip portalı")
 
     key(section,profileName,reminderUser){
     AdmScreen {
@@ -90,7 +90,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 5.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section==9&&profileName!=null||section==17 -> "Çalışan kartına dön"; section==16 -> "Çalışanlara dön"; section in 9..11 -> if(fromConnections)"Bağlantılara dön" else "Çalışan ayarlarına dön"; section in 14..15 -> "Bağlantılara dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = { backSection() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, when { section==9&&profileName!=null||section==17 -> "Çalışan kartına dön"; section==16 -> "Çalışanlara dön"; section in 9..11 -> if(fromConnections)"Bağlantılara dön" else "Çalışan ayarlarına dön"; section in 14..15||section==18 -> "Bağlantılara dön"; section == 12 -> "Billit ayarlarına dön"; else -> "Tüm ayarlar" }, tint = MaterialTheme.colorScheme.primary) }
                 Text(if(section==16)profileName?:"Çalışan kartı" else if(section==9&&profileName!=null)"Web hesabı · "+profileName else sectionTitles[section], style = MaterialTheme.typography.titleMedium)
             }
             when (section) {
@@ -99,7 +99,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     val mail by BestellingInbox.snapshot.collectAsState()
                     val sync by TeamForegroundSync.status.collectAsState()
                     AdmCard(padding=0.dp){
-                        AdmListRow("Ekip portalı",session?.url?:"Bağlı değil",Icons.Default.Language,onClick={profileName=null;fromConnections=true;section=9})
+                        AdmListRow("Ekip portalı",session?.url?:"Bağlı değil",Icons.Default.Language,onClick={profileName=null;fromConnections=true;section=18})
                         AdmDivider()
                         AdmListRow("Timewax","Salt okunur planlama ve kişi erişimleri",Icons.Default.CalendarToday,onClick={section=14})
                         AdmDivider()
@@ -107,7 +107,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         AdmDivider()
                         AdmListRow("WhatsApp sekreteri","Yönetici bildirimleri ve mesajlar",Icons.Default.Chat,onClick={fromConnections=true;section=11})
                         AdmDivider()
-                        AdmListRow("Senkronizasyon",if(sync.checkedAt>0)"Son sunucu kontrolü mevcut" else "Bağlantı doğrulanmadı",Icons.Default.Sync,onClick={profileName=null;fromConnections=true;section=9})
+                        AdmListRow("Senkronizasyon",if(TeamRestoreGate.paused(ctx))"Geri yükleme sonrası duraklatıldı" else if(sync.checkedAt>0)"Son sunucu kontrolü mevcut" else "Bağlantı doğrulanmadı",Icons.Default.Sync,onClick={profileName=null;fromConnections=true;section=9})
                     }
                 }
                 14 -> {
@@ -134,8 +134,9 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 }
                 16 -> state.workers.singleOrNull{it.name==profileName}?.let{person->
                     WorkerProfileCard(state,person,onSave={updated->onChange(state.copy(workers=state.workers.map{if(it.name==updated.name)updated else it}))},onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17})
-                }
-                17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it)}
+                }?:AdmEmpty("Çalışan bulunamadı","Çalışan listesine dönerek yeniden seçin.",Icons.Default.PersonOutline)
+                17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it)}?:AdmEmpty("Hesap seçilmedi","Çalışan kartına dönerek yeniden seçin.",Icons.Default.Schedule)
+                18 -> TeamSettings(state,initialPage=4,connectionOnly=true)
                 9 -> TeamSettings(state, initialPage = 4,focusWorker=profileName)
                 10 -> TeamReminderSchedulePanel()
                 11 -> TeamWhatsAppPanel()
@@ -203,7 +204,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     Text("Haftalık çalışmalar, projeler, proformalar ve faturalar tek çalışma alanında.", style = MaterialTheme.typography.bodyMedium)
                     AdmDivider()
                     AdmListRow("Ortak tasarım sistemi", "Sabit başlık, ortak bileşenler ve sekiz doğrudan sekme", Icons.Default.Dashboard)
-                    AdmListRow("Billit test ortamı", "Mevcut bağlantı: sandbox", Icons.Default.ReceiptLong)
+                    AdmListRow("Billit ortamları", "Sandbox ve ayrı doğrulanan canlı bağlantı", Icons.Default.ReceiptLong)
                 }
             }
         }

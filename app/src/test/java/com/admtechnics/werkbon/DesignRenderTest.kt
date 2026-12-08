@@ -58,12 +58,14 @@ class DesignRenderTest {
         WeekNav.year=2026; WeekNav.week=48
     }
 
-    private fun launch(tab:Int,fontScale:Float=1f) {
+    private fun launch(tab:Int,fontScale:Float=1f,persistChanges:Boolean=false) {
         compose.setContent {
             var state by remember { mutableStateOf(fixture) }
             val density=LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density,fontScale)) {
-                WerkbonTheme(state) { WerkbonApp(state,initialTab=tab,onChange={state=it}) }
+                WerkbonTheme(state) { WerkbonApp(state,initialTab=tab,onChange={updated->
+                    if(persistChanges){val ctx=ApplicationProvider.getApplicationContext<Context>();Store.save(ctx,updated);state=Store.load(ctx)}else state=updated
+                }) }
             }
         }
         compose.waitForIdle()
@@ -260,6 +262,58 @@ class DesignRenderTest {
         compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun salarySameDateCanBeSavedReopenedAndReadFromDisk(){
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val today=java.time.LocalDate.now().toString()
+        val old=WorkerPayTerm(today,WorkerPayKind.OWNER,salaryEnabled=true)
+        val person=fixture.workers.first().copy(payTerms=listOf(old))
+        fixture=fixture.copy(workers=listOf(person)+fixture.workers.drop(1))
+        Store.save(ctx,fixture)
+        launch(6,persistChanges=true)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText(person.name).performClick()
+        compose.onNodeWithText("Ücret ve maliyet").performScrollTo().performClick()
+        for((tag,value) in listOf("pay-salary" to "1800","pay-extra" to "200","pay-meal" to "220")){
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),useUnmergedTree=true).performScrollTo().performTextReplacement(value)
+        }
+        compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.onNodeWithText("Düzeltmeyi kaydet").performClick()
+        compose.waitForIdle()
+        val loaded=Store.load(ctx).workers.first()
+        assertEquals(2220.0,WorkerPay.at(loaded,java.time.LocalDate.now())!!.monthly,.001)
+        assertEquals(old,loaded.payRevisions.single().previous)
+        compose.onNodeWithText("Ücret ve maliyet").performScrollTo().performClick()
+        compose.onNodeWithText("Bugün geçerli ücret").assertExists()
+        compose.onNodeWithText(money(2220.0)+" / ay").assertExists()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("pay-salary")),useUnmergedTree=true).assertTextEquals("1800.0")
+        captureScreenRoboImage("build/outputs/design/26-salary-saved.png")
+    }
+    @Test fun rootSettingsAndConnectionDestinationsAreDistinct(){
+        launch(6)
+        for((label,body) in listOf("Firma bilgilerim" to "Firma kimliği","Çalışanlar" to "Çalışan ekle",
+            "Müşteri firmaları" to "Yeni müşteri ekle","Gider kategorileri" to "Kategori ekle","Tema ayarları" to "Renk paletiniz",
+            "Yedekleme" to "Otomatik yedekleme","Billit entegrasyonu" to "Billit bağlantısı","Uygulama bilgisi" to "Ortak tasarım sistemi")){
+            compose.onNodeWithText(label).performScrollTo().performClick()
+            compose.onNodeWithText(body).assertExists()
+            compose.onNodeWithContentDescription("Tüm ayarlar").performClick()
+        }
+        compose.onNodeWithText("Bağlantılar").performScrollTo().performClick()
+        compose.onNodeWithText("Ekip portalı").performScrollTo().performClick()
+        compose.onNodeWithText("Ekip bağlantısı").assertExists()
+        compose.onNodeWithText("Projeleri ve saatleri siteye eşitle").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
+        compose.onNodeWithText("Senkronizasyon").performScrollTo().performClick()
+        compose.onNodeWithText("Hesaplar ve senkronizasyon").assertExists()
+        compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
+        compose.onNodeWithText("Timewax").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertExists()
+        compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
+        compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
+        compose.onNodeWithText("Posta durumunu yenile").assertExists()
+        compose.onNodeWithContentDescription("Bağlantılara dön").performClick()
+        compose.onNodeWithText("WhatsApp sekreteri").performScrollTo().performClick()
+        compose.onNodeWithText("Bağlantı durumu").assertExists()
+    }
     @Test fun unlinkedWorkerSectionsStayOnTheirOwnScreens(){
         launch(6)
         compose.onNodeWithText("Çalışanlar").performClick()

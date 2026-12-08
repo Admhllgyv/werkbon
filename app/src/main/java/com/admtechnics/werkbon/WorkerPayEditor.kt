@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -57,9 +58,9 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
                 Checkbox(enabled,{enabled=it})
                 Text("Maaş ödemesi etkin")
             }
-            AdmField("Net aylık maaş (€)",salary,{salary=it},keyboardType=KeyboardType.Decimal)
-            AdmField("Ek ödeme (€)",extra,{extra=it},keyboardType=KeyboardType.Decimal)
-            AdmField("Yemek (€)",meal,{meal=it},keyboardType=KeyboardType.Decimal)
+            AdmField("Net aylık maaş (€)",salary,{salary=it},Modifier.testTag("pay-salary"),keyboardType=KeyboardType.Decimal)
+            AdmField("Ek ödeme (€)",extra,{extra=it},Modifier.testTag("pay-extra"),keyboardType=KeyboardType.Decimal)
+            AdmField("Yemek (€)",meal,{meal=it},Modifier.testTag("pay-meal"),keyboardType=KeyboardType.Decimal)
             val total=listOf(salary,extra,meal).map{it.replace(',','.').toDoubleOrNull()}
             if(total.all{it!=null&&it.isFinite()&&it>=0})FinanceAmountRow("Aylık ödeme",if(enabled)total.filterNotNull().sum() else 0.0,strong=true)
             Text("Kapalı veya sıfır maaş için düşüm yapılmaz. Saatlik ücret uygulanmaz.",style=MaterialTheme.typography.bodySmall)

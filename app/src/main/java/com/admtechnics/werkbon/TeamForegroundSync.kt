@@ -26,6 +26,11 @@ internal object TeamForegroundSync {
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
             if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;return@withContext}
+            if(TeamRestoreGate.paused(ctx)){
+                mutableStatus.value=mutableStatus.value.copy(message=TeamRestoreGate.MESSAGE)
+                dirtyCatalog=true
+                return@withContext
+            }
             if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L}
             if(System.currentTimeMillis()-lastCatalogAt>=300_000L)dirtyCatalog=true
             val before=WeekStore.changes.value

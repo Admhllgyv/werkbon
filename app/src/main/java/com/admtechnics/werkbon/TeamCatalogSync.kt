@@ -45,6 +45,8 @@ internal object TeamCatalogSync {
 
     suspend fun synchronize(ctx: Context, state: AppState): String? =
         synchronizationLock.withLock {
+            if(!TeamRestoreGate.tryBeginPublication(ctx))return@withLock null
+            try{
             val latest = DataFiles.withLock { Store.load(ctx) }
             val session = TeamCredentials.load(ctx) ?: return@withLock null
             val api=TeamApi(session)
@@ -53,6 +55,7 @@ internal object TeamCatalogSync {
                 TeamCorrectionSync.requireClear(ctx)
                 catalogPayload(latest,bindings)
             }
+            require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
             val catalogResult=api.json("/api/admin/apk-project-catalog","PUT",catalog)
             require(catalogResult.optBoolean("ok")) { "Proje listesi sunucuya aktarılamadı." }
             // Publishing projects and employee-facing policy does not require worker/rate mappings.
@@ -68,11 +71,15 @@ internal object TeamCatalogSync {
             if (links.values.none{it.isNotBlank()} || requiredNames(ctx,latest,links).any{links[it].orEmpty().isBlank()}) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
             val answer = publish(ctx,session,latest,links)
             "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+            }finally{TeamRestoreGate.endPublication()}
         }
 
     /** Manual and automatic uploads share the same lock; selection is a fixed snapshot. */
-    suspend fun synchronizeSelected(ctx: Context,session: TeamConnection,links: Map<String,String>): JSONObject =
+    suspend fun synchronizeSelected(ctx: Context,session: TeamConnection,links: Map<String,String>,approveRestoredSnapshot:Boolean=false): JSONObject =
         synchronizationLock.withLock {
+            check(TeamRestoreGate.tryBeginPublication(ctx,allowPaused=approveRestoredSnapshot)){TeamRestoreGate.MESSAGE}
+            try{
+            require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
             val latest = DataFiles.withLock { Store.load(ctx) }
             require(links.keys == latest.workers.map { it.name }.toSet()) {
                 "Çalışan listesi değişti. Hesap seçimlerini yenileyin."
@@ -83,12 +90,16 @@ internal object TeamCatalogSync {
             val answer = publish(ctx,session,latest,links)
             val required=requiredNames(ctx,latest,TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map{it.name}))
             TeamWorkerLinks.confirm(ctx,session.url,links,optional=links.keys-required)
+            if(approveRestoredSnapshot&&TeamRestoreGate.paused(ctx))TeamRestoreGate.finishReviewedPublication(ctx)
             answer
+            }finally{TeamRestoreGate.endPublication()}
         }
 
     // Explicit single-account binding. Never mark the full-history draft as confirmed.
     suspend fun bindForManagement(ctx:Context,session:TeamConnection,name:String,id:String):Unit=
         synchronizationLock.withLock{
+            check(TeamRestoreGate.tryBeginPublication(ctx,allowPaused=true)){"Başka bir portal işlemi devam ediyor."}
+            try{
             require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
             val state=DataFiles.withLock{Store.load(ctx)}
             val worker=state.workers.singleOrNull{it.name==name}?:error("Çalışan kaydı bulunamadı.")
@@ -108,6 +119,7 @@ internal object TeamCatalogSync {
             }
             val fresh=rows(api.json("/api/admin/users"))
             require(WorkerAccountResolution.bound(name,confirmed[name].orEmpty(),id,fresh)?.optString("id")==id){"Sunucu hesabı doğrulanamadı."}
+            }finally{TeamRestoreGate.endPublication()}
         }
 
     private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>): JSONObject {
@@ -117,6 +129,7 @@ internal object TeamCatalogSync {
         }.orEmpty()
         val bindings = projectBindings(api)
         val outgoing = DataFiles.withLock { TeamCorrectionSync.requireClear(ctx);payload(ctx,state,users,links,bindings) }
+        require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
         val answer = api.json("/api/admin/apk-sync", "PUT", outgoing)
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
         val returned = answer.optJSONArray("projectLinks")

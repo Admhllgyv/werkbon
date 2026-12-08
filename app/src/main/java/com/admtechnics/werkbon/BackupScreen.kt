@@ -157,6 +157,7 @@ fun BackupScreen(onRestored: () -> Unit) {
             append("${backupDate(selected.preview.createdAt)} tarihli yedek doğrulandı (${selected.preview.fileCount} dosya).\n\n")
             append(if (selected.preview.legacy) "Yedekte bulunan kayıtlar mevcut kayıtların yerini alır. Telefondaki görsel ve PDF dosyaları korunur."
                 else "Mevcut kayıtlar ve ilgili dosyalar bu yedekteki sürümle değiştirilir. İşlemden önce mevcut dosyalar kurtarma kopyasına alınır.")
+            append("\n\nGeri yüklemeden sonra otomatik portal eşitlemesi duraklatılır; kayıtları karşılaştırmadan sunucuya gönderilmez.")
             if (selected.preview.warning.isNotBlank()) append("\n\n${selected.preview.warning}")
         }, "Geri yükle", {
             choice = null
@@ -164,7 +165,7 @@ fun BackupScreen(onRestored: () -> Unit) {
                 withContext(Dispatchers.IO) { BackupManager.restoreData(ctx, selected.file) }
                 if (selected.imported) selected.file.delete()
                 onRestored()
-                Toast.makeText(ctx, "Yedek geri yüklendi.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Yedek geri yüklendi. Portal eşitlemesi duraklatıldı.", Toast.LENGTH_LONG).show()
             }
         }, ::dismiss, destructive = true)
     }

@@ -17,7 +17,7 @@ internal object TeamCorrectionSync {
     private var transferInFlight=false
     private var correctionInFlight=false
     fun tryBeginTransfer(ctx:Context):Boolean=DataFiles.withLock {
-        if(invoiceInFlight||transferInFlight||correctionInFlight||pending(ctx))return@withLock false
+        if(invoiceInFlight||transferInFlight||correctionInFlight||pending(ctx)||TeamRestoreGate.paused(ctx))return@withLock false
         transferInFlight=true
         true
     }
@@ -53,7 +53,8 @@ internal object TeamCorrectionSync {
         invoiceInFlight=true
     }
     fun requireInvoiceRestoreSafe(ctx:Context)=DataFiles.withLock{
-        check(!invoiceInFlight){"Billit işlemi devam ediyor; yedek geri yükleme yapılamaz."}
+        check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight){"Fatura, saat aktarımı veya düzeltme devam ediyor; yedek geri yükleme yapılamaz."}
+        TeamRestoreGate.requireIdle()
         BillitInvoiceJournal.requireClear(ctx)
     }
     fun endInvoice()=DataFiles.withLock { invoiceInFlight=false }
