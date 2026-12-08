@@ -366,3 +366,5 @@ The employee day view now displays approved and declined results with the privat
 ### 2026-12-08 — administrator alert for new leave requests
 
 New portal and WhatsApp-confirmed leave requests can notify one explicitly nominated, authorized consenting pilot administrator in the administrator's approved language. Notification text contains no employee details. Pending edits retain a single alert, closed requests cancel before delivery, and turning off the company event stops pending sends. Schema 20 extends the original queue, restores an earlier backup and blocks replay of restored uncertain alerts. Six focused MariaDB regressions passed with simulated provider responses. The APK adds the company event, dedicated template draft and recipient readiness. A direct Android deep link and live provider acceptance remain open.
+
+- Further queue testing covers a declined request reopened and edited before the next delivery batch. Only the immediately previous pending revision may be advanced. The superseded review remains stale and is cancelled.

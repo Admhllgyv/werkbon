@@ -303,6 +303,22 @@ integration('new leave alerts reach only the named consenting manager and contai
     {revision:0,disabled:['leave_requested']},f.admin)).status,200);
   await deliver();assert.equal(sent.length,1);
   assert.equal((await rows()).find(row=>row.entry_id===paused.id).status,'cancelled');
+
+  assert.equal((await f.request('PUT','/api/admin/whatsapp-event-settings/company',{revision:1,disabled:[]},f.admin)).status,200);
+  const resubmitted=await request('2026-12-23');
+  const decline=await f.request('POST','/api/admin/leave/'+resubmitted.id+'/decide',
+    {revision:resubmitted.revision,decision:'rejected'},f.admin);
+  assert.equal(decline.status,200);
+  const amend=(revision,endDate)=>f.request('PUT','/api/leave/'+resubmitted.id,
+    {clientId:resubmitted.clientId,startDate:'2026-12-23',endDate,kind:'leave',revision},f.employee);
+  const reopened=await amend(decline.data.request.revision,'2026-12-23');
+  assert.equal(reopened.status,200);
+  const amended=await amend(reopened.data.request.revision,'2026-12-24');
+  assert.equal(amended.status,200);
+  await deliver();
+  assert.equal(sent.length,2,'Only the reopened review is notified');
+  assert.deepEqual((await rows()).filter(row=>row.entry_id===resubmitted.id).map(row=>[row.entry_revision,row.status]),
+    [[resubmitted.revision,'cancelled'],[amended.data.request.revision,'accepted']]);
 });
 
 integration('missing public assets do not expose absolute hosting paths to anonymous visitors', async t => {

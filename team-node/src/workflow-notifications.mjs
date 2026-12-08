@@ -129,8 +129,8 @@ export async function enqueueLeaveRequest(c,config,row,stamp){
 }
 // A pending edit updates the same alert. A sent or cancelled alert is never reopened.
 export async function advanceQueuedLeaveRequest(c,row,stamp){
-  await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND event=? AND status IN ${ACTIVE}`,
-    [row.revision,stamp,row.id,LEAVE_REQUEST_NOTIFICATION]);
+  await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND entry_revision=? AND event=? AND status IN ${ACTIVE}`,
+    [row.revision,stamp,row.id,Number(row.revision)-1,LEAVE_REQUEST_NOTIFICATION]);
 }
 async function enqueue(c,user,row,event,namespace,stamp){
   if(!user)return false;
