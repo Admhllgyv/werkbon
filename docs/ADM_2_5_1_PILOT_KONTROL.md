@@ -5,9 +5,9 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
 - [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
-- [ ] Canlı Hostinger otomatik deploy kapalı; cron durdurulmuş; tutarlı eski sürüm yedeği almak için yazmaları durdur.
-- [ ] Mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş test DB'de restore dene. Canlı DB'ye test restore yapma.
-- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 13'e yükseltilen DB eski sunucuyla açılamaz; geri dönüş için eski sürüm + yükseltme öncesi yedek veya ayrıca planlanmış veri göçü gerekir. Yükseltmeden sonraki kayıtları kaybetme riski nedeniyle otomatik geri dönüş yok.
+- [ ] Ayrı pilot ortamında otomatik dağıtımı, cron'u ve veri yazımlarını duraklat. Yedekleme ve yükseltme adımlarını bu ortamda uygula.
+- [ ] Pilotun mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş pilot DB'de restore dene.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 14'e yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
 
 ## 2. İzole pilot kurulum
 - [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.
@@ -55,8 +55,10 @@ Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon
 
 - [ ] Ekip gerçek haftalık/aylık takvim, ayrı dönemli Timewax, altı işlem kartı, seçili güne çalışma ekleme, gerçek izin/eksik/imza kontrolü. Bağlı olmayan sunucu sayaçlarında —. Ana sayfa ve Werkbon ortak başlık/alt menü geometrisi aynı, son HTML'de onaylanan özet kartları farklı boyutlu. Bağlantılar alt sayfası gerçek servis durumlarını gösterir.
 
-- [ ] Tek çalışan kartı: aktif/pasif, saha, tarihli ücret, yeni çalışma varsayılanları, kesin bağlı web hesabı, şifre sıfırlama, müşteri ve Timewax, hatırlatma. Bağlı hesabı pasife alırken gerçek sunucu hesabı ve oturum kapanır; maaş/geçmiş ayrı. Yerel etkinleştirme portalı kendiliğinden açmaz. Bağlı olmayan hesaplar için durum uyarısı. Telefon/dil/gün ve WhatsApp izni sunucudan; yerel varsayılan saatler henüz portala aktarılmaz. Eski veride aktif kişiler kullanıcı tarafından doğrulanır, örnek isim silinmez.
+- [ ] Tek çalışan kartı: aktif/pasif, saha, tarihli ücret, yeni çalışma varsayılanları, kesin bağlı web hesabı, şifre sıfırlama, müşteri ve Timewax, hatırlatma. Bağlı hesabı pasife alırken gerçek sunucu hesabı ve oturum kapanır; maaş/geçmiş ayrı. Yerel etkinleştirme portalı kendiliğinden açmaz. Bağlı olmayan hesaplar için durum uyarısı. Telefon, dil, gün ve WhatsApp izni sunucudan gelir. Aktif çalışanları onayla ve mevcut kişi kayıtlarını koru.
 
-- [ ] Şema 13 eşleşen APK/portal: çalışan kartındaki yeni çalışma başlangıç/mola/bitiş değerini değiştir, tam eşitle, çalışanın kendi portalında yeni formun varsayılanlarını kontrol et. Diğer çalışanların formu, eski kayıtlar/imzalar, WhatsApp hatırlatmaları değişmez. Eski APK eksik alanla kişisel varsayılanı silemez. v12 yedeğini ayrı boş veritabanında geri yükle; yeni tablo ve şifreli v13 yedeğini doğrula.
+- [ ] Eşleşen APK/portal ile çalışan kartındaki başlangıç, mola ve bitiş saatlerini değiştir ve tam eşitle. Yeni formda kişisel varsayılanları ve vardiya esaslı hatırlatma önizlemesini kontrol et. Diğer çalışanların varsayılanlarını, kayıtlı sabit hatırlatmaları ve eski kayıtları karşılaştır. v13 yedeğini ayrı boş pilot veritabanında geri yükle ve yeni şifreli v14 yedeğini doğrula.
+
+- [ ] Portalda aktarılmış bir çalışma ve onaylanmış bir fiş için gerekçeli düzeltme veya iptal talebi aç. APK'da Ekip → İade / iptal ekranından bağlı kayıt ve inceleme kararını kontrol et. Kararın portalda görünmesini ve inceleme sırasında kaynak kaydın, imzanın ve finansal geçmişin korunmasını doğrula.
 
 - [ ] Portal aylık haftalar -> haftalık günler -> gün detayına gerçek gezinme; imzalar korunur. Timewax haftalık salt okunur plan listesi, 7 gün, gerçek okuma zamanı varsa göster. Kaynak yoksa hata; sahte plan yok. CI ekran görüntülerini onaylı HTML ile karşılaştır. Timewax Google bağlantısı önceki gerçek denemede veri vermedi; izinli gerçek salt okunur kaynak doğrulanmadan canlı olarak hazır sayılmaz.
