@@ -26,13 +26,13 @@ test('calendar day opens the day-scoped receipt renderer and preserves start-onl
   assert.match(app,/if\(state\.page==='receipts'\)/);
   const calls=[];
   const ctx=context('en');
-  const body={append(node){calls.push({action:node.children[0].label});}};
+  const body={append(...nodes){calls.push(nodes.at(-1).children[0].label);}};
   ctx.showModal=(_title,render)=>render(body);
-  ctx.el=(_tag,_attrs,...children)=>({children});
-  ctx.button=(label,run)=>({label,run});
-  ctx.renderReceipts=(body,day)=>calls.push({body,day});
+  ctx.el=(_tag,_attrs,...children)=>({children,append(){}});
+  ctx.button=(label,run)=>({label,run,setAttribute(){}});
+  ctx.ownDayReceipts=day=>{calls.push(day);return [];};
   vm.runInContext("staffDate = day=>day; staffDayReceipts('2026-08-13')",ctx);
-  assert.deepEqual(calls,[{body,day:'2026-08-13'},{action:'Cancel'}]);
+  assert.deepEqual(calls,['2026-08-13','Back to day']);
   assert.match(staff,/\(\)=>staffDayReceipts\(day\)/);
   assert.match(app,/function renderReceipts\(main,day=null\)/);
   assert.match(app,/receiptDate===day/);

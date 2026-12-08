@@ -284,9 +284,19 @@ try{
   await page.locator('.modal .staff-day-receipt-button').click();
   await checkStaffSheet(page,viewport);
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-receipts.png');
-  assert.ok(await page.locator('.modal .upload-area').count()>0);
-  assert.equal(await page.locator('.modal .receipt-tile').count(),1,'Only own receipts for the selected date');
-  assert.match(await page.locator('.modal .receipt-tile img').getAttribute('src'),/receipt-day\/image$/);
+  const receiptRows=page.locator('.modal .staff-receipt-row');
+  assert.deepEqual(await receiptRows.evaluateAll(rows=>rows.map(row=>row.dataset.receiptId)),['receipt-day']);
+  assert.equal(await receiptRows.locator('button').count(),1,'Approved receipt can be viewed but not edited or deleted');
+  assert.ok(await receiptRows.locator('button').evaluate(n=>n.getBoundingClientRect().height>=44));
+  const receiptImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=','base64');
+  await page.route('**/api/receipts/receipt-day/image?original=1',route=>route.fulfill({contentType:'image/png',body:receiptImage}));
+  await receiptRows.locator('button').click();
+  assert.match(await page.locator('.modal .receipt-preview').getAttribute('src'),/receipt-day\/image\?original=1$/);
+  assert.equal(await page.locator('.modal input').count(),0,'Preview is read-only');
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-receipt-preview.png');
+  await page.locator('.staff-sheet-footer button').click();
+  await page.locator('.modal .staff-day-receipt-add').click();
+  assert.equal(await page.locator('.modal .staff-day-receipt-add').getAttribute('aria-expanded'),'true');
   await page.route('**/api/receipts',async route=>{
     if(route.request().method()==='POST'){
       assert.ok(route.request().postDataJSON().imageBase64,'Receipt image uploaded');
@@ -295,13 +305,19 @@ try{
     return route.fulfill({json:{receipts:fixtureReceipts}});
   });
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('.modal .upload-actions button').last().click()]);
-  await chooser.setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=','base64')});
+  await chooser.setFiles({name:'test.png',mimeType:'image/png',buffer:receiptImage});
   await page.locator('.modal input[name="receiptDate"]').waitFor();
   assert.equal(await page.locator('.modal input[name="receiptDate"]').inputValue(),'2026-08-13','Selected day pre-fills receipt date when OCR has no date');
+  assert.deepEqual(await page.locator('.modal .form-grid [name]').evaluateAll(nodes=>nodes.map(node=>node.name)),
+    ['projectId','amount','category','receiptDate']);
+  if(lang==='tr'&&viewport.width===393){
+    assert.equal(await page.locator('.modal h2').textContent(),'Fiş ekle');
+    await capturePortal(page,'portal-receipt-create.png');
+  }
   await page.locator('.modal-actions .button.danger').click();
   await checkStaffSheet(page,viewport);
   await page.locator('.modal-actions .button').first().click();
-  await page.locator('.modal .upload-area').waitFor();
+  await page.locator('.modal .staff-day-receipt-add').waitFor();
   await page.unroute('**/api/receipts');
   await page.keyboard.press('Escape');
   await page.locator('[data-tab="calendar"]').click();

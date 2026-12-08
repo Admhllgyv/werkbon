@@ -398,3 +398,7 @@ The optional receipt event acknowledges a committed, awaiting-review portal subm
 ### 2026-12-08 — weekly WhatsApp missing-work reminder
 
 The APK administrator can save a weekday and time that take effect on the next local date. The cron uses the company delivery window and the company/employee event controls, scans only the configured pilot accounts, and rechecks the missing days at delivery. Complete records, holidays, leave, non-working days and today's unended shift are excluded. At most one notice per account and week can dispatch. Only the missing dates and portal link enter the dedicated template. Schema 22 adds the saved schedule and supports schema 21 backups. Isolated migration from actual schema 21 and rollback from its verified backup passed. Targeted Node/MariaDB integration and the Android build passed. No provider traffic used real credentials.
+
+### 2026-12-08 — day receipt list and original preview
+
+The employee’s day receipt list now follows the approved single-column card layout. A receipt can open its authenticated original photo, a writable receipt has an edit action, and a draft can be offered for deletion subject to the existing revision and ownership rules. The add button reveals the real camera/file choices. The subsequent form leads with the project and has the selected day in the header. Approved receipts still accept correction requests from the read-only preview. Browser evidence covers the true upload control, own-account and date boundaries, locked records and the original-image route. All 16 browser cases passed.

@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Employee portal receipts
+
+- The per-day receipt list now uses the approved card layout and a clear return to that day. Original photo preview stays authenticated. Edit and deletion respect the existing receipt status and revision rules. Real upload and OCR remain in the validated flow. Chromium passed all 16 cases and the focused employee UI test passed.
+
 ## Weekly WhatsApp missing-work reminder
 
 - The APK administrator can select the weekday and local time. Company-window, worker consent and event preferences are checked before the reminder. Work, confirmed or pending leave, public holidays and non-working days come from the existing reminder rules. Pending sends recheck missing dates and the queue allows one notice per pilot worker and week. Real provider sending remains disabled by default.

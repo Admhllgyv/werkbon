@@ -598,15 +598,18 @@ function chooseReceipt(camera=false,day=null) {
     try {
       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
       const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
-      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false,day);
+      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false,day,true);
     }catch(e){closeModal();toast(e.message,true);}
   },{once:true});
   input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();
 }
-function receiptDialog(receipt,admin=false,day=null) {
+function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
   const locked=['approved','imported'].includes(receipt.status);
-  showModal(locked?st('receiptDetail'):st('checkReceipt'),(body)=>{
-    body.append(el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:'Yüklenen fişin tamamı'}));
+  const dayEditor=Boolean(day&&!admin);
+  const title=st(locked?'receiptDetail':dayEditor?(newlyUploaded?'addReceipt':'editReceipt'):'checkReceipt');
+  showModal(title,body=>{
+    const photo=el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:st('receiptDetail')});
+    if(!dayEditor)body.append(photo);
     const hasProposal=Number.isFinite(receipt.amount)&&receipt.amount>0&&Boolean(receipt.receiptDate);
     if(!locked)body.append(notice(hasProposal?st('receiptOcrHint'):st('receiptNoOcr'),hasProposal?'':'amber'));
     for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
@@ -616,7 +619,13 @@ function receiptDialog(receipt,admin=false,day=null) {
     const project=field(st('project'),'projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(receipt),attrs:{disabled:locked}});
     const category=field(st('category'),'category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:st(({Malzeme:'material',Parking:'parking',Eten:'food',Hotel:'hotel','Diğer':'other'})[v])})),attrs:{disabled:locked}});
     if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}
-    grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);form.append(grid);
+    if(dayEditor){
+      category.wrap.classList.remove('wide');
+      date.wrap.classList.add('wide');
+      grid.append(project.wrap,amount.wrap,category.wrap,date.wrap);
+    }else grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);
+    form.append(grid);
+    if(dayEditor)form.append(photo);
     if(receipt.ocrText)form.append(el('details',{},el('summary',{},st('photoText')),el('pre',{class:'ocr-text'},receipt.ocrText)));
     if(!locked){
       const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?st('confirm'):st('confirmSend'));
@@ -644,7 +653,7 @@ function receiptDialog(receipt,admin=false,day=null) {
       form.append(el('div',{class:'modal-actions'},button(st('close'),()=>day?staffDayReceipts(day):closeModal(),'primary')));
     }
     body.append(form);
-  });
+  },false,dayEditor?receiptSheetDate(day):'');
 }
 
 function renderAdmin(main) {

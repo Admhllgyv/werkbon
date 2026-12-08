@@ -783,12 +783,60 @@ function staffConfirmRemoval(day,label,path,revision,returnToDay=()=>staffDayDia
       },'danger','close')));
   });
 }
-function staffDayReceipts(day){
-  showModal(st('receipts')+' · '+staffDate(day),body=>{
-    renderReceipts(body,day);
-    body.append(el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back')));
-  });
+const receiptSheetDate = day => staffDate(day,{weekday:'long',day:'numeric',month:'long'});
+function staffDayReceiptPreview(receipt,day){
+  const back=()=>staffDayReceipts(day);
+  showModal(st('receiptDetail'),body=>{
+    const photo=el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image?original=1',alt:st('receiptDetail')});
+    photo.addEventListener('error',()=>photo.replaceWith(notice(st('receiptPhotoUnavailable'),'amber')),{once:true});
+    body.append(photo);
+    if(['approved','imported'].includes(receipt.status))staffCorrectionControls(body,'receipt',receipt,
+      ()=>staffDayReceiptPreview(receipt,day),()=>staffDayReceiptPreview(receipt,day));
+    body.append(el('div',{class:'modal-actions'},button(st('backToReceipts'),back,'','back')));
+  },false,receiptSheetDate(day));
 }
+function staffDayReceipts(day){
+  const back=()=>staffDayReceipts(day);
+  const receipts=ownDayReceipts(day);
+  showModal(st('receipts'),body=>{
+    const list=el('div',{class:'stack staff-receipt-list'});
+    for(const receipt of receipts){
+      const editable=!['approved','imported'].includes(receipt.status);
+      const canDelete=receipt.status==='draft'&&!receipt.confirmed&&!state.entries.some(entry=>entry.receiptIds?.includes(receipt.id));
+      const actions=el('div',{class:'staff-receipt-actions'},
+        button(st('view'),()=>staffDayReceiptPreview(receipt,day),'small','photo'),
+        editable?button(st('edit'),()=>receiptDialog(receipt,false,day),'small','edit'):null,
+        canDelete?button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
+          '/api/receipts/'+encodeURIComponent(receipt.id),receipt.revision,back),'small danger','close'):null);
+      list.append(el('article',{class:'card card-pad staff-receipt-row','data-receipt-id':receipt.id},
+        el('div',{class:'staff-project-heading'},el('span',{class:'entry-icon'},icon('receipt')),
+          el('div',{},el('h3',{},receipt.category||st('receiptDetail')),
+            el('p',{class:'card-subtitle'},staffProjectTitle(findProject(receipt.projectId)||receipt))),
+          el('strong',{class:'staff-receipt-value'},Number.isFinite(receipt.amount)?money(receipt.amount):'—')),
+        badge(receipt.status||(receipt.confirmed?'submitted':'draft')),actions));
+    }
+    if(!receipts.length)list.append(el('p',{class:'inline-meta'},st('receiptEmpty')));
+    const photoOptions=el('div',{class:'upload-actions staff-receipt-actions',hidden:true},
+      button(st('cameraPhoto'),()=>chooseReceipt(true,day),'primary','camera'),
+      button(st('choosePhoto'),()=>chooseReceipt(false,day),'','photo'));
+    const add=button(st('addReceipt'),()=>{
+      photoOptions.hidden=!photoOptions.hidden;
+      add.setAttribute('aria-expanded',String(!photoOptions.hidden));
+    },'primary full staff-day-receipt-add','plus');
+    add.setAttribute('aria-expanded','false');
+    body.append(list,add,photoOptions,el('div',{class:'modal-actions'},
+      button(st('backToDay'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back')));
+  },false,receiptSheetDate(day));
+}
+for(const [lang,[addReceipt,editReceipt,backToDay,backToReceipts,receiptPhotoUnavailable]] of Object.entries({
+  tr:['Fiş ekle','Fişi düzenle','Güne dön','Fişlere dön','Fiş fotoğrafı yüklenemedi.'],
+  nl:['Bon toevoegen','Bon bewerken','Terug naar de dag','Terug naar de bonnen','Bonfoto kon niet worden geladen.'],
+  ro:['Adaugă bon','Editează bonul','Înapoi la zi','Înapoi la bonuri','Fotografia bonului nu a putut fi încărcată.'],
+  en:['Add receipt','Edit receipt','Back to day','Back to receipts','The receipt photo could not be loaded.'],
+  fr:['Ajouter un reçu','Modifier le reçu','Revenir au jour','Revenir aux reçus','Impossible de charger la photo du reçu.'],
+  de:['Beleg hinzufügen','Beleg bearbeiten','Zurück zum Tag','Zurück zu den Belegen','Das Belegfoto konnte nicht geladen werden.'],
+  bg:['Добави разписка','Редактирай разписката','Към деня','Към разписките','Снимката на разписката не може да се зареди.'],
+})) Object.assign(STAFF_COPY[lang],{addReceipt,editReceipt,backToDay,backToReceipts,receiptPhotoUnavailable});
 for(const [lang,label] of Object.entries({tr:'Saatlik ücret',nl:'Uurloon',ro:'Tarif orar',en:'Hourly rate',
   fr:'Taux horaire',de:'Stundenlohn',bg:'Почасова ставка'}))STAFF_COPY[lang].ownHourlyRate=label;
 for(const [lang,[profileDefaultShift,profileCustomers,profileAvailable,profileUnavailable]] of Object.entries({
