@@ -438,12 +438,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   // Read authoritative historical identities before constructing the APK snapshot.
   // This is a read-only admin bearer endpoint; no payroll or worker data is returned.
   read('get','/api/admin/apk-project-links',true,async()=>{
-    const rows=await db.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name,p.city FROM apk_project_links l JOIN projects p ON p.id=l.project_id ORDER BY l.source_key LIMIT 10001');
+    const rows=await db.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name,p.city,p.active FROM apk_project_links l JOIN projects p ON p.id=l.project_id ORDER BY l.source_key LIMIT 10001');
     if(rows.length>10000)fail(422,'Proje bağlantı listesi çok büyük.');
-    return {links:rows.map(r=>({sourceKey:r.source_key,projectId:r.project_id,customerName:r.customer_name,code:r.code,name:r.name,city:r.city}))};
+    return {links:rows.map(r=>({sourceKey:r.source_key,projectId:r.project_id,customerName:r.customer_name,code:r.code,name:r.name,city:r.city,active:Number(r.active)===1}))};
   });
 
-  async function upsertApkProjects(c,projects,strictProjectIdentity,stamp,completeCatalog=false){
+  async function upsertApkProjects(c,projects,strictProjectIdentity,stamp,completeCatalog=false,automatic=false){
     const projectIdentity=(code,customer,name)=>JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
       const projectIds = new Map();
       const boundProjects = strictProjectIdentity ? await c.query('SELECT l.source_key,l.project_id,l.customer_name,p.code,p.name FROM apk_project_links l JOIN projects p ON p.id=l.project_id') : [];
@@ -485,8 +485,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       // This is the complete APK catalog; preserve all old project IDs, hours and signatures.
       // Only their ability to accept new work is retired.
       const current=new Set(projectIds.values());
-      for(const row of await c.query('SELECT id FROM projects WHERE active=1'))
-        if(!current.has(row.id))await c.execute('UPDATE projects SET active=0 WHERE id=?',[row.id]);
+      const omitted=(await c.query('SELECT id FROM projects WHERE active=1 FOR UPDATE')).filter(row=>!current.has(row.id));
+      if(automatic&&omitted.length)fail(409,'Otomatik eşitleme etkin portal projelerini kaldıramaz. Proje listesini kontrol edin.');
+      for(const row of omitted)await c.execute('UPDATE projects SET active=0 WHERE id=?',[row.id]);
     }
     return projectIds;
   }
@@ -509,7 +510,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   app.put('/api/admin/apk-project-catalog',async(req,res)=>{
     const input=req.body;
     if(!input||typeof input!=='object'||Array.isArray(input)||!Array.isArray(input.projects)||input.projects.length>1000||
-      input.strictProjectIdentity!==true||input.catalogComplete!==true||!Array.isArray(input.customerWorkflows))fail(422,'Tam APK proje listesi gerekli.');
+      input.strictProjectIdentity!==true||input.catalogComplete!==true||!Array.isArray(input.customerWorkflows)||
+      input.automatic!==undefined&&typeof input.automatic!=='boolean')fail(422,'Tam APK proje listesi gerekli.');
     const clean=(v,max,optional=false)=>{
       if(optional&&(v===null||v===undefined||v===''))return '';
       if(typeof v!=='string'||!v.trim()||v.length>max)fail(422,'Proje bilgisi geçersiz.');
@@ -526,8 +528,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if(new Set(projects.map(p=>p.sourceKey)).size!==projects.length||new Set(identities).size!==projects.length)fail(422,'Proje kimliği tekrarlı.');
     const customerWorkflows=parseCustomerWorkflows(input.customerWorkflows);
     const result=await mutate(req,true,async(c,admin)=>{
-      const stamp=nowIso(),ids=await upsertApkProjects(c,projects,true,stamp,true);
-      await replaceCustomerWorkflows(c,customerWorkflows,stamp);
+      const stamp=nowIso(),ids=await upsertApkProjects(c,projects,true,stamp,true,input.automatic===true);
+      await replaceCustomerWorkflows(c,customerWorkflows,stamp,input.automatic===true);
       await db.audit(c,admin.id,'apk_project_catalog_synced',admin.id,{projects:projects.length});
       return {ok:true,projects:projects.length,projectLinks:[...ids].map(([sourceKey,id])=>({sourceKey,id}))};
     });
@@ -539,6 +541,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const input = req.body;
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         !Array.isArray(input.workers) || !Array.isArray(input.projects) || !Array.isArray(input.work) ||
+        input.automatic!==undefined&&typeof input.automatic!=='boolean' ||
         input.workers.length > 100 || input.projects.length > 1000 || input.work.length > 10000) {
       fail(422, 'APK senkronizasyon listeleri geçersiz veya çok büyük.');
     }
@@ -599,8 +602,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
           [w.userId,w.name,w.rateCents,stamp]);
         await publishWorkerDefaults(c,w.userId,w.workDefaults,stamp);
       }
-      const projectIds=await upsertApkProjects(c,projects,strictProjectIdentity,stamp,strictProjectIdentity&&input.catalogComplete===true);
-      await replaceCustomerWorkflows(c,customerWorkflows,stamp);
+      const projectIds=await upsertApkProjects(c,projects,strictProjectIdentity,stamp,strictProjectIdentity&&input.catalogComplete===true,input.automatic===true);
+      await replaceCustomerWorkflows(c,customerWorkflows,stamp,input.automatic===true);
       // Preserve submitted/unapproved web work. APK snapshots are replaceable,
       // and the transaction rolls back on ANY error.
       // Keep original wage snapshots for existing source IDs when hourly rates change.

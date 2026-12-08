@@ -53,7 +53,7 @@ internal object TeamCatalogSync {
             val bindings=projectBindings(api)
             val catalog=DataFiles.withLock {
                 TeamCorrectionSync.requireClear(ctx)
-                catalogPayload(latest,bindings)
+                catalogPayload(latest,bindings,automatic=true)
             }
             require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
             val catalogResult=api.json("/api/admin/apk-project-catalog","PUT",catalog)
@@ -69,7 +69,7 @@ internal object TeamCatalogSync {
             }
             if(confirmedRates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",confirmedRates))
             if (links.values.none{it.isNotBlank()} || requiredNames(ctx,latest,links).any{links[it].orEmpty().isBlank()}) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
-            val answer = publish(ctx,session,latest,links)
+            val answer = publish(ctx,session,latest,links,automatic=true)
             "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
             }finally{TeamRestoreGate.endPublication()}
         }
@@ -122,13 +122,13 @@ internal object TeamCatalogSync {
             }finally{TeamRestoreGate.endPublication()}
         }
 
-    private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>): JSONObject {
+    private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>,automatic:Boolean=false): JSONObject {
         val api = TeamApi(session)
         val users = api.json("/api/admin/users").optJSONArray("users")?.let { rows ->
             (0 until rows.length()).map { rows.getJSONObject(it) }
         }.orEmpty()
         val bindings = projectBindings(api)
-        val outgoing = DataFiles.withLock { TeamCorrectionSync.requireClear(ctx);payload(ctx,state,users,links,bindings) }
+        val outgoing = DataFiles.withLock { TeamCorrectionSync.requireClear(ctx);payload(ctx,state,users,links,bindings,automatic) }
         require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
         val answer = api.json("/api/admin/apk-sync", "PUT", outgoing)
         require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
@@ -152,9 +152,18 @@ internal object TeamCatalogSync {
         return answer
     }
 
-    internal fun catalogPayload(state:AppState,bindings:List<TeamProjectKeys.Binding>):JSONObject {
+    internal fun catalogPayload(
+        state:AppState,
+        bindings:List<TeamProjectKeys.Binding>,
+        automatic:Boolean=false
+    ):JSONObject {
         val projects = JSONArray()
         val keyByLabel = TeamProjectKeys.plan(state.projects,bindings)
+        if (automatic) {
+            check(state.projects.isNotEmpty() && bindings.filter { it.active }.all { it.key in keyByLabel.values }) {
+                "Yerel proje listesi eksik. Portal geçmişini korumak için kataloğu kontrol edip elle eşitleyin."
+            }
+        }
         for (p in state.projects) {
             val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
             projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
@@ -168,11 +177,11 @@ internal object TeamCatalogSync {
                 .put("whatsappUpdates",customer.workflow.whatsappUpdates))
         }
         return JSONObject().put("strictProjectIdentity",true).put("catalogComplete",true)
-            .put("projects",projects).put("customerWorkflows",customerWorkflows)
+            .put("automatic",automatic).put("projects",projects).put("customerWorkflows",customerWorkflows)
     }
 
     fun payload(ctx: Context, state: AppState, users: List<JSONObject>, links: Map<String, String>,
-                bindings: List<TeamProjectKeys.Binding> = emptyList()): JSONObject {
+                bindings: List<TeamProjectKeys.Binding> = emptyList(), automatic:Boolean=false): JSONObject {
         val workers = JSONArray()
         val byName = state.workers.associateBy { it.name }
         require(byName.size == state.workers.size) { "Aynı isimde birden fazla Werkbon çalışanı var." }
@@ -190,7 +199,7 @@ internal object TeamCatalogSync {
             workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))
                 .put("workDefaults",JSONObject().put("start",defaults[0]).put("pause",defaults[1]).put("end",defaults[2])))
         }
-        val catalog=catalogPayload(state,bindings)
+        val catalog=catalogPayload(state,bindings,automatic)
         val keyByLabel=TeamProjectKeys.plan(state.projects,bindings)
         val rows = JSONArray()
         for ((key, entries) in WeekStore.load(ctx)) for ((index, e) in entries.withIndex()) {

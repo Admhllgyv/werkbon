@@ -16,11 +16,12 @@ export function parseCustomerWorkflows(value) {
     return {key:tokenHash(name),name,signatureRequired:p.signatureRequired,signatureReminder:p.signatureReminder,whatsappUpdates:p.whatsappUpdates};
   });
 }
-export async function replaceCustomerWorkflows(c,rows,stamp=nowIso()) {
+export async function replaceCustomerWorkflows(c,rows,stamp=nowIso(),preserveUnlisted=false) {
   if(rows===null)return;
-  // This is a complete, validated APK customer-policy snapshot, not historical documents.
-  await c.execute('DELETE FROM customer_workflows');
-  for(const p of rows)await c.execute('INSERT INTO customer_workflows(customer_key,customer_name,signature_required,signature_reminder,whatsapp_updates,updated_at) VALUES(?,?,?,?,?,?)',
+  if(!preserveUnlisted)await c.execute('DELETE FROM customer_workflows');
+  for(const p of rows)await c.execute(`INSERT INTO customer_workflows(customer_key,customer_name,signature_required,signature_reminder,whatsapp_updates,updated_at)
+    VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE customer_name=VALUES(customer_name),signature_required=VALUES(signature_required),
+    signature_reminder=VALUES(signature_reminder),whatsapp_updates=VALUES(whatsapp_updates),updated_at=VALUES(updated_at)`,
     [p.key,p.name,Number(p.signatureRequired),Number(p.signatureReminder),Number(p.whatsappUpdates),stamp]);
 }
 export async function customerWorkflowForProject(c,projectId) {

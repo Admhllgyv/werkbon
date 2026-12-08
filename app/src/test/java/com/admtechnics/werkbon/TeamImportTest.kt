@@ -25,6 +25,24 @@ class TeamImportTest {
     private val state get() = Store.defaults().copy(workers = listOf(worker), projects = listOf(project), sentInvoices = emptyList())
     @Before fun seedSavedState() { Store.save(ctx, state) }
 
+    @Test fun automaticPublicationRejectsEmptyOrIncompleteActiveCatalog() {
+        val binding = TeamProjectKeys.Binding(TeamProjectKeys.legacy(project), "portal-project",
+            project.code, project.name, project.customerName)
+        val newProject = Project("TEST-2", "Second project", project.customerName)
+        val partial = state.copy(projects = listOf(newProject))
+        assertThrows(IllegalStateException::class.java) {
+            TeamCatalogSync.catalogPayload(state.copy(projects = emptyList()), emptyList(), automatic = true)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            TeamCatalogSync.catalogPayload(partial, listOf(binding), automatic = true)
+        }
+        val archive = TeamCatalogSync.catalogPayload(state.copy(projects = listOf(project.copy(archived = true))),
+            listOf(binding), automatic = true)
+        assertFalse(archive.getJSONArray("projects").getJSONObject(0).getBoolean("active"))
+        assertTrue(TeamCatalogSync.catalogPayload(partial, listOf(binding.copy(active = false)),
+            automatic = true).getBoolean("automatic"))
+    }
+
     private fun work(id: String = "work-1", date: String = "2026-12-04", status: String = "approved") = JSONObject()
         .put("id", id).put("status", status).put("workDate", date).put("start", "07:00").put("end", "17:00").put("breakMinutes", 30)
     private fun receipt(id: String) = JSONObject().put("id", id).put("status", "approved").put("confirmed", true)

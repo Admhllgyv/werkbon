@@ -41,9 +41,9 @@ async function capturePortal(page,name){
 }
 let browser;
 try{
- browser=await chromium.launch({headless:true});
+ browser=await chromium.launch({headless:true,executablePath:process.env.ADM_TEST_CHROMIUM||undefined});
  const cases=[
-   ...[{width:320,height:640},{width:360,height:640},{width:360,height:740},{width:384,height:800},{width:412,height:850},{width:1280,height:800}].map(viewport=>({viewport,lang:'tr'})),
+   ...[{width:320,height:640},{width:360,height:640},{width:360,height:740},{width:384,height:800},{width:393,height:820},{width:412,height:850},{width:1280,height:800}].map(viewport=>({viewport,lang:'tr'})),
    ...['nl','ro','en','fr','de','bg'].map(lang=>({viewport:{width:360,height:740},lang}))
  ];
  for(const {viewport,lang} of cases){
@@ -73,6 +73,17 @@ try{
     return Object.fromEntries(['.app-header','.bottom-nav','.staff-heading','.staff-period','.staff-page > .staff-stats','.nav-item','.nav-item svg','.nav-item span','.staff-page > .staff-stats .staff-stat'].map(s=>[s,[...document.querySelectorAll(s)].map(rect)]));
   });
   const first=await geometry();
+  if([320,393].includes(viewport.width)){
+    const narrow=viewport.width===320;
+    const inset=narrow?9:15;
+    assert.deepEqual(first['.app-header'][0],[0,0,viewport.width,narrow?70:80]);
+    assert.deepEqual(first['.staff-heading'][0],[inset,narrow?81:95,viewport.width-2*inset,45]);
+    assert.deepEqual(first['.staff-period'][0],[inset,narrow?138:152,viewport.width-2*inset,52]);
+    assert.deepEqual(first['.staff-page > .staff-stats'][0],[inset,narrow?200:214,viewport.width-2*inset,66]);
+    const navHeight=narrow?69:73;
+    assert.deepEqual(first['.bottom-nav'][0],[0,viewport.height-navHeight,viewport.width,navHeight]);
+    assert.equal(first['.nav-item'][0][3],narrow?51:55);
+  }
   const periodGeometry=()=>page.locator('.staff-period-nav').evaluate(n=>Array.from(n.querySelectorAll('.icon-button,.staff-period-center,.staff-period-center svg'),c=>{
     const r=c.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(v=>Math.round(v*10)/10);
   }));

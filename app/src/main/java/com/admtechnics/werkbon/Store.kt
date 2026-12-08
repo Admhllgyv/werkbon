@@ -87,17 +87,11 @@ object Store {
         compIban = "BE9868932157293",
         compBic = "GKCCBEBB",
         compLogoPath = "",
-        workers = listOf(Worker("Adem", 25.0), Worker("Melih", 20.0)),
-        projects = listOf(
-            Project("E260001", "Kruidvat Diepenbeek", "Kruidvat"),
-            Project("E260002", "ICI PARIS XL Hasselt", "ICI Paris XL")
-        ),
+        workers = emptyList(),
+        projects = emptyList(),
         categories = listOf("Malzeme", "Parking", "Eten", "Hotel"),
         proformas = emptyList(),
-        customers = listOf(
-            Customer("Kruidvat", "Kerkstraat", "10", "3590", "Diepenbeek", "BE", "BE 0123.456.789", 48.0),
-            Customer("ICI Paris XL", "Demerstraat", "25", "3500", "Hasselt", "BE", "BE 987.654.321", 46.61)
-        ),
+        customers = emptyList(),
         themeName = "orange",
         sentInvoices = emptyList()
     )

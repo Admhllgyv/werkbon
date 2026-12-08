@@ -53,7 +53,8 @@ internal val pdfDutch: Locale = Locale.forLanguageTag("nl-NL")
 
 internal class AdmPdfStyle(
     ctx: Context, private val state: AppState, private val projectLabel: String,
-    private val year: Int, private val week: Int
+    private val year: Int, private val week: Int,
+    private val minimumProjectTop: Float = 205f
 ) : AutoCloseable {
     val navy = Color.rgb(16, 38, 56)
     val orange = Color.rgb(237, 107, 9)
@@ -213,7 +214,7 @@ internal class AdmPdfStyle(
     private fun partyHeight(own: Boolean): Float = partyLines(own).sumOf { row ->
         (wrap(row.value, if (own) 260f else partyWidth, row.size, row.strong).size * max(13f, row.size + 2f)).toDouble()
     }.toFloat()
-    private val fullProjectTop get() = max(205f, 128f + 15f + max(partyHeight(true), partyHeight(false)) + 8f)
+    private val fullProjectTop get() = max(minimumProjectTop, 128f + 15f + max(partyHeight(true), partyHeight(false)) + 8f)
     private fun parties(c: Canvas) {
         for (own in listOf(true, false)) {
             val x = if (own) left else partyX

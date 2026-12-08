@@ -6,7 +6,7 @@ import java.util.Locale
 
 /** Shared project identity for catalog sync, imports and signed PDFs. */
 internal object TeamProjectKeys {
-    data class Binding(val key: String, val projectId: String, val code: String, val name: String, val customer: String)
+    data class Binding(val key: String, val projectId: String, val code: String, val name: String, val customer: String, val active: Boolean = true)
     private fun norm(s: String) = s.trim().uppercase(Locale.ROOT)
     private fun hash(s: String) = MessageDigest.getInstance("SHA-256")
         .digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -19,7 +19,7 @@ internal object TeamProjectKeys {
 
     fun parse(rows: JSONArray): List<Binding> = (0 until rows.length()).map { i ->
         val r=rows.getJSONObject(i)
-        Binding(r.getString("sourceKey"),r.getString("projectId"),r.getString("code"),r.getString("name"),r.getString("customerName"))
+        Binding(r.getString("sourceKey"),r.getString("projectId"),r.getString("code"),r.getString("name"),r.getString("customerName"),r.optBoolean("active",true))
     }
 
     /** Preserve any exact existing binding. Never give its key to a differently named project. */

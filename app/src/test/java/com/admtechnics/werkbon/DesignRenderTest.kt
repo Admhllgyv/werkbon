@@ -33,27 +33,31 @@ class DesignRenderTest {
 
     @Before fun seedData() {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
-        val p1="E260315 - Kruidvat Groningen"
-        val p2="E260111 - ICI Paris XL Nieuwpoort"
-        val p3="E260320 - Kruidvat Hasselt"
         val customers=listOf(
-            Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE","Handelsweg","1","5683 PS","Best","NL","BE1004539918",46.61),
-            Customer("FRIED VAN DE LAAR TOTAALTECHNIEK NL","Handelsweg","1","5683 PS","Best","NL","NL857297582B02",46.61),
-            Customer("GÖZEN","Voorbeeldstraat","12","3500","Hasselt","BE","BE0123456789",32.0,proformaRequired=false)
+            Customer("Example contractor BE", "Example Street", "1", "1000", "Brussels", "BE", "BE0000000000", 49.25),
+            Customer("Example contractor NL", "Example Road", "2", "1000 AA", "Amsterdam", "NL", "NL000000000B00", 46.25),
+            Customer("Example direct customer", "Example Square", "3", "2000", "Antwerpen", "BE", "BE0000000001", 31.0, proformaRequired=false)
         )
-        fixture=Store.defaults().copy(themeName="orange", compStreet="Voorbeeldstraat", compHouseNumber="12", compZipCode="3500", compCity="Hasselt",
-            compBtw="BE0123456789", compEmail="info@ornek.test", compGsm="", compIban="", compBic="",
-            workers=listOf(Worker("Adem",25.0),Worker("Melih",20.0),Worker("Hasan",20.0),Worker("Ahmet",22.0)),
-            customers=customers,projects=listOf(Project("E260315","Kruidvat Groningen",customers[0].name,"Groningen"),Project("E260111","ICI Paris XL Nieuwpoort",customers[1].name,"Nieuwpoort"),Project("E260320","Kruidvat Hasselt",customers[0].name,"Hasselt")),
-            proformas=listOf(Proforma("PF-2026-014",p1,"23/11/2026",listOf(ProformaItem("Werkzaamheden",84.75,46.61)),year=2026,week=48,subtotal=3950.20),
-                Proforma("PF-2026-013",p2,"23/11/2026",listOf(ProformaItem("Werkzaamheden",48.0,46.61)),year=2026,week=48,subtotal=2237.28,reference="BE261824 / E260111")),
-            sentInvoices=listOf(SentInvoice("2026W47-01-006","24/11/2026 16:30",customers[0].name,p1,3200.0,"BE261776 / E260315",2026,47,"E260315","BE1004539918")))
-        val dayHours=listOf(listOf(11.0,10.5,10.5,10.5),List(4){10.0},List(4){10.0},listOf(10.5,10.5,10.5,10.75),listOf(8.0))
+        val projects=listOf(
+            Project("TEST-101","North installation",customers[0].name,"Brussels"),
+            Project("TEST-102","Dock installation",customers[1].name,"Amsterdam"),
+            Project("TEST-103","Workshop upgrade",customers[2].name,"Antwerpen")
+        )
+        val (p1,p2,p3)=projects.map { "${it.code} - ${it.name}" }
+        fixture=Store.defaults().copy(themeName="orange", compStreet="Example Lane", compHouseNumber="12", compZipCode="1000", compCity="Brussels",
+            compBtw="BE0000000002", compEmail="office@example.test", compGsm="", compIban="", compBic="",
+            workers=listOf(Worker("Example worker A",23.0),Worker("Example worker B",18.0),Worker("Example worker C",21.0),Worker("Example worker D",24.0)),
+            customers=customers, projects=projects,
+            proformas=listOf(Proforma("PF-TEST-014",p1,"23/11/2026",listOf(ProformaItem("Werkzaamheden",80.0,49.25)),year=2026,week=48,subtotal=3940.0),
+                Proforma("PF-TEST-013",p2,"23/11/2026",listOf(ProformaItem("Werkzaamheden",48.0,46.25)),year=2026,week=48,subtotal=2220.0,reference="TEST-ORDER / TEST-102")),
+            sentInvoices=listOf(SentInvoice("TEST-INVOICE-006","24/11/2026 16:30",customers[0].name,p1,3200.0,
+                "TEST-REF / TEST-101",2026,47,projects[0].code,customers[0].btw)))
+        val dayHours=listOf(listOf(8.0,7.5,7.5,7.5),List(4){8.0},List(4){8.0},listOf(7.5,7.5,7.5,7.75),listOf(6.0))
         val work=dayHours.flatMapIndexed { day, values -> values.mapIndexed { index,hours ->
             WorkEntry(day,when(day){0,3->p1;1,4->p2;else->p3},fixture.workers[index].name,420,45,420+45+(hours*60).toInt())
         } }
         WeekStore.save(ctx,(44..48).associate { week -> "2026-W$week" to work })
-        ExpenseStore.save(ctx,mapOf("2026-W48" to listOf(Expense("example-1",0,p1,"Malzeme",220.64,""))))
+        ExpenseStore.save(ctx,mapOf("2026-W48" to listOf(Expense("example-1",0,p1,"Malzeme",123.45,""))))
         Store.save(ctx,fixture)
         WeekNav.year=2026; WeekNav.week=48
     }
@@ -180,7 +184,7 @@ class DesignRenderTest {
     @Test fun workEntryEditor() {
         launch(0)
         compose.onNodeWithText("Pazartesi").performClick()
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNodeWithText(fixture.workers.first().name).performClick()
         compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/12-work-editor.png")
     }
@@ -238,6 +242,9 @@ class DesignRenderTest {
         launch(7)
         fun bounds(tag:String)=compose.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
         val header=bounds("adm-app-header");val nav=bounds("adm-app-nav")
+        assertEquals(72f,header.height,0f)
+        assertEquals(750f,nav.top,0f)
+        assertEquals(70f,nav.height,0f)
         for(tab in 0..7){
             compose.onNodeWithTag("adm-nav-"+tab,useUnmergedTree=true).performClick()
             compose.waitForIdle()
@@ -327,19 +334,19 @@ class DesignRenderTest {
         compose.onNodeWithText("Çalışanlar").performClick()
         compose.onNodeWithText(person.name).performClick()
         compose.onNodeWithText("Ücret ve maliyet").performScrollTo().performClick()
-        for((tag,value) in listOf("pay-salary" to "1800","pay-extra" to "200","pay-meal" to "220")){
+        for((tag,value) in listOf("pay-salary" to "1600","pay-extra" to "125","pay-meal" to "150")){
             compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)),useUnmergedTree=true).performScrollTo().performTextReplacement(value)
         }
         compose.onNodeWithText("Ücret bilgilerini kaydet").performScrollTo().performClick()
         compose.onNodeWithText("Düzeltmeyi kaydet").performClick()
         compose.waitForIdle()
         val loaded=Store.load(ctx).workers.first()
-        assertEquals(2220.0,WorkerPay.at(loaded,java.time.LocalDate.now())!!.monthly,.001)
+        assertEquals(1875.0,WorkerPay.at(loaded,java.time.LocalDate.now())!!.monthly,.001)
         assertEquals(old,loaded.payRevisions.single().previous)
         compose.onNodeWithText("Ücret ve maliyet").performScrollTo().performClick()
         compose.onNodeWithText("Bugün geçerli ücret").assertExists()
-        compose.onNodeWithText(money(2220.0)+" / ay").assertExists()
-        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("pay-salary")),useUnmergedTree=true).assertTextEquals("1800.0")
+        compose.onNodeWithText(money(1875.0)+" / ay").assertExists()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("pay-salary")),useUnmergedTree=true).assertTextEquals("1600.0")
         captureScreenRoboImage("build/outputs/design/26-salary-saved.png")
     }
     @Test fun rootSettingsAndConnectionDestinationsAreDistinct(){

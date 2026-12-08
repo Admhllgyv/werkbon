@@ -239,8 +239,14 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
 
 @Composable
 fun AdmAppHeader(title: String) {
-    Column(Modifier.fillMaxWidth().testTag("adm-app-header").background(admChromeBrush()).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal = 17.dp,vertical=10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val chrome = MaterialTheme.colorScheme.inverseSurface
+    val background = if (chrome == BrandNavy) {
+        Brush.horizontalGradient(listOf(Color(0xFF142C40),Color(0xFF0C202F)))
+    } else admChromeBrush()
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("adm-app-header").background(background).statusBarsPadding()) {
+        val compact = maxWidth < 350.dp
+        Row(Modifier.fillMaxWidth().heightIn(min=if(compact)66.dp else 72.dp)
+            .padding(horizontal=17.dp,vertical=if(compact)9.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("ADM TECHNICS", color = MaterialTheme.colorScheme.inversePrimary,
                     fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
@@ -248,7 +254,6 @@ fun AdmAppHeader(title: String) {
             }
             Image(painterResource(R.drawable.adm_logo), "ADM Technics logosu", Modifier.width(82.dp).height(48.dp))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .08f)))
     }
 }
 
@@ -256,7 +261,9 @@ fun AdmAppHeader(title: String) {
 private fun AdmNavigation(selectedTab: Int, onTab: (Int) -> Unit) {
     val scroll=rememberScrollState()
     val density=LocalDensity.current
-    Surface(modifier=Modifier.testTag("adm-app-nav"),color=MaterialTheme.colorScheme.inverseSurface,shadowElevation=4.dp){
+    val chrome = MaterialTheme.colorScheme.inverseSurface
+    val navColor = if (chrome == BrandNavy) Color(0xFF0B1E2E) else chrome
+    Surface(modifier=Modifier.testTag("adm-app-nav"),color=navColor){
         BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()){
             val compact=maxWidth<350.dp
             val accessible=density.fontScale>1.2f

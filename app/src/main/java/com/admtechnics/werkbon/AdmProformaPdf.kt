@@ -11,7 +11,7 @@ internal object AdmProformaPdf {
               subtotal: Double,btwRate: Double,btwAmount: Double,grandTotal: Double,
               note: String, date: LocalDate = LocalDate.now()): AdmPdfPages {
         require(listOf(totalHours,rate,totalLabor,totalExpenses,subtotal,btwRate,btwAmount,grandTotal).all { it.isFinite() })
-        val s=AdmPdfStyle(ctx,state,projectLabel,year,week)
+        val s=AdmPdfStyle(ctx,state,projectLabel,year,week,minimumProjectTop=215f)
         val plan=AdmPdfPages(s)
         try {
             val approval=customerRequiresProforma(state,projectLabel)
@@ -19,7 +19,7 @@ internal object AdmProformaPdf {
             val subtitle=if(approval)"Ter goedkeuring · Geen factuur" else "Weekstaat · Geen factuur"
             val flow=AdmPdfFlow(plan,title,subtitle,if(approval)"Proforma" else "Werkoverzicht")
             val right=Paint.Align.RIGHT;val left=Paint.Align.LEFT
-            flow.block(48f) { c,y ->
+            flow.block(50f) { c,y ->
                 s.label(c,"DOCUMENTDATUM",s.left,y+12f);s.text(c,date.format(pdfDate),s.left,y+27f,11f,true)
                 s.label(c,"REFERENTIE",s.left+170f,y+12f)
                 s.fit(c,s.reference,s.left+170f,y+27f,s.width-170f,11f,true)

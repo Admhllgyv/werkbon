@@ -1108,6 +1108,32 @@ integration('APK project-only catalog refreshes choices and signature policy ind
   assert.equal((await get()).find(p=>p.code==='TEST').id,f.pid);
 });
 
+integration('automatic snapshots cannot retire omitted portal projects or clear their history and policy',async t=>{
+  const f=await fixture(t);
+  const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Example customer'};
+  const b={sourceKey:'b'.repeat(64),code:'OTHER',name:'Second site',city:'Brussels',customerName:'Other customer'};
+  const policy={customerName:a.customerName,signatureRequired:true,signatureReminder:false,whatsappUpdates:true};
+  const worker={userId:f.uid,name:'Example worker',rateCents:2500};
+  const work={sourceId:'existing-a',workerName:worker.name,projectKey:a.sourceKey,workDate:'2026-12-03',start:'07:00',end:'16:00',breakMinutes:60};
+  const payload={strictProjectIdentity:true,catalogComplete:true,projects:[a],customerWorkflows:[policy]};
+  const catalog=body=>f.request('PUT','/api/admin/apk-project-catalog',body,f.admin);
+  const sync=body=>f.request('PUT','/api/admin/apk-sync',body,f.admin);
+  assert.equal((await sync({...payload,workers:[worker],work:[work]})).status,200);
+  const incomplete={...payload,automatic:true,projects:[b],customerWorkflows:[]};
+  assert.equal((await catalog({...incomplete,projects:[]})).status,409);
+  assert.equal((await catalog(incomplete)).status,409);
+  assert.equal((await sync({...incomplete,workers:[worker],work:[]})).status,409);
+  assert.equal((await f.db.one('SELECT source_id FROM apk_work WHERE source_id=?',[work.sourceId])).source_id,work.sourceId);
+  const projects=(await f.request('GET','/api/projects',undefined,f.admin)).data.projects;
+  assert.deepEqual(projects.map(p=>[p.code,p.signatureRequired]),[['TEST',true]]);
+  assert.equal((await catalog({...payload,automatic:true,customerWorkflows:[]})).status,200);
+  assert.equal((await f.request('GET','/api/projects',undefined,f.admin)).data.projects[0].signatureRequired,true);
+  assert.equal((await catalog({...payload,automatic:true,projects:[{...a,active:false},b]})).status,200);
+  const links=(await f.request('GET','/api/admin/apk-project-links',undefined,f.admin)).data.links;
+  assert.equal(links.find(p=>p.sourceKey===a.sourceKey).active,false);
+  assert.equal((await catalog(incomplete)).status,200);
+});
+
 integration('customer grant covers new same-customer catalog projects but not another customer',async t=>{
   const f=await fixture(t),url='/api/admin/apk-project-catalog';
   const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic FVDL'};
