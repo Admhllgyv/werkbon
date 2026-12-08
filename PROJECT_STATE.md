@@ -403,9 +403,13 @@ The APK administrator can save a weekday and time that take effect on the next l
 
 The employee’s day receipt list now follows the approved single-column card layout. A receipt can open its authenticated original photo, a writable receipt has an edit action, and a draft can be offered for deletion subject to the existing revision and ownership rules. The add button reveals the real camera/file choices. The subsequent form leads with the project and has the selected day in the header. Approved receipts still accept correction requests from the read-only preview. Browser evidence covers the true upload control, own-account and date boundaries, locked records and the original-image route. All 16 browser cases passed.
 
+- [GitHub Actions 48093092459](https://github.com/Admhllgyv/werkbon/actions/runs/48093092459) passed all five jobs and published [matched artifact 16183562580](https://github.com/Admhllgyv/werkbon/actions/runs/48093092459/artifacts/16183562580) for `155ef8344af16b120fba6b1f0567a5aedcba9419`, including weekly reminders on schema 22.
+
 ### 2026-12-08 — manager correction and cancellation alerts
 
 An employee’s first correction or cancellation request for a locked work or receipt revision can notify one nominated, consenting pilot manager using a dedicated approved language template. A closed request, changed target, changed recipient or opted-out company event is checked again before sending. The message carries generic instructions and an optional exact HTTPS-to-APK shortcut. The public page never looks up an employee’s record. The API requires a manager APK credential and the existing review controls still require an explicit action. Focused Node/MariaDB coverage passed for duplicate requests, closed work, generic payloads, and token scope. Actual schema 22 upgrade and verified rollback passed in isolation. Schema 23 keeps the previous schedules and queue. Live Meta and device link behavior remain open.
+
+- [GitHub Actions 48094306282](https://github.com/Admhllgyv/werkbon/actions/runs/48094306282) passed all five jobs and published [matched artifact 16182842809](https://github.com/Admhllgyv/werkbon/actions/runs/48094306282/artifacts/16182842809) for `727d015d7d513b1f1ebdc98514ea975cb679cae2`. Local checks passed 218 Android and 408 Node/MariaDB tests.
 
 ### 2026-12-08 — Bestelling local PDF selection
 
@@ -414,3 +418,7 @@ Both Proforma and Faturalar reach the approved shared Bestelling panel. Its loca
 ### 2026-12-08 — receipt date evidence
 
 An unreadable receipt date now stays distinct from the chosen calendar day. The editor uses the chosen day as a starting value, and the notice asks the employee to verify it. Chromium covered the manual date fallback and file upload across the seven languages. No receipt dates were changed in existing records.
+
+### 2026-12-08 — manager notification for customer signatures
+
+The saved portal signature can queue a separate generic notice to one nominated consenting manager. Before delivery, the journal rejects a superseded revision and rechecks the recipient, company switch, local sending window and approved language. The optional landing page never reads a signature. The matched manager APK can open the exact immutable evidence on its saved portal and display whether the signed hours still match. No personal details or image enter WhatsApp. Focused isolated Node/MariaDB tests verified two independent periods, stale revisions, access scope and generic delivery. The actual prior schema 23 migrated in place and the verified rollback restored on a separate schema 23 database. Outbound remains off by default.

@@ -149,7 +149,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 16);
+  assert.equal(initial.data.templates.length, 17);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -1421,7 +1421,13 @@ integration('customer policy sync is optional for old APKs and status notificati
 
 
 integration('independent selected signature periods retain original evidence and invalidate only changed work',async t=>{
-  const f=await fixture(t);
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappSignatureReceivedEnabled:true,whatsappSignatureReceivedAppLinks:true,
+    whatsappSignatureReceivedAdmin:'owner',whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',
+    whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappSignatureReceivedTemplates:{tr:{name:'synthetic_signature_received',language:'tr'}},
+  }});
+  await f.db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?',[phone,f.ownerId]);
   const first=await f.entry({clientId:'period-first-01',workDate:'2026-01-05',status:'draft',start:'07:00',end:'15:45',breakMinutes:45});
   const second=await f.entry({clientId:'period-second-01',workDate:'2026-01-08',status:'draft',start:'07:00',end:'15:45',breakMinutes:45});
   const sharp=(await import('sharp')).default;
@@ -1458,6 +1464,32 @@ integration('independent selected signature periods retain original evidence and
   assert.equal(history.filter(r=>r.valid).length,2);
   assert.deepEqual((await f.request('GET',image,undefined,f.admin)).bytes,original.bytes);
   assert.deepEqual((await f.request('GET','/api/admin/export',undefined,f.admin)).data.entries,[]);
+  const exact='/api/admin/period-signatures/'+signedA2.data.id;
+  assert.equal((await f.request('GET',exact)).status,401);
+  assert.equal((await f.request('GET',exact,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',exact,undefined,undefined,{Cookie:'adm_session='+f.admin})).status,403);
+  const exactResult=await f.request('GET',exact,undefined,f.admin);
+  assert.equal(exactResult.status,200);
+  assert.equal(exactResult.data.signature.id,signedA2.data.id);
+  assert.equal(exactResult.data.signature.valid,true);
+  const landing=await f.request('GET','/open/signature/'+signedA2.data.id);
+  assert.equal(landing.status,200);
+  assert.match(landing.bytes.toString(),new RegExp(`adm-werkbon://signature/${signedA2.data.id}\\?origin=`));
+  assert.doesNotMatch(landing.bytes.toString(),/Synthetic signer|2026-01-05/);
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-signature-notice-'+messages.length}]})};
+  };
+  await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-08T10:00:00.000Z'");
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:00:00Z',fetchImpl});
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:05:00Z',fetchImpl});
+  assert.equal(messages.length,2);
+  assert.ok(messages.every(msg=>msg.to===phone.slice(1)&&msg.template.name==='synthetic_signature_received'));
+  assert.deepEqual(messages.map(msg=>msg.template.components[0].parameters[1].text).sort(),
+    [signedB.data.id,signedA2.data.id].map(id=>'https://example.test/open/signature/'+id).sort());
+  assert.doesNotMatch(JSON.stringify(messages),/Synthetic signer|2026-01-05|Test Project/);
+  assert.equal((await f.db.one("SELECT status FROM workflow_notifications WHERE entry_id=? AND event='signature_added'",[signedA.data.id])).status,'cancelled');
 });
 
 

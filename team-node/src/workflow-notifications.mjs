@@ -10,7 +10,7 @@ import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -52,6 +52,15 @@ const CORRECTION_COPY=Object.freeze({
   de:'Ein Antrag auf Korrektur oder Stornierung wartet. Öffnen Sie Team → Korrekturen in Werkbon.',
   bg:'Има ново искане за корекция или отмяна. Отворете Екип → Корекции в Werkbon.',
 });
+const SIGNATURE_COPY=Object.freeze({
+  tr:'Yeni müşteri imzası alındı. Werkbon’da Ekip → İmzalar bölümünü açın.',
+  nl:'Er is een nieuwe klanthandtekening. Open Team → Handtekeningen in Werkbon.',
+  ro:'A fost primită o semnătură. Deschideți Echipă → Semnături în Werkbon.',
+  en:'A new customer signature was received. Open Team → Signatures in Werkbon.',
+  fr:'Une signature client a été reçue. Ouvrez Équipe → Signatures dans Werkbon.',
+  de:'Eine Kundenunterschrift ist eingegangen. Öffnen Sie Team → Unterschriften in Werkbon.',
+  bg:'Получен е подпис от клиент. Отворете Екип → Подписи в Werkbon.',
+});
 const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
@@ -62,6 +71,8 @@ const leaveRequestEnabled=config=>config.outboundEnabled===true&&config.whatsapp
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappLeaveRequestAdmin||'');
 const correctionRequestEnabled=config=>config.outboundEnabled===true&&config.whatsappCorrectionRequestEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappCorrectionRequestAdmin||'');
+const signatureReceivedEnabled=config=>config.outboundEnabled===true&&config.whatsappSignatureReceivedEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappSignatureReceivedAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -79,6 +90,7 @@ export const weeklyMissingTemplate=(config,user)=>localizedTemplate(config.whats
 export const leaveDecisionTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveDecisionTemplates,user);
 export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveRequestTemplates,user);
 export const correctionRequestTemplate=(config,user)=>localizedTemplate(config.whatsappCorrectionRequestTemplates,user);
+export const signatureReceivedTemplate=(config,user)=>localizedTemplate(config.whatsappSignatureReceivedTemplates,user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -95,6 +107,7 @@ export const weeklyMissingReady=config=>weeklyMissingEnabled(config)&&ready(conf
 export const leaveDecisionReady=config=>leaveEnabled(config)&&ready(config,leaveDecisionTemplate);
 export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config,leaveRequestTemplate);
 export const correctionRequestReady=config=>correctionRequestEnabled(config)&&ready(config,correctionRequestTemplate);
+export const signatureReceivedReady=config=>signatureReceivedEnabled(config)&&ready(config,signatureReceivedTemplate);
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -165,6 +178,12 @@ export async function enqueueCorrectionRequest(c,config,row,stamp){
     !await allowedWhatsAppEvent(c,CORRECTION_REQUEST_NOTIFICATION)||!await activeRequester(c,row.user_id))return false;
   return enqueue(c,await managerRecipient(c,config,config.whatsappCorrectionRequestAdmin),
     {id:row.id,revision:row.target_revision},CORRECTION_REQUEST_NOTIFICATION,'correction-request-v1',stamp);
+}
+export async function enqueueSignatureReceived(c,config,row,stamp){
+  if(!signatureReceivedEnabled(config)||!await allowedWhatsAppEvent(c,SIGNATURE_RECEIVED_NOTIFICATION)||
+    !await activeRequester(c,row.user_id))return false;
+  return enqueue(c,await managerRecipient(c,config,config.whatsappSignatureReceivedAdmin),
+    row,SIGNATURE_RECEIVED_NOTIFICATION,'signature-received-v1',stamp);
 }
 // A pending edit updates the same alert. A sent or cancelled alert is never reopened.
 export async function advanceQueuedLeaveRequest(c,row,stamp){
@@ -258,8 +277,9 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!leaveEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...LEAVE_NOTIFICATION_EVENTS]);
     if(!leaveRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,LEAVE_REQUEST_NOTIFICATION]);
     if(!correctionRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,CORRECTION_REQUEST_NOTIFICATION]);
+    if(!signatureReceivedEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,SIGNATURE_RECEIVED_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
@@ -320,6 +340,22 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         const template=correctionRequestTemplate(config,admin);
         if(!template||!correctionRequestReady(config)){await setStatus('waiting_setup');return null;}
         const payload=buildManagerRequestTemplate(config,admin,template,row.id,'correction',CORRECTION_COPY);
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
+      if(n.event===SIGNATURE_RECEIVED_NOTIFICATION){
+        const row=await c.one(`SELECT s.id,s.user_id,s.revision FROM period_signatures s WHERE s.id=? AND NOT EXISTS (
+          SELECT 1 FROM period_signatures later WHERE later.user_id=s.user_id AND later.project_id=s.project_id
+            AND later.start_date=s.start_date AND later.end_date=s.end_date AND later.revision>s.revision)`,[n.entry_id]);
+        if(!signatureReceivedEnabled(config)||!row||row.revision!==n.entry_revision||
+          !await allowedWhatsAppEvent(c,SIGNATURE_RECEIVED_NOTIFICATION)||!await activeRequester(c,row.user_id)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config,config.whatsappSignatureReceivedAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const template=signatureReceivedTemplate(config,admin);
+        if(!template||!signatureReceivedReady(config)){await setStatus('waiting_setup');return null;}
+        const payload=buildManagerRequestTemplate(config,admin,template,row.id,'signature',SIGNATURE_COPY);
         await setStatus('dispatching');
         return {id:n.id,payload};
       }

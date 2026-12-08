@@ -3,7 +3,7 @@ import {newId,nowIso} from './auth.mjs';
 import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
 import {validateReviewWork} from './entry-review.mjs';
 import {periodBounds,encodeSnapshot,readPeriodSnapshot,signatureHash} from './period-signatures.mjs';
-import {enqueueLeaveDecision,enqueueLeaveRequest,advanceQueuedLeaveRequest} from './workflow-notifications.mjs';
+import {enqueueLeaveDecision,enqueueLeaveRequest,advanceQueuedLeaveRequest,enqueueSignatureReceived} from './workflow-notifications.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -181,17 +181,19 @@ async function pdfSignatureBundle(c,projectId,week){
   if(Buffer.byteLength(JSON.stringify(result))>7*1024*1024)fail(422,'İmza paketi çok büyük; ayrı dönem belgesi gerekli.');
   return result;
 }
+const periodSignatureProjection='SELECT s.id,s.user_id,s.project_id,s.start_date,s.end_date,s.signer_name,s.snapshot_json,s.snapshot_sha256,s.image_sha256,s.revision,s.signed_at,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city,NOT EXISTS (SELECT 1 FROM period_signatures n WHERE n.user_id=s.user_id AND n.project_id=s.project_id AND n.start_date=s.start_date AND n.end_date=s.end_date AND n.revision>s.revision) AS is_latest FROM period_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id';
+async function periodSignatureJson(c,row){
+  const snapshot=readPeriodSnapshot(row);
+  const valid=Number(row.is_latest)===1&&await currentPeriodSignature(c,row,snapshot);
+  return {id:row.id,...snapshot,signerName:row.signer_name,signedAt:row.signed_at,revision:row.revision,sha256:row.image_sha256,valid,superseded:Number(row.is_latest)!==1};
+}
 async function periodSignatureList(c,from,to,userId=null){
   validDate(from);validDate(to);
   if(from>to||Date.parse(to)-Date.parse(from)>370*86400000)fail(422,'İmza dönemi geçersiz.');
-  const rows=await c.query('SELECT s.id,s.user_id,s.project_id,s.start_date,s.end_date,s.signer_name,s.snapshot_json,s.snapshot_sha256,s.image_sha256,s.revision,s.signed_at,u.name AS current_worker,p.code AS current_code,p.name AS current_project,p.city AS current_city,NOT EXISTS (SELECT 1 FROM period_signatures n WHERE n.user_id=s.user_id AND n.project_id=s.project_id AND n.start_date=s.start_date AND n.end_date=s.end_date AND n.revision>s.revision) AS is_latest FROM period_signatures s JOIN users u ON u.id=s.user_id JOIN projects p ON p.id=s.project_id WHERE s.start_date<=? AND s.end_date>=?'+(userId?' AND s.user_id=?':'')+' ORDER BY s.start_date DESC,s.end_date DESC,s.revision DESC,s.id LIMIT 201',userId?[to,from,userId]:[to,from]);
+  const rows=await c.query(periodSignatureProjection+' WHERE s.start_date<=? AND s.end_date>=?'+(userId?' AND s.user_id=?':'')+' ORDER BY s.start_date DESC,s.end_date DESC,s.revision DESC,s.id LIMIT 201',userId?[to,from,userId]:[to,from]);
   if(rows.length>200)fail(422,'Daha kısa bir imza dönemi seçin.');
   const signatures=[];
-  for(const row of rows){
-    const snapshot=readPeriodSnapshot(row);
-    const valid=Number(row.is_latest)===1&&await currentPeriodSignature(c,row,snapshot);
-    signatures.push({id:row.id,...snapshot,signerName:row.signer_name,signedAt:row.signed_at,revision:row.revision,sha256:row.image_sha256,valid,superseded:Number(row.is_latest)!==1});
-  }
+  for(const row of rows)signatures.push(await periodSignatureJson(c,row));
   return {signatures};
 }
 async function imageAsPng(base64) {
@@ -340,12 +342,19 @@ export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
       await db.audit(c,user.id,'entry_submitted_with_signature',row.id,{signatureId:id});
     }
     await db.audit(c,user.id,'period_signed',id,{startDate:p.startDate,endDate:p.endDate,project:p.projectId,revision});
+    await enqueueSignatureReceived(c,config,{id,user_id:user.id,revision},stamp);
     return {ok:true,id,revision,submittedDrafts:preview.drafts.length};
   });
   read('get','/api/period-signatures',false,async(req,user)=>
     db.transaction(c=>periodSignatureList(c,req.query.from,req.query.to,user.id)));
   read('get','/api/admin/period-signatures',true,async(req)=>
     db.transaction(c=>periodSignatureList(c,req.query.from,req.query.to)));
+  read('get','/api/admin/period-signatures/:id',true,async req=>db.transaction(async c=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'İmza bulunamadı.');
+    const row=await c.one(periodSignatureProjection+' WHERE s.id=?',[req.params.id]);
+    if(!row)fail(404,'İmza bulunamadı.');
+    return {signature:await periodSignatureJson(c,row)};
+  }));
   app.get('/api/admin/period-signatures/:id/image',async(req,res)=>{
     await getUser(req,db,true);
     const row=await db.one('SELECT * FROM period_signatures WHERE id=?',[req.params.id]);

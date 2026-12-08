@@ -2,6 +2,7 @@ const requestIdPattern = /^[a-f0-9]{32}$/;
 const screens = {
   leave:{flag:'whatsappLeaveRequestAppLinks',title:'İzin talebi',menu:'İzin talepleri'},
   correction:{flag:'whatsappCorrectionRequestAppLinks',title:'Düzeltme veya iptal talebi',menu:'İade / iptal'},
+  signature:{flag:'whatsappSignatureReceivedAppLinks',title:'Müşteri imzası',menu:'İmzalar'},
 };
 
 function portalOrigin(config,screen) {
@@ -30,7 +31,7 @@ export function registerManagerAppLinks(app, config) {
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Werkbon · ${screen.title}</title><link rel="stylesheet" href="/legal.css"></head>
 <body><main><h1>${screen.title}</h1>
-<p>Talebi görüntülemek için Werkbon’da yönetici hesabınızla açın.</p>
+<p>Kaydı görüntülemek için Werkbon’da yönetici hesabınızla açın.</p>
 <nav><a href="${appLink}">Werkbon’da aç</a></nav>
 <p>Uygulama açılmazsa Werkbon’da Ekip → ${screen.menu} bölümüne gidin.</p>
 </main></body></html>`);

@@ -322,3 +322,9 @@ APK Bağlantılar → WhatsApp → Haftalık eksik çalışma hatırlatması bö
 Çalışan onaylı saat veya fiş için yeni bir talep açtığında, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Kayıt değişirse, talep kapanırsa veya yönetici alıcı izni kalkarsa bekleyen uyarı gönderilmez. Mesajda çalışanın adı, açıklaması, tarih, fiş veya mali veri bulunmaz.
 
 Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_CORRECTION_REQUEST_ALERTS_ENABLED=1`, `ADM_CORRECTION_REQUEST_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_CORRECTION_REQUEST_TEMPLATE_<DİL>` ile `WHATSAPP_CORRECTION_REQUEST_LANGUAGE_<DİL>` gerekir. Şablonda genel mesaj ve HTTPS bağlantısı kullanılır. Meta şablonu uygunsa `ADM_CORRECTION_REQUEST_APP_LINKS_ENABLED=1` ile Ekip → İade / iptal içindeki ilgili talep APK’da açılabilir. İlgili kayıt ve karar, yetkili yönetici APK’sında kalır.
+
+### Yöneticiye müşteri imzası bildirimi (şema 24)
+
+Portalda bir döneme ait müşteri imzası kaydedildiğinde, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Aynı dönem için daha yeni bir imza varsa önceki bekleyen uyarı iptal edilir. Mesaj imzayı, imzalayanın adını, müşteri veya çalışan adını ve çalışma tarihlerini içermez.
+
+Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_SIGNATURE_RECEIVED_ALERTS_ENABLED=1`, `ADM_SIGNATURE_RECEIVED_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_SIGNATURE_RECEIVED_TEMPLATE_<DİL>` ile `WHATSAPP_SIGNATURE_RECEIVED_LANGUAGE_<DİL>` gerekir. Şablonda genel mesaj ve HTTPS bağlantısı kullanılır. Meta şablonu uygunsa `ADM_SIGNATURE_RECEIVED_APP_LINKS_ENABLED=1` ile yalnız aynı portala bağlı yetkili yönetici APK’sında ilgili imza açılır. Eski imza ve çalışma geçmişi korunur.

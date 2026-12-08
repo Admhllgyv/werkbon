@@ -126,6 +126,7 @@ internal class TeamApi(private val connection: TeamConnection) {
         bytes("/api/admin/bestelling-mail/pdf","POST",JSONObject()
             .put("customerNames",customerNames).put("messageId",id(messageId)).put("partId",partId),3*1024*1024)
     suspend fun image(receiptId: String): ByteArray = bytes("/api/receipts/${id(receiptId)}/image")
+    suspend fun signatureImage(signatureId: String): ByteArray = bytes("/api/admin/period-signatures/${id(signatureId)}/image",limit=150000)
     suspend fun acknowledge(entryId: String? = null, receiptId: String? = null) = json("/api/admin/import-ack", "POST", JSONObject()
         .put("entryIds", JSONArray().also { if (entryId != null) it.put(id(entryId)) })
         .put("receiptIds", JSONArray().also { if (receiptId != null) it.put(id(receiptId)) }))

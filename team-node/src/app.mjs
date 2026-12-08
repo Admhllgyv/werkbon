@@ -16,7 +16,7 @@ import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,leaveDecisionReady,leaveDecisionTemplate,
-  weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,
+  weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
   leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
@@ -865,6 +865,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       leaveRequestRecipientReady:await leaveRequestRecipientReady(db,config),
       correctionRequestEnabled:!!config.whatsappCorrectionRequestEnabled&&!!config.outboundEnabled,
       correctionRequestConfigured:correctionRequestReady(config),
+      signatureReceivedEnabled:!!config.whatsappSignatureReceivedEnabled&&!!config.outboundEnabled,
+      signatureReceivedConfigured:signatureReceivedReady(config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
@@ -872,6 +874,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         leaveDecisionTemplateConfigured:!!leaveDecisionTemplate(config,{preferred_language:code}),
         leaveRequestTemplateConfigured:!!leaveRequestTemplate(config,{preferred_language:code}),
         correctionRequestTemplateConfigured:!!correctionRequestTemplate(config,{preferred_language:code}),
+        signatureReceivedTemplateConfigured:!!signatureReceivedTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });

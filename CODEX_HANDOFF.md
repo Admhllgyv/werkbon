@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Manager customer-signature alerts
+
+- A portal signature can queue one generic manager notice for its latest saved revision. The exact image and time range stay behind the existing manager credential. APK shows the exact evidence and its current status only after matching the saved portal. Schema 24 preserves earlier queues. Actual schema 23 upgrade and rollback passed locally. Continue with remaining notification cases, screen comparisons and authorized external acceptance.
+
 ## Receipt date evidence
 
 - The calendar day still pre-fills the receipt date when OCR finds none. The portal now identifies that case as requiring confirmation. All 16 browser tests passed.

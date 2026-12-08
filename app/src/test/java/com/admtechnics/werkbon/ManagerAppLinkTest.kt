@@ -43,4 +43,12 @@ class ManagerAppLinkTest {
         assertTrue(link.matchesPortal("https://team.example.test"))
         assertFalse(link.matchesPortal("https://another.example.test"))
     }
+
+    @Test
+    fun routesTheExactSignatureToTheSamePortal() {
+        val link = requireNotNull(ManagerAppLink.parse("adm-werkbon://signature/$id?origin=https%3A%2F%2Fteam.example.test"))
+        assertEquals(ManagerAppLink.Kind.SIGNATURE, link.kind)
+        assertEquals(id, link.requestId)
+        assertTrue(link.matchesPortal("https://team.example.test"))
+    }
 }

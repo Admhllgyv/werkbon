@@ -4,7 +4,7 @@ import java.net.URI
 import java.net.URLDecoder
 
 internal data class ManagerAppLink(val kind: Kind, val requestId: String, private val origin: URI) {
-    enum class Kind(val host: String) { LEAVE("leave"), CORRECTION("correction") }
+    enum class Kind(val host: String) { LEAVE("leave"), CORRECTION("correction"), SIGNATURE("signature") }
     fun matchesPortal(configuredUrl: String): Boolean {
         val configured = parseOrigin(configuredUrl) ?: return false
         return origin.host.equals(configured.host, ignoreCase = true) &&

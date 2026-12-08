@@ -16,7 +16,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
-import { SCHEMA_VERSION, TABLES, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION } from './schema.mjs';
+import { SCHEMA_VERSION, TABLES, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION } from './schema.mjs';
 import {defaultsFromRow} from './worker-defaults.mjs';
 import { DEFAULT_SCOPE, validateScheduleRow } from './reminder-settings.mjs';
 
@@ -151,7 +151,8 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
       !/^[a-f0-9]{32}$/.test(row.entry_id)||!Number.isInteger(row.entry_revision)||row.entry_revision<1||
       !(WORK_NOTIFICATION_EVENTS.includes(row.event)||(archiveVersion>=19&&LEAVE_NOTIFICATION_EVENTS.includes(row.event))||
         (archiveVersion>=20&&row.event===LEAVE_REQUEST_NOTIFICATION)||(archiveVersion>=21&&row.event===WORK_RECEIVED_NOTIFICATION)||
-        (archiveVersion>=22&&row.event===WEEKLY_MISSING_NOTIFICATION)||(archiveVersion>=23&&row.event===CORRECTION_REQUEST_NOTIFICATION))||
+        (archiveVersion>=22&&row.event===WEEKLY_MISSING_NOTIFICATION)||(archiveVersion>=23&&row.event===CORRECTION_REQUEST_NOTIFICATION)||
+        (archiveVersion>=24&&row.event===SIGNATURE_RECEIVED_NOTIFICATION))||
       !['pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired'].includes(row.status))bad('Yedekte durum bildirimi geçersiz.');
   }
   if (record.table === 'whatsapp_work_requests') {
