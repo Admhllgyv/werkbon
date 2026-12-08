@@ -406,3 +406,7 @@ The employee’s day receipt list now follows the approved single-column card la
 ### 2026-12-08 — manager correction and cancellation alerts
 
 An employee’s first correction or cancellation request for a locked work or receipt revision can notify one nominated, consenting pilot manager using a dedicated approved language template. A closed request, changed target, changed recipient or opted-out company event is checked again before sending. The message carries generic instructions and an optional exact HTTPS-to-APK shortcut. The public page never looks up an employee’s record. The API requires a manager APK credential and the existing review controls still require an explicit action. Focused Node/MariaDB coverage passed for duplicate requests, closed work, generic payloads, and token scope. Actual schema 22 upgrade and verified rollback passed in isolation. Schema 23 keeps the previous schedules and queue. Live Meta and device link behavior remain open.
+
+### 2026-12-08 — Bestelling local PDF selection
+
+Both Proforma and Faturalar reach the approved shared Bestelling panel. Its local PDF action invokes the same actual file picker and invoice-review flow from either entry point, including when email tracking is off. Existing PDF reading and explicit invoice authorization are reused. The Android rendered test follows navigation from the Proforma panel and verifies the manual action in both screens. No mailbox, Billit account or live invoice was touched.

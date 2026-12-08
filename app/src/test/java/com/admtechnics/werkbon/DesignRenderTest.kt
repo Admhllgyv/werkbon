@@ -259,11 +259,14 @@ class DesignRenderTest {
         compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
         compose.onNodeWithText("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.").assertExists()
         compose.onNodeWithText("Postayı yenile").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Kapat").performClick()
-        compose.onNodeWithTag("adm-nav-5",useUnmergedTree=true).performClick()
+        compose.onNodeWithText("Bestelling PDF seç").assertIsEnabled()
+        captureScreenRoboImage("build/outputs/design/29-bestelling.png")
+        compose.onNodeWithText("Bestelling PDF seç").performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("Fatura oluştur").assertExists()
         compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
         compose.onNodeWithText("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.").assertExists()
+        compose.onNodeWithText("Bestelling PDF seç").assertIsEnabled()
     }
 
     @Test fun approvedHomeActionsAndOperationsAreReachable(){

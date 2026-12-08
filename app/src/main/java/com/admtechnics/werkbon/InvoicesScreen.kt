@@ -23,7 +23,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 @Composable
-fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
+fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
+                   requestOrderPdf: Boolean = false, onOrderPdfHandled: () -> Unit = {}) {
     val ctx = LocalContext.current
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -113,6 +114,18 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
             }
         }
     }
+    fun openOrderPdf() {
+        runCatching { pdfPicker.launch(arrayOf("application/pdf")) }.onFailure {
+            message = "PDF seçici açılamadı."
+            messageError = true
+        }
+    }
+    LaunchedEffect(requestOrderPdf) {
+        if (requestOrderPdf && !busy && !reading) {
+            onOrderPdfHandled()
+            openOrderPdf()
+        }
+    }
 
     val weekKey = "$selectedYear-W$selectedWeek"
     val workRevision by WeekStore.changes.collectAsState()
@@ -194,8 +207,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
         pendingResult.getOrNull()?.let{record->BillitPendingPanel(record,busy,latestOnChange)}
         AdmCard {
             AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
-            AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", { pdfPicker.launch(arrayOf("application/pdf")) }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
-            BestellingInboxPanel(state,enabled=!busy&&!reading){match->
+            AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", ::openOrderPdf, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
+            BestellingInboxPanel(state,enabled=!busy&&!reading,onLocalPdf=::openOrderPdf){match->
                 val p=match.proforma
                 val imported=match.candidate.order
                 if(p!=null&&imported!=null){

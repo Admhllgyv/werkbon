@@ -24,7 +24,7 @@ import java.util.UUID
 import kotlin.math.abs
 
 @Composable
-fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String) {
+fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onOrderPdf: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var activePdf by remember { mutableStateOf<File?>(null) }
     var selectedProject by rememberSaveable { mutableStateOf("") }
@@ -138,7 +138,7 @@ fun ProformaScreen(state: AppState, onChange: (AppState) -> Unit, title: String)
                 if (availableProjects.isEmpty()) Text("Seçilen hafta ve müşteri için çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AdmAction(if (creating) "PDF hazırlanıyor…" else if (existing != null && originalProformaPdf(ctx, existing) != null) (if (needsApproval) "Kayıtlı proformayı aç" else "Kayıtlı dökümü aç") else (if (needsApproval) "Proforma oluştur" else "Çalışma dökümü oluştur"), { makeProforma() }, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, enabled = canCreate)
             }
-            AdmCard(padding=0.dp) { BestellingInboxPanel(state,enabled=!creating) }
+            AdmCard(padding=0.dp) { BestellingInboxPanel(state,enabled=!creating,onLocalPdf=onOrderPdf) }
             if (message.isNotBlank()) FinanceNotice(message)
             AdmSection("Belge listesi", Icons.Default.History, if (state.visibleProformas.isEmpty()) null else historyFilter) { historyFilterSheet = true }
             if(state.proformas.any{it.testArchived})Text("${state.proformas.count{it.testArchived}} test belgesi arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",

@@ -243,6 +243,7 @@ private val appTabs = listOf(
 fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}, onChange: (AppState) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var target by rememberSaveable { mutableStateOf("") }
+    var requestOrderPdf by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf(0) }
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
@@ -259,8 +260,8 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
                 1 -> OzetScreen(state, "Özet")
                 2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
                 3 -> ProjectsScreen(state, onChange)
-                4 -> ProformaScreen(state, onChange, "Proforma")
-                5 -> InvoicesScreen(state, onChange, "Faturalar")
+                4 -> ProformaScreen(state, onChange, "Proforma") { requestOrderPdf = true; tab = 5 }
+                5 -> InvoicesScreen(state, onChange, "Faturalar", requestOrderPdf) { requestOrderPdf = false }
                 6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored)
                 else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->focus.clearFocus();target=action;day=selectedDay;tab=if(action in listOf("timewax","pending","leave","missing"))2 else 0})
             }

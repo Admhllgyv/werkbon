@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Bestelling local PDF selection
+
+- The shared Bestelling panel has a real local PDF pick action in both Proforma and Faturalar. Both use the same existing picker, parser and invoice review. Email tracking can stay off. The rendered Android check verifies the shared action and navigation.
+
 ## Manager correction and cancellation alerts
 
 - First correction or cancellation requests for a locked hour or receipt can reach a nominated, consenting pilot administrator. Protected APK navigation opens only the exact pending request on the saved portal. Public links carry no employee data, and stale or closed work stops queued sends. Existing leave links still pass their tests.
