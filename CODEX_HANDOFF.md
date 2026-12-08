@@ -1,0 +1,30 @@
+# Current checkpoint — 8 December 2026
+
+This is the stable handoff for Codex. It supersedes the older next-step sections of the historical PROJECT_STATE.md. This commit adds documentation only, not a new APK or server release.
+
+## Verified baseline
+- Branch before handoff: werkbon-2.5.1-settings-fix, source commit a594ee4f245fa7b11591d6728430556b0f819df0.
+- Last successful run: https://github.com/Admhllgyv/werkbon/actions/runs/48001409539 (8 December 2026 07:24 Brussels time). All five jobs succeeded: build, hostinger-node, team-service, portal-layout, tested-bundle.
+- Tested bundle artifact ID 16141038286; APK 16141860917; portal ZIP 16141825870; portal screenshots 16141307205; Android test results 16142135250. Use the matched bundle, not mixed versions. Artifacts expire; use current CI for a replacement.
+- Version 2.5.1-rc1, versionCode 30, applicationId com.admtechnics.werkbon, Node/MySQL schema 13 (verify manifests when building). Main and live Hostinger not changed by this handoff.
+- Prior run 48000056240 had 208 Android tests passing and all 5 jobs green. Do not confuse the previous count with the latest run. Prior failing run 47997934043 was 204/205: ambiguous salary save button in UI test. Subsequent commits renamed controls and added actual save/reload verification. Latest CI green.
+
+## Recent completed changes (source evidence)
+- ecdd4c5d: same-date salary corrections, future terms, independent worker settings routes.
+- a80caf1e: restore barrier for automatic portal snapshot publication, settings navigation and sync safety.
+- 0d3d1f99: dedicated reachable read-only Timewax view, unambiguous salary save.
+- 4a4c153e: exact identity checks for legacy imports, restore pause.
+- a594ee4f: separate Werkbon day cards, chart scale/guides, team metric color, visible Bestelling row even when tracking disabled, logo dimensions, all-eight-screen chrome tests.
+- Earlier pilot commits implement staff identity, dated pay, worker preferences, portal week/day navigation, schema 13 packaging, Billit reconciliation/explicit delivery gates, and safe matching of mixed order mail. Read the corresponding PROJECT_STATE.md entries when touching those areas.
+- Prior side-by-side APK audit at 393x820: eight pages, header starts at y=73 vs HTML y=72 (separator), navigation y=750. Main layout close, not pixel identical. Latest source fixes differences, fresh rendered visual acceptance remains open.
+- Portal: approved calendar/weekly/monthly layout, conditional first Timewax tab, day/week navigation and real permission checks. Browser tests green; exact comparison with private original and actual device acceptance not yet completed.
+
+## Next tasks, in order (do not repeat completed work)
+1. Finish visual acceptance: supply exact original HTMLs privately per DESIGN.md. Render references and latest APK/portal screenshots at identical sizes; compare every primary page and important sub-screen. Fix only remaining differences, preserve actual data and safety. Save non-sensitive screenshots and exact pass/fail evidence. If references not accessible, explicitly block this gate, do not invent them; proceed with unrelated tests.
+2. Functional completion: verify acceptance rows in REQUIREMENTS.md and docs/ADM_QUALITY_GATE.md. Close missing real-data paths (project daily history, dated pay, approvals, worker permissions, receipts, signable PDFs, correction and sync). Reproduce defects first. Do not rewrite working modules. Make testable commits.
+3. Timewax: current Google calendar adapter is NOT a verified source. Previous Google connection did not expose data. User rejected requesting API access. See private handoff for authorized read-only browser proof and limitations. Implement only a permitted read-only pilot or explicit manual fallback, scoped to approved resources. Never derive actual hours or invoices from planning.
+4. Integration acceptance: separate staged DB + physical APK upgrade; verify live provider read-only connections and controlled sandbox tests, then explicitly authorized single-provider pilots. No live sends or production changes by agent.
+5. Produce one matched release-candidate package, verification evidence and rollback checklist. User signs off on real-device and provider gates before production.
+
+## Checkpoint contract
+After each task append date, branch/commit, changed files, real commands and outcome, remaining blockers, exact next task. Distinguish CODED, CI PASS, DEVICE PASS, PROVIDER PASS, BLOCKED. Keep history and do not mark unchecked gates complete. This handoff is not a claim that the APK/portal is finished.
