@@ -1,5 +1,13 @@
 # Current checkpoint — 8 December 2026
 
+## Codex final development, tested release candidate
+
+- Branch `werkbon-2.5.1-codex`; release source `2d94cfe3c39793056a5419243666901bdf3604cb`. APK 2.5.1-rc1, versionCode 30, application ID `com.admtechnics.werkbon`, Node/MySQL schema 14. The pilot checklist is packaged with the matching APK and portal.
+- All five jobs passed in [GitHub Actions 48042561284](https://github.com/Admhllgyv/werkbon/actions/runs/48042561284). [Matching release artifact 16158283875](https://github.com/Admhllgyv/werkbon/actions/runs/48042561284/artifacts/16158283875) was published for that exact source. This evidence checkpoint changes only project state and handoff Markdown.
+- Saved stages: `f6a412a` shift reminders and shared visual fixes, `4514bc1` employee receipt drafts, `9f2903b` locked-record correction requests, `1e65ad5` operator instructions, `2d94cfe` isolated pilot and rollback instructions.
+- Local acceptance passed 214 Android checks, 383 Node/MariaDB tests, 91 Python tests and 16 Chromium scenarios. A separate real Node/MariaDB and Chromium smoke test simulated the APK API boundary and verified work publication, portal submission, import without duplication, and review of a correction request for the linked source. Package structure, APK signature verification and file checksums passed. No device upgrade was attempted.
+- Resume with individual visual comparisons of the remaining paired APK/portal screens and the broader WhatsApp event/template controls. Physical Android upgrade and PDF sharing, isolated Hostinger pilot and authorized Billit, WhatsApp, Bestelling and Timewax provider checks remain open. See PROJECT_STATE.md for inputs and test boundaries. No production operations were performed.
+
 ## Codex final development, staff correction review
 
 - Staff portal accepts a correction or cancellation request on their own approved/imported portal work and receipts. The saved request is revision-bound and lists the manager's decision on the employee's copy. Retrying the same request is idempotent.
@@ -17,7 +25,7 @@
 - Parent `b70b1e5`; continue on `werkbon-2.5.1-codex`. The two-hour reminder timing and shared sub-screen changes are in this increment. See PROJECT_STATE.md for local evidence and check Actions for the matched artifact on the code commit.
 - New default reminder timing uses the personal shift published from APK or the standard 07:00–15:45 shift. Start/end questions run at those times, with a default 120-minute unanswered retry. Morning/evening advance notices and a manager dashboard alert are opt-in. The existing sending window and Europe/Amsterdam clock apply. Saved six-clock schedules keep their former behavior until explicitly changed. Relative preferences are revision-checked, effective the next local day and stored alongside compatible historical records. An older Node build cannot read relative settings saved with this build, so keep a verified pre-upgrade backup for rollback.
 - Review included 42 APK and 14 portal reference routes rendered at 393 and 320 px. Shared APK bottom-sheet chrome and portal employee dialogs were adjusted. The browser regression captures day, work, receipt, signature, profile and delete confirmation with synthetic data. Coverage is shared geometry and tested flows; individually matched screenshots for every reference screen remain open.
-- Open local feature gaps to address next: staff requests for corrections to already locked records, full WhatsApp event/template management in the approved design, and the remaining screen-specific comparisons. Portal provider pilots and APK physical upgrade/PDF sharing still need separate acceptance. Timewax needs an authorized read-only source or permitted fallback. See the integration requirements in PROJECT_STATE.md.
+- This increment identified locked-record correction requests, broader WhatsApp event/template management and individual sub-screen comparisons. The correction request stage above closes the first item. The other items still need acceptance. Timewax needs an authorized read-only source or permitted fallback. See the integration requirements in PROJECT_STATE.md.
 
 ## Codex final development, first increment
 
