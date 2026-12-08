@@ -1,0 +1,15 @@
+# Approved Industrial V2 — PDF acceptance contract
+
+The owner approved these outputs on 7 December 2026. APK-generated Werkbon and Proforma must follow them, not a new concept. Private exact reference files (do not commit to this public repository):
+- ADM_Werkbon_Design.pdf — A4, 4-page example; SHA256 b51b7c5ceeb34ffa4574aa76b345554ce9f1bd4f78fb963cc50abe811687fb27
+- ADM_Proforma_Design.pdf — A4, 1-page example; SHA256 67772e7841b756e0c979b114f925d6154fd583222c5887c3e63d1710edbc6e3a
+
+The four pages are example content, not a fixed page count. Use actual stored records and dynamic pagination. Source: PROJECT_STATE.md section 'ADM APK 6 - approved Industrial PDF output'; pilot checklist docs/ADM_2_5_1_PILOT_KONTROL.md. Existing renderer app/src/main/java/com/admtechnics/werkbon/AdmPdfStyle.kt, tests AdmPdfGeometryTest.kt and AdmPdfRenderTest.kt. First Industrial CI run https://github.com/Admhllgyv/werkbon/actions/runs/47924415054 and latest source baseline run https://github.com/Admhllgyv/werkbon/actions/runs/48001409539 succeeded. Final physical device and exact visual acceptance still required.
+
+## Visual contract
+- A4, clean white page, navy/orange cut-corner title block, aligned company and customer details, actual project/week/date/reference. Consistent logo aspect ratio and placement, 3pt orange accents, upper orange line has equal overhang past visible logo bounds and lower line spans exact visible logo width. Shared header/footer across document types; page numbers and reference. No stretched logo.
+- Werkbon: dark table headers, actual employee/day/start/pause/end/net hours; material and expense table; per-worker hours, total hours/costs, consistent dark total strip; actual original receipt images on separate BIJLAGEN pages, legible, with references and amounts. Missing image explicit warning. Paginate long lists without clipping/omitting data.
+- Proforma: same brand, actual hours and costs, unit rate, subtotal, applicable VAT, total and work hours; customer-specific delivery instructions and reference. Proforma is approval document, not invoice. Direct work statement has correct distinct title.
+- Signature inclusion determined by customer settings. No generic signed/unsigned selection question. Actual valid matching signatures only; missing/partial signature coverage clearly indicated; no unused blank signature section for customers not requiring it. Preserve full signed date/worker/project/time/break evidence. Do not invent coverage.
+- Billit invoice: retain existing Billit invoice template/logo/address/layout and legitimate customer/VAT data. No redesign of invoices, no fake invoice/demo workflow, no unauthorized real send.
+- Existing archived PDF originals remain immutable. Render new outputs with the actual app renderer; use synthetic equivalent data for public CI. Compare privately with original references at matched page scale, all pages, logo/line geometry, tables, totals, margins, footers, signature/receipt scenarios and long data. Verify actual phone PDF opening/sharing and no regression of previous archive. Record evidence and blockers; no claims of final pixel parity until inspected.

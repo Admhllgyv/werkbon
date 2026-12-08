@@ -12,3 +12,6 @@ Read CODEX_HANDOFF.md, REQUIREMENTS.md, DESIGN.md and TESTS.md; then read the la
 - Do not deploy to production, migrate the live DB, uninstall the existing APK, send real invoices or messages, change external accounts or request Timewax API credentials without explicit authorization. Read-only provider access must be authorized. Preserve backups and immutable history.
 - User-facing status reports in Turkish: short, factual, what changed, what passed, what remains, evidence links. Never call CI-only results live verification.
 - Acceptance: matching APK/server package from same commit, all 5 CI jobs passed, visual review of actual screenshots, physical phone upgrade/data acceptance, authorized integration pilots, backup/rollback plan. See TESTS.md. If blocked by access or a real device, state the precise blocker, continue independent work and request only the necessary step.
+
+## Approved document outputs — mandatory
+Read PDF_ACCEPTANCE.md before touching Werkbon, Proforma, invoice or document-generation code. The private original PDF references are part of the design contract, not optional illustrations. Preserve the existing Billit invoice format. Do not copy fixture names, amounts, receipts or contact details into public source, logs or releases.

@@ -21,3 +21,6 @@ Baseline: https://github.com/Admhllgyv/werkbon/actions/runs/48001409539 — five
 | Production rollout | NOT AUTHORIZED | Backup and rollback, all gates, separate user approval. |
 
 Run existing GitHub Actions .github/workflows/build.yml; Android gradle testDebugUnitTest assembleDebug --no-daemon; Node team-node npm ci, npm run build, npm run check, npm test with isolated DB; portal-layout Playwright script; team-service existing checks. Use CI for missing local dependencies and report inability instead of skipping. Keep source/CI/artifact SHA aligned, inspect actual logs and rendered screenshots. Add meaningful regression tests for each fix. No destructive tests against real data, no production secrets, no synthetic success claims. Update checkpoint with exact workflow ID and commit.
+
+## Additional document acceptance gate
+Industrial PDF implementation and automated CI: existing source and green runs verified. Exact approved-reference visual parity of the final generated PDF files and physical-device PDF generation/sharing: OPEN. Apply PDF_ACCEPTANCE.md including receipt appendices, missing/partial signatures, pagination, preservation of stored originals and customer-specific workflow. Billit invoice template unchanged. Never use private reference data in public test fixtures.

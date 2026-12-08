@@ -28,3 +28,6 @@ This is the stable handoff for Codex. It supersedes the older next-step sections
 
 ## Checkpoint contract
 After each task append date, branch/commit, changed files, real commands and outcome, remaining blockers, exact next task. Distinguish CODED, CI PASS, DEVICE PASS, PROVIDER PASS, BLOCKED. Keep history and do not mark unchecked gates complete. This handoff is not a claim that the APK/portal is finished.
+
+## Additional verified PDF checkpoint (8 December 2026)
+The approved Industrial V2 document output is already implemented in the source baseline, according to PROJECT_STATE.md (section 'ADM APK 6 - approved Industrial PDF output'). First Industrial PDF CI run 47924415054 passed all five jobs; the latest baseline run 48001409539 also passed. Keep the existing renderer and regression tests (AdmPdfStyle.kt, AdmPdfGeometryTest.kt, AdmPdfRenderTest.kt). Original customer-facing Werkbon and Proforma PDF reference files recovered privately; see PDF_ACCEPTANCE.md. Compare actual generated files against the reference and complete real-device acceptance; do not redesign, restart or alter Billit template. This additional documentation is not a new binary release or proof of final PDF parity.
