@@ -14,6 +14,7 @@
 - Ordinary local work remains editable without a portal or while publication is paused. An unrelated pending correction allows non-conflicting local work and unrelated Werkbon PDFs. Invoice protection and checks for overlapping hours, stale UI rows and competing transactions remain. A collapsed Sunday entry point allows work on a fresh Sunday.
 - Receipt management keeps its existing local actions. Saving or deleting now checks for changes since opening and protects invoiced totals. Deleting an imported copy retains the original photo. Direct cross-device editing and cancellation of imported receipts remains open.
 - Focused Android tests open the real Werkbon buttons and read back disk, with a simulated connection failure for imported work. Local MariaDB checks cover manager-only exact lookup, approved/imported edits, retries, cancellation and the employee-facing result. Schema 27 remains unchanged. Await physical installation and the separate pilot for Billit, WhatsApp, Bestelling and Timewax.
+- Candidate source `571b8b130de0b05a931ec58dda22d5d2c42e62b6` passed 41 focused Android checks and three isolated MariaDB checks. The APK certificate matches the previous test APK. The complete portal ZIP was compared byte for byte with the source, and both files passed archive integrity and SHA-256 checks. The full [GitHub Actions run 48145001236](https://github.com/Admhllgyv/werkbon/actions/runs/48145001236) was in progress at verification. Use its result for the full automation gate.
 
 ## Manager summaries and Timewax day details
 
