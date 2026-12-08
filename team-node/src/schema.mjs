@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -178,6 +178,15 @@ export const SCHEMA = [
     start_min INT NOT NULL, pause_min INT NOT NULL, end_min INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
     FOREIGN KEY(user_id) REFERENCES apk_worker_links(user_id),
     CHECK(start_min BETWEEN 0 AND 1439), CHECK(end_min BETWEEN 0 AND 1439), CHECK(pause_min BETWEEN 0 AND 720), CHECK(end_min>start_min+pause_min))`,
+  `CREATE TABLE IF NOT EXISTS staff_correction_requests (
+    id CHAR(32) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, target_type VARCHAR(8) NOT NULL,
+    target_id VARCHAR(32) NOT NULL, target_revision INT NOT NULL, work_date CHAR(10) NOT NULL,
+    action VARCHAR(8) NOT NULL, reason VARCHAR(500) NOT NULL, state VARCHAR(12) NOT NULL,
+    decision_note VARCHAR(500), decided_by VARCHAR(32), created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    UNIQUE(user_id,target_type,target_id,target_revision), INDEX staff_correction_queue(state,created_at),
+    FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(decided_by) REFERENCES users(id),
+    CHECK(target_type IN ('work','receipt')), CHECK(action IN ('edit','cancel')),
+    CHECK(state IN ('pending','reviewed','declined')), CHECK(target_revision>=1))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

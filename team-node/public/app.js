@@ -302,11 +302,13 @@ async function refresh(renderAfter=true) {
     api('/api/projects'),api('/api/entries'),api('/api/worker-report'),api('/api/day-status?date='+encodeURIComponent(state.date)),
     api('/api/calendar?start='+state.date.slice(0,4)+'-01-01&end='+state.date.slice(0,4)+'-12-31'),
     api('/api/signatures?from='+from+'&to='+to),
-    api('/api/receipts'),api('/api/period-signatures?from='+from+'&to='+to),api('/api/me')
+    api('/api/receipts'),api('/api/period-signatures?from='+from+'&to='+to),api('/api/me'),
+    api('/api/correction-requests').catch(e=>{if(e.status===404)return {requests:[]};throw e;})
   ];
   const values=await Promise.all(calls); if(revision!==refreshNumber)return;
   state.projects=values[0].projects||[];state.entries=values[1].entries||[];state.report=values[2]||{rateCents:null,records:[]};state.day=values[3];state.calendar=values[4]||{leaves:[],absences:[]};state.signatures=values[5]?.signatures||[];state.receipts=values[6]?.receipts||[];state.periodSignatures=values[7]?.signatures||[];
   if(values[8]?.user?.id===state.user?.id)state.settings=values[8].settings||{};
+  state.staffCorrections=values[9].requests||[];
   if(state.page==='timewax'){closeModal();if(state.settings.timewaxAvailable!==true)state.page='calendar';}
   if(renderAfter)render();
 }
@@ -616,7 +618,10 @@ function receiptDialog(receipt,admin=false,day=null) {
           else formError(error,e);
         }finally{submit.disabled=false;}
       });
-    } else form.append(el('div',{class:'modal-actions'},button(st('close'),()=>closeModal(),'primary')));
+    } else {
+      if(!admin)staffCorrectionControls(form,'receipt',receipt,()=>receiptDialog(receipt,false,day),()=>day?staffDayReceipts(day):closeModal());
+      form.append(el('div',{class:'modal-actions'},button(st('close'),()=>day?staffDayReceipts(day):closeModal(),'primary')));
+    }
     body.append(form);
   });
 }
@@ -633,8 +638,6 @@ function renderAdmin(main) {
 }
 function renderApprovals(main) {
   const entries=state.pending.entries||[],receipts=state.pending.receipts||[];
-  main.append(el('div',{class:'stats-strip'},stat('Çalışma kaydı',entries.length),stat('Fiş',receipts.length),stat('Ekip',state.users.filter(u=>u.active).length)));
-  main.append(el('div',{class:'mt-16'},notice('Onaylanan kayıtlar APK’daki Ekip kayıtları bölümünden alınır. Onay vermek, telefona aktarıldığı anlamına gelmez.')));
   main.append(el('div',{class:'section-label'},'Çalışma saatleri',el('small',{},entries.length+' kayıt')));
   main.append(el('section',{class:'card'},entries.length?entries.map(e=>entryCard(e,true)):empty('Saat kayıtları kontrol edildi','Yeni gönderilen çalışmalar burada görünecek.','check')));
   main.append(el('div',{class:'section-label'},'Fişler ve masraflar',el('small',{},receipts.length+' belge')));

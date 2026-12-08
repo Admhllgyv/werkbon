@@ -264,7 +264,7 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 13 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 13 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 14 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 14 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici

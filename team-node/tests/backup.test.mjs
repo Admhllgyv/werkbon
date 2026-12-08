@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -401,7 +401,7 @@ integration('v12 Timewax grants survive encrypted restore; v11 backups have no i
   await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,HASH('synthetic source'),nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_access,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,13);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,14);
   assert.equal((await target.db.one('SELECT source_hash FROM timewax_access WHERE user_id=?',[f.uid])).source_hash,HASH('synthetic source'));
   const rows=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='timewax_access');rows[0].schemaVersion=11;
   const old=path.join(f.dir,'v11.admbak');await fs.writeFile(old,encryptSyntheticRecords(rows));
@@ -417,7 +417,7 @@ integration('v13 personal work defaults are restored; v12 backup has no implicit
   await f.db.execute('INSERT INTO apk_worker_defaults(user_id,start_min,pause_min,end_min,updated_at) VALUES(?,?,?,?,?)',[f.uid,390,50,960,nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.apk_worker_defaults,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,13);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,14);
   const row=await target.db.one('SELECT start_min,pause_min,end_min FROM apk_worker_defaults WHERE user_id=?',[f.uid]);
   assert.deepEqual([Number(row.start_min),Number(row.pause_min),Number(row.end_min)],[390,50,960]);
   const records=readSyntheticRecords(await fs.readFile(report.path));
@@ -429,4 +429,21 @@ integration('v13 personal work defaults are restored; v12 backup has no implicit
   const old=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(old.db,oldPath)).schemaVersion,12);
   assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM apk_worker_defaults')).n),0);
+});
+
+integration('v14 correction requests preserve their review and v13 still restores',async t=>{
+  const f=await seed(t),id=newId(),stamp=nowIso();
+  await f.db.execute(`INSERT INTO staff_correction_requests(id,user_id,target_type,target_id,target_revision,work_date,
+    action,reason,state,decision_note,decided_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id,f.uid,'receipt',f.rid,1,'2026-12-03','edit','Check image','reviewed','Checked',f.uid,stamp,stamp]);
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,14);
+  assert.equal((await target.db.one('SELECT decision_note FROM staff_correction_requests WHERE id=?',[id])).decision_note,'Checked');
+  const v13=readSyntheticRecords(await fs.readFile(report.path)).filter(row=>row.table!=='staff_correction_requests');
+  v13[0].schemaVersion=13;
+  const legacy=path.join(f.dir,'v13.admbak');await fs.writeFile(legacy,encryptSyntheticRecords(v13));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,legacy)).schemaVersion,13);
+  assert.equal((await old.db.one('SELECT COUNT(*) AS n FROM staff_correction_requests')).n,0);
 });

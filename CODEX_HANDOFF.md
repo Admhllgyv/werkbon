@@ -1,5 +1,12 @@
 # Current checkpoint — 8 December 2026
 
+## Codex final development, staff correction review
+
+- Staff portal accepts a correction or cancellation request on their own approved/imported portal work and receipts. The saved request is revision-bound and lists the manager's decision on the employee's copy. Retrying the same request is idempotent.
+- APK managers open these through Ekip → İade / iptal and can review, decline or open the exact associated record in the existing protected review flow. The request itself and the review decision preserve the hours, receipts, signatures and financial ledger. Existing rights and financial correction locks still apply when an administrator opens the source record.
+- Node/MySQL schema 14 adds a dedicated request table. The test package and deploy checklist now use schema 14. Encrypted backups preserve requests and decisions, and schema 13 archives remain readable. Preserve a verified pre-upgrade backup and stage the same-commit APK/server package. Earlier sections refer to their historical source state.
+- The remaining local acceptance includes individual visual matching of the remaining sub-screens and the broader WhatsApp notification/template settings. Physical and provider acceptance remain separate and unauthorized for production.
+
 ## Codex final development, receipt draft follow-up
 
 - Staff can discard an unsubmitted, unlinked receipt draft through its day sheet after confirmation. The server requires the current revision and exact receipt owner, and removes only that draft and its two image representations within the audited transaction. Submitted, approved and imported receipt evidence stays protected.

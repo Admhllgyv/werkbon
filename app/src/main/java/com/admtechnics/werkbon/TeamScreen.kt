@@ -347,6 +347,12 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         } else if (page != 2) {
             val response = when(page) { 0 -> pending; 5 -> history; else -> approved }
             if (page == 5 && historyError.isNotBlank()) Text(historyError, color = MaterialTheme.colorScheme.error)
+            if (page == 5) connection?.let { active ->
+                StaffCorrectionRequests(active,pending.rows("correctionRequests"), onTarget = { record, receipt ->
+                    selected = record
+                    selectedIsReceipt = receipt
+                }) { notice = it; refresh++ }
+            }
             val entries = response.rows("entries") + if(page==0) drafts else emptyList()
             if(page==0){
                 AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add,enabled=!busy)

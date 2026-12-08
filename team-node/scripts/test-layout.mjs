@@ -287,6 +287,31 @@ try{
   assert.deepEqual(details.slice(1,3),['06:30','16:00']);
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-profile.png');
   await page.keyboard.press('Escape');
+  if(lang==='tr'&&viewport.width===393){
+    const locked={...fixtureRows[1],status:'imported'};
+    await page.route('**/api/worker-report',route=>route.fulfill({json:{rateCents:1600,records:[locked]}}));
+    await page.route('**/api/entries',route=>route.fulfill({json:{entries:[{...locked,id:'b',revision:3}]}}));
+    const requests=[];
+    await page.route('**/api/correction-requests',route=>{
+      if(route.request().method()==='POST'){
+        const request={...route.request().postDataJSON(),targetRevision:3,state:'pending'};
+        requests.push(request);
+        return route.fulfill({json:{request}});
+      }
+      return route.fulfill({json:{requests}});
+    });
+    await page.locator('.header-actions .icon-button').first().click();
+    await page.locator('[data-date="2026-08-13"]').click();
+    await page.getByRole('button',{name:'Düzeltme talebi',exact:true}).click();
+    await checkStaffSheet(page,viewport);
+    await capturePortal(page,'portal-correction-request.png');
+    await page.locator('.modal textarea[name="reason"]').fill('Synthetic correction explanation');
+    await page.locator('.modal button[type="submit"]').click();
+    await page.getByText('Talep bekliyor',{exact:true}).waitFor();
+    assert.deepEqual(requests[0],{targetType:'work',targetId:'b',revision:3,action:'edit',
+      reason:'Synthetic correction explanation',targetRevision:3,state:'pending'});
+    await page.keyboard.press('Escape');
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS geometry, controls, six-row calendar, receipts and separate signature periods',viewport,lang);
   await page.close();

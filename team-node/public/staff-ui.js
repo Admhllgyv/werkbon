@@ -685,12 +685,15 @@ function staffDayDialog(day,holidays=[]){
       for(const r of items){
         const row=el('article',{class:'entry staff-work'},el('div',{class:'entry-head'},el('strong',{},staffDate(day)),staffWorkBadge(r)),staffWorkDetails(r));
         if(r.rejectionReason)row.append(notice(r.rejectionReason,'amber'));
+        const original=r.sourceId?.startsWith('team:')?state.entries.find(e=>e.id===r.sourceId.slice(5)):null;
         if(r.kind==='site'&&['draft','rejected','submitted'].includes(r.status)){
-          const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
           if(original)row.append(el('div',{class:'entry-actions'},
             button(r.end?st('edit'):st('finishWork'),()=>entryDialog(original,day,false,true),'small','edit'),
             button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
               '/api/entries/'+encodeURIComponent(original.id),original.revision),'small','close')));
+        }else if(original&&['approved','imported'].includes(original.status)){
+          const back=()=>staffDayDialog(day,staffDayHolidays(day));
+          staffCorrectionControls(row,'work',original,back,back);
         }
         box.append(row);
       }
@@ -717,6 +720,40 @@ function staffDayDialog(day,holidays=[]){
     actions.append(button(st('receipts'),()=>staffDayReceipts(day),'full','receipt'));
     body.append(actions);
   });
+}
+const CORRECTION_COPY={
+  tr:['Düzeltme talebi','Talep açıklaması','Talep bekliyor','Talep incelendi','Talep reddedildi','İptal talebi'],
+  nl:['Correctieverzoek','Reden voor het verzoek','Verzoek in behandeling','Verzoek beoordeeld','Verzoek afgewezen','Annuleringsverzoek'],
+  ro:['Cerere de corectare','Motivul cererii','Cerere în așteptare','Cerere analizată','Cerere respinsă','Cerere de anulare'],
+  en:['Correction request','Reason for the request','Request pending','Request reviewed','Request declined','Cancellation request'],
+  fr:['Demande de correction','Motif de la demande','Demande en attente','Demande examinée','Demande refusée','Demande d’annulation'],
+  de:['Korrekturantrag','Grund des Antrags','Antrag ausstehend','Antrag geprüft','Antrag abgelehnt','Stornierungsantrag'],
+  bg:['Искане за корекция','Причина за искането','Искането се обработва','Искането е прегледано','Искането е отхвърлено','Искане за отмяна'],
+};
+function staffCorrectionControls(container,type,record,onBack,onSaved){
+  const [title,reasonLabel,pending,reviewed,declined,cancelLabel]=CORRECTION_COPY[staffLocale()]||CORRECTION_COPY.en;
+  const request=(state.staffCorrections||[]).find(item=>item.targetType===type&&item.targetId===record.id&&item.targetRevision===record.revision);
+  if(request){
+    container.append(notice([({pending,reviewed,declined})[request.state],request.decisionNote].filter(Boolean).join(' · ')));
+    return;
+  }
+  container.append(el('div',{class:'entry-actions'},button(title,()=>showModal(title,body=>{
+    const choice=field(title,'action','select','edit',{options:[{value:'edit',label:title},{value:'cancel',label:cancelLabel}]});
+    const reason=field(reasonLabel,'reason','textarea','',{required:true,attrs:{maxlength:500}});
+    const error=el('div',{class:'modal-form-error'}),send=el('button',{class:'button primary',type:'submit'},icon('check'),st('send'));
+    const form=el('form',{},choice.wrap,reason.wrap,error,el('div',{class:'modal-actions'},button(st('cancel'),onBack),send));
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();
+      if(send.disabled||!form.reportValidity()||!reason.input.value.trim())return;
+      send.disabled=true;
+      try{
+        await api('/api/correction-requests','POST',{targetType:type,targetId:record.id,revision:record.revision,
+          action:choice.input.value,reason:reason.input.value.trim()});
+        closeModal();await refresh();onSaved();
+      }catch(err){formError(error,err);}finally{send.disabled=false;}
+    });
+    body.append(form);
+  }),'small','edit')));
 }
 function staffConfirmRemoval(day,label,path,revision,returnToDay=()=>staffDayDialog(day,staffDayHolidays(day))){
   showModal(label,body=>{

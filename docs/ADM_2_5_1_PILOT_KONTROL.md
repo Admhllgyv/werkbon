@@ -1,6 +1,6 @@
 # ADM Technics — 2.5.1-rc1 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 13. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
+Bu test paketidir. APK versionCode 30, uygulama kimliği com.admtechnics.werkbon, Node/MySQL şema 14. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt ve SHA256SUMS.txt kaynağı tanımlar. Otomatik testlerin geçmesi canlı hizmetin doğrulandığı anlamına gelmez.
 
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.

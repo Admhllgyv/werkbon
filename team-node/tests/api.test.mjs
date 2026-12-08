@@ -307,6 +307,32 @@ integration('receipts remain owner-bound, confirmed before submitting and single
   assert.equal((await f.request('POST', '/api/entries', f.entryBody({ receiptIds: [r.id] }), f.admin)).status, 422);
 });
 
+integration('locked work correction requests are private, idempotent and do not mutate the target',async t=>{
+  const f=await fixture(t),entry=await f.entry(),own='/api/correction-requests';
+  const approve=await f.request('POST','/api/admin/entries/'+entry.id+'/approve',{revision:entry.revision},f.admin);
+  assert.equal(approve.status,200);
+  const payload={targetType:'work',targetId:entry.id,revision:approve.data.entry.revision,action:'edit',reason:'Check the end time'};
+  assert.equal((await f.request('POST',own,payload,f.admin)).status,404);
+  assert.equal((await f.request('POST',own,{...payload,revision:payload.revision+1},f.employee)).status,409);
+  const saved=await f.request('POST',own,payload,f.employee);
+  assert.equal(saved.status,200,JSON.stringify(saved.data));
+  assert.equal((await f.request('POST',own,payload,f.employee)).data.request.id,saved.data.request.id);
+  assert.equal((await f.request('POST',own,{...payload,action:'cancel'},f.employee)).status,409);
+  assert.deepEqual((await f.request('GET',own,undefined,f.admin)).data.requests,[]);
+  assert.equal((await f.request('GET','/api/admin/pending',undefined,f.admin)).data.correctionRequests[0].id,saved.data.request.id);
+  const target='/api/admin/correction-requests/'+saved.data.request.id+'/target';
+  assert.equal((await f.request('GET',target,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',target,undefined,f.admin)).data.record.id,entry.id);
+  const review='/api/admin/correction-requests/'+saved.data.request.id+'/decision';
+  const decision={decision:'reviewed',reason:'Checked with the worker'};
+  assert.equal((await f.request('POST',review,decision,f.employee)).status,403);
+  assert.equal((await f.request('POST',review,decision,f.admin)).status,200);
+  assert.equal((await f.request('GET',own,undefined,f.employee)).data.requests[0].decisionNote,decision.reason);
+  assert.deepEqual((await f.request('GET','/api/admin/pending',undefined,f.admin)).data.correctionRequests,[]);
+  const original=await f.db.one('SELECT status,revision,`end` FROM entries WHERE id=?',[entry.id]);
+  assert.deepEqual(original,{status:'approved',revision:payload.revision,end:entry.end});
+});
+
 integration('only the owner can discard an unsubmitted receipt draft at its current revision',async t=>{
   const f=await fixture(t);
   const draft=await f.upload();

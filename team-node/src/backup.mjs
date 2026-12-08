@@ -1,3 +1,4 @@
+import {validateStaffCorrection} from './staff-corrections.mjs';
 import {validateWorkRequest} from './whatsapp-work.mjs';
 import {readPeriodSnapshot} from './period-signatures.mjs';
 import {decodeCorrection} from './work-corrections.mjs';
@@ -54,12 +55,13 @@ const COLUMNS = Object.freeze({
   bestelling_mail_alerts:['id','user_id','customer_key','content_sha256','sender_hash','recipient_hash','received_at','status','message_id','created_at','updated_at'],
   timewax_access:['user_id','source_hash','updated_at'],
   apk_worker_defaults:['user_id','start_min','pause_min','end_min','updated_at'],
+  staff_correction_requests:['id','user_id','target_type','target_id','target_revision','work_date','action','reason','state','decision_note','decided_by','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
-  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'], work_corrections:['id'], signature_reminders:['id'], bestelling_mail_policies:['user_id','customer_key'], bestelling_mail_alerts:['id'], timewax_access:['user_id'], apk_worker_defaults:['user_id'],
+  leave_requests: ['id'], week_signatures: ['id'], whatsapp_incoming: ['message_id'], whatsapp_sessions: ['user_id'], reminder_schedules: ['scope_id'], whatsapp_work_requests:['id'], customer_workflows:['customer_key'], workflow_notifications:['id'], period_signatures:['id'], work_corrections:['id'], signature_reminders:['id'], bestelling_mail_policies:['user_id','customer_key'], bestelling_mail_alerts:['id'], timewax_access:['user_id'], apk_worker_defaults:['user_id'], staff_correction_requests:['id'],
 });
 
 function bad(message = 'Yedek dosyası doğrulanamadı. Şifreyi ve dosyanın bütünlüğünü kontrol edin.') { throw new Error(message); }
@@ -111,6 +113,9 @@ function decodeRow(record) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
   }
   if(record.table==='timewax_access'&&(!/^[a-f0-9]{32}$/.test(row.user_id)||!/^[a-f0-9]{64}$/.test(row.source_hash)||typeof row.updated_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(row.updated_at)||!Number.isFinite(Date.parse(row.updated_at))))bad('Yedekte Timewax erişimi geçersiz.');
+  if(record.table==='staff_correction_requests'){
+    try{validateStaffCorrection(row);}catch{bad('Yedekte çalışan düzeltme talebi geçersiz.');}
+  }
   if(record.table==='apk_worker_defaults'){
     try{defaultsFromRow(row);}catch{bad('Yedekte çalışan varsayılan saatleri geçersiz.');}
     if(!/^[a-f0-9]{32}$/.test(row.user_id)||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at)))bad('Yedekte çalışan varsayılan saatleri geçersiz.');
@@ -270,9 +275,9 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       let record;
       try { record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { bad('Yedek kaydı okunamadı.'); }
       if (!metadata) {
-        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,10,11,12,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
+        if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || ![3,4,5,6,7,8,9,10,11,12,13,SCHEMA_VERSION].includes(record.schemaVersion) || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');

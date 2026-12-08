@@ -16,6 +16,7 @@ import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
+import {staffCorrectionSchemas,listStaffCorrections,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
 import {parseWorkerDefaults,publishWorkerDefaults,readWorkerDefaults} from './worker-defaults.mjs';
@@ -676,7 +677,19 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     // Use the ordinary entry validation and retry-safe client ID; record the actual manager as actor.
     return saveEntry({params:{}},{...p,status:'submitted',receiptIds:[],revision:null},c,worker,'',admin.id);
   });
-  read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts, unmapped:await listRequests(db) }));
+  read('get','/api/correction-requests',false,async(_req,user)=>listStaffCorrections(db,user.id));
+  write('post','/api/correction-requests',staffCorrectionSchemas.create,false,async(_req,p,c,user)=>requestStaffCorrection(c,db,user,p));
+  read('get','/api/admin/correction-requests/:id/target',true,async(req,admin)=>{
+    const request=await db.one('SELECT * FROM staff_correction_requests WHERE id=?',[req.params.id]);
+    if(!request)fail(404,'Düzeltme talebi bulunamadı.');
+    const receipt=request.target_type==='receipt';
+    const target=await owned(db,receipt?'receipts':'entries',request.target_id,admin);
+    if(target.user_id!==request.user_id)fail(409,'Talebin kayıt bağlantısı değişti.');
+    return {receipt,record:await (receipt?receiptJson:entryJson)(db,target)};
+  });
+  write('post','/api/admin/correction-requests/:id/decision',staffCorrectionSchemas.decide,true,
+    async(req,p,c,admin)=>decideStaffCorrection(c,db,admin,req.params.id,p));
+  read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts, unmapped:await listRequests(db), correctionRequests:(await listStaffCorrections(db)).requests }));
   write('post','/api/admin/whatsapp-work/:id/map',schemas.mapWhatsAppWork,true,async(req,p,c,admin)=>mapRequest(c,db,admin,req.params.id,p,saveEntry));
   write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
   read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));
