@@ -155,9 +155,11 @@ jobs:
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' ../app/build.gradle.kts)"
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' ../app/build.gradle.kts)"
           SCHEMA_VERSION="$(node --input-type=module -e "import { SCHEMA_VERSION } from '../team-node/src/schema.mjs'; console.log(SCHEMA_VERSION)")"
+          ZIP_SCHEMA_VERSION="$(unzip -p ADM_Ekip_Hostinger_2_5_1_RC1.zip src/schema.mjs | sed -n 's/^export const SCHEMA_VERSION = \([0-9][0-9]*\);$/\1/p')"
           test "$VERSION_NAME" = "2.5.1-rc1"
           test "$VERSION_CODE" = "30"
-          test "$SCHEMA_VERSION" = "20"
+          test -n "$ZIP_SCHEMA_VERSION"
+          test "$SCHEMA_VERSION" = "$ZIP_SCHEMA_VERSION"
           test "$(git -C .. rev-parse HEAD)" = "$SOURCE_SHA"
           printf 'Werkbon %s (versionCode %s) / schema %s\nSource commit: %s\nGitHub Actions run: %s\nPassed: Android unit/render/build, Hostinger Node/MySQL, portal layout, team-service\nTest package only. Not a production deployment.\n' "$VERSION_NAME" "$VERSION_CODE" "$SCHEMA_VERSION" "$SOURCE_SHA" "$RUN_ID" > BUILD_INFO.txt
           cp ../docs/ADM_2_5_1_PILOT_KONTROL.md PILOT_KONTROL.md
