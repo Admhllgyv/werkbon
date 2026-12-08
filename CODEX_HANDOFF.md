@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## APK project details and work history
+
+- The project detail follows the approved worker, daily history, receipts and documents order. A worker opens their project-specific hours, and a work row opens the recorded times, break, hours, revenue and worker pay. Existing date-effective calculations and document actions are reused. Android tests passed 217/217, including a real seeded record and its unchanged stored values after viewing.
+
 ## Portal leave forms
 
 - The new and edit forms have distinct headings, the selected day in the header, the optional note label and the approved save and back presentation. Confirmed cancellation and revision checks remain in place. Chromium passed all 16 scenarios and captured both forms at 320 and 393 px.

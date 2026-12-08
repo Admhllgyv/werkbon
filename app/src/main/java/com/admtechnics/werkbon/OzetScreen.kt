@@ -229,16 +229,20 @@ private fun WorkerEarningsSummary(state: AppState, entries: List<ReportWork>, he
 }
 
 @Composable
-internal fun GroupedWorkDays(rows: List<ReportWork>) {
+internal fun GroupedWorkDays(rows: List<ReportWork>, projectHistory: Boolean = false, onOpen: ((ReportWork) -> Unit)? = null) {
     val dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy · EEEE", Locale("tr", "TR"))
-    rows.groupBy { it.date }.toSortedMap().forEach { (date, dayRows) ->
+    val days = rows.groupBy { it.date }.toSortedMap().entries.toList()
+    val ordered = if (projectHistory) days.asReversed() else days
+    ordered.forEach { (date, dayRows) ->
         AdmCard(padding = 0.dp) {
             AdmListRow(date.format(dateFormat), "Gün toplamı", Icons.Default.CalendarToday,
                 trailing = { Text("${hoursText(dayRows.sumOf { it.entry.hours() })} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
             AdmDivider()
             dayRows.sortedWith(compareBy<ReportWork> { it.entry.project }.thenBy { it.entry.worker }).forEachIndexed { index, row ->
-                AdmListRow(row.entry.worker, "${row.entry.project}\n${hm(row.entry.start)} – ${hm(row.entry.end)} · Mola ${hm(row.entry.pause)}", Icons.Default.PersonOutline,
-                    trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
+                val hours = "${hm(row.entry.start)} – ${hm(row.entry.end)} · Mola ${hm(row.entry.pause)}"
+                AdmListRow(row.entry.worker, if (projectHistory) hours else "${row.entry.project}\n$hours", Icons.Default.PersonOutline,
+                    trailing = { Text("${hoursText(row.entry.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                    onClick = onOpen?.let { open -> { open(row) } })
                 if (index < dayRows.lastIndex) AdmDivider()
             }
         }

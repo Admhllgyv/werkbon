@@ -181,13 +181,28 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("€256,00").assertExists()
         compose.onNodeWithText("€200,00").assertExists()
         compose.onNodeWithText("€276,00").assertExists()
-        compose.onNodeWithText("€56,00").assertExists()
+        compose.onAllNodesWithText("€56,00").onFirst().assertExists()
         captureScreenRoboImage("build/outputs/design/19-project-details.png")
         compose.onNodeWithText("Projeyi sil").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Faturalar").performScrollTo().performClick()
         compose.onNodeWithText(invoice.invoiceNumber).performClick()
         compose.onNodeWithText("Fatura aktarım kaydı").assertIsDisplayed()
         compose.onNodeWithText("Faturanın PDF’si ve gönderim/ödeme durumu Billit’ten takip edilir.").assertExists()
+    }
+
+    @Test fun projectHistoryOpensTheRecordedWorkerAndExactWorkHours() {
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(fixture) {} } }
+        compose.onNodeWithText("G26001 · Antwerpen").performScrollTo().performClick()
+        compose.onAllNodesWithText(original.worker).onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Toplam çalışma").assertIsDisplayed()
+        compose.onAllNodes(hasText(original.worker) and hasText("07:00 – 15:45 · Mola 00:45")).onLast().performScrollTo().performClick()
+        compose.onNodeWithText("Net çalışma").assertIsDisplayed()
+        compose.onNodeWithText("Başlangıç").assertIsDisplayed()
+        compose.onNodeWithText("Bitiş").assertIsDisplayed()
+        compose.onNodeWithText("€256,00").assertIsDisplayed()
+        compose.onNodeWithText("€200,00").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/28-project-history-work.png")
+        assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
     }
 
 

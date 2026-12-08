@@ -109,6 +109,8 @@ private fun ProjectDetails(
     var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var history by rememberSaveable { mutableStateOf("") }
+    var historyWorker by rememberSaveable(project) { mutableStateOf<String?>(null) }
+    var historyWork by remember(project) { mutableStateOf<ReportWork?>(null) }
     var invoiceDetail by remember { mutableStateOf<SentInvoice?>(null) }
     var proformaDetail by remember { mutableStateOf<Proforma?>(null) }
     var activePdf by remember { mutableStateOf<File?>(null) }
@@ -148,7 +150,8 @@ private fun ProjectDetails(
         else Toast.makeText(ctx, "Bu kaydın orijinal PDF dosyası bulunamadı veya doğrulanamadı. Yedekten geri yükleyebilirsiniz.", Toast.LENGTH_LONG).show()
     }
 
-    AdmSheet(if (edit) "Projeyi düzenle" else project.name, onDismiss, listOf(project.code, project.city).filter { it.isNotBlank() }.joinToString(" · ")) {
+    val subtitle = if (edit) project.code else listOf(project.code, project.customerName).filter { it.isNotBlank() }.joinToString(" · ")
+    if (historyWorker == null && historyWork == null) AdmSheet(if (edit) "Projeyi düzenle" else project.name, onDismiss, subtitle) {
         if (edit) {
             AdmField("Proje adı", name, { name = it; error = "" }, icon = Icons.Default.WorkOutline)
             if (codeUsed) AdmListRow(project.code, "Kayıtlarda kullanılan proje kodu", Icons.Default.Tag)
@@ -176,7 +179,6 @@ private fun ProjectDetails(
                     }
                 }
             }
-            AdmListRow(project.customerName.ifBlank { "Firma seçilmedi" }, project.city.ifBlank { "Proje şehri girilmedi" }, Icons.Default.Business)
             if(project.archived)FinanceNotice("Arşivde · Yeni çalışma ve fiş seçimlerinde görünmez. Geçmiş kayıtlar korunur.")
             if (!uniqueLabel) FinanceNotice("Aynı kod ve adda birden çok proje var. Geçmiş kayıtlar güvenle ayrılamadığı için otomatik eşleştirilmedi.", true)
             AdmCard{
@@ -187,24 +189,24 @@ private fun ProjectDetails(
             }
             Text("Tutarlar kayıtlı saatler ve çalışma tarihinde geçerli ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (missingRevenue.isNotEmpty() || wages.missingWorkers.isNotEmpty()) Text("Eksik müşteri veya çalışan ücreti olduğu için bazı tutarlar kısmi gösteriliyor; kalan tutar hesaplanmadı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            AdmAction("Projeyi düzenle", { edit = true }, icon = Icons.Default.Edit)
-
-            AdmSection("Belgeler ve faturalar", Icons.Default.FolderOpen)
-            AdmCard(padding = 0.dp) {
-                AdmListRow("Faturalar", "${invoices.size} Billit aktarım kaydı", Icons.Default.ReceiptLong, onClick = { history = "invoices" })
-                AdmDivider()
-                AdmListRow("Proformalar ve çalışma dökümleri", "${proformas.size} kayıt · ${otherDocuments.size} arşivlenmiş PDF", Icons.Default.Description, onClick = { history = "proformas" })
-                AdmDivider()
-                AdmListRow("Werkbon PDF arşivi", "${werkbonDocuments.size + legacyDocuments.size} kayıtlı PDF", Icons.Default.PictureAsPdf, onClick = { history = "werkbon" })
+            AdmSection("Çalışanlar", Icons.Default.Groups)
+            if (wages.lines.isEmpty()) AdmEmpty("Kayıt yok", "Bu projede çalışma bulunamadı.", Icons.Default.Groups)
+            else AdmCard(padding = 0.dp) {
+                val byWorker = work.groupBy { it.entry.worker }
+                wages.lines.sortedBy { it.name }.forEachIndexed { index, worker ->
+                    val rows = byWorker.getValue(worker.name)
+                    val contribution = worker.amount?.takeIf { reportMissing(state, rows).isEmpty() }
+                        ?.let { r2(reportAmount(state, rows) - it) }
+                    AdmListRow(worker.name, "${hoursText(worker.hours)} sa", Icons.Default.PersonOutline,
+                        trailing = { Text(contribution?.let(::money) ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                        onClick = { historyWorker = worker.name })
+                    if (index < wages.lines.lastIndex) AdmDivider()
+                }
             }
 
-            AdmSection("Çalışma geçmişi", Icons.Default.History)
+            AdmSection("Çalışma geçmişi", Icons.Default.Schedule)
             if (work.isEmpty()) Text("Henüz çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            work.groupBy { it.year to it.week }.entries.sortedByDescending { mondayOf(it.key.first, it.key.second) }.forEach { (period, rows) ->
-                AdmListRow("${period.first} · Hafta ${period.second}", "${rows.map { it.date }.distinct().size} çalışma günü", Icons.Default.DateRange,
-                    trailing = { Text("${hoursText(rows.sumOf { it.entry.hours() })} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
-                GroupedWorkDays(rows)
-            }
+            GroupedWorkDays(work, projectHistory = true) { historyWork = it }
             AdmSection("Fiş ve gider geçmişi", Icons.Default.ReceiptLong)
             if (costs.isEmpty()) Text("Henüz gider kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             costs.sortedByDescending { it.date }.forEach { row ->
@@ -217,12 +219,48 @@ private fun ProjectDetails(
                     })
                 AdmDivider()
             }
+            AdmSection("Belgeler ve faturalar", Icons.Default.FolderOpen)
+            AdmCard(padding = 0.dp) {
+                AdmListRow("Faturalar", "${invoices.size} Billit aktarım kaydı", Icons.Default.ReceiptLong, onClick = { history = "invoices" })
+                AdmDivider()
+                AdmListRow("Proformalar ve çalışma dökümleri", "${proformas.size} kayıt · ${otherDocuments.size} arşivlenmiş PDF", Icons.Default.Description, onClick = { history = "proformas" })
+                AdmDivider()
+                AdmListRow("Werkbon PDF arşivi", "${werkbonDocuments.size + legacyDocuments.size} kayıtlı PDF", Icons.Default.PictureAsPdf, onClick = { history = "werkbon" })
+            }
+            AdmListRow(project.city.ifBlank { "Proje şehri girilmedi" }, "Proje şehri", Icons.Default.LocationOn)
+            AdmAction("Projeyi düzenle", { edit = true }, icon = Icons.Default.Edit)
             AdmAction(if(project.archived)"Projeyi yeniden etkinleştir" else "Projeyi arşivle",{confirmArchive=true},icon=Icons.Default.Inventory2,primary=false)
             if (codeUsed) Text("Bu projeye bağlı geçmiş kayıtlar var. Arşivleme ile yeni seçimlerden kalkar; geçmiş saatler, fişler ve belgeler korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(), enabled = !codeUsed) {
                 val tint = if (codeUsed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = tint)
                 Spacer(Modifier.width(6.dp)); Text("Projeyi sil", color = tint)
+            }
+        }
+    }
+
+    historyWorker?.takeIf { historyWork == null }?.let { name ->
+        val rows = work.filter { it.entry.worker == name }
+        AdmSheet(name, { historyWorker = null }, fullName) {
+            AdmStat("Toplam çalışma", "${hoursText(rows.sumOf { it.entry.hours() })} sa", Icons.Default.Schedule)
+            GroupedWorkDays(rows, projectHistory = true) { historyWork = it }
+        }
+    }
+    historyWork?.let { row ->
+        val entry = row.entry
+        val record = listOf(row)
+        val revenue = if (reportMissing(state, record).isEmpty()) money(reportAmount(state, record)) else "—"
+        val pay = datedWorkforceCosts(state, record).lines.singleOrNull()?.amount?.let(::money) ?: "—"
+        AdmSheet("Çalışma geçmişi", { historyWork = null }, "${row.date.format(formatter)} · ${entry.worker}") {
+            AdmCard {
+                listOf("Proje" to entry.project, "Başlangıç" to hm(entry.start), "Mola" to hm(entry.pause),
+                    "Bitiş" to hm(entry.end), "Net çalışma" to "${hoursText(entry.hours())} sa",
+                    "İşçilik cirosu" to revenue, "Çalışan alacağı" to pay).forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, Modifier.weight(1.6f), style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    }
+                }
             }
         }
     }

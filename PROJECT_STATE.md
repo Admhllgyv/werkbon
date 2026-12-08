@@ -382,3 +382,7 @@ Compared the real profile with the original 320/393 px reference. The card now g
 ### 2026-12-08 — portal leave forms
 
 Compared new and edit forms with the approved 320/393 px HTML reference. The selected date now sits in the header, the edit title is distinct, the optional note is labelled, and the save and back controls share the fixed footer. Cancellation remains a separate confirmed action in the edit form. Chromium passed all 16 cases, including captured create and edit layouts at both widths. The portal continues sending the original revision and validating through the existing API.
+
+### 2026-12-08 — APK project details and work history
+
+Restored the approved order of worker totals, daily work history, receipts and documents. Project worker contribution uses the published rates effective on the actual work dates. The worker and work-record rows open the matching entry details, with hours, contribution inputs and unknown amounts handled explicitly. The existing document archive, Billit history and protected archive/delete behavior remain available. All 217 Android checks passed. The history test confirms that browsing does not modify recorded work.
