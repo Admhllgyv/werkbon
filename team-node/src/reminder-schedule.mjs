@@ -1,10 +1,14 @@
-/** Canonical local-clock reminder times. Stage 3 is an owner alert, never a call. */
+/** Legacy explicit schedules retain their saved clocks and stage semantics. */
 export const DEFAULT_REMINDER_SCHEDULE = Object.freeze({
   start: Object.freeze(['06:30', '07:00', '09:05']),
   end: Object.freeze(['15:15', '15:45', '16:15']),
 });
 export const WINDOW_START = 6 * 60;
 export const WINDOW_END = 21 * 60;
+export const DEFAULT_REMINDER_TIMING = Object.freeze({
+  advanceStartMinutes: null, advanceEndMinutes: null, retryMinutes: 120, ownerAlertMinutes: null,
+});
+export const DEFAULT_SHIFT = Object.freeze({start:'07:00',end:'15:45'});
 export function clockMinutes(value) {
   if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) throw new TypeError('Saat HH:mm biçiminde olmalı.');
   const [hour, minute] = value.split(':').map(Number);
@@ -29,4 +33,28 @@ export function normalizeReminderSchedule(value = DEFAULT_REMINDER_SCHEDULE) {
 export function inSendingWindow({hour, minute}) {
   const time = hour * 60 + minute;
   return time >= WINDOW_START && time < WINDOW_END;
+}
+export function normalizeReminderTiming(value) {
+  const keys=Object.keys(DEFAULT_REMINDER_TIMING);
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||
+    !keys.every(key=>Object.hasOwn(value,key)&&(key!=='retryMinutes'&&value[key]===null||
+      Number.isInteger(value[key])&&value[key]>=5&&value[key]<=240))) {
+    throw new TypeError('Hatırlatma aralıkları 5–240 dakika arasında olmalı.');
+  }
+  return Object.fromEntries(keys.map(key=>[key,value[key]]));
+}
+export function phaseTiming(phase, shift, timing, snoozedMinute=null) {
+  const question=snoozedMinute??clockMinutes(shift[phase]);
+  const advance=phase==='start'?timing.advanceStartMinutes:timing.advanceEndMinutes;
+  const within=minute=>minute>=WINDOW_START&&minute<WINDOW_END;
+  return [
+    {stage:1,kind:'advance',minute:snoozedMinute===null&&advance!==null?question-advance:null},
+    {stage:2,kind:'question',minute:question},
+    {stage:3,kind:'retry',minute:question+timing.retryMinutes},
+  ].filter(item=>item.minute!==null&&within(item.minute));
+}
+export function timingPreview(shift, timing) {
+  const format=minute=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+  return Object.fromEntries(['start','end'].map(phase=>[phase,
+    phaseTiming(phase,shift,timing).map(({kind,minute})=>({kind,time:format(minute)}))]));
 }

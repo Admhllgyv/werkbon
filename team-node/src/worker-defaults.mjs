@@ -1,6 +1,6 @@
 import {fail} from './api-support.mjs';
 
-// Defaults fill new actual-work forms only; never attendance evidence or reminder times.
+// Defaults fill new work forms and supply the planned shift for reminders. They are never attendance evidence.
 export function parseWorkerDefaults(value){
   if(value===undefined)return undefined;
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==3||

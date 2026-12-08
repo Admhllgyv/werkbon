@@ -2,8 +2,10 @@
 import { newId, nowIso } from './auth.mjs';
 import { sendWhatsApp, reconcileReceivedStatuses, reminderTemplate } from './whatsapp.mjs';
 import { performance } from 'node:perf_hooks';
-import { DEFAULT_REMINDER_SCHEDULE, normalizeReminderSchedule, clockMinutes, inSendingWindow } from './reminder-schedule.mjs';
+import { DEFAULT_REMINDER_SCHEDULE, DEFAULT_SHIFT, normalizeReminderSchedule, clockMinutes, inSendingWindow, phaseTiming, WINDOW_END } from './reminder-schedule.mjs';
 import { effectiveReminderSchedule } from './reminder-settings.mjs';
+import {readWorkerDefaults} from './worker-defaults.mjs';
+import {publicHoliday} from './public-holidays.mjs';
 
 export const ZONE = 'Europe/Amsterdam';
 export const PHASES = DEFAULT_REMINDER_SCHEDULE;
@@ -65,12 +67,12 @@ function workDays(user) {
 export async function phaseMissing(c, user, day, phase, instant) {
   requirePhase(phase);
   const weekday = (validDay(day).getUTCDay() + 6) % 7;
-  if (!user || !Number(user.active) || !workDays(user).includes(weekday)) return false;
+  if (!user || !Number(user.active) || !workDays(user).includes(weekday) || publicHoliday(day)) return false;
   if (await c.one('SELECT 1 AS found FROM absences WHERE user_id=? AND work_date=?', [user.id, day])) return false;
   if (await c.one("SELECT 1 AS found FROM leave_requests WHERE user_id=? AND status IN ('submitted','approved') AND start_date<=? AND end_date>=? LIMIT 1", [user.id,day,day])) return false;
   const snooze = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [user.id, day, phase]);
   if (snooze && instantDate(snooze.until_at) > instantDate(instant)) return false;
-  const entries = await c.query('SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=? AND status<>? UNION ALL SELECT `start`,`end` FROM apk_work WHERE user_id=? AND work_date=? UNION ALL SELECT `start`,`end` FROM whatsapp_work_requests WHERE user_id=? AND work_date=? AND status IN (?,?)', [user.id, day,'cancelled',user.id,day,user.id,day,'open','submitted']);
+  const entries = await c.query("SELECT `start`,`end` FROM entries WHERE user_id=? AND work_date=? AND status NOT IN ('cancelled','rejected') UNION ALL SELECT `start`,`end` FROM apk_work WHERE user_id=? AND work_date=? UNION ALL SELECT `start`,`end` FROM whatsapp_work_requests WHERE user_id=? AND work_date=? AND status IN (?,?)", [user.id,day,user.id,day,user.id,day,'open','submitted']);
   if (phase === 'start') return !entries.some(row => row.start);
   return entries.length === 0 || entries.some(row => !row.end);
 }
@@ -99,9 +101,21 @@ export async function scheduleFor(c, userId, day, phase, instant) {
   const row = await c.one('SELECT until_at FROM snoozes WHERE user_id=? AND work_date=? AND phase=?', [userId, day, phase]);
   requirePhase(phase);
   const schedule = await effectiveReminderSchedule(c,userId,day);
+  if(schedule.timing){
+    const shift=await readWorkerDefaults(c,userId)??DEFAULT_SHIFT;
+    const snooze=row?localParts(row.until_at):null;
+    const minute=snooze?snooze.hour*60+snooze.minute:0;
+    const postponed=snooze?.day===day&&minute>clockMinutes(shift[phase]);
+    const cycle=postponed?row.until_at:'initial';
+    const scheduled=phaseTiming(phase,shift,schedule.timing,postponed?minute:null)
+      .map(stage=>({...stage,dueAt:localTime(day,Math.floor(stage.minute/60),stage.minute%60).toISOString()}));
+    const current=scheduled.findLast(stage=>instantDate(stage.dueAt)<=instantDate(instant))??null;
+    return {current,cycle,scheduled,ownerAlertMinutes:schedule.timing.ownerAlertMinutes};
+  }
   const normal = scheduledLocalTime(day, schedule[phase][0]);
   const base = row && instantDate(row.until_at) > normal ? instantDate(row.until_at) : null;
-  return { current: currentStage(day, phase, instant, base, schedule), cycle: base ? row.until_at : 'initial' };
+  const current=currentStage(day,phase,instant,base,schedule);
+  return {current:current?{...current,kind:current.stage===3?'alert':'question'}:null,cycle:base?row.until_at:'initial'};
 }
 
 async function lock(c) {
@@ -136,14 +150,28 @@ export async function plan(db, instant = new Date()) {
     const users = await c.query('SELECT * FROM users WHERE active=1');
     for (const user of users) {
       for (const phase of Object.keys(PHASES)) {
-        const { current, cycle } = await scheduleFor(c, user.id, day, phase, time);
+        const { current, cycle, scheduled, ownerAlertMinutes } = await scheduleFor(c, user.id, day, phase, time);
         if (!await phaseMissing(c, user, day, phase, time)) {
           await c.execute(`UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE user_id=? AND work_date=? AND phase=? AND status IN ${CANCELLABLE}`, [stamp, user.id, day, phase]);
           continue;
         }
+        if(scheduled) {
+          for(const event of scheduled)await c.execute(`UPDATE reminders SET due_at=?,updated_at=? WHERE user_id=? AND work_date=? AND phase=? AND stage=? AND cycle=? AND due_at<>? AND status IN ${ACTIVE}`,
+            [event.dueAt,stamp,user.id,day,phase,event.stage,cycle,event.dueAt]);
+        }
         if (!current) continue;
         await c.execute(`UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE user_id=? AND work_date=? AND phase=? AND (stage<? OR cycle!=?) AND status IN ${ACTIVE}`, [stamp, user.id, day, phase, current.stage, cycle]);
-        await c.execute(`INSERT IGNORE INTO reminders(id,user_id,work_date,phase,stage,due_at,cycle,status,detail,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [newId(), user.id, day, phase, current.stage, current.dueAt, cycle, current.stage === 3 ? 'alert' : 'pending', '', stamp, stamp]);
+        if(current.kind==='retry'&&await c.one("SELECT id FROM reminders WHERE user_id=? AND work_date=? AND phase=? AND stage=2 AND cycle=? AND status IN ('dispatching','uncertain')",[user.id,day,phase,cycle]))continue;
+        await c.execute(`INSERT IGNORE INTO reminders(id,user_id,work_date,phase,stage,due_at,cycle,status,detail,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [newId(), user.id, day, phase, current.stage, current.dueAt, cycle, current.kind==='alert'?'alert':'pending', '', stamp, stamp]);
+        if(current.kind==='retry'&&ownerAlertMinutes!=null&&user.whatsapp_opt_in){
+          const accepted=await c.one("SELECT updated_at FROM reminders WHERE user_id=? AND work_date=? AND phase=? AND stage=3 AND cycle=? AND message_id IS NOT NULL AND status IN ('accepted','sent','delivered','read')",[user.id,day,phase,cycle]);
+          const alertMinute=current.minute+ownerAlertMinutes;
+          if(accepted&&alertMinute<WINDOW_END){
+            const due=new Date(Math.max(localTime(day,Math.floor(alertMinute/60),alertMinute%60),instantDate(accepted.updated_at).getTime()+ownerAlertMinutes*60_000));
+            if(time>=due&&localParts(due).day===day&&inSendingWindow(localParts(due)))await c.execute(`INSERT IGNORE INTO reminders(id,user_id,work_date,phase,stage,due_at,cycle,status,detail,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+              [newId(),user.id,day,phase,3,due.toISOString(),cycle+':owner','alert','',stamp,stamp]);
+          }
+        }
       }
     }
   });
@@ -184,7 +212,7 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
   const local = localParts(start);
   const result = { examined: 0, accepted: 0, uncertain: 0, budgetExceeded: false };
   if (!inSendingWindow(local)) return result;
-  const ids = await db.query(`SELECT id FROM reminders WHERE work_date=? AND stage<3 AND status IN ${ACTIVE} ORDER BY due_at,id LIMIT ?`, [local.day, maxDeliveries]);
+  const ids = await db.query(`SELECT id FROM reminders WHERE work_date=? AND due_at<=? AND status IN ${ACTIVE} ORDER BY due_at,id LIMIT ?`, [local.day,start.toISOString(),maxDeliveries]);
   for (const item of ids) {
     if (performance.now() >= deadline) { result.budgetExceeded = true; break; }
     const time = clock();
@@ -197,8 +225,13 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
       const row = await c.one('SELECT * FROM reminders WHERE id=?', [item.id]);
       if (!row || !['pending', 'waiting_setup', 'no_consent'].includes(row.status)) return null;
       const user = await c.one('SELECT * FROM users WHERE id=?', [row.user_id]);
-      const { current, cycle } = await scheduleFor(c, row.user_id, day, row.phase, time);
-      if (!await phaseMissing(c, user, day, row.phase, time) || !current || Number(row.stage) !== current.stage || row.cycle !== cycle) {
+      const { current, cycle, scheduled } = await scheduleFor(c, row.user_id, day, row.phase, time);
+      const future=scheduled?.find(event=>event.stage===Number(row.stage)&&instantDate(event.dueAt)>time);
+      if(future&&row.cycle===cycle){
+        await c.execute('UPDATE reminders SET due_at=?,updated_at=? WHERE id=?',[future.dueAt,time.toISOString(),item.id]);
+        return null;
+      }
+      if (!await phaseMissing(c, user, day, row.phase, time) || !current || current.kind==='alert' || Number(row.stage) !== current.stage || row.cycle !== cycle || row.due_at!==current.dueAt) {
         await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=?", [time.toISOString(), item.id]);
         return null;
       }
@@ -215,7 +248,7 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         return null;
       }
       const change = await c.execute(`UPDATE reminders SET status='dispatching',detail='',updated_at=? WHERE id=? AND status IN ${ACTIVE}`, [time.toISOString(), item.id]);
-      return change.affectedRows ? { row, user } : null;
+      return change.affectedRows ? { row, kind:current.kind } : null;
     });
     if (!claimed) continue;
     try {
@@ -227,7 +260,8 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         const user = await c.one('SELECT * FROM users WHERE id=?', [claimed.row.user_id]);
         const { current, cycle } = await scheduleFor(c, claimed.row.user_id, day, claimed.row.phase, timeNow);
         if (parts.day !== day || !inSendingWindow(parts) || !await phaseMissing(c, user, day, claimed.row.phase, timeNow)
-          || !user?.phone || !Number(user?.whatsapp_opt_in) || !current || current.stage !== Number(claimed.row.stage) || cycle !== claimed.row.cycle) {
+          || !user?.phone || !Number(user?.whatsapp_opt_in) || !current || current.kind!==claimed.kind ||
+          current.stage !== Number(claimed.row.stage) || cycle !== claimed.row.cycle || current.dueAt!==claimed.row.due_at) {
           await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=? AND status='dispatching'", [timeNow.toISOString(), item.id]);
           return null;
         }
@@ -248,11 +282,12 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         result.budgetExceeded = true;
         break;
       }
-      const messageId = await (sender ?? ((user, phase) => sendWhatsApp(db.config, user, phase)))(fresh, claimed.row.phase);
+      const messageId = sender?await sender(fresh,claimed.row.phase,claimed.kind)
+        :await sendWhatsApp(db.config,fresh,claimed.row.phase,{kind:claimed.kind});
       if (typeof messageId !== 'string' || !messageId || messageId.length > 255) throw new Error('Gönderim kimliği doğrulanamadı.');
       await db.transaction(async c => {
         await lock(c);
-        await c.execute("UPDATE reminders SET status='accepted',message_id=?,detail='Sağlayıcı isteği aldı; teslim ayrıca izlenir.',updated_at=? WHERE id=? AND status='dispatching'", [messageId, nowIso(), item.id]);
+        await c.execute("UPDATE reminders SET status='accepted',message_id=?,detail='Sağlayıcı isteği aldı; teslim ayrıca izlenir.',updated_at=? WHERE id=? AND status='dispatching'", [messageId, clock().toISOString(), item.id]);
         // Meta may have called the webhook before its HTTP response reached this process.
         // Bind and reconcile in the same commit, so early delivery evidence is not discarded.
         await reconcileReceivedStatuses(c, messageId);

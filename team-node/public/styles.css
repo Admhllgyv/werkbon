@@ -457,7 +457,7 @@ summary { cursor:pointer; min-height:32px; }
 .staff-layout .calendar-day:not(:has(.calendar-hours:not(:empty))):not(:has(.country-marker b)) .calendar-date-number{grid-row:1/-1;align-self:center}
 .staff-layout .calendar-day:has(.calendar-hours:not(:empty)):not(:has(.country-marker b)){grid-template-rows:20px 17px 0px}
 .staff-layout .calendar-day:has(.country-marker b):not(:has(.calendar-hours:not(:empty))){grid-template-rows:20px 0px 12px}
-.staff-layout .staff-day-project{padding:10px;margin-bottom:8px}.staff-day-project .staff-project-heading{margin-bottom:5px}
+.staff-modal-backdrop .staff-day-project{padding:10px;margin-bottom:8px}.staff-day-project .staff-project-heading{margin-bottom:5px}
 .staff-project-policy{grid-column:1/-1;min-width:0}.staff-project-policy:empty{display:none}.staff-customer-label{font-size:.8rem;color:var(--muted);margin:0 0 5px}
 /* Short mobile viewports scroll the calendar instead of shrinking the labels. */
 @media(max-height:700px) and (max-width:700px){
@@ -481,6 +481,46 @@ summary { cursor:pointer; min-height:32px; }
 .staff-week-project-info>div{flex:1;min-width:0}.staff-week-project-info h2{font-size:.98rem;margin:0;overflow-wrap:anywhere}
 .staff-project-swatch{flex:none;width:24px;height:24px;border-radius:7px;background:var(--project-bg);border:1px solid var(--project-border)}
 .staff-fixed-day{margin:0 0 12px;color:var(--muted);font-weight:600}.staff-day-leave{padding:12px;margin-bottom:10px}
+
+/* Staff dialogs share the approved sheet margins and keep the header outside the scroll area. */
+.staff-modal-backdrop {
+  padding:10px; align-items:flex-end; background:#122d4566; backdrop-filter:blur(2px);
+}
+.staff-modal-backdrop .modal {
+  display:flex; flex-direction:column; width:100%; max-height:92%;
+  border-radius:22px; box-shadow:0 12px 45px #10233538; overflow:hidden;
+}
+.staff-modal-backdrop .modal-head {
+  padding:16px 16px 13px; flex:none; position:static; gap:10px; border-radius:0;
+}
+.staff-modal-backdrop .modal-head h2 {
+  font-size:1.25rem; line-height:1.2; letter-spacing:-.45px; min-width:0; overflow-wrap:anywhere;
+}
+.staff-modal-backdrop .modal-head .icon-button { min-width:44px; width:44px; min-height:44px; height:44px; flex:none; }
+.staff-modal-backdrop .modal-body {
+  min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding:15px 15px max(15px,env(safe-area-inset-bottom));
+}
+.staff-modal-backdrop .form-grid { gap:10px; }
+.staff-modal-backdrop .field label { font-size:.75rem; }
+.staff-modal-backdrop .field :is(input,select,textarea) { min-height:46px; border-radius:11px; font-size:1rem; }
+.staff-modal-backdrop .field textarea { min-height:76px; }
+.staff-modal-backdrop .modal-actions { margin-top:12px; gap:8px; }
+.staff-modal-backdrop .modal-actions .button { min-width:min(120px,100%); }
+.staff-modal-backdrop .modal .notice { margin-bottom:10px; }
+.staff-profile-details { margin-bottom:12px; padding:4px 12px; }
+.staff-profile-detail { display:flex; justify-content:space-between; gap:8px; padding:8px 0; }
+.staff-profile-detail + .staff-profile-detail { border-top:1px solid var(--line); }
+.staff-modal-backdrop .staff-work .entry-head > .status { max-width:42%;white-space:normal;overflow-wrap:anywhere;text-align:center; }
+.staff-modal-backdrop .staff-work-details { flex-wrap:wrap; }
+@media(min-width:650px) {
+  .staff-modal-backdrop { align-items:center; padding:18px; }
+  .staff-modal-backdrop .modal { max-width:470px; }
+}
+@media(max-width:350px) {
+  .staff-modal-backdrop .modal-head { padding:13px; }
+  .staff-modal-backdrop .modal-body { padding-inline:12px; }
+}
 .staff-layout .staff-week-project .staff-sign-coverage{margin-top:8px}.staff-layout .staff-week-project .staff-sign-trigger{margin-top:6px}
 
 

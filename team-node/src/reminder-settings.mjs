@@ -1,6 +1,7 @@
 /** Persistent, revision-checked schedules. Edits take effect next local day so a
  * same-day edit cannot replay or prematurely cancel an already planned stage. */
-import { DEFAULT_REMINDER_SCHEDULE, normalizeReminderSchedule } from './reminder-schedule.mjs';
+import { DEFAULT_REMINDER_TIMING, DEFAULT_SHIFT, normalizeReminderSchedule, normalizeReminderTiming, timingPreview } from './reminder-schedule.mjs';
+import {readWorkerDefaults} from './worker-defaults.mjs';
 
 export const DEFAULT_SCOPE = 'default';
 export function nextDay(day) {
@@ -12,7 +13,10 @@ export function nextDay(day) {
 export function parseStoredSchedule(value) {
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') throw new TypeError('Kayıtlı hatırlatma düzeni geçersiz.');
-  return normalizeReminderSchedule(JSON.parse(value));
+  const parsed=JSON.parse(value);
+  if(parsed?.timing===undefined)return normalizeReminderSchedule(parsed);
+  if(Object.keys(parsed).length!==1)throw new TypeError('Kayıtlı hatırlatma düzeni geçersiz.');
+  return {timing:normalizeReminderTiming(parsed.timing)};
 }
 function configured(row) { return parseStoredSchedule(row?.schedule_json); }
 function effective(row, day) {
@@ -31,24 +35,30 @@ export async function effectiveReminderSchedule(c, userId, day) {
   const rows = await c.query('SELECT * FROM reminder_schedules WHERE scope_id IN (?,?)', [DEFAULT_SCOPE,userId]);
   const standard = rows.find(row=>row.scope_id===DEFAULT_SCOPE);
   const own = userId===DEFAULT_SCOPE ? null : rows.find(row=>row.scope_id===userId);
-  return effective(own,day) ?? effective(standard,day) ?? normalizeReminderSchedule();
+  return effective(own,day) ?? effective(standard,day) ?? {timing:DEFAULT_REMINDER_TIMING};
+}
+export function reminderScheduleView(schedule, shift=DEFAULT_SHIFT) {
+  return schedule.timing?{schedule:normalizeReminderSchedule(),timing:schedule.timing,preview:timingPreview(shift,schedule.timing)}
+    :{schedule,timing:null,preview:null};
 }
 export async function listScheduleSettings(c, day) {
   const rows = await c.query('SELECT * FROM reminder_schedules');
   const users = await c.query('SELECT id,name,role,active FROM users ORDER BY name,id');
   const byScope = new Map(rows.map(row=>[row.scope_id,row]));
   const standard = byScope.get(DEFAULT_SCOPE);
-  const defaultSchedule = configured(standard) ?? normalizeReminderSchedule();
-  const effectiveDefault = effective(standard,day) ?? normalizeReminderSchedule();
-  const view = (row, scopeId) => ({
+  const defaultSchedule = configured(standard) ?? {timing:DEFAULT_REMINDER_TIMING};
+  const effectiveDefault = effective(standard,day) ?? {timing:DEFAULT_REMINDER_TIMING};
+  const view = (row, scopeId, shift) => {
+    const planned=reminderScheduleView(configured(row) ?? defaultSchedule,shift);
+    const running=reminderScheduleView(effective(row,day) ?? effectiveDefault,shift);
+    return {
     scopeId, revision: row?.revision ?? 0,
     effectiveFrom: row?.effective_from ?? null,
     useDefault: scopeId!==DEFAULT_SCOPE && configured(row)===null,
-    schedule: configured(row) ?? defaultSchedule,
-    effectiveSchedule: effective(row,day) ?? effectiveDefault,
-  });
+    ...planned,effectiveSchedule:running.schedule,effectiveTiming:running.timing,effectivePreview:running.preview,
+  };};
   return {today:day, standard:view(standard,DEFAULT_SCOPE),
-    workers:users.map(user=>({...view(byScope.get(user.id),user.id), name:user.name, role:user.role, active:!!user.active}))};
+    workers:await Promise.all(users.map(async user=>({...view(byScope.get(user.id),user.id,await readWorkerDefaults(c,user.id)??DEFAULT_SHIFT), name:user.name, role:user.role, active:!!user.active})))};
 }
 const problem = (status, message) => Object.assign(new Error(message), {status});
 /** Called only inside the same domain lock as reminder planning and delivery. */
@@ -59,7 +69,10 @@ export async function saveReminderSchedule(c, scope, payload, day, stamp) {
   let next = null;
   try {
     if (payload.useDefault) {
-      if (payload.start!==undefined || payload.end!==undefined) throw new TypeError('Standart seçildiğinde özel saat gönderilmemeli.');
+      if (payload.start!==undefined || payload.end!==undefined || payload.timing!==undefined) throw new TypeError('Standart seçildiğinde özel saat gönderilmemeli.');
+    } else if(payload.timing!==undefined) {
+      if(payload.start!==undefined||payload.end!==undefined)throw new TypeError('Tek bir zamanlama türü seçin.');
+      next={timing:normalizeReminderTiming(payload.timing)};
     } else {
       next = normalizeReminderSchedule({start:payload.start,end:payload.end});
     }

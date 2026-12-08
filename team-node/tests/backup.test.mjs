@@ -254,13 +254,19 @@ integration('restore clears pending WhatsApp confirmations and never resends res
 integration('schedule settings survive encrypted backup and old v3 archives still restore',async t=>{
   const f=await seed(t), start=['06:45','07:15','09:15'], end=['15:30','16:00','16:30'];
   const json=JSON.stringify({start,end});
+  const timing=JSON.stringify({timing:{advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null}});
   await f.db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
     [f.uid,null,json,'2026-12-08',1,nowIso()]);
+  await f.db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
+    ['default',json,timing,'2026-12-09',2,nowIso()]);
   const report=await backupDatabase(f.db);
-  assert.equal(report.counts.reminder_schedules,1);
+  assert.equal(report.counts.reminder_schedules,2);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
   await restoreBackup(target.db,report.path);
   assert.equal((await target.db.one('SELECT schedule_json FROM reminder_schedules WHERE scope_id=?',[f.uid])).schedule_json,json);
+  const standard=await target.db.one('SELECT previous_json,schedule_json FROM reminder_schedules WHERE scope_id=?',['default']);
+  assert.equal(standard.previous_json,json);
+  assert.equal(standard.schedule_json,timing);
   const records=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='reminder_schedules');
   records[0].schemaVersion=3;
   const legacy=path.join(f.dir,'legacy-v3.admbak');

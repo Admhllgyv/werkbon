@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders } from './reminders.mjs';
-import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, saveReminderSchedule } from './reminder-settings.mjs';
+import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminderScheduleView, saveReminderSchedule } from './reminder-settings.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
@@ -165,11 +165,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     res.clearCookie('adm_session', { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' }).json({ ok: true });
   });
   read('get', '/api/me', false, async (_req, user) => {
-    const schedule=await effectiveReminderSchedule(db,user.role==='admin'?DEFAULT_SCOPE:user.id,todayAmsterdam());
+    const admin=user.role==='admin';
+    const defaults=await readWorkerDefaults(db,user.id);
+    const {schedule,timing,preview}=reminderScheduleView(
+      await effectiveReminderSchedule(db,admin?DEFAULT_SCOPE:user.id,todayAmsterdam()),admin?undefined:defaults??undefined);
+    const question=phase=>preview?preview[phase].find(event=>event.kind==='question')?.time??null:schedule[phase][0];
     return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
       workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
-      startReminder:schedule.start[0],endReminder:schedule.end[0],reminderSchedule:schedule,retryMinutes:30,
-      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user),workDefaults:await readWorkerDefaults(db,user.id)}};
+      startReminder:question('start'),endReminder:question('end'),reminderSchedule:schedule,reminderPreview:preview,retryMinutes:timing?.retryMinutes??30,
+      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user),workDefaults:defaults}};
   });
   // Recheck authentication and access after provider I/O.
   async function timewaxView(req,adminOnly){

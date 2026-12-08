@@ -689,11 +689,8 @@ function staffDayDialog(day,holidays=[]){
           const original=state.entries.find(e=>e.id===r.sourceId.replace('team:',''));
           if(original)row.append(el('div',{class:'entry-actions'},
             button(r.end?st('edit'):st('finishWork'),()=>entryDialog(original,day,false,true),'small','edit'),
-            button(st('delete'),async()=>{
-              if(!confirm(st('deleteConfirm')))return;
-              await api('/api/entries/'+encodeURIComponent(original.id),'DELETE',{revision:original.revision});
-              closeModal();await refresh();staffDayDialog(day,staffDayHolidays(day));
-            },'small','close')));
+            button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
+              '/api/entries/'+encodeURIComponent(original.id),original.revision),'small','close')));
         }
         box.append(row);
       }
@@ -703,11 +700,9 @@ function staffDayDialog(day,holidays=[]){
     const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&['submitted','approved'].includes(l.status));
     if(leave){
       const card=el('section',{class:'card staff-day-leave'},el('div',{class:'entry-head'},el('strong',{},st(leave.kind==='leave'?'annual':leave.kind==='off'?'personal':leave.kind)),badge(leave.status==='approved'?'approved':'submitted')),el('p',{},staffRangeLabel(leave.startDate,leave.endDate)),leave.note?el('p',{},leave.note):null);
-      card.append(el('div',{class:'entry-actions'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),button(st('cancelLeave'),async()=>{
-        if(!confirm(st('deleteConfirm')))return;
-        await api('/api/leave/'+encodeURIComponent(leave.id),'DELETE',{revision:leave.revision});
-        closeModal();await refresh();staffDayDialog(day,staffDayHolidays(day));
-      },'small danger','close')));
+      card.append(el('div',{class:'entry-actions'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),
+        button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
+          '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'small danger','close')));
       body.append(card);
     }
     const off=(state.calendar?.absences||[]).includes(day);
@@ -718,13 +713,30 @@ function staffDayDialog(day,holidays=[]){
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
-    actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'),button(st('receipts'),()=>staffDayReceipts(day),'full','receipt'));
+    if(!leave)actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
+    actions.append(button(st('receipts'),()=>staffDayReceipts(day),'full','receipt'));
     body.append(actions);
   });
 }
-function staffDayReceipts(day){
-  showModal(st('receipts')+' · '+staffDate(day),body=>renderReceipts(body,day));
+function staffConfirmRemoval(day,label,path,revision){
+  const returnToDay=()=>staffDayDialog(day,staffDayHolidays(day));
+  showModal(label,body=>{
+    body.append(el('p',{},st('deleteConfirm')),el('div',{class:'modal-actions'},
+      button(st('cancel'),returnToDay,'','back'),
+      button(label,async()=>{
+        await api(path,'DELETE',{revision});
+        closeModal();await refresh();returnToDay();
+      },'danger','close')));
+  });
 }
+function staffDayReceipts(day){
+  showModal(st('receipts')+' · '+staffDate(day),body=>{
+    renderReceipts(body,day);
+    body.append(el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back')));
+  });
+}
+for(const [lang,label] of Object.entries({tr:'Saatlik ücret',nl:'Uurloon',ro:'Tarif orar',en:'Hourly rate',
+  fr:'Taux horaire',de:'Stundenlohn',bg:'Почасова ставка'}))STAFF_COPY[lang].ownHourlyRate=label;
 function staffLeaveDialog(leave=null,day=state.date){
   showModal(st('leaveTitle'),body=>{
     const f=el('form',{}),error=el('div',{class:'modal-form-error'});
@@ -734,11 +746,9 @@ function staffLeaveDialog(leave=null,day=state.date){
     const note=field(st('notes'),'note','textarea',leave?.note||'');
     const save=el('button',{class:'button primary',type:'submit'},st('send'));
     f.append(el('div',{class:'form-grid'},start.wrap,end.wrap,kind.wrap,note.wrap),error,
-      el('div',{class:'modal-actions'},save,leave?button(st('delete'),async()=>{
-        if(!confirm(st('deleteConfirm')))return;
-        await api('/api/leave/'+encodeURIComponent(leave.id),'DELETE',{revision:leave.revision});
-        closeModal();await refresh();
-      },'danger','close'):null));
+      el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back'),save,
+        leave?button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
+          '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'danger','close'):null));
     f.addEventListener('submit',async e=>{
       e.preventDefault();if(!f.reportValidity())return;
       save.disabled=true;

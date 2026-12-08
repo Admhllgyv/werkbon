@@ -22,6 +22,7 @@ const server=createServer(async(req,res)=>{
     const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang},settings:{workDefaults:{start:'06:30',end:'16:00',breakMinutes:50}}}:
       path==='/api/worker-report'?{rateCents:1600,records:fixtureRows}:
       path==='/api/receipts'?{receipts:fixtureReceipts}:
+      path==='/api/entries'?{entries:[{...fixtureRows[1],id:'b',revision:1,workerId:'fixture'}]}:
       {records:[],projects:[],entries:[],receipts:[],leaves:[],absences:[],signatures:[]};
     res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return;
   }
@@ -38,6 +39,18 @@ async function capturePortal(page,name){
   await page.waitForFunction(()=>{const img=document.querySelector('.app-header .brand img');return img?.complete&&img.naturalWidth>0;});
   await logo.evaluate(img=>img.decode());
   await page.screenshot({path:new URL(name,screenshotDir).pathname});
+}
+async function checkStaffSheet(page,viewport){
+  const result=await page.locator('.staff-modal-backdrop .modal').evaluate(node=>{
+    const r=node.getBoundingClientRect(),head=node.querySelector('.modal-head'),body=node.querySelector('.modal-body');
+    return {w:r.width,y:r.y,bottom:r.bottom,header:head.getBoundingClientRect().bottom,body:body.getBoundingClientRect().top,
+      inert:document.querySelector('#app').inert,close:head.querySelector('button').getBoundingClientRect().width};
+  });
+  assert.equal(result.inert,true);
+  assert.equal(result.header,result.body);
+  assert.equal(result.close,44);
+  assert.equal(result.w,viewport.width<650?viewport.width-20:470);
+  assert.ok(result.y>=10&&result.bottom<=viewport.height-10);
 }
 let browser;
 try{
@@ -157,10 +170,19 @@ try{
   assert.ok(cells.length>0&&cells.every(c=>c.separate&&c.fit),'Date and hours must not overlap');
   await page.locator('[data-date="2026-08-13"]').click();
   assert.equal(await page.locator('.modal .staff-day-project h2').textContent(),'Groningen Kruidvat');
+  await checkStaffSheet(page,viewport);
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-day-detail.png');
+  await page.locator('.modal .staff-work .entry-actions button').last().click();
+  await checkStaffSheet(page,viewport);
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-delete-confirm.png');
+  await page.locator('.modal-actions button').first().click();
+  await page.locator('.modal .staff-day-project').waitFor();
   if(lang==='tr')assert.equal(await page.locator('.modal .staff-work .status').textContent(),'Onay bekliyor');
   assert.equal(await page.locator('.modal .staff-sign-trigger').count(),1);
   assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
   await page.locator('.modal .stack .button.primary').click();
+  await checkStaffSheet(page,viewport);
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-work-form.png');
   const select=page.locator('.modal select[name="projectId"]');
   assert.equal(await select.inputValue(),'','New work must not inherit previous project');
   const customer=page.locator('.modal select[name="customer"]');
@@ -179,12 +201,16 @@ try{
   assert.deepEqual(await select.locator('option').allTextContents().then(x=>x.slice(1)),['Antwerpen IPXL']);
   await select.selectOption('two');
   assert.notEqual(await page.locator('.staff-project-policy').textContent(),requiredText);
+  await page.locator('.modal-actions button[type="button"]').click();
+  await page.locator('.modal .staff-day-project').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.staff-calendar-quick,.calendar-controls').count(),0);
   assert.equal(await page.locator('.calendar-week-row.selected-week').getAttribute('data-week'),'2026-08-10');
   assert.equal(await page.locator('.staff-week-project').count(),1);
   await page.locator('[data-date="2026-08-13"]').click();
   await page.locator('.modal .stack .button').last().click();
+  await checkStaffSheet(page,viewport);
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-receipts.png');
   assert.ok(await page.locator('.modal .upload-area').count()>0);
   assert.equal(await page.locator('.modal .receipt-tile').count(),1,'Only own receipts for the selected date');
   assert.match(await page.locator('.modal .receipt-tile img').getAttribute('src'),/receipt-day\/image$/);
@@ -211,6 +237,8 @@ try{
     await picker.locator('[name=signatureEnd]').fill(day);
     await picker.locator('.staff-sign-preview-button').click();
     await page.locator('.client-sign-preview').waitFor();
+    await checkStaffSheet(page,viewport);
+    if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-signature.png');
     assert.equal(await page.locator('.client-sign-preview article').count(),1,'Only selected date in signer preview');
     assert.equal(await page.locator('#app').evaluate(n=>n.inert),true,'Employee page inaccessible during signing');
     assert.equal(await page.locator('.client-sign-preview').locator('.staff-stats').count(),0,'No wage tiles in signing preview');
@@ -247,6 +275,13 @@ try{
   await page.locator('[data-tab="calendar"]').click();
   await page.locator('[data-date="2026-08-13"]').click();
   assert.ok(await page.locator('.modal .staff-sign-trigger').count()>=1,'Signing accessible from calendar day');
+  await page.keyboard.press('Escape');
+  await page.locator('.profile-button').click();
+  await checkStaffSheet(page,viewport);
+  const details=await page.locator('.staff-profile-detail strong').allTextContents();
+  assert.match(details[0],/16/);
+  assert.deepEqual(details.slice(1,3),['06:30','16:00']);
+  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-profile.png');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors,[]);
   console.log('PASS geometry, controls, six-row calendar, receipts and separate signature periods',viewport,lang);

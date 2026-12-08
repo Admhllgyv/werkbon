@@ -25,6 +25,15 @@ const reminderPrompts = {
   de: ['Wann hast du angefangen? Sende Projekt und Startzeit.', 'Bist du fertig? Sende Endzeit und Pause.'],
   bg: ['В колко часа започнахте? Изпратете проект и начален час.', 'Приключихте ли? Изпратете краен час и почивка.']
 };
+const advancePrompts={
+  tr:['Planlanan başlangıç saatiniz yaklaşıyor. Başladığınızda saatinizi kaydedin.','Planlanan bitiş saatiniz yaklaşıyor. Bitirdiğinizde çıkış ve molanızı kaydedin.'],
+  nl:['Uw geplande begintijd nadert. Registreer uw tijd zodra u begint.','Uw geplande eindtijd nadert. Registreer uw eindtijd en pauze zodra u klaar bent.'],
+  ro:['Ora planificată de început se apropie. Înregistrează ora când începi.','Ora planificată de sfârșit se apropie. Înregistrează ora și pauza când termini.'],
+  en:['Your scheduled start is approaching. Record your time when you start.','Your scheduled finish is approaching. Record your finish time and break when you finish.'],
+  fr:['Votre heure de début prévue approche. Enregistrez votre heure lorsque vous commencez.','Votre heure de fin prévue approche. Enregistrez votre heure de fin et votre pause lorsque vous terminez.'],
+  de:['Ihr geplanter Arbeitsbeginn rückt näher. Erfassen Sie Ihre Zeit beim Arbeitsbeginn.','Ihr geplantes Arbeitsende rückt näher. Erfassen Sie beim Arbeitsende Ihre Endzeit und Pause.'],
+  bg:['Планираният начален час наближава. Запишете часа, когато започнете.','Планираният краен час наближава. Запишете крайния час и почивката, когато приключите.'],
+};
 export function reminderTemplate(config,user) {
   const locale=user.preferred_language || 'tr';
   if(!Object.hasOwn(reminderPrompts,locale))return null;
@@ -35,9 +44,9 @@ export function reminderTemplate(config,user) {
   if(!chosen||typeof chosen.name!=='string'||typeof chosen.language!=='string'||
     !/^[a-z0-9_]{1,512}$/.test(chosen.name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(chosen.language)||
     chosen.language.split('_')[0]!==locale)return null;
-  return {...chosen,prompts:reminderPrompts[locale]};
+  return {...chosen,prompts:reminderPrompts[locale],advancePrompts:advancePrompts[locale]};
 }
-export function buildTemplate(config, user, phase) {
+export function buildTemplate(config, user, phase, kind='question') {
   if (!config.whatsappReady) throw new Error('WhatsApp bağlantısı etkin değil.');
   if (!/^v\d+\.\d+$/.test(config.whatsappGraphVersion) || !/^\d{1,40}$/.test(config.whatsappPhoneId)) throw new Error('WhatsApp bağlantı ayarı geçersiz.');
   if (!['start', 'end'].includes(phase)) throw new Error('Hatırlatma türü geçersiz.');
@@ -52,15 +61,15 @@ export function buildTemplate(config, user, phase) {
       name: selected.name, language: { code: selected.language },
       components: [{ type: 'body', parameters: [
         { type: 'text', text: user.name },
-        { type: 'text', text: selected.prompts[phase === 'start' ? 0 : 1] },
+        { type: 'text', text: (kind==='advance'?selected.advancePrompts:selected.prompts)[phase === 'start' ? 0 : 1] },
         { type: 'text', text: config.publicUrl },
       ] }],
     },
   };
 }
 
-export async function sendWhatsApp(config, user, phase, { fetchImpl = globalThis.fetch } = {}) {
-  const payload = buildTemplate(config, user, phase);
+export async function sendWhatsApp(config, user, phase, { fetchImpl = globalThis.fetch, kind } = {}) {
+  const payload = buildTemplate(config, user, phase, kind);
   const response = await fetchImpl(`https://graph.facebook.com/${config.whatsappGraphVersion}/${config.whatsappPhoneId}/messages`, {
     method: 'POST', headers: { authorization: `Bearer ${config.whatsappToken}`, 'content-type': 'application/json' },
     body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000), redirect: 'error',

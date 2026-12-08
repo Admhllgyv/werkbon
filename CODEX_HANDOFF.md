@@ -1,5 +1,12 @@
 # Current checkpoint — 8 December 2026
 
+## Codex final development, second increment
+
+- Parent `b70b1e5`; continue on `werkbon-2.5.1-codex`. The two-hour reminder timing and shared sub-screen changes are in this increment. See PROJECT_STATE.md for local evidence and check Actions for the matched artifact on the code commit.
+- New default reminder timing uses the personal shift published from APK or the standard 07:00–15:45 shift. Start/end questions run at those times, with a default 120-minute unanswered retry. Morning/evening advance notices and a manager dashboard alert are opt-in. The existing sending window and Europe/Amsterdam clock apply. Saved six-clock schedules keep their former behavior until explicitly changed. Relative preferences are revision-checked, effective the next local day and stored alongside compatible historical records. An older Node build cannot read relative settings saved with this build, so keep a verified pre-upgrade backup for rollback.
+- Review included 42 APK and 14 portal reference routes rendered at 393 and 320 px. Shared APK bottom-sheet chrome and portal employee dialogs were adjusted. The browser regression captures day, work, receipt, signature, profile and delete confirmation with synthetic data. Coverage is shared geometry and tested flows; individually matched screenshots for every reference screen remain open.
+- Open local feature gaps to address next: staff requests for corrections to already locked records, full WhatsApp event/template management in the approved design, and the remaining screen-specific comparisons. Portal provider pilots and APK physical upgrade/PDF sharing still need separate acceptance. Timewax needs an authorized read-only source or permitted fallback. See the integration requirements in PROJECT_STATE.md.
+
 ## Codex final development, first increment
 
 - Work from `werkbon-2.5.1-codex`. The transferred baseline was `b46c393df6778bc105ba9473c4d5735981777037`; its GitHub Actions run 48021983213 passed all five jobs. The changes in this checkpoint are newer.

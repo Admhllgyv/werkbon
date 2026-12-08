@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -8,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -35,7 +37,8 @@ internal fun validateReminderClocks(values: List<Int>) {
 }
 private data class ScheduleView(
     val scopeId: String, val name: String, val active: Boolean, val revision: Int,
-    val useDefault: Boolean, val effectiveFrom: String?, val clocks: List<Int>, val effective: List<Int>
+    val useDefault: Boolean, val effectiveFrom: String?, val clocks: List<Int>, val effective: List<Int>,
+    val timing: ReminderTiming?, val preview: String?, val effectivePreview: String?
 ) {
     companion object {
         private fun clocks(json: JSONObject): List<Int> =
@@ -51,8 +54,45 @@ private data class ScheduleView(
             return ScheduleView(id, if (id == "default") "Standart hatırlatma düzeni" else json.getString("name"),
                 json.optBoolean("active", true), revision, json.getBoolean("useDefault"),
                 json.optString("effectiveFrom").takeIf { !json.isNull("effectiveFrom") && it.isNotBlank() },
-                clocks(json.getJSONObject("schedule")), clocks(json.getJSONObject("effectiveSchedule")))
+                clocks(json.getJSONObject("schedule")), clocks(json.getJSONObject("effectiveSchedule")),
+                json.optJSONObject("timing")?.let(ReminderTiming::from),
+                preview(json.optJSONObject("preview")),preview(json.optJSONObject("effectivePreview")))
         }
+        private fun preview(json: JSONObject?): String? = json?.let {
+            listOf("start", "end").joinToString("\n") { phase ->
+                val events = it.getJSONArray(phase)
+                (0 until events.length()).joinToString(" / ") { index ->
+                    val event = events.getJSONObject(index)
+                    val label = when (event.getString("kind")) {
+                        "advance" -> "Ön bildirim"
+                        "question" -> "Soru"
+                        else -> "Tekrar"
+                    }
+                    "$label ${event.getString("time")}"
+                }.ifEmpty { "Gönderim aralığı dışında" }
+            }
+        }
+    }
+}
+private data class ReminderTiming(
+    val advanceStart: Int? = null, val advanceEnd: Int? = null,
+    val retry: Int = 120, val ownerAlert: Int? = null
+) {
+    companion object {
+        fun from(json: JSONObject): ReminderTiming {
+            fun value(key: String) = if (json.isNull(key)) null else json.getInt(key)
+            return ReminderTiming(value("advanceStartMinutes"), value("advanceEndMinutes"),
+                json.getInt("retryMinutes"), value("ownerAlertMinutes"))
+        }
+    }
+
+    fun json(): JSONObject {
+        require(listOfNotNull(advanceStart, advanceEnd, retry, ownerAlert).all { it in 5..240 }) {
+            "Aralıklar 5–240 dakika arasında olmalı."
+        }
+        return JSONObject().put("advanceStartMinutes", advanceStart ?: JSONObject.NULL)
+            .put("advanceEndMinutes", advanceEnd ?: JSONObject.NULL).put("retryMinutes", retry)
+            .put("ownerAlertMinutes", ownerAlert ?: JSONObject.NULL)
     }
 }
 private data class ScheduleSettings(val today: String, val standard: ScheduleView, val workers: List<ScheduleView>) {
@@ -88,7 +128,7 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
     }
     AdmCard {
         AdmSection("Hatırlatma düzeni", Icons.Default.Schedule)
-        Text("İlk mesaj, tekrar ve yönetici uyarısı için altı saat belirleyin. Değişiklik ertesi gün geçerli olur. Otomatik arama yapılmaz.",
+        Text("Sorular çalışma başlangıcında ve bitişinde gider. Ön bildirim ve ek yönetici uyarısı isteğe bağlıdır. Ayarlar ertesi gün uygulanır.",
             style = MaterialTheme.typography.bodySmall)
         if (connection == null) Text("Önce Hesaplar ve senkronizasyon bölümünden bağlanın.", color = MaterialTheme.colorScheme.error)
         else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
@@ -98,10 +138,10 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
     }
     settings?.let { data ->
         if(onlyUserId==null)AdmCard(padding = 0.dp) {
-            AdmListRow(data.standard.name, scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
+            AdmListRow(data.standard.name, data.standard.preview ?: scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
                 onClick = { if (!loading) selected = data.standard })
-            if (data.standard.effective != data.standard.clocks)
-                Text("Bugün: ${scheduleSummary(data.standard.effective)}", style = MaterialTheme.typography.bodySmall,
+            if (data.standard.effective != data.standard.clocks || data.standard.preview != data.standard.effectivePreview)
+                Text("Bugün: ${data.standard.effectivePreview ?: scheduleSummary(data.standard.effective)}", style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
         AdmSection("Kişiye özel saatler", Icons.Default.Groups)
@@ -139,6 +179,12 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
     val personal = item.scopeId != "default"
     var useDefault by remember(item) { mutableStateOf(personal && item.useDefault) }
     var values by remember(item) { mutableStateOf(item.clocks) }
+    val initialTiming = item.timing ?: ReminderTiming()
+    var byShift by remember(item) { mutableStateOf(item.timing != null) }
+    var advanceStart by remember(item) { mutableStateOf(initialTiming.advanceStart?.toString()) }
+    var advanceEnd by remember(item) { mutableStateOf(initialTiming.advanceEnd?.toString()) }
+    var retry by remember(item) { mutableStateOf(initialTiming.retry.toString()) }
+    var ownerAlert by remember(item) { mutableStateOf(initialTiming.ownerAlert?.toString()) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     val stageNames = listOf("İlk mesaj", "Tekrar", "Yönetici uyarısı")
@@ -152,15 +198,28 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
                 Switch(checked = useDefault, onCheckedChange = { useDefault = it; error = "" }, enabled = !saving)
             }
         }
-        val display = if (useDefault) standard.clocks else values
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (useDefault) {
+            Text(item.preview ?: scheduleSummary(standard.clocks),style=MaterialTheme.typography.bodyMedium)
+        } else {
+            if (item.timing == null) Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                Text("Çalışma saatine göre hesapla", Modifier.weight(1f), style=MaterialTheme.typography.titleSmall)
+                Switch(checked=byShift,onCheckedChange={byShift=it;error=""},enabled=!saving)
+            }
+            if (byShift) {
+                ReminderOffsetField("Başlangıçtan önce", advanceStart, "30", !saving) {advanceStart=it;error=""}
+                ReminderOffsetField("Bitişten önce", advanceEnd, "30", !saving) {advanceEnd=it;error=""}
+                OutlinedTextField(retry,{retry=it;error=""},Modifier.fillMaxWidth(),enabled=!saving,
+                    label={Text("Yanıt yoksa tekrar (dakika)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+                ReminderOffsetField("Tekrardan sonra yönetici uyarısı",ownerAlert,"30",!saving) {ownerAlert=it;error=""}
+                Text("Yönetici uyarısı Ekip ekranında görünür.",style=MaterialTheme.typography.bodySmall)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("Sabah", "Akşam").forEachIndexed { phase, title ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)
                     stageNames.forEachIndexed { stage, label ->
                         val index = phase * 3 + stage
                         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        AdmAction(reminderClock(display[index]), {
+                        AdmAction(reminderClock(values[index]), {
                             pickTime(ctx, values[index]) { picked ->
                                 values = values.toMutableList().apply { set(index, picked) }
                                 error = ""
@@ -169,13 +228,14 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
                     }
                 }
             }
+            }
         }
         AdmCard {
             Text("Bugün geçerli · $today", style = MaterialTheme.typography.titleSmall)
-            Text(scheduleSummary(item.effective), style = MaterialTheme.typography.bodyMedium)
+            Text(item.effectivePreview ?: scheduleSummary(item.effective), style = MaterialTheme.typography.bodyMedium)
             if (item.effectiveFrom != null && item.effectiveFrom > today)
                 Text("Önceki değişiklik ${item.effectiveFrom} tarihinde uygulanır.", style = MaterialTheme.typography.bodySmall)
-            Text("Yeni düzen ertesi günden itibaren kullanılır. Üçüncü saat yalnızca yönetici uyarısıdır.", style = MaterialTheme.typography.bodySmall)
+            Text("Yeni düzen ertesi günden itibaren kullanılır.", style = MaterialTheme.typography.bodySmall)
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -186,7 +246,11 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
                     saving = true; error = ""
                     try {
                         val payload = JSONObject().put("revision", item.revision).put("useDefault", useDefault)
-                        if (!useDefault) {
+                        if (!useDefault && byShift) {
+                            fun minutes(text:String):Int = requireNotNull(text.toIntOrNull()) { "Dakika değerini girin." }
+                            payload.put("timing", ReminderTiming(advanceStart?.let(::minutes), advanceEnd?.let(::minutes),
+                                minutes(retry),ownerAlert?.let(::minutes)).json())
+                        } else if (!useDefault) {
                             validateReminderClocks(values)
                             payload.put("start", JSONArray(values.take(3).map(::reminderClock)))
                                 .put("end", JSONArray(values.drop(3).map(::reminderClock)))
@@ -200,4 +264,14 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
             }, Modifier.weight(1f), Icons.Default.Check, enabled = !saving)
         }
     }
+}
+
+@Composable
+private fun ReminderOffsetField(label:String,value:String?,initial:String,enabled:Boolean,onChange:(String?)->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text(label,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+        Switch(checked=value!=null,onCheckedChange={onChange(if(it)initial else null)},enabled=enabled)
+    }
+    if(value!=null)OutlinedTextField(value,{onChange(it)},Modifier.fillMaxWidth(),enabled=enabled,
+        label={Text("$label (dakika)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
 }

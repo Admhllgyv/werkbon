@@ -5,14 +5,18 @@ import { testDatabase, hasTestDb } from './helpers.mjs';
 import { tick, plan, deliver, cancelObsolete, listReminders, localTime } from '../src/reminders.mjs';
 import { applyStatuses } from '../src/whatsapp.mjs';
 import { saveReminderSchedule, effectiveReminderSchedule } from '../src/reminder-settings.mjs';
+import { DEFAULT_REMINDER_SCHEDULE } from '../src/reminder-schedule.mjs';
+import {publishWorkerDefaults} from '../src/worker-defaults.mjs';
 
 const options = { skip: !hasTestDb };
 const DAY = '2026-12-07';
 const when = (hour, minute = 0, day = DAY) => localTime(day, hour, minute);
 
-async function fixture(t) {
+async function fixture(t, legacy=true) {
   const { db, config } = await testDatabase(t);
   const uid = await db.createAdmin('owner', 'Test Yönetici', 'Long-Test-Password-Only!');
+  if(legacy)await db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
+    ['default',null,JSON.stringify(DEFAULT_REMINDER_SCHEDULE),'2026-01-01',1,nowIso()]);
   const pid = newId();
   await db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?', ['+32470000001', uid]);
   await db.execute('INSERT INTO projects(id,code,name,city) VALUES(?,?,?,?)', [pid, 'TEST', 'Test Proje', 'Test Şehir']);
@@ -303,7 +307,7 @@ test('saved schedule applies the next day and preserves the current day across m
     await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
     return saveReminderSchedule(c,scope,payload,DAY,stamp);
   });
-  await save('default',change);
+  await save('default',{...change,revision:1});
   await save(f.uid,{...change,start:['07:15','07:45','09:45']});
   await save(f.uid,{...change,revision:1,start:['07:30','08:00','09:45']});
   assert.equal((await effectiveReminderSchedule(f.db,f.uid,DAY)).start[0],'06:30');
@@ -318,6 +322,59 @@ test('saved schedule applies the next day and preserves the current day across m
   assert.equal(f.sent.length,2);
   await save(f.uid,{revision:2,useDefault:true});
   assert.equal((await effectiveReminderSchedule(f.db,f.uid,'2026-12-08')).start[0],'06:45');
+});
+
+test('default employee timing follows the synchronized shift and asks again after two hours',options,async t=>{
+  const f=await fixture(t,false);
+  await f.db.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',
+    [f.uid,'Example worker',1000,nowIso()]);
+  await publishWorkerDefaults(f.db,f.uid,{start:480,end:1020,pause:45},nowIso());
+  const events=[];
+  const sender=async (_user,phase,kind)=>{events.push([phase,kind]);return 'relative-'+events.length;};
+  for(const [h,m] of [[7,30],[7,59],[8,0],[9,59],[10,0],[10,0],[16,30],[17,0],[19,0]])await tick(f.db,{instant:when(h,m),sender});
+  assert.deepEqual(events,[['start','question'],['start','retry'],['end','question'],['end','retry']]);
+  assert.equal((await listReminders(f.db)).alerts.length,0);
+});
+
+test('a queued question follows an amended shift without repeating an already sent question',options,async t=>{
+  const f=await fixture(t,false);
+  await f.db.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',
+    [f.uid,'Example worker',1000,nowIso()]);
+  await plan(f.db,when(7));
+  await publishWorkerDefaults(f.db,f.uid,{start:480,end:1020,pause:45},nowIso());
+  await deliver(f.db,{instant:when(7),sender:f.sender});
+  assert.equal(f.sent.length,0);
+  await tick(f.db,{instant:when(8),sender:f.sender});
+  assert.equal(f.sent.length,1);
+  await publishWorkerDefaults(f.db,f.uid,{start:510,end:1020,pause:45},nowIso());
+  await tick(f.db,{instant:when(8,30),sender:f.sender});
+  assert.equal(f.sent.length,1);
+});
+
+test('optional advance and owner alert honor answers, holidays and deduplication',options,async t=>{
+  const f=await fixture(t,false);
+  await saveReminderSchedule(f.db,f.uid,{revision:0,useDefault:false,timing:{
+    advanceStartMinutes:30,advanceEndMinutes:30,retryMinutes:120,ownerAlertMinutes:30,
+  }},'2026-12-06',nowIso());
+  const events=[];
+  const sender=async (_user,phase,kind)=>{events.push([phase,kind]);return 'opt-'+events.length;};
+  await tick(f.db,{instant:when(6,30),sender});
+  await f.work();
+  for(const [h,m] of [[7,0],[9,0],[15,15],[15,45],[17,45],[18,14],[18,15],[18,15]])await tick(f.db,{instant:when(h,m),sender});
+  assert.deepEqual(events,[['start','advance'],['end','advance'],['end','question'],['end','retry']]);
+  assert.equal((await listReminders(f.db)).alerts.length,1);
+  await tick(f.db,{instant:when(7,0,'2026-12-25'),sender});
+  assert.equal(events.length,4);
+});
+
+test('the relative retry does not repeat an ambiguous primary delivery',options,async t=>{
+  const f=await fixture(t,false);
+  let attempts=0;
+  const sender=async()=>{attempts++;throw new Error('test timeout');};
+  await tick(f.db,{instant:when(7),sender});
+  await tick(f.db,{instant:when(9),sender});
+  assert.equal(attempts,1);
+  assert.equal((await f.rows())[0].status,'uncertain');
 });
 
 test('already synchronized APK hours suppress both reminders',options,async t=>{

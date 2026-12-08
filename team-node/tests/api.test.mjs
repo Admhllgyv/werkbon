@@ -1315,7 +1315,7 @@ integration('only exact previously linked identity can be deactivated from worke
 });
 
 
-integration('personal work defaults are private, validated and do not change actual work or reminder schedules',async t=>{
+integration('personal work defaults are private and retime relative reminders without changing recorded work',async t=>{
   const f=await fixture(t);
   const worker={userId:f.uid,name:'Worker A',rateCents:2500};
   const project={sourceKey:'syn-project-key-01',code:'TEST',name:'Test Project',city:'Groningen',customerName:'Client'};
@@ -1330,6 +1330,20 @@ integration('personal work defaults are private, validated and do not change act
   const after=await f.request('GET','/api/me',undefined,f.employee);
   assert.deepEqual(after.data.settings.workDefaults,{start:'06:30',end:'16:00',breakMinutes:50});
   assert.deepEqual(after.data.settings.reminderSchedule,before.data.settings.reminderSchedule);
+  assert.deepEqual(after.data.settings.reminderPreview,{
+    start:[{kind:'question',time:'06:30'},{kind:'retry',time:'08:30'}],
+    end:[{kind:'question',time:'16:00'},{kind:'retry',time:'18:00'}],
+  });
+  assert.equal(after.data.settings.retryMinutes,120);
+  const timing={advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:30};
+  const url='/api/admin/reminder-schedules/'+f.uid;
+  assert.equal((await f.request('PUT',url,{revision:0,useDefault:false,timing},f.employee)).status,403);
+  const personal=await f.request('PUT',url,{revision:0,useDefault:false,timing},f.admin);
+  assert.equal(personal.status,200,JSON.stringify(personal.data));
+  const settings=personal.data.workers.find(u=>u.scopeId===f.uid);
+  assert.deepEqual(settings.timing,timing);
+  assert.deepEqual(settings.preview.start[0],{kind:'advance',time:'06:00'});
+  assert.equal(settings.effectivePreview.start[0].kind,'question');
   const own=await f.request('GET','/api/me',undefined,f.admin);
   assert.equal(own.data.settings.workDefaults,null);
   assert.equal((await sync(payload)).status,200);

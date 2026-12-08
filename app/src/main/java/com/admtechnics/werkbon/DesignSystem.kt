@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -159,22 +160,28 @@ fun AdmField(label: String, value: String, onValue: (String) -> Unit, modifier: 
 @Composable
 fun AdmSheet(title: String, onDismiss: () -> Unit, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val config = LocalConfiguration.current
+    val compact = config.screenWidthDp <= 350
+    val innerPadding = if (compact) 12.dp else 16.dp
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
+        modifier = Modifier.heightIn(max = config.screenHeightDp.dp * .91f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = MaterialTheme.colorScheme.background,
         tonalElevation = 0.dp, dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 2.dp).size(36.dp, 4.dp)
+            Box(Modifier.padding(top = 10.dp, bottom = 7.dp).size(37.dp, 4.dp)
                 .background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
         }) {
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=4.dp,bottom=13.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize=if(compact)21.sp else 23.sp))
                     if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Kapat", Modifier.size(22.dp)) }
+                IconButton(onClick = onDismiss, modifier=Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, "Kapat", Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = innerPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     }

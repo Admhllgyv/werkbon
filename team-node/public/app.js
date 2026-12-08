@@ -236,8 +236,9 @@ function ownReceipts() { return state.receipts.filter(r=>r.workerId===state.user
 function showModal(title,build,large=false) {
   closeModal();
   const active=document.activeElement;
+  const staff=app.classList.contains('staff-layout');
   const body=el('div',{class:'modal-body'});
-  const backdrop=el('div',{class:'modal-backdrop'});
+  const backdrop=el('div',{class:staff?'modal-backdrop staff-modal-backdrop':'modal-backdrop'});
   const id='dialog-'+(++fieldNumber);
   const modal=el('section',{class:'modal'+(large?' large':''),role:'dialog','aria-modal':'true','aria-labelledby':id,tabindex:'-1'},
     el('div',{class:'modal-head'},el('h2',{id},title),iconButton('close',st('close'),()=>closeModal())),body);
@@ -256,7 +257,8 @@ function showModal(title,build,large=false) {
   backdrop.addEventListener('click',e=>{if(e.target===backdrop)closeModal();});
   closeCurrentModal=()=>{document.removeEventListener('keydown',keyHandler);backdrop.remove();document.body.style.overflow='';app.inert=false;if(active?.isConnected)active.focus();};
   build(body,modal);
-  setTimeout(()=>{if(modal.isConnected)(modal.querySelector('input,select,textarea') || modal).focus();},30);
+  if(staff)modal.focus({preventScroll:true});
+  else setTimeout(()=>{if(modal.isConnected)(modal.querySelector('input,select,textarea')||modal).focus({preventScroll:true});},30);
 }
 function closeModal(){if(closeCurrentModal){const fn=closeCurrentModal;closeCurrentModal=null;fn();}}
 function formError(target,error) { target.replaceChildren(notice(error.message || String(error),'danger')); target.setAttribute('role','alert'); }
@@ -462,7 +464,9 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
     const submit=el('button',{class:'button primary',type:'submit','data-action':'submitted'},icon('check'),admin?st('save'):st('send'));
     // New/open shifts have an explicit start-only action; the visible suggested end is never persisted by it.
     if(!entry?.end)save.dataset.action='start-only';
-    const actions=el('div',{class:'modal-actions'},admin?null:save,submit);
+    const actions=el('div',{class:'modal-actions'},
+      returnToDay?button(st('cancel'),()=>staffDayDialog(date,staffDayHolidays(date)),'','back'):null,
+      admin?null:save,submit);
     form.append(el('p',{class:'inline-meta'},admin?st('editWork'):st('saveStart')+' / '+st('send')),error,actions);
     form.addEventListener('submit',async evt=>{
       evt.preventDefault();if(!form.reportValidity()||!customer.input.value||!project.input.value)return;
@@ -711,13 +715,15 @@ function renderReminders(main) {
     'WhatsApp bağlantısı kurulmadı. Aşağıdaki kayıtlar gönderilmiş mesaj anlamına gelmez; canlı gönderim kapalıdır.';
   main.append(notice(info,state.settings.whatsappConfigured?'':'amber'));
   const reminderTimes=phase=>{
+    const preview=state.settings.reminderPreview?.[phase];
+    if(Array.isArray(preview))return preview.map(event=>event.time).join(' / ')||'Gönderim aralığı dışında';
     const values=state.settings.reminderSchedule?.[phase];
     return Array.isArray(values)&&values.length===3&&values.every(value=>typeof value==='string'&&/^\d{2}:\d{2}$/.test(value))
       ? values.join(' / ') : 'Sunucu sürümünü güncelleyin';
   };
   const rules=el('section',{class:'card card-pad mt-16'},el('h2',{},'Hatırlatma düzeni'),
-    reminderRow('Sabah','İlk mesaj · tekrar · yönetici uyarısı','clock',reminderTimes('start')),
-    reminderRow('Akşam','İlk mesaj · tekrar · yönetici uyarısı','calendar',reminderTimes('end')),
+    reminderRow('Sabah',state.settings.reminderPreview?'Ön bildirim · soru · yanıt yoksa tekrar':'İlk mesaj · tekrar · yönetici uyarısı','clock',reminderTimes('start')),
+    reminderRow('Akşam',state.settings.reminderPreview?'Ön bildirim · soru · yanıt yoksa tekrar':'İlk mesaj · tekrar · yönetici uyarısı','calendar',reminderTimes('end')),
     el('p',{class:'inline-meta'},'Saat dilimi: Belçika / Hollanda. Çalışılmayan günlerde ve erteleme süresince mesaj gönderilmez.'));
   main.append(rules,el('div',{class:'section-label'},'İlgilenmeni bekleyen kayıtlar',el('small',{},alerts.length+' uyarı')));
   const alertCard=el('section',{class:'card'});
@@ -749,10 +755,19 @@ function legalLinks() {
     el('a',{href:'/data-deletion.html#'+anchor,target:'_blank',rel:'noopener'},labels[1]));
 }
 function profileDialog() {
-  showModal(st('lang'),body=>{
+  const staff=state.user.role!=='admin';
+  showModal(st(staff?'profile':'lang'),body=>{
     body.append(el('div',{class:'entry-title mb-20'},el('span',{class:'user-avatar'},initials(state.user.name)),
       el('div',{},el('h3',{},state.user.name),el('p',{class:'small muted'},state.user.username))),
       notice(st('accountInfo')));
+    const defaults=state.settings.workDefaults;
+    const row=(label,value)=>el('p',{class:'staff-profile-detail'},el('span',{},label),el('strong',{},value));
+    const rate=state.report?.rateCents;
+    if(staff)body.append(el('section',{class:'card staff-profile-details'},
+      row(st('ownHourlyRate'),Number.isFinite(rate)?money(rate/100):'—'),
+      row(st('start'),defaults?.start||'—'),
+      row(st('end'),defaults?.end||'—'),
+      row(st('break'),Number.isInteger(defaults?.breakMinutes)?duration(defaults.breakMinutes):'—')));
     const language=field(st('lang'),'preferredLanguage','select',staffLocale(),{options:Object.entries(STAFF_LANGS).map(([value,label])=>({value,label}))});
     body.append(language.wrap,button(st('switchLanguage'),async()=>{
       const response=await api('/api/profile','PUT',{preferredLanguage:language.input.value});state.user=response.user;closeModal();render();
