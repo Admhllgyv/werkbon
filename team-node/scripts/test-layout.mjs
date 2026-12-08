@@ -345,10 +345,16 @@ try{
   await page.keyboard.press('Escape');
   await page.locator('.profile-button').click();
   await checkStaffSheet(page,viewport);
-  const details=await page.locator('.staff-profile-detail strong').allTextContents();
-  assert.match(details[0],/16/);
-  assert.deepEqual(details.slice(1,3),['06:30','16:00']);
-  if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-profile.png');
+  const detail=key=>page.locator(`[data-profile-field="${key}"] strong`);
+  assert.match(await detail('rate').textContent(),/16/);
+  assert.equal(await detail('shift').textContent(),'06:30 – 16:00');
+  assert.equal(await detail('customers').textContent(),'Synthetic customer, Synthetic optional customer');
+  assert.ok(await detail('customers').evaluate(n=>n.scrollWidth<=n.clientWidth));
+  assert.notEqual(await detail('timewax').textContent(),'profileUnavailable','Access status is translated');
+  if(lang==='tr'&&viewport.width===393){
+    await page.waitForFunction(()=>!document.querySelector('#notifications .toast'));
+    await capturePortal(page,'portal-profile.png');
+  }
   await page.keyboard.press('Escape');
   if(lang==='tr'&&viewport.width===393){
     const locked={...fixtureRows[1],status:'imported'};
@@ -400,6 +406,11 @@ try{
    if(lang==='tr')await capturePortal(page,'portal-timewax.png');
    assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
    assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'timewax');
+   await page.locator('.profile-button').click();
+   const timewaxStatus=page.locator('[data-profile-field="timewax"] strong');
+   const enabledStatus=await timewaxStatus.textContent();
+   assert.notEqual(enabledStatus,'profileAvailable');
+   await page.keyboard.press('Escape');
    const geometry=()=>page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
    const first=await geometry();
    for(const rect of first){assert.ok(Math.abs(rect[2]-first[0][2])<.1);assert.equal(rect[1],first[0][1]);assert.equal(rect[3],first[0][3]);}
@@ -428,6 +439,9 @@ try{
    await page.locator('[data-tab="timewax"]').waitFor({state:'detached'});
    assert.equal(await page.locator('.nav-item').count(),3);
    assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'calendar');
+   await page.locator('.profile-button').click();
+   assert.notEqual(await timewaxStatus.textContent(),enabledStatus,'Profile follows revoked Timewax access');
+   await page.keyboard.press('Escape');
    assert.ok(requests.length>0&&requests.every(method=>method==='GET'));
    assert.deepEqual(errors,[]);
    console.log('PASS Timewax isolation, read-only day, four equal tabs, revocation',viewport,lang);

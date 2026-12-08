@@ -374,3 +374,7 @@ New portal and WhatsApp-confirmed leave requests can notify one explicitly nomin
 ### 2026-12-08 — direct APK navigation for manager leave alerts
 
 An optional HTTPS link opens the exact pending request on an APK previously paired with that portal. The landing page displays generic instructions and never reads a request. The API requires a manager APK credential and the decision still requires confirmation. The option remains off by default and schema 20 is unchanged. Targeted isolated MariaDB tests passed for delivery routing, landing-page privacy and credential boundaries. The approved Meta template format and physical Android/WhatsApp behavior remain open.
+
+### 2026-12-08 — employee portal profile
+
+Compared the real profile with the original 320/393 px reference. The card now groups the default shift and shows the employee’s own available customer names and current Timewax availability. Customer names come from the already filtered project list. APK-managed fields are read-only and existing personal language and consent actions remain available. Chromium verified the layout across the seven languages, including long names at 320 px and Timewax access before and after revocation. No account selector or prototype data is used. The production portal was untouched.

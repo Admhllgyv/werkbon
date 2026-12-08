@@ -787,13 +787,19 @@ function profileDialog() {
       el('div',{},el('h3',{},state.user.name),el('p',{class:'small muted'},state.user.username))),
       notice(st('accountInfo')));
     const defaults=state.settings.workDefaults;
-    const row=(label,value)=>el('p',{class:'staff-profile-detail'},el('span',{},label),el('strong',{},value));
+    const row=(key,label,value)=>el('p',{class:'staff-profile-detail','data-profile-field':key},el('span',{},label),el('strong',{},value));
     const rate=state.report?.rateCents;
-    if(staff)body.append(el('section',{class:'card staff-profile-details'},
-      row(st('ownHourlyRate'),Number.isFinite(rate)?money(rate/100):'—'),
-      row(st('start'),defaults?.start||'—'),
-      row(st('end'),defaults?.end||'—'),
-      row(st('break'),Number.isInteger(defaults?.breakMinutes)?duration(defaults.breakMinutes):'—')));
+    if(staff){
+      // The projects endpoint already limits this list to the signed-in employee's current grants.
+      const customers=[...new Set(state.projects.map(project=>project.customerName).filter(Boolean))]
+        .sort((a,b)=>a.localeCompare(b,staffLocale()));
+      body.append(el('section',{class:'card staff-profile-details'},
+        row('rate',st('ownHourlyRate'),Number.isFinite(rate)?money(rate/100):'—'),
+        row('shift',st('profileDefaultShift'),defaults?.start&&defaults?.end?defaults.start+' – '+defaults.end:'—'),
+        row('break',st('break'),Number.isInteger(defaults?.breakMinutes)?duration(defaults.breakMinutes):'—'),
+        row('customers',st('profileCustomers'),customers.join(', ')||'—'),
+        row('timewax','Timewax',st(state.settings.timewaxAvailable===true?'profileAvailable':'profileUnavailable'))));
+    }
     const language=field(st('lang'),'preferredLanguage','select',staffLocale(),{options:Object.entries(STAFF_LANGS).map(([value,label])=>({value,label}))});
     body.append(language.wrap,button(st('switchLanguage'),async()=>{
       const response=await api('/api/profile','PUT',{preferredLanguage:language.input.value});state.user=response.user;closeModal();render();

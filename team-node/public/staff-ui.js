@@ -791,6 +791,15 @@ function staffDayReceipts(day){
 }
 for(const [lang,label] of Object.entries({tr:'Saatlik ücret',nl:'Uurloon',ro:'Tarif orar',en:'Hourly rate',
   fr:'Taux horaire',de:'Stundenlohn',bg:'Почасова ставка'}))STAFF_COPY[lang].ownHourlyRate=label;
+for(const [lang,[profileDefaultShift,profileCustomers,profileAvailable,profileUnavailable]] of Object.entries({
+  tr:['Varsayılan çalışma','Erişilebilir müşteriler','Açık','Kapalı'],
+  nl:['Standaard werktijden','Beschikbare klanten','Beschikbaar','Niet beschikbaar'],
+  ro:['Program de lucru implicit','Clienți disponibili','Disponibil','Indisponibil'],
+  en:['Default working hours','Available customers','Available','Unavailable'],
+  fr:['Horaires par défaut','Clients accessibles','Disponible','Indisponible'],
+  de:['Standardarbeitszeit','Verfügbare Kunden','Verfügbar','Nicht verfügbar'],
+  bg:['Работно време по подразбиране','Достъпни клиенти','Наличен','Недостъпен'],
+})) Object.assign(STAFF_COPY[lang],{profileDefaultShift,profileCustomers,profileAvailable,profileUnavailable});
 for(const [lang,[leaveDeclined,leaveDecisionNote]] of Object.entries({
   tr:['Reddedildi','Yönetici açıklaması'],nl:['Afgewezen','Toelichting van de beheerder'],
   ro:['Respinsă','Nota administratorului'],en:['Declined','Manager’s note'],

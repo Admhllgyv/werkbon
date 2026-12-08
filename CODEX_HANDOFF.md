@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Employee portal profile
+
+- Matched the profile’s default shift, break, customer-access summary and Timewax indicator to the approved layout using the signed-in employee’s own data. Keep language and WhatsApp consent controls. Browser tests cover all seven languages, narrow screens and Timewax revocation. Continue with the remaining Android and portal sub-screen pairs.
+
 ## Direct APK navigation for manager leave alerts
 
 - An optional per-request HTTPS link opens the exact pending item in an APK paired with that portal. The public page never reads a record. The API requires an APK manager credential, and opening the link leaves the request awaiting an explicit decision. Existing installations retain the generic portal address by default. Schema 20 is unchanged.
