@@ -90,14 +90,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
     AdmScreen{
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
             AdmAction("Timewax",{goQuick("timewax")},Modifier.weight(1f),Icons.Default.CalendarToday,primary=false)
-            AdmAction("Ekip portalı",{
-                val session=runCatching{TeamCredentials.load(ctx)}.getOrNull()
-                val url=session?.url
-                if(url!=null&&Uri.parse(url).scheme=="https"){
-                    runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}
-                        .onFailure{message="Ekip portalı açılamadı."}
-                }else{message="Portal bağlantısını Ayarlar → Bağlantılar → Ekip portalı bölümünde kurun."}
-            },Modifier.weight(1f),Icons.Default.Language,primary=false)
+            AdmAction("Ekip portalı",{sheet="portal"},Modifier.weight(1f),Icons.Default.Language,primary=false)
         }
         AdmWeekPicker(year,week,::chooseWeek)
         AdmSummaryBand(expandToContent=true){
@@ -147,7 +140,22 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         }
         Text("Bekleyen onaylar tüm dönemleri kapsar. Diğer hızlı işlemler seçili haftaya aittir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
+    if(sheet=="portal"){
+        val portal=remember(ctx){runCatching{TeamCredentials.load(ctx)?.url?.let{Uri.parse(TeamApi.normalizeUrl(it))}}.getOrNull()}
+        var portalError by remember { mutableStateOf("") }
+        AdmSheet("Ekip sayfası",{sheet=""},portal?.host){
+            AdmCard {
+                AdmSection("Portal bağlantısı",Icons.Default.Language)
+                Text(if(portal==null)"Ekip portalı henüz bağlı değil." else "Çalışan portalını tarayıcıda açın.",style=MaterialTheme.typography.bodyMedium)
+            }
+            if(portal==null) AdmAction("Portal bağlantısını kur",{goQuick("portal-settings")},icon=Icons.Default.Link)
+            else AdmAction("Portalı aç",{
+                runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,portal))}
+                    .onSuccess{sheet=""}.onFailure{portalError="Ekip portalı açılamadı."}
+            },icon=Icons.Default.Language)
+            if(portalError.isNotBlank()) FinanceNotice(portalError,true)
+        }
+    }else if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
         {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else "$year · Hafta $week"){
         when(sheet){
             "work","receipt"->{
@@ -160,7 +168,8 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 if(readyMail.isNotEmpty())AdmListRow("Bestelling e-postaları",readyMail.size.toString()+" eşleşen aday · kaynak kontrolü",Icons.Default.Mail,onClick={go(5)})
                 AdmListRow("Gelen ekip kayıtları",if(sync.checkedAt>0L)sync.waiting.toString()+" eşleşme bekliyor" else "Sunucu bağlantısı kontrol edilmeli",Icons.Default.Groups,onClick={goQuick("pending")})
                 AdmListRow("İzin talepleri","Sunucu kayıtlarını incele",Icons.Default.CalendarMonth,onClick={goQuick("leave")})
-                AdmListRow("İmza ve düzeltme kontrolleri","Ekip kayıtlarını incele",Icons.Default.FactCheck,onClick={goQuick("pending")})
+                AdmListRow("İmzalar","İmza durumunu incele",Icons.Default.FactCheck,onClick={goQuick("signatures")})
+                AdmListRow("Düzeltme ve iptal","Çalışan taleplerini incele",Icons.Default.History,onClick={goQuick("corrections")})
                 if(sync.message.isNotBlank())FinanceNotice(sync.message,true)
                 Text("Sayaç yalnız doğrulanmış yerel belge ve son eşleşme uyarılarını içerir; bağlantısı olmayan kategoriler sıfır sayılmaz.",style=MaterialTheme.typography.bodySmall)
             }

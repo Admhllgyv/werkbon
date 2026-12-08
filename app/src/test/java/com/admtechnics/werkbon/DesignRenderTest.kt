@@ -279,6 +279,29 @@ class DesignRenderTest {
         compose.onNodeWithText("İmzalar").assertExists()
     }
 
+    @Test fun homePortalSheetLinksToTheActualConnectionForm() {
+        launch(7)
+        compose.onNodeWithText("Ekip portalı").performClick()
+        compose.onNodeWithText("Ekip sayfası").assertIsDisplayed()
+        compose.onNodeWithText("Ekip portalı henüz bağlı değil.").assertIsDisplayed()
+        captureScreenRoboImage("build/outputs/design/35-home-portal-sheet.png")
+        compose.onNodeWithText("Portal bağlantısını kur").performClick()
+        compose.onNodeWithText("Güvenli bağlantı kur").assertExists()
+        compose.onNodeWithText("Ekip sunucusu").assertExists()
+    }
+
+    @Test fun homeApprovalShortcutsOpenTheirOwnTeamScreens() {
+        launch(7)
+        compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
+        compose.onNodeWithText("Düzeltme ve iptal").performScrollTo().performClick()
+        compose.onNodeWithText("İade / iptal").assertExists()
+        compose.onNodeWithTag("adm-nav-7",useUnmergedTree=true).performClick()
+        compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
+        compose.onNodeWithText("İmzalar").performScrollTo().performClick()
+        compose.onNodeWithText("İmzalar").assertExists()
+        compose.onNodeWithText("Yalnız imza isteyen müşterilerin çalışma dönemleri.",substring=true).assertExists()
+    }
+
     @Test fun themeControlsAreInsideTheirSectionAndChromeCanBeChanged() {
         launch(6)
         compose.onAllNodesWithContentDescription("Turuncu").assertCountEquals(0)

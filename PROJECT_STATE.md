@@ -430,3 +430,9 @@ The expense category form uses the approved title and field presentation. A dupl
 ### 2026-12-08 — manager notification for new work
 
 Optional manager alerts now cover genuine pending portal work, including a draft committed with a period signature. Pending edits refresh the notice revision, while approval or import stops the notice. The manager must be explicitly nominated, authorized, consenting and uniquely linked to a configured pilot phone. The message and public shortcut expose no employee details, hours or notes. The paired manager APK opens the existing review for the exact pending work and requires explicit action. Focused integration tests passed for delivery, signed draft submission, idempotency, privacy and bulk company opt-out. Schema 25 widens preference storage so all switches can be disabled together.
+
+- An isolated in-place upgrade from actual schema 24 and verified rollback passed. Previous event preferences and the notification journal were preserved.
+
+### 2026-12-08 — home portal and review shortcuts
+
+The home portal action now opens the approved Ekip sayfası sheet with the actual connection state. A saved portal opens via the explicit browser action. An unconnected installation can jump directly to the real setup form. Home approval shortcuts now open the distinct signature and correction queues. Rendered comparison used the 393 px reference. Android passed 223 checks. A separate local Chromium and real MariaDB smoke used a synthetic receipt photograph with real OCR, held the manually selected date separately, approved and imported the receipt, and confirmed the preserved original image byte-for-byte.

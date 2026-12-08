@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Home portal and approval shortcuts
+
+- The home portal opens the approved connection sheet and has a real route to portal setup or the verified URL. Home approval shortcuts open the distinct signature and correction screens. All 223 Android checks passed. The isolated browser receipt smoke used real OCR and MariaDB, with approval, import acknowledgement and original-file integrity verified.
+
 ## Manager new-work alerts
 
 - An opted-in manager can receive one generic notice after an employee really submits a portal work record, also when a draft is submitted with a signature. The shortcut opens the paired APK’s existing exact review. Current revision, permissions and company preference are checked before sending. Schema 25 preserves earlier data and supports disabling all event switches.

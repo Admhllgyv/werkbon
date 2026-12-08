@@ -39,10 +39,11 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null) {
+fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null,
+                   portalConnection: Boolean = false) {
     val ctx = LocalContext.current
     val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
-    var section by rememberSaveable { mutableStateOf(-1) }
+    var section by rememberSaveable { mutableStateOf(if(portalConnection)18 else -1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
     var editingWorker by remember { mutableStateOf<Int?>(null) }
     var profileName by rememberSaveable{mutableStateOf<String?>(null)}
