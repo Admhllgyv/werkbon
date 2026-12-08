@@ -345,3 +345,7 @@ The six shift-based messages can be independently controlled in the company sche
 ### 2026-12-08 — non-shift WhatsApp controls
 
 Added persistent company switches for existing work-status, signature and order notifications, plus employee opt-outs for the worker events. Changes cancel pending rows transactionally and do not bypass consent, pilot enrollment or template configuration. Re-enabling order alerts creates a new receipt cutoff. Targeted MariaDB tests passed permission checks, existing work-status behavior, cancellation without replay and encrypted restore including older schema 17. New event types and live provider acceptance remain open.
+
+### 2026-12-08 — day detail reference matching
+
+The employee portal day sheet now groups that day's receipts before the main work and leave actions and has equal-width, accessible edit and remove controls. Receipt summary and gallery share the account and date filter. No other employee's receipt or other day's receipt is exposed. Tested the rendered sheet and the isolated real browser/Node/MariaDB work, import and correction flow. Separately verified an in-place migration from the actual schema 17 build and rollback to a new schema 17 database from its verified pre-upgrade backup. Physical and real-provider checks remain open.

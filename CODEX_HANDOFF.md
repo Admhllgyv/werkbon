@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Employee portal day details
+
+- Aligned the day detail to its private HTML reference. Work and leave row actions use equal-width controls. The receipt summary appears before the full-width work and leave actions and opens the existing upload/gallery sheet. Both receipt screens use the same own-account and selected-date filter. Future dates retain the existing safe work restrictions.
+- The browser regression checks same-row 44 px controls and receipt privacy at the rendered day. The isolated browser/MariaDB smoke confirmed real work submission, a single import and linked correction. The actual prior schema 17 upgrade and rollback rehearsal also passed for schema 18.
+
 ## Non-shift WhatsApp controls
 
 - APK Connections → WhatsApp now offers individual company switches for work approved/imported, returned, cancelled, missing signature and new order-document alerts. A linked employee's reminder screen also permits personal opt-outs for the first four groups. Company opt-outs take priority. Existing defaults and provider/consent gates are preserved.

@@ -193,6 +193,13 @@ try{
   await page.locator('[data-date="2026-08-13"]').click();
   assert.equal(await page.locator('.modal .staff-day-project h2').textContent(),'Groningen Kruidvat');
   await checkStaffSheet(page,viewport);
+  const dayActionSizes=await page.locator('.modal .staff-day-paired button').evaluateAll(buttons=>
+    buttons.map(button=>{const r=button.getBoundingClientRect();return [r.width,r.height,r.y];}));
+  assert.equal(dayActionSizes.length,2);
+  assert.ok(Math.abs(dayActionSizes[0][0]-dayActionSizes[1][0])<0.1);
+  assert.equal(dayActionSizes[0][2],dayActionSizes[1][2]);
+  assert.ok(dayActionSizes.every(([,height])=>height>=44));
+  assert.deepEqual(await page.locator('.staff-day-receipt-list li').evaluateAll(rows=>rows.map(r=>r.dataset.receiptId)),['receipt-day']);
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-day-detail.png');
   await page.locator('.modal .staff-work .entry-actions button').last().click();
   await checkStaffSheet(page,viewport);
@@ -203,7 +210,7 @@ try{
   if(lang==='tr')assert.equal(await page.locator('.modal .staff-work .status').textContent(),'Onay bekliyor');
   assert.equal(await page.locator('.modal .staff-sign-trigger').count(),1);
   assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
-  await page.locator('.modal .stack .button.primary').click();
+  await page.locator('.modal .staff-day-work-button').click();
   await checkStaffSheet(page,viewport);
   await checkStaffFooter(page,{scroll:viewport.width===320});
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-work-form.png');
@@ -232,7 +239,7 @@ try{
   assert.equal(await page.locator('.calendar-week-row.selected-week').getAttribute('data-week'),'2026-08-10');
   assert.equal(await page.locator('.staff-week-project').count(),1);
   await page.locator('[data-date="2026-08-13"]').click();
-  await page.locator('.modal .stack .button').last().click();
+  await page.locator('.modal .staff-day-receipt-button').click();
   await checkStaffSheet(page,viewport);
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-receipts.png');
   assert.ok(await page.locator('.modal .upload-area').count()>0);

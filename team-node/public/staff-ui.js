@@ -687,10 +687,10 @@ function staffDayDialog(day,holidays=[]){
         if(r.rejectionReason)row.append(notice(r.rejectionReason,'amber'));
         const original=r.sourceId?.startsWith('team:')?state.entries.find(e=>e.id===r.sourceId.slice(5)):null;
         if(r.kind==='site'&&['draft','rejected','submitted'].includes(r.status)){
-          if(original)row.append(el('div',{class:'entry-actions'},
+          if(original)row.append(el('div',{class:'entry-actions staff-day-paired'},
             button(r.end?st('edit'):st('finishWork'),()=>entryDialog(original,day,false,true),'small','edit'),
             button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
-              '/api/entries/'+encodeURIComponent(original.id),original.revision),'small','close')));
+              '/api/entries/'+encodeURIComponent(original.id),original.revision),'small danger','close')));
         }else if(original&&['approved','imported'].includes(original.status)){
           const back=()=>staffDayDialog(day,staffDayHolidays(day));
           staffCorrectionControls(row,'work',original,back,back);
@@ -703,21 +703,31 @@ function staffDayDialog(day,holidays=[]){
     const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&['submitted','approved'].includes(l.status));
     if(leave){
       const card=el('section',{class:'card staff-day-leave'},el('div',{class:'entry-head'},el('strong',{},st(leave.kind==='leave'?'annual':leave.kind==='off'?'personal':leave.kind)),badge(leave.status==='approved'?'approved':'submitted')),el('p',{},staffRangeLabel(leave.startDate,leave.endDate)),leave.note?el('p',{},leave.note):null);
-      card.append(el('div',{class:'entry-actions'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),
+      card.append(el('div',{class:'entry-actions staff-day-paired'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),
         button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
           '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'small danger','close')));
       body.append(card);
     }
+    const receipts=ownDayReceipts(day);
+    const receiptSummary=el('section',{class:'card staff-day-receipts'},
+      receipts.length?el('ul',{class:'staff-day-receipt-list'},receipts.map(receipt=>{
+        const project=findProject(receipt.projectId)||receipt;
+        const label=[staffProjectTitle(project),st(receipt.status||(receipt.confirmed?'submitted':'draft'))].filter(Boolean).join(' · ');
+        return el('li',{'data-receipt-id':receipt.id},el('div',{},
+          el('strong',{},receipt.category||st('receiptDetail')),el('small',{},label)),
+          el('strong',{},Number.isFinite(receipt.amount)?money(receipt.amount):'—'));
+      })):el('p',{class:'inline-meta'},st('receiptEmpty')),
+      button(st('receipts'),()=>staffDayReceipts(day),'full staff-day-receipt-button','receipt'));
+    body.append(el('h3',{class:'section-label staff-day-receipt-heading'},st('receipts')),receiptSummary);
     const off=(state.calendar?.absences||[]).includes(day);
-    const actions=el('div',{class:'stack mt-18'});
-    const add=button(st('addHours'),()=>entryDialog(null,day,false,true),'primary full','plus');
+    const actions=el('div',{class:'stack staff-day-main-actions'});
+    const add=button(st('addHours'),()=>entryDialog(null,day,false,true),'primary full staff-day-work-button','plus');
     add.disabled=!!leave||off||day>todayISO();actions.append(add);
     if(!rows.some(r=>r.status!=='cancelled')&&!unmapped.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
     if(!leave)actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
-    actions.append(button(st('receipts'),()=>staffDayReceipts(day),'full','receipt'));
     body.append(actions);
   });
 }

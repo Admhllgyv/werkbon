@@ -232,6 +232,10 @@ function findProject(id) { return state.projects.find(p=>p.id===id); }
 function projectForEntry(e) { return findProject(e.projectId) || {name:e.projectName,code:e.projectCode,city:e.projectCity}; }
 function ownEntries() { return state.entries.filter(e=>e.workerId===state.user.id); }
 function ownReceipts() { return state.receipts.filter(r=>r.workerId===state.user.id); }
+function ownDayReceipts(day=null) {
+  return ownReceipts().filter(r=>!day||r.receiptDate===day||(!r.receiptDate&&r.createdAt?.slice(0,10)===day))
+    .sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+}
 
 function showModal(title,build,large=false) {
   closeModal();
@@ -562,7 +566,7 @@ function renderReceipts(main,day=null) {
   main.append(el('section',{class:'card'},el('div',{class:'upload-area'},el('div',{class:'upload-icon'},icon('camera')),
     el('div',{},el('h2',{},st('receipts')),el('p',{},st('receiptHint')))),
     el('div',{class:'upload-actions button-row'},button(st('cameraPhoto'),()=>chooseReceipt(true,day),'primary','camera'),button(st('choosePhoto'),()=>chooseReceipt(false,day),'','photo'))));
-  const receipts=ownReceipts().filter(r=>!day||r.receiptDate===day||(!r.receiptDate&&r.createdAt?.slice(0,10)===day)).slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+  const receipts=ownDayReceipts(day);
   main.append(el('div',{class:'stats-strip'},stat(st('receiptTotal'),money(receipts.filter(r=>['approved','imported'].includes(r.status)&&r.confirmed&&Number.isFinite(r.amount)).reduce((n,r)=>n+r.amount,0)))));
   main.append(el('div',{class:'section-label'},st('receipts'),el('small',{},receipts.length)));
   if(!receipts.length){main.append(el('section',{class:'card'},empty(st('receiptEmpty'),st('receiptHint'),'receipt')));return;}
