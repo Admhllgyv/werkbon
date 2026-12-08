@@ -15,12 +15,21 @@ const fixtureReceipts=[
   {id:'receipt-other-day',workerId:'fixture',projectId:'one',receiptDate:'2026-08-12',createdAt:'2026-08-12T10:00:00Z',amount:18,confirmed:true,status:'approved'},
   {id:'receipt-other-worker',workerId:'other',projectId:'one',receiptDate:'2026-08-13',createdAt:'2026-08-13T10:00:00Z',amount:25,confirmed:true,status:'approved'}
 ];
+const fixtureLeaves=[
+  {id:'leave-rejected',userId:'fixture',startDate:'2026-08-06',endDate:'2026-08-06',kind:'leave',status:'rejected',revision:2,
+    clientId:'test-leave-rejected',note:'Synthetic employee note',decisionNote:'Synthetic manager decline'},
+  {id:'leave-approved',userId:'fixture',startDate:'2026-08-07',endDate:'2026-08-07',kind:'leave',status:'approved',revision:2,
+    clientId:'test-leave-approved',decisionNote:'Synthetic manager approval'},
+  {id:'leave-other',userId:'other',startDate:'2026-08-06',endDate:'2026-08-06',kind:'leave',status:'approved',revision:2,
+    decisionNote:'Synthetic other account note'},
+];
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path.startsWith('/api/')){
     const lang=req.headers['x-test-language']||'tr';
     const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang},settings:{workDefaults:{start:'06:30',end:'16:00',breakMinutes:50}}}:
       path==='/api/worker-report'?{rateCents:1600,records:fixtureRows}:
+      path==='/api/calendar'?{leaves:fixtureLeaves,absences:[]}:
       path==='/api/receipts'?{receipts:fixtureReceipts}:
       path==='/api/entries'?{entries:[{...fixtureRows[1],id:'b',revision:1,workerId:'fixture'}]}:
       {records:[],projects:[],entries:[],receipts:[],leaves:[],absences:[],signatures:[]};
@@ -238,6 +247,28 @@ try{
   assert.equal(await page.locator('.staff-calendar-quick,.calendar-controls').count(),0);
   assert.equal(await page.locator('.calendar-week-row.selected-week').getAttribute('data-week'),'2026-08-10');
   assert.equal(await page.locator('.staff-week-project').count(),1);
+  await page.locator('[data-date="2026-08-06"]').click();
+  await checkStaffSheet(page,viewport);
+  const leave=page.locator('.staff-day-leave');
+  assert.equal(await leave.count(),1);
+  assert.equal(await leave.getAttribute('data-leave-id'),'leave-rejected');
+  assert.equal(await leave.locator('.staff-leave-decision-note p').textContent(),'Synthetic manager decline');
+  assert.match(await leave.locator('.status').getAttribute('class'),/\bdanger\b/);
+  assert.equal(await page.locator('.staff-day-work-button').isEnabled(),true,'Declined leave does not block work');
+  if(lang==='tr'&&viewport.width===393){
+    await capturePortal(page,'portal-leave-decision.png');
+    await leave.locator('.staff-day-paired button').first().click();
+    assert.equal(await page.locator('.modal [name="start"]').inputValue(),'2026-08-06');
+    assert.equal(await page.locator('.modal [name="note"]').inputValue(),'Synthetic employee note');
+    await page.locator('.staff-sheet-footer button').first().click();
+    await leave.waitFor();
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('[data-date="2026-08-07"]').click();
+  assert.equal(await leave.getAttribute('data-leave-id'),'leave-approved');
+  assert.equal(await leave.locator('.staff-leave-decision-note p').textContent(),'Synthetic manager approval');
+  assert.equal(await page.locator('.staff-day-work-button').isDisabled(),true,'Approved leave still blocks work');
+  await page.keyboard.press('Escape');
   await page.locator('[data-date="2026-08-13"]').click();
   await page.locator('.modal .staff-day-receipt-button').click();
   await checkStaffSheet(page,viewport);

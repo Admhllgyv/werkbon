@@ -458,16 +458,18 @@ function staffHolidays(year){
   }
   return result;
 }
+function staffLeavesOn(day){
+  return (state.calendar?.leaves||[]).filter(leave=>leave.userId===state.user.id&&leave.startDate<=day&&leave.endDate>=day);
+}
 function staffCalendarStatus(day,holidays){
   const records=(state.report?.records||[]).filter(r=>r.workDate===day && r.end && !['rejected','cancelled'].includes(r.status));
-  const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='approved');
-  const requested=(state.calendar?.leaves||[]).find(l=>l.startDate<=day && l.endDate>=day && l.status==='submitted');
+  const leaves=staffLeavesOn(day);
   const off=(state.calendar?.absences||[]).includes(day);
   const weekend=[0,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
   if(records.length)return 'worked';
   if((state.report?.unmapped||[]).some(r=>r.workDate===day&&r.status!=='cancelled'))return 'worked';
-  if(leave)return 'leave';
-  if(requested)return 'pending';
+  if(leaves.some(leave=>leave.status==='approved'))return 'leave';
+  if(leaves.some(leave=>leave.status==='submitted'))return 'pending';
   if(off)return 'off';
   if(holidays.length)return 'holiday';
   if(weekend)return 'weekend';
@@ -700,9 +702,15 @@ function staffDayDialog(day,holidays=[]){
       staffAppendSignControls(box,projectId,items.map(r=>({...r,signatureRequired:project?.signatureRequired??r.signatureRequired})),day,day);
       body.append(box);
     }
-    const leave=(state.calendar?.leaves||[]).find(l=>l.startDate<=day&&l.endDate>=day&&['submitted','approved'].includes(l.status));
-    if(leave){
-      const card=el('section',{class:'card staff-day-leave'},el('div',{class:'entry-head'},el('strong',{},st(leave.kind==='leave'?'annual':leave.kind==='off'?'personal':leave.kind)),badge(leave.status==='approved'?'approved':'submitted')),el('p',{},staffRangeLabel(leave.startDate,leave.endDate)),leave.note?el('p',{},leave.note):null);
+    const leaves=staffLeavesOn(day).filter(leave=>['submitted','approved','rejected'].includes(leave.status));
+    const activeLeave=leaves.some(leave=>leave.status!=='rejected');
+    for(const leave of leaves){
+      const card=el('section',{class:'card staff-day-leave','data-leave-id':leave.id},
+        el('div',{class:'entry-head'},el('strong',{},st(({leave:'annual',off:'personal'})[leave.kind]||leave.kind)),
+          badge(leave.status,leave.status==='rejected'?st('leaveDeclined'):null)),
+        el('p',{},staffRangeLabel(leave.startDate,leave.endDate)),leave.note?el('p',{},leave.note):null,
+        leave.status!=='submitted'&&leave.decisionNote
+          ?el('div',{class:'staff-leave-decision-note'},el('strong',{},st('leaveDecisionNote')),el('p',{},leave.decisionNote)):null);
       card.append(el('div',{class:'entry-actions staff-day-paired'},button(st('edit'),()=>staffLeaveDialog(leave,day),'small','edit'),
         button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
           '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'small danger','close')));
@@ -722,12 +730,12 @@ function staffDayDialog(day,holidays=[]){
     const off=(state.calendar?.absences||[]).includes(day);
     const actions=el('div',{class:'stack staff-day-main-actions'});
     const add=button(st('addHours'),()=>entryDialog(null,day,false,true),'primary full staff-day-work-button','plus');
-    add.disabled=!!leave||off||day>todayISO();actions.append(add);
-    if(!rows.some(r=>r.status!=='cancelled')&&!unmapped.some(r=>r.status!=='cancelled')&&!leave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
+    add.disabled=activeLeave||off||day>todayISO();actions.append(add);
+    if(!rows.some(r=>r.status!=='cancelled')&&!unmapped.some(r=>r.status!=='cancelled')&&!activeLeave&&day<=todayISO())actions.append(button(off?st('undoOff'):st('markOff'),async()=>{
       await api(off?'/api/absence/'+day:'/api/absence',off?'DELETE':'POST',off?{}:{workDate:day});
       closeModal();await refresh();
     },'full','calendar'));
-    if(!leave)actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
+    if(!activeLeave)actions.append(button(st('requestLeave'),()=>staffLeaveDialog(null,day),'full','calendar'));
     body.append(actions);
   });
 }
@@ -783,6 +791,12 @@ function staffDayReceipts(day){
 }
 for(const [lang,label] of Object.entries({tr:'Saatlik ücret',nl:'Uurloon',ro:'Tarif orar',en:'Hourly rate',
   fr:'Taux horaire',de:'Stundenlohn',bg:'Почасова ставка'}))STAFF_COPY[lang].ownHourlyRate=label;
+for(const [lang,[leaveDeclined,leaveDecisionNote]] of Object.entries({
+  tr:['Reddedildi','Yönetici açıklaması'],nl:['Afgewezen','Toelichting van de beheerder'],
+  ro:['Respinsă','Nota administratorului'],en:['Declined','Manager’s note'],
+  fr:['Refusée','Note du responsable'],de:['Abgelehnt','Hinweis der Leitung'],
+  bg:['Отхвърлена','Бележка от ръководителя'],
+})) Object.assign(STAFF_COPY[lang],{leaveDeclined,leaveDecisionNote});
 function staffLeaveDialog(leave=null,day=state.date){
   showModal(st('leaveTitle'),body=>{
     const f=el('form',{}),error=el('div',{class:'modal-form-error'});

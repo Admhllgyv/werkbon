@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Employee portal leave decision details
+
+- The employee day sheet now shows the current approval, pending request or decline with an explicitly labeled private manager note when available. Deliberately show declined leave without blocking work or applying the approved-leave calendar mark. The day and calendar use the same own-account date scope. Editable and cancelable requests retain their existing controls.
+- Verified against synthetic browser fixtures and a separately seeded real Node/MariaDB plus browser test. Two employees received different decisions and each could only read and display their own. An in-place isolated migration from the actual schema 18 build preserved the original journal and rollback from the pre-upgrade backup passed.
+
 ## Employee WhatsApp leave decisions
 
 - An approved or declined current leave revision can now enqueue a separate employee notification. Delivery still requires an explicitly enabled provider feature, exact approved language template, pilot inclusion, unique consenting employee phone and both event preference scopes. The message carries the dates, generic decision and portal link. Leave type and notes stay in the portal.

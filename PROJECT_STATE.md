@@ -356,3 +356,7 @@ The employee portal day sheet now groups that day's receipts before the main wor
 ### 2026-12-08 — leave decision notification
 
 The employee can receive notification of the current leave approval or decline. Each committed decision is deduplicated and rechecked at delivery; old revisions, missing consent, unapproved language and paused events are blocked. Existing work notifications remain independently configured. Only generic status, dates and portal link enter the dedicated provider template. Schema 19 migration preserves the work journal; encrypted backup restores pending delivery as uncertain and reads schema 18. Seven focused MariaDB tests and the Android build passed. Real provider setup and device acceptance remain open.
+
+### 2026-12-08 — portal leave decision details
+
+The employee day view now displays approved and declined results with the private manager note, while an active request still blocks adding work and a declined request does not. Calendar labels and detail scope are determined by the signed-in employee and selected day. Verified privacy between two real authenticated synthetic accounts in an isolated browser plus MariaDB. The actual prior schema 18 build was migrated in place and the encrypted rollback was restored separately. No production data was used.
