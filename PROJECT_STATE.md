@@ -410,3 +410,7 @@ An employee’s first correction or cancellation request for a locked work or re
 ### 2026-12-08 — Bestelling local PDF selection
 
 Both Proforma and Faturalar reach the approved shared Bestelling panel. Its local PDF action invokes the same actual file picker and invoice-review flow from either entry point, including when email tracking is off. Existing PDF reading and explicit invoice authorization are reused. The Android rendered test follows navigation from the Proforma panel and verifies the manual action in both screens. No mailbox, Billit account or live invoice was touched.
+
+### 2026-12-08 — receipt date evidence
+
+An unreadable receipt date now stays distinct from the chosen calendar day. The editor uses the chosen day as a starting value, and the notice asks the employee to verify it. Chromium covered the manual date fallback and file upload across the seven languages. No receipt dates were changed in existing records.

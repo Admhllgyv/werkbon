@@ -598,7 +598,7 @@ function chooseReceipt(camera=false,day=null) {
     try {
       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
       const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
-      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false,day,true);
+      await refresh();receiptDialog(data.receipt,false,day,true);
     }catch(e){closeModal();toast(e.message,true);}
   },{once:true});
   input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();
@@ -615,7 +615,7 @@ function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
     for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const amount=field(st('amount'),'amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
-    const date=field(st('date'),'receiptDate','date',receipt.receiptDate||'',{required:true,attrs:{disabled:locked}});
+    const date=field(st('date'),'receiptDate','date',receipt.receiptDate||(newlyUploaded?day:'')||'',{required:true,attrs:{disabled:locked}});
     const project=field(st('project'),'projectId','select',receipt.projectId||'',{required:true,wide:true,options:projectOptions(receipt),attrs:{disabled:locked}});
     const category=field(st('category'),'category','select',receipt.category||'Malzeme',{required:true,wide:true,options:['Malzeme','Parking','Eten','Hotel','Diğer'].map(v=>({value:v,label:st(({Malzeme:'material',Parking:'parking',Eten:'food',Hotel:'hotel','Diğer':'other'})[v])})),attrs:{disabled:locked}});
     if(receipt.category&&!['Malzeme','Parking','Eten','Hotel','Diğer'].includes(receipt.category)){category.input.append(el('option',{value:receipt.category,selected:true},receipt.category));}

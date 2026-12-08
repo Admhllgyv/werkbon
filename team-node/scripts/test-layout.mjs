@@ -297,6 +297,7 @@ try{
   await page.locator('.staff-sheet-footer button').click();
   await page.locator('.modal .staff-day-receipt-add').click();
   assert.equal(await page.locator('.modal .staff-day-receipt-add').getAttribute('aria-expanded'),'true');
+  await page.route('**/api/receipts/new-receipt/image',route=>route.fulfill({contentType:'image/png',body:receiptImage}));
   await page.route('**/api/receipts',async route=>{
     if(route.request().method()==='POST'){
       assert.ok(route.request().postDataJSON().imageBase64,'Receipt image uploaded');
@@ -308,6 +309,7 @@ try{
   await chooser.setFiles({name:'test.png',mimeType:'image/png',buffer:receiptImage});
   await page.locator('.modal input[name="receiptDate"]').waitFor();
   assert.equal(await page.locator('.modal input[name="receiptDate"]').inputValue(),'2026-08-13','Selected day pre-fills receipt date when OCR has no date');
+  assert.equal(await page.locator('.modal .notice.amber').count(),1,'The selected day must not be presented as an OCR date');
   assert.deepEqual(await page.locator('.modal .form-grid [name]').evaluateAll(nodes=>nodes.map(node=>node.name)),
     ['projectId','amount','category','receiptDate']);
   if(lang==='tr'&&viewport.width===393){

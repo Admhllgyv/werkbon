@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Receipt date evidence
+
+- The calendar day still pre-fills the receipt date when OCR finds none. The portal now identifies that case as requiring confirmation. All 16 browser tests passed.
+
 ## Bestelling local PDF selection
 
 - The shared Bestelling panel has a real local PDF pick action in both Proforma and Faturalar. Both use the same existing picker, parser and invoice review. Email tracking can stay off. The rendered Android check verifies the shared action and navigation.
