@@ -52,6 +52,28 @@ async function checkStaffSheet(page,viewport){
   assert.equal(result.w,viewport.width<650?viewport.width-20:470);
   assert.ok(result.y>=10&&result.bottom<=viewport.height-10);
 }
+async function checkStaffFooter(page,{scroll=false}={}){
+  const footer=await page.locator('.modal > .staff-sheet-footer').evaluate(node=>{
+    const body=node.previousElementSibling,before=node.getBoundingClientRect();
+    const original=body.scrollTop;
+    body.scrollTop=body.scrollHeight;
+    const result={
+      fixed:before.top===node.getBoundingClientRect().top,
+      adjacent:body.getBoundingClientRect().bottom===before.top,
+      scrollable:body.scrollTop>0,
+      buttons:[...node.querySelectorAll('button')].map(button=>{
+        const bounds=button.getBoundingClientRect();
+        return {width:bounds.width,height:bounds.height,associated:button.type!=='submit'||button.form?.parentElement===body};
+      }),
+    };
+    body.scrollTop=original;
+    return result;
+  });
+  assert.ok(footer.fixed&&footer.adjacent);
+  if(scroll)assert.ok(footer.scrollable,'Form must scroll independently of its buttons');
+  assert.ok(footer.buttons.every(button=>button.height>=44&&button.associated));
+  if(footer.buttons.length>1)assert.equal(footer.buttons[0].width,footer.buttons[1].width);
+}
 let browser;
 try{
  browser=await chromium.launch({headless:true,executablePath:process.env.ADM_TEST_CHROMIUM||undefined});
@@ -174,6 +196,7 @@ try{
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-day-detail.png');
   await page.locator('.modal .staff-work .entry-actions button').last().click();
   await checkStaffSheet(page,viewport);
+  await checkStaffFooter(page);
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-delete-confirm.png');
   await page.locator('.modal-actions button').first().click();
   await page.locator('.modal .staff-day-project').waitFor();
@@ -182,6 +205,7 @@ try{
   assert.ok(await page.locator('.modal .staff-sign-coverage').count()>0);
   await page.locator('.modal .stack .button.primary').click();
   await checkStaffSheet(page,viewport);
+  await checkStaffFooter(page,{scroll:viewport.width===320});
   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-work-form.png');
   const select=page.locator('.modal select[name="projectId"]');
   assert.equal(await select.inputValue(),'','New work must not inherit previous project');
@@ -242,6 +266,7 @@ try{
     await picker.locator('.staff-sign-preview-button').click();
     await page.locator('.client-sign-preview').waitFor();
     await checkStaffSheet(page,viewport);
+    await checkStaffFooter(page);
     if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-signature.png');
     assert.equal(await page.locator('.client-sign-preview article').count(),1,'Only selected date in signer preview');
     assert.equal(await page.locator('#app').evaluate(n=>n.inert),true,'Employee page inaccessible during signing');

@@ -257,11 +257,26 @@ function showModal(title,build,large=false) {
   backdrop.addEventListener('click',e=>{if(e.target===backdrop)closeModal();});
   closeCurrentModal=()=>{document.removeEventListener('keydown',keyHandler);backdrop.remove();document.body.style.overflow='';app.inert=false;if(active?.isConnected)active.focus();};
   build(body,modal);
-  if(staff)modal.focus({preventScroll:true});
+  if(staff){
+    const actions=body.querySelector(':scope > .modal-actions, :scope > form > .modal-actions');
+    if(actions){
+      const form=actions.closest('form');
+      if(form){
+        form.id=id+'-form';
+        for(const submit of actions.querySelectorAll('button[type="submit"]'))submit.setAttribute('form',form.id);
+      }
+      actions.classList.add('staff-sheet-footer');
+      modal.append(actions);
+    }
+    modal.focus({preventScroll:true});
+  }
   else setTimeout(()=>{if(modal.isConnected)(modal.querySelector('input,select,textarea')||modal).focus({preventScroll:true});},30);
 }
 function closeModal(){if(closeCurrentModal){const fn=closeCurrentModal;closeCurrentModal=null;fn();}}
-function formError(target,error) { target.replaceChildren(notice(error.message || String(error),'danger')); target.setAttribute('role','alert'); }
+function formError(target,error) {
+  target.replaceChildren(notice(error.message || String(error),'danger')); target.setAttribute('role','alert');
+  if(target.closest('.staff-modal-backdrop'))target.scrollIntoView({block:'nearest'});
+}
 
 function renderLogin(error='') {
   app.classList.remove('staff-layout');

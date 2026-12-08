@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Portal sheet controls
+
+- The private reference keeps the action footer outside the scrollable form. The production portal now follows that layout in employee work, receipt, leave, correction, signature and confirmation sheets. Submit buttons remain associated with their original form, so existing validation and explicit start-only versus complete work actions remain in use.
+- Chromium passed all 16 viewport/language/access scenarios including fixed footer geometry, equal-width initial actions, 44 px minimum targets and an independently scrolling work form. A separate local Chromium plus MariaDB run confirmed work submission, import without duplicates and the correction request flow with the new footer.
+
 ## WhatsApp template library
 
 - APK Settings → Connections → WhatsApp now opens an administrator-only template library for six shift messages, three work-status messages, missing signatures and new order documents. Drafts are separated by language and event, support a sample-only preview and can be marked for preparation for Meta review. The screen reports the configured template separately. Drafts never become dispatch payloads and this change adds no external send or approval request.

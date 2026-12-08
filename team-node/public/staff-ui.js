@@ -778,10 +778,10 @@ function staffLeaveDialog(leave=null,day=state.date){
     const f=el('form',{}),error=el('div',{class:'modal-form-error'});
     const start=field(st('leaveStart'),'start','date',leave?.startDate||day,{required:true});
     const end=field(st('leaveEnd'),'end','date',leave?.endDate||day,{required:true});
-    const kind=field(st('leaveType'),'kind','select',leave?.kind||'leave',{options:[['leave','annual'],['sick','sick'],['off','personal'],['other','other']].map(([value,label])=>({value,label:st(label)}))});
-    const note=field(st('notes'),'note','textarea',leave?.note||'');
+    const kind=field(st('leaveType'),'kind','select',leave?.kind||'leave',{wide:true,options:[['leave','annual'],['sick','sick'],['off','personal'],['other','other']].map(([value,label])=>({value,label:st(label)}))});
+    const note=field(st('notes'),'note','textarea',leave?.note||'',{wide:true});
     const save=el('button',{class:'button primary',type:'submit'},st('send'));
-    f.append(el('div',{class:'form-grid'},start.wrap,end.wrap,kind.wrap,note.wrap),error,
+    f.append(el('div',{class:'form-grid'},kind.wrap,start.wrap,end.wrap,note.wrap),error,
       el('div',{class:'modal-actions'},button(st('cancel'),()=>staffDayDialog(day,staffDayHolidays(day)),'','back'),save,
         leave?button(st('cancelLeave'),()=>staffConfirmRemoval(day,st('cancelLeave'),
           '/api/leave/'+encodeURIComponent(leave.id),leave.revision),'danger','close'):null));
@@ -938,7 +938,8 @@ function staffSignRangeDialog(projectId,title,first,last){
       }catch(e){if(modal.isConnected)formError(error,e);}
     },'primary full','check');
     next.classList.add('staff-sign-preview-button');
-    body.append(el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),notice(st('signRangeHint')),error,next);
+    body.append(el('div',{class:'staff-sign-dates'},start.wrap,end.wrap),notice(st('signRangeHint')),error,
+      el('div',{class:'modal-actions'},next));
   });
 }
 // Approved reference: weekly day rows and monthly week rows are navigation,
@@ -1032,8 +1033,8 @@ function staffSignDialog(projectId,title,startDate,endDate,preview){
       await refresh();toast(st('signed'));
     },'primary','check');
     save.classList.add('staff-sign-submit');
-    body.append(signer.wrap,canvas,
-      el('div',{class:'staff-sign-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;pointer=null;last=null;},'','refresh'),save),error);
+    body.append(signer.wrap,canvas,error,
+      el('div',{class:'staff-sign-actions modal-actions'},button(st('clear'),()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,800,300);didDraw=false;pointer=null;last=null;},'','refresh'),save));
   },true);
 }
 function staffMonthly(main){

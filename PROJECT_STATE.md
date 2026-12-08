@@ -322,3 +322,8 @@ The approved day receipt flow can return to the day's receipt list after saving,
 ### 2026-12-08 — WhatsApp template drafts
 
 The APK library saves administrator-only drafts by event and one of seven languages, provides synthetic previews and displays any configured Meta template separately. A draft can be cleared or marked as being prepared for review. The installed dispatch paths continue to use only existing provider configuration and permissions. Tested concurrent revision conflicts, worker denial, per-language isolation, no outbox creation, encrypted schema 15 restore and compatibility with schema 14. Meta submission, provider validation and the remaining event controls are still open.
+
+### 2026-12-08 — portal form action placement
+
+- Compared the private prototype's fixed footer with the employee forms' scrolling actions. Work, receipt, leave, correction, signatures and delete confirmations now retain their actions below the independently scrolling content. Leave type and notes use full-width rows, with the two dates together as in the prototype. Associated forms still use native constraint validation and submission.
+- Local Chromium passed 16 scenarios and checked equal primary row widths, fixed footer placement and action targets. A separate isolated Node/MariaDB and browser test successfully submitted work from the new footer, imported it once and submitted a correction on its linked record. Additional screen-specific comparisons and physical/provider checks remain open.
