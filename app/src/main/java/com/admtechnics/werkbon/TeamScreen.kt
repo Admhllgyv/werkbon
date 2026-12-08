@@ -624,6 +624,42 @@ internal fun LinkedCorrectionSheet(state: AppState, link: ManagerAppLink, onDism
 }
 
 @Composable
+internal fun LinkedPendingWorkSheet(state: AppState, link: ManagerAppLink, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val connection = remember(link) { TeamCredentials.load(context) }
+    val verified = connection?.takeIf { link.matchesPortal(it.url) }
+    var pending by remember(link) { mutableStateOf<JSONObject?>(null) }
+    var message by remember(link) { mutableStateOf("") }
+    var error by remember(link) { mutableStateOf("") }
+    LaunchedEffect(verified,link) {
+        if (verified == null) return@LaunchedEffect
+        try {
+            pending = TeamApi(verified).json("/api/admin/entries/${TeamApi.id(link.requestId)}")
+                .getJSONObject("entry").also { require(it.getString("id") == link.requestId) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (problem: Exception) {
+            error = problem.message ?: "Çalışma kaydı alınamadı."
+        }
+    }
+    val record=pending
+    if (verified != null && record != null) {
+        TeamPendingWorkReview(state,verified,record,onDismiss) { result ->
+            pending=null
+            message=result
+        }
+    } else AdmSheet("Yeni çalışma kaydı",onDismiss,"Werkbon · Ekip") {
+        when {
+            connection == null -> Text("Kaydı açmak için Werkbon’da yönetici hesabınıza bağlanın.")
+            verified == null -> Text("Bu bağlantı kayıtlı Ekip sunucunuza ait değil.")
+            error.isNotBlank() -> Text(error,color=MaterialTheme.colorScheme.error)
+            message.isNotBlank() -> Text(message,color=MaterialTheme.colorScheme.primary)
+            else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
 private fun TeamLeavePanel(session: TeamConnection, refresh: Int, targetId: String? = null, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var requests by remember(session) { mutableStateOf<List<JSONObject>>(emptyList()) }

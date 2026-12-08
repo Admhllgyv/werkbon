@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, WORKFLOW_EVENT_CHECK} from './schema.mjs';
+import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, WORKFLOW_EVENT_CHECK} from './schema.mjs';
 import {passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
 
 export function connectionOptions(config) {
@@ -77,13 +77,16 @@ export class Database {
         await extendCheck(conn,{
           table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,
           added:[...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION,
-            CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION],
+            CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION],
           name:'workflow_event_allowed',check:WORKFLOW_EVENT_CHECK,label:'WhatsApp bildirim türü',
         });
         // Existing Hostinger databases keep their users; CREATE IF NOT EXISTS does not add columns.
         const [languageColumn] = await conn.execute(
           "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='preferred_language'");
         if (!languageColumn.length) await conn.query("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(8) NOT NULL DEFAULT 'tr'");
+        const [eventSettingsColumns] = await conn.execute("SELECT CHARACTER_MAXIMUM_LENGTH AS length FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='whatsapp_event_settings' AND COLUMN_NAME='disabled_json'");
+        if (Number(eventSettingsColumns[0]?.length) < 512)
+          await conn.query('ALTER TABLE whatsapp_event_settings MODIFY disabled_json VARCHAR(512) NOT NULL');
 
         const tables=SCHEMA.map(sql=>sql.match(/CREATE TABLE IF NOT EXISTS (\w+)/)[1]);
         const [engines]=await conn.execute(`SELECT TABLE_NAME,ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${tables.map(()=>'?').join(',')})`,tables);

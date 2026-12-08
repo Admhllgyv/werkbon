@@ -51,4 +51,12 @@ class ManagerAppLinkTest {
         assertEquals(id, link.requestId)
         assertTrue(link.matchesPortal("https://team.example.test"))
     }
+
+    @Test
+    fun routesTheExactWorkRecordToTheSamePortal() {
+        val link = requireNotNull(ManagerAppLink.parse("adm-werkbon://work/$id?origin=https%3A%2F%2Fteam.example.test"))
+        assertEquals(ManagerAppLink.Kind.WORK, link.kind)
+        assertEquals(id, link.requestId)
+        assertTrue(link.matchesPortal("https://team.example.test"))
+    }
 }

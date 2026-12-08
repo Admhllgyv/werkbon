@@ -1,6 +1,6 @@
 import {fail} from './api-support.mjs';
 import {reminderTemplate} from './whatsapp.mjs';
-import {workflowTemplate,workReceivedTemplate,weeklyMissingTemplate,leaveDecisionTemplate,leaveRequestTemplate,correctionRequestTemplate,signatureReceivedTemplate} from './workflow-notifications.mjs';
+import {workflowTemplate,workReceivedTemplate,weeklyMissingTemplate,leaveDecisionTemplate,leaveRequestTemplate,correctionRequestTemplate,signatureReceivedTemplate,managerWorkTemplate} from './workflow-notifications.mjs';
 import {signatureTemplate} from './signature-reminders.mjs';
 import {bestellingTemplate} from './bestelling-alerts.mjs';
 
@@ -14,6 +14,7 @@ const variables = {
   leaveRequest: ['mesaj', 'portal'],
   correctionRequest: ['mesaj', 'portal'],
   signatureReceived: ['mesaj', 'portal'],
+  managerWork: ['mesaj', 'portal'],
   signature: ['proje', 'tarih', 'portal'],
   bestelling: ['musteri', 'tarih'],
 };
@@ -28,11 +29,12 @@ const kinds = {
   leave_requested: 'leaveRequest',
   correction_req: 'correctionRequest',
   signature_added: 'signatureReceived',
+  work_submitted: 'managerWork',
 };
 const configuredTemplates = {
   reminder: reminderTemplate, workflow: workflowTemplate, workReceived: workReceivedTemplate, weeklyMissing: weeklyMissingTemplate,
   leave: leaveDecisionTemplate, leaveRequest: leaveRequestTemplate, correctionRequest: correctionRequestTemplate,
-  signatureReceived: signatureReceivedTemplate,
+  signatureReceived: signatureReceivedTemplate, managerWork: managerWorkTemplate,
   signature: signatureTemplate, bestelling: (config, user) => bestellingTemplate(config, user.preferred_language),
 };
 const samples = {

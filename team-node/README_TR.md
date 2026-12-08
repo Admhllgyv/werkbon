@@ -328,3 +328,9 @@ APK Bağlantılar → WhatsApp → Haftalık eksik çalışma hatırlatması bö
 Portalda bir döneme ait müşteri imzası kaydedildiğinde, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Aynı dönem için daha yeni bir imza varsa önceki bekleyen uyarı iptal edilir. Mesaj imzayı, imzalayanın adını, müşteri veya çalışan adını ve çalışma tarihlerini içermez.
 
 Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_SIGNATURE_RECEIVED_ALERTS_ENABLED=1`, `ADM_SIGNATURE_RECEIVED_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_SIGNATURE_RECEIVED_TEMPLATE_<DİL>` ile `WHATSAPP_SIGNATURE_RECEIVED_LANGUAGE_<DİL>` gerekir. Şablonda genel mesaj ve HTTPS bağlantısı kullanılır. Meta şablonu uygunsa `ADM_SIGNATURE_RECEIVED_APP_LINKS_ENABLED=1` ile yalnız aynı portala bağlı yetkili yönetici APK’sında ilgili imza açılır. Eski imza ve çalışma geçmişi korunur.
+
+### Yöneticiye yeni çalışma kaydı bildirimi (şema 25)
+
+Çalışan portalda çalışma kaydını gönderdiğinde, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Portalda imzayla birlikte gönderilen çalışma da kapsamdadır. Düzenlenen bekleyen kayıt aynı bildirimi günceller. Onay veya aktarım tamamlanırsa bekleyen bildirim iptal edilir. Mesajda çalışanın adı, proje, çalışma saatleri ve açıklama bulunmaz.
+
+Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_MANAGER_WORK_ALERTS_ENABLED=1`, `ADM_MANAGER_WORK_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_MANAGER_WORK_TEMPLATE_<DİL>` ile `WHATSAPP_MANAGER_WORK_LANGUAGE_<DİL>` gerekir. Meta şablonu uygunsa `ADM_MANAGER_WORK_APP_LINKS_ENABLED=1` ile ilgili kayıt APK’daki Gelen kayıtlar incelemesini açar. Yönetici kararı ayrıca verir.

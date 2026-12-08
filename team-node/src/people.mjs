@@ -3,7 +3,7 @@ import {newId,nowIso} from './auth.mjs';
 import {fail,body,schemas,validDate,nonBlank,todayAmsterdam} from './api-support.mjs';
 import {validateReviewWork} from './entry-review.mjs';
 import {periodBounds,encodeSnapshot,readPeriodSnapshot,signatureHash} from './period-signatures.mjs';
-import {enqueueLeaveDecision,enqueueLeaveRequest,advanceQueuedLeaveRequest,enqueueSignatureReceived} from './workflow-notifications.mjs';
+import {enqueueLeaveDecision,enqueueLeaveRequest,advanceQueuedLeaveRequest,enqueueSignatureReceived,recordManagerWork} from './workflow-notifications.mjs';
 
 export const LANGUAGES = Object.freeze(['tr','nl','ro','en','fr','de','bg']);
 const legalKinds = new Set(['leave','sick','off','other']);
@@ -340,6 +340,7 @@ export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
     for(const row of preview.drafts){
       await c.execute("UPDATE entries SET status='submitted',revision=revision+1,updated_at=? WHERE id=? AND status='draft'",[stamp,row.id]);
       await db.audit(c,user.id,'entry_submitted_with_signature',row.id,{signatureId:id});
+      await recordManagerWork(c,config,row,{...row,user_id:user.id,status:'submitted',revision:Number(row.revision)+1},stamp);
     }
     await db.audit(c,user.id,'period_signed',id,{startDate:p.startDate,endDate:p.endDate,project:p.projectId,revision});
     await enqueueSignatureReceived(c,config,{id,user_id:user.id,revision},stamp);

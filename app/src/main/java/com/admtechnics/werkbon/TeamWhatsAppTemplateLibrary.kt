@@ -28,7 +28,8 @@ private val templateTitles = mapOf(
     "bestelling_received" to "Yeni sipariş belgesi", "leave_decision" to "İzin kararı",
     "leave_requested" to "Yöneticiye yeni izin talebi",
     "correction_req" to "Yöneticiye düzeltme veya iptal talebi",
-    "signature_added" to "Yöneticiye yeni müşteri imzası"
+    "signature_added" to "Yöneticiye yeni müşteri imzası",
+    "work_submitted" to "Yöneticiye yeni çalışma kaydı"
 )
 
 private data class TemplateDraft(

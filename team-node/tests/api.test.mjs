@@ -82,6 +82,9 @@ integration('WhatsApp workflow settings are admin-only and company and employee 
   assert.deepEqual(own.events.find(event=>event.key==='signature_missing'),{key:'signature_missing',enabled:false,companyEnabled:true});
   assert.equal((await save('company',[],1)).status,200);
   assert.equal((await get(f.uid)).data.events.find(event=>event.key==='signature_missing').enabled,false);
+  const company=(await get('company')).data;
+  assert.equal((await save('company',company.events.map(event=>event.key),company.revision)).status,200);
+  assert.ok((await get(f.uid)).data.events.every(event=>!event.companyEnabled));
 });
 
 integration('personal shift message choices are independent and older APK saves preserve them', async t => {
@@ -149,7 +152,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 17);
+  assert.equal(initial.data.templates.length, 18);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -350,6 +353,61 @@ integration('new correction alerts use one consenting manager and a private exac
   assert.equal(messages[0].template.components[0].parameters[1].text,'https://example.test'+publicPage);
   assert.doesNotMatch(JSON.stringify(messages),/Synthetic private|2026-12-01|2026-12-02/);
   assert.deepEqual((await f.db.query("SELECT status FROM workflow_notifications WHERE event='correction_req' ORDER BY status")).map(row=>row.status),['accepted','cancelled']);
+});
+
+integration('new work manager alerts follow the current employee submission and keep work details in the APK',async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappManagerWorkEnabled:true,whatsappManagerWorkAppLinks:true,
+    whatsappManagerWorkAdmin:'owner',whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',
+    whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappManagerWorkTemplates:{tr:{name:'synthetic_manager_work',language:'tr'}},
+  }});
+  await f.db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?',[phone,f.ownerId]);
+  const draft=await f.entry({clientId:'manager-portal-draft',workDate:'2026-12-01',status:'draft',end:null});
+  const outbox=()=>f.db.query("SELECT entry_id,entry_revision,status FROM workflow_notifications WHERE event='work_submitted'");
+  assert.deepEqual(await outbox(),[]);
+  const edit=(row,extra={})=>f.request('PUT','/api/entries/'+row.id,
+    f.entryBody({clientId:row.clientId,workDate:row.workDate,revision:row.revision,...extra}),f.employee);
+  const submitted=await edit(draft,{note:'Synthetic private work note'});
+  assert.equal(submitted.status,200,JSON.stringify(submitted.data));
+  const updated=await edit(submitted.data.entry,{end:'16:00',note:'Synthetic private work note'});
+  assert.equal(updated.status,200);
+  assert.deepEqual(await outbox(),[{entry_id:draft.id,entry_revision:updated.data.entry.revision,status:'pending'}]);
+  const reviewed=await f.entry({clientId:'manager-reviewed-work',workDate:'2026-12-02'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+reviewed.id+'/approve',{revision:reviewed.revision},f.admin)).status,200);
+  const signedDraft=await f.entry({clientId:'manager-signed-draft',workDate:'2026-12-03',status:'draft'});
+  const signedDay=signedDraft.workDate,range={projectId:f.pid,startDate:signedDay,endDate:signedDay};
+  const signedPreview=await f.request('GET','/api/period-signatures/preview?'+new URLSearchParams(range),undefined,f.employee);
+  assert.equal(signedPreview.status,200,JSON.stringify(signedPreview.data));
+  const sharp=(await import('sharp')).default;
+  const png=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><path d="M20 70 L60 30 L120 60 L200 25" stroke="black" stroke-width="4" fill="none"/></svg>')).png().toBuffer();
+  const signed=await f.request('POST','/api/period-signatures',{...range,previewHash:signedPreview.data.previewHash,revision:null,
+    signerName:'Synthetic signer',imageBase64:'data:image/png;base64,'+png.toString('base64')},f.employee);
+  assert.equal(signed.status,200,JSON.stringify(signed.data));
+  assert.deepEqual((await outbox()).find(item=>item.entry_id===signedDraft.id),{entry_id:signedDraft.id,entry_revision:2,status:'pending'});
+  const exact='/api/admin/entries/'+draft.id;
+  assert.equal((await f.request('GET',exact,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',exact,undefined,undefined,{Cookie:'adm_session='+f.admin})).status,403);
+  assert.equal((await f.request('GET',exact,undefined,f.admin)).data.entry.revision,updated.data.entry.revision);
+  assert.equal((await f.request('GET','/api/admin/entries/'+reviewed.id,undefined,f.admin)).status,404);
+  const landing=await f.request('GET','/open/work/'+draft.id);
+  assert.equal(landing.status,200);
+  assert.match(landing.bytes.toString(),new RegExp(`adm-werkbon://work/${draft.id}\\?origin=`));
+  assert.doesNotMatch(landing.bytes.toString(),/Synthetic private work note|2026-12-01/);
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-manager-work-'+messages.length}]})};
+  };
+  await f.db.execute("UPDATE workflow_notifications SET created_at='2026-12-08T10:00:00.000Z'");
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:00:00Z',fetchImpl});
+  await deliverWorkflowNotifications(f.db,{instant:'2026-12-08T12:05:00Z',fetchImpl});
+  assert.equal(messages.length,2);
+  assert.ok(messages.every(msg=>msg.to===phone.slice(1)&&msg.template.name==='synthetic_manager_work'));
+  assert.deepEqual(messages.map(msg=>msg.template.components[0].parameters[1].text).sort(),
+    [draft.id,signedDraft.id].map(id=>'https://example.test/open/work/'+id).sort());
+  assert.doesNotMatch(JSON.stringify(messages),/Synthetic private work note|2026-12-01|17:00/);
+  assert.equal((await outbox()).find(item=>item.entry_id===reviewed.id).status,'cancelled');
 });
 
 integration('leave decisions use only their own approved language, honor consent and revisions, and never leak notes', async t=>{

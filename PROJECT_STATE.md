@@ -426,3 +426,7 @@ The saved portal signature can queue a separate generic notice to one nominated 
 ### 2026-12-08 — expense category editor and connection screen evidence
 
 The expense category form uses the approved title and field presentation. A duplicate receives an inline message and cannot be saved. Edits are trimmed and survive reopening from storage while prior receipt categories remain intact. Added a rendered comparison of the actual category editor and captures of the actual portal, Timewax, WhatsApp and connection settings. The Android suite passed with the category persistence check.
+
+### 2026-12-08 — manager notification for new work
+
+Optional manager alerts now cover genuine pending portal work, including a draft committed with a period signature. Pending edits refresh the notice revision, while approval or import stops the notice. The manager must be explicitly nominated, authorized, consenting and uniquely linked to a configured pilot phone. The message and public shortcut expose no employee details, hours or notes. The paired manager APK opens the existing review for the exact pending work and requires explicit action. Focused integration tests passed for delivery, signed draft submission, idempotency, privacy and bulk company opt-out. Schema 25 widens preference storage so all switches can be disabled together.

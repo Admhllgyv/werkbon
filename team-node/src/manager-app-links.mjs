@@ -3,6 +3,7 @@ const screens = {
   leave:{flag:'whatsappLeaveRequestAppLinks',title:'İzin talebi',menu:'İzin talepleri'},
   correction:{flag:'whatsappCorrectionRequestAppLinks',title:'Düzeltme veya iptal talebi',menu:'İade / iptal'},
   signature:{flag:'whatsappSignatureReceivedAppLinks',title:'Müşteri imzası',menu:'İmzalar'},
+  work:{flag:'whatsappManagerWorkAppLinks',title:'Yeni çalışma kaydı',menu:'Gelen kayıtlar'},
 };
 
 function portalOrigin(config,screen) {

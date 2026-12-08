@@ -10,7 +10,7 @@ import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -61,6 +61,15 @@ const SIGNATURE_COPY=Object.freeze({
   de:'Eine Kundenunterschrift ist eingegangen. Öffnen Sie Team → Unterschriften in Werkbon.',
   bg:'Получен е подпис от клиент. Отворете Екип → Подписи в Werkbon.',
 });
+const MANAGER_WORK_COPY=Object.freeze({
+  tr:'Yeni çalışma kaydı var. Werkbon’da Ekip → Gelen kayıtlar bölümünü açın.',
+  nl:'Er is een nieuwe urenregistratie. Open Team → Binnengekomen registraties in Werkbon.',
+  ro:'Există o înregistrare nouă de lucru. Deschideți Echipă → Înregistrări primite în Werkbon.',
+  en:'A new work record is waiting. Open Team → Incoming records in Werkbon.',
+  fr:'Une nouvelle saisie de travail est en attente. Ouvrez Équipe → Saisies reçues dans Werkbon.',
+  de:'Eine neue Arbeitszeiterfassung wartet. Öffnen Sie Team → Eingegangene Einträge in Werkbon.',
+  bg:'Има нов работен запис. Отворете Екип → Входящи записи в Werkbon.',
+});
 const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
@@ -73,6 +82,8 @@ const correctionRequestEnabled=config=>config.outboundEnabled===true&&config.wha
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappCorrectionRequestAdmin||'');
 const signatureReceivedEnabled=config=>config.outboundEnabled===true&&config.whatsappSignatureReceivedEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappSignatureReceivedAdmin||'');
+const managerWorkEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerWorkEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerWorkAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -91,6 +102,7 @@ export const leaveDecisionTemplate=(config,user)=>localizedTemplate(config.whats
 export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveRequestTemplates,user);
 export const correctionRequestTemplate=(config,user)=>localizedTemplate(config.whatsappCorrectionRequestTemplates,user);
 export const signatureReceivedTemplate=(config,user)=>localizedTemplate(config.whatsappSignatureReceivedTemplates,user);
+export const managerWorkTemplate=(config,user)=>localizedTemplate(config.whatsappManagerWorkTemplates,user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -108,6 +120,7 @@ export const leaveDecisionReady=config=>leaveEnabled(config)&&ready(config,leave
 export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config,leaveRequestTemplate);
 export const correctionRequestReady=config=>correctionRequestEnabled(config)&&ready(config,correctionRequestTemplate);
 export const signatureReceivedReady=config=>signatureReceivedEnabled(config)&&ready(config,signatureReceivedTemplate);
+export const managerWorkReady=config=>managerWorkEnabled(config)&&ready(config,managerWorkTemplate);
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -152,13 +165,20 @@ export async function enqueueWorkflowNotification(c,config,row,event,stamp=nowIs
 export async function recordWorkSubmission(c,config,previous,row,stamp){
   if(!workReceivedEnabled(config)||row.status!=='submitted'||
     !await allowedWhatsAppEvent(c,'work_received',row.user_id))return false;
-  if(previous?.status==='submitted'){
-    const updated=await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND entry_revision=? AND event=? AND status IN ${ACTIVE}`,
-      [row.revision,stamp,row.id,previous.revision,WORK_RECEIVED_NOTIFICATION]);
-    return Boolean(updated.affectedRows);
-  }
+  if(previous?.status==='submitted')return advanceQueuedWork(c,previous,row,WORK_RECEIVED_NOTIFICATION,stamp);
   const user=await eligibleWorkRecipient(c,config,row);
   return enqueue(c,user,row,WORK_RECEIVED_NOTIFICATION,'work-received-v1',stamp);
+}
+async function advanceQueuedWork(c,previous,row,event,stamp){
+  const updated=await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND entry_revision=? AND event=? AND status IN ${ACTIVE}`,
+    [row.revision,stamp,row.id,previous.revision,event]);
+  return Boolean(updated.affectedRows);
+}
+export async function recordManagerWork(c,config,previous,row,stamp){
+  if(!managerWorkEnabled(config)||row.status!=='submitted'||
+    !await allowedWhatsAppEvent(c,MANAGER_WORK_NOTIFICATION)||!await activeRequester(c,row.user_id))return false;
+  if(previous?.status==='submitted')return advanceQueuedWork(c,previous,row,MANAGER_WORK_NOTIFICATION,stamp);
+  return enqueue(c,await managerRecipient(c,config,config.whatsappManagerWorkAdmin),row,MANAGER_WORK_NOTIFICATION,'manager-work-v1',stamp);
 }
 /** The leave decision and its notification commit together. */
 export async function enqueueLeaveDecision(c,config,row,stamp){
@@ -278,8 +298,9 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!leaveRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,LEAVE_REQUEST_NOTIFICATION]);
     if(!correctionRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,CORRECTION_REQUEST_NOTIFICATION]);
     if(!signatureReceivedEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,SIGNATURE_RECEIVED_NOTIFICATION]);
+    if(!managerWorkEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_WORK_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
@@ -356,6 +377,20 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         const template=signatureReceivedTemplate(config,admin);
         if(!template||!signatureReceivedReady(config)){await setStatus('waiting_setup');return null;}
         const payload=buildManagerRequestTemplate(config,admin,template,row.id,'signature',SIGNATURE_COPY);
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
+      if(n.event===MANAGER_WORK_NOTIFICATION){
+        const row=await c.one('SELECT id,user_id,revision,status FROM entries WHERE id=?',[n.entry_id]);
+        if(!managerWorkEnabled(config)||!row||row.status!=='submitted'||row.revision!==n.entry_revision||
+          !await allowedWhatsAppEvent(c,MANAGER_WORK_NOTIFICATION)||!await activeRequester(c,row.user_id)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config,config.whatsappManagerWorkAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const template=managerWorkTemplate(config,admin);
+        if(!template||!managerWorkReady(config)){await setStatus('waiting_setup');return null;}
+        const payload=buildManagerRequestTemplate(config,admin,template,row.id,'work',MANAGER_WORK_COPY);
         await setStatus('dispatching');
         return {id:n.id,payload};
       }

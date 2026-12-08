@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Manager new-work alerts
+
+- An opted-in manager can receive one generic notice after an employee really submits a portal work record, also when a draft is submitted with a signature. The shortcut opens the paired APK’s existing exact review. Current revision, permissions and company preference are checked before sending. Schema 25 preserves earlier data and supports disabling all event switches.
+
 ## Expense category editor
 
 - The category editor follows the approved title and field styling, presents duplicate errors inline, and preserves historical receipts. Added actual connection settings screenshots for portal, Timewax and WhatsApp review. Use the private reference screen pair when adjusting the home portal entry.

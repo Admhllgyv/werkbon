@@ -15,7 +15,7 @@ import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWi
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
-import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,leaveDecisionReady,leaveDecisionTemplate,
+import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
   leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
@@ -277,7 +277,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if (old && old.work_date !== payload.workDate) await cancelObsolete(c, workerId, old.work_date);
     await db.audit(c, auditActor, 'entry_saved', eid, { status: payload.status });
     const saved=await c.one('SELECT * FROM entries WHERE id=?', [eid]);
-    if(user.role==='employee'&&user.id===auditActor)await recordWorkSubmission(c,config,old,saved,stamp);
+    if(user.role==='employee'&&user.id===auditActor){
+      await recordWorkSubmission(c,config,old,saved,stamp);
+      await recordManagerWork(c,config,old,saved,stamp);
+    }
     return { entry: await entryJson(c, saved) };
   }
   write('post', '/api/entries', schemas.entry, false, saveEntry);
@@ -706,6 +709,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('post','/api/admin/correction-requests/:id/decision',staffCorrectionSchemas.decide,true,
     async(req,p,c,admin)=>decideStaffCorrection(c,db,admin,req.params.id,p));
   read('get', '/api/admin/pending', true, async () => ({ entries: await mapRows(db, "SELECT * FROM entries WHERE status='submitted' ORDER BY work_date,`start`", [], entryJson), receipts: await mapRows(db, "SELECT * FROM receipts WHERE status='submitted' ORDER BY receipt_date", [], receiptJson), alerts: (await listReminders(db)).alerts, unmapped:await listRequests(db), correctionRequests:(await listStaffCorrections(db)).requests }));
+  read('get','/api/admin/entries/:id',true,async(req)=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Bekleyen çalışma kaydı bulunamadı.');
+    const row=await db.one("SELECT * FROM entries WHERE id=? AND status='submitted'",[req.params.id]);
+    if(!row)fail(404,'Bekleyen çalışma kaydı bulunamadı.');
+    return {entry:await entryJson(db,row)};
+  });
   write('post','/api/admin/whatsapp-work/:id/map',schemas.mapWhatsAppWork,true,async(req,p,c,admin)=>mapRequest(c,db,admin,req.params.id,p,saveEntry));
   write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
   read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));
@@ -867,6 +876,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       correctionRequestConfigured:correctionRequestReady(config),
       signatureReceivedEnabled:!!config.whatsappSignatureReceivedEnabled&&!!config.outboundEnabled,
       signatureReceivedConfigured:signatureReceivedReady(config),
+      managerWorkEnabled:!!config.whatsappManagerWorkEnabled&&!!config.outboundEnabled,
+      managerWorkConfigured:managerWorkReady(config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
@@ -875,6 +886,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         leaveRequestTemplateConfigured:!!leaveRequestTemplate(config,{preferred_language:code}),
         correctionRequestTemplateConfigured:!!correctionRequestTemplate(config,{preferred_language:code}),
         signatureReceivedTemplateConfigured:!!signatureReceivedTemplate(config,{preferred_language:code}),
+        managerWorkTemplateConfigured:!!managerWorkTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });
