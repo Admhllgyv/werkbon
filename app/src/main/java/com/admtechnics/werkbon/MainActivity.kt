@@ -1,5 +1,6 @@
 package com.admtechnics.werkbon
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -46,6 +47,24 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private var startupComplete = false
     private var foreground by mutableStateOf(false)
+    private var leaveLink by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveLeaveLink(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("pendingLeaveLink", leaveLink)
+    }
+
+    private fun receiveLeaveLink(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val link = intent.dataString ?: return
+            if (LeaveAppLink.parse(link) != null) leaveLink = link
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -61,6 +80,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receiveLeaveLink(intent)
+        else leaveLink = savedInstanceState.getString("pendingLeaveLink")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = BrandNavy.toArgb()
         window.navigationBarColor = BrandNavy.toArgb()
@@ -160,6 +181,13 @@ class MainActivity : ComponentActivity() {
                             } catch (e: Exception) {
                                 pendingSave = updated
                                 saveError = e.message ?: "Değişiklikler kaydedilemedi."
+                            }
+                        }
+                        leaveLink?.let { value ->
+                            key(value) {
+                                LeaveAppLink.parse(value)?.let { link ->
+                                    LinkedLeaveSheet(link) { leaveLink = null }
+                                }
                             }
                         }
                     }

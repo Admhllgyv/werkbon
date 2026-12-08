@@ -291,6 +291,7 @@ integration('new leave alerts reach only the named consenting manager and contai
   assert.equal(sent[0].template.name,'synthetic_leave_alert');
   assert.equal(sent[0].template.language.code,'tr');
   assert.equal(sent[0].template.components[0].parameters.length,2);
+  assert.equal(sent[0].template.components[0].parameters[1].text,'https://example.test');
   assert.doesNotMatch(JSON.stringify(sent),/health|sick|2026-12-18|\bÇalışan\b/);
   assert.equal((await rows()).find(row=>row.entry_id===alreadyDecided.id).status,'cancelled');
   const revoked=await request('2026-12-21');
@@ -315,10 +316,39 @@ integration('new leave alerts reach only the named consenting manager and contai
   assert.equal(reopened.status,200);
   const amended=await amend(reopened.data.request.revision,'2026-12-24');
   assert.equal(amended.status,200);
+  f.config.whatsappLeaveRequestAppLinks=true;
   await deliver();
   assert.equal(sent.length,2,'Only the reopened review is notified');
+  assert.equal(sent[1].template.components[0].parameters[1].text,'https://example.test/open/leave/'+resubmitted.id);
   assert.deepEqual((await rows()).filter(row=>row.entry_id===resubmitted.id).map(row=>[row.entry_revision,row.status]),
     [[resubmitted.revision,'cancelled'],[amended.data.request.revision,'accepted']]);
+});
+
+integration('leave app links disclose no records and require APK manager access to view the exact pending request',async t=>{
+  const f=await fixture(t,{config:{publicUrl:'https://example.test',whatsappLeaveRequestAppLinks:true}});
+  const created=await f.request('POST','/api/leave',{clientId:'private-linked-leave',startDate:'2026-12-19',
+    endDate:'2026-12-20',kind:'sick',note:'Synthetic private description'},f.employee);
+  assert.equal(created.status,200);
+  const {id,revision}=created.data.request;
+  const landing='/open/leave/'+id, details='/api/admin/leave/'+id;
+  const publicPage=await f.request('GET',landing,undefined,undefined,{Host:'synthetic-untrusted.test'});
+  assert.equal(publicPage.status,200);
+  assert.equal(publicPage.headers.get('cache-control'),'no-store');
+  assert.match(publicPage.bytes.toString(),new RegExp('adm-werkbon://leave/'+id+'\\?origin=https%3A%2F%2Fexample\\.test'));
+  assert.doesNotMatch(publicPage.bytes.toString(),/private description|2026-12-19|synthetic-untrusted/);
+  assert.equal((await f.request('GET','/open/leave/not-a-reference')).status,404);
+  assert.equal((await f.request('GET','/open/leave/'+'0'.repeat(32))).status,200,'Public landing does not confirm existence');
+  assert.equal((await f.request('GET',details)).status,401);
+  assert.equal((await f.request('GET',details,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',details,undefined,undefined,{Cookie:'adm_session='+f.admin})).status,403);
+  const read=await f.request('GET',details,undefined,f.admin);
+  assert.equal(read.status,200);
+  assert.equal(read.data.request.note,'Synthetic private description');
+  assert.equal(read.data.request.revision,revision);
+  assert.equal((await f.request('POST',details+'/decide',{revision,decision:'approved'},f.admin)).status,200);
+  assert.equal((await f.request('GET',details,undefined,f.admin)).status,404,'Closed links do not reveal old details');
+  f.config.whatsappLeaveRequestAppLinks=false;
+  assert.equal((await f.request('GET',landing)).status,404);
 });
 
 integration('missing public assets do not expose absolute hosting paths to anonymous visitors', async t => {

@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Direct APK navigation for manager leave alerts
+
+- An optional per-request HTTPS link opens the exact pending item in an APK paired with that portal. The public page never reads a record. The API requires an APK manager credential, and opening the link leaves the request awaiting an explicit decision. Existing installations retain the generic portal address by default. Schema 20 is unchanged.
+- The direct link is separately enabled after the approved Meta template format and Android/WhatsApp pilot have been verified. Tests cover no disclosure from the public landing page, credential boundaries, closed requests, malformed links and the saved portal origin.
+
 ## Administrator WhatsApp alerts for new leave requests
 
 - Portal submissions and confirmed WhatsApp leave requests can now queue a generic manager alert. The manager is selected by an explicit account setting, must be active, consenting and uniquely linked to a pilot phone, and needs a dedicated approved language template. The alerts are off by default. Names, dates, types and leave notes stay in the app.

@@ -63,6 +63,7 @@ export function configFromEnv(env = process.env) {
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappLeaveDecisionEnabled: flag(env.ADM_LEAVE_NOTIFICATIONS_ENABLED),
     whatsappLeaveRequestEnabled: flag(env.ADM_LEAVE_REQUEST_ALERTS_ENABLED),
+    whatsappLeaveRequestAppLinks: flag(env.ADM_LEAVE_REQUEST_APP_LINKS_ENABLED),
     whatsappLeaveRequestAdmin: (env.ADM_LEAVE_REQUEST_ALERT_ADMIN||'').trim().toLowerCase(),
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
     timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),

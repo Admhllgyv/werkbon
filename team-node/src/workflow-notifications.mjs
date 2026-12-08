@@ -8,6 +8,7 @@ import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
+import {managerLeaveLink} from './leave-app-links.mjs';
 import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
@@ -149,10 +150,10 @@ function buildLeaveTemplate(config,user,row,event){
       [date,LEAVE_COPY[locale][LEAVE_NOTIFICATION_EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]},
   };
 }
-function buildLeaveRequestTemplate(config,user,template){
+function buildLeaveRequestTemplate(config,user,template,requestId){
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-      [REQUEST_COPY[user.preferred_language||'tr'],config.publicUrl].map(text=>({type:'text',text}))}]}};
+      [REQUEST_COPY[user.preferred_language||'tr'],managerLeaveLink(config,requestId)].map(text=>({type:'text',text}))}]}};
 }
 export function buildWorkflowTemplate(config,user,row,projectCode,event){
   if(!workflowReady(config)||!Number(user.active)||!Number(user.whatsapp_opt_in)||user.role!=='employee'||
@@ -217,7 +218,7 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
         const template=leaveRequestTemplate(config,admin);
         if(!template||!leaveRequestReady(config)){await setStatus('waiting_setup');return null;}
-        const payload=buildLeaveRequestTemplate(config,admin,template);
+        const payload=buildLeaveRequestTemplate(config,admin,template,row.id);
         await setStatus('dispatching');
         return {id:n.id,payload};
       }

@@ -9,6 +9,7 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminde
 import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {registerLeaveAppLinks} from './leave-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
@@ -895,6 +896,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
 
   registerPeopleApis({app,db,config,read,write,getUser,mutate});
+  registerLeaveAppLinks(app,config);
   registerWhatsAppWebhooks(app, db, config, {saveEntry, assistantSender});
   if (config.staticDir) {
     const staticDir = path.resolve(config.staticDir);

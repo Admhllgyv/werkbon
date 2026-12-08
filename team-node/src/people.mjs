@@ -293,6 +293,12 @@ export function registerPeopleApis({app,db,config,read,write,getUser,mutate}) {
     const rows=await db.query("SELECT l.*,u.name AS worker_name FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.status='submitted' ORDER BY l.start_date LIMIT 500");
     return {requests:rows.map(r=>({...reportLeave(r),workerName:r.worker_name}))};
   });
+  read('get','/api/admin/leave/:id',true,async req=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Bekleyen izin talebi bulunamadı.');
+    const row=await db.one("SELECT l.*,u.name AS worker_name FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.id=? AND l.status='submitted'",[req.params.id]);
+    if(!row)fail(404,'Bekleyen izin talebi bulunamadı.');
+    return {request:{...reportLeave(row),workerName:row.worker_name}};
+  });
   write('post','/api/admin/leave/:id/decide',schemas.leaveDecision,true,async(req,p,c,admin)=>{
     if(!['approved','rejected'].includes(p.decision))fail(422,'Karar geçersiz.');
     const row=await c.one('SELECT * FROM leave_requests WHERE id=?',[req.params.id]);

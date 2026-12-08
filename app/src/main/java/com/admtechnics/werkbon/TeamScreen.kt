@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -566,7 +567,22 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
 
 /** APK is the approval authority for employee leave. Revision prevents stale decisions. */
 @Composable
-private fun TeamLeavePanel(session: TeamConnection, refresh: Int, onDone: (String) -> Unit) {
+internal fun LinkedLeaveSheet(link: LeaveAppLink, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val connection = remember(link) { TeamCredentials.load(context) }
+    var notice by remember { mutableStateOf("") }
+    AdmSheet("İzin talebi", onDismiss, "Werkbon · Ekip") {
+        when {
+            connection == null -> Text("Talebi açmak için Werkbon’da yönetici hesabınıza bağlanın.")
+            !link.matchesPortal(connection.url) -> Text("Bu bağlantı kayıtlı Ekip sunucunuza ait değil.")
+            else -> TeamLeavePanel(connection, 0, targetId = link.requestId) { notice = it }
+        }
+        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun TeamLeavePanel(session: TeamConnection, refresh: Int, targetId: String? = null, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var requests by remember(session) { mutableStateOf<List<JSONObject>>(emptyList()) }
     var error by remember(session) { mutableStateOf("") }
@@ -574,9 +590,15 @@ private fun TeamLeavePanel(session: TeamConnection, refresh: Int, onDone: (Strin
     var selected by remember(session) { mutableStateOf<JSONObject?>(null) }
     var decision by remember(session) { mutableStateOf("approved") }
     var reason by remember(session) { mutableStateOf("") }
-    LaunchedEffect(session, refresh) {
+    LaunchedEffect(session, refresh, targetId) {
         busy = true; error = ""
-        try { requests = TeamApi(session).json("/api/admin/leave").rows("requests") }
+        try {
+            val api = TeamApi(session)
+            requests = if (targetId == null) api.json("/api/admin/leave").rows("requests")
+                else listOf(api.json("/api/admin/leave/${TeamApi.id(targetId)}").getJSONObject("request")
+                    .also { require(it.getString("id") == targetId) { "Bağlantıdaki talep doğrulanamadı." } })
+        }
+        catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "İzin talepleri alınamadı." }
         finally { busy = false }
     }
@@ -620,7 +642,8 @@ private fun TeamLeavePanel(session: TeamConnection, refresh: Int, onDone: (Strin
                             requests = requests.filterNot { it.optString("id") == id }
                             selected = null
                             onDone(if (decision == "approved") "İzin onaylandı." else "İzin reddedildi.")
-                        } catch (e: Exception) { error = e.message ?: "İzin kararı kaydedilemedi."; selected = null }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { error = e.message ?: "İzin kararı kaydedilemedi."; selected = null }
                         finally { busy = false }
                     }
                 }) { Text("Kararı kaydet") }
