@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## WhatsApp template library
+
+- APK Settings → Connections → WhatsApp now opens an administrator-only template library for six shift messages, three work-status messages, missing signatures and new order documents. Drafts are separated by language and event, support a sample-only preview and can be marked for preparation for Meta review. The screen reports the configured template separately. Drafts never become dispatch payloads and this change adds no external send or approval request.
+- Schema 15 adds the draft table with revision protection. The encrypted backup includes it and can still restore schema 14. This stage passed the targeted permission, revision/concurrency and v15/v14 backup tests against isolated MariaDB. Physical/provider acceptance remains separate. Continue with event-level settings and individual visual matching where the references have equivalent states.
+
 ## Codex final development, tested release candidate
 
 - Branch `werkbon-2.5.1-codex`; release source `2d94cfe3c39793056a5419243666901bdf3604cb`. APK 2.5.1-rc1, versionCode 30, application ID `com.admtechnics.werkbon`, Node/MySQL schema 14. The pilot checklist is packaged with the matching APK and portal.

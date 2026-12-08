@@ -265,7 +265,7 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 14 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 14 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 15 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 15 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
@@ -278,3 +278,7 @@ APK'da Çalışanlar kartındaki başlangıç/mola/bitiş, doğrulanmış hesapl
 ### Kilitli kayıtlar için çalışan talepleri (şema 14)
 
 Çalışan, kendi onaylanmış veya aktarılmış portal çalışma ya da fiş kaydı için gerekçeli düzeltme/iptal talebi gönderebilir. Yönetici talebi ve bağlı kaydı APK’da Ekip → İade / iptal bölümünden açar. İnceleme kararı kaynak kaydı değiştirmez. Gerekli çalışma düzeltmeleri mevcut kontrollü APK akışından yapılır. Talepler şifreli yedekle korunur. Şema 13 arşivi geri yüklendiğinde yeni talep tablosu boş başlar.
+
+### WhatsApp şablon taslakları (şema 15)
+
+Ayarlar → Bağlantılar → WhatsApp → Şablon kütüphanesi, yedi dilde vardiya, çalışma durumu, eksik imza ve sipariş bildirimi taslaklarını açar. Her taslak kendi dilinde, bildirim türünde ve kayıt sürümünde saklanır. Önizleme örnek değerler kullanır. Meta onayı için hazırlanıyor durumu yalnızca taslak takibidir. Teslimat, özel sunucu ayarlarında tanımlı Meta şablonlarını ve mevcut izinleri kullanır. Taslaklar şifreli sunucu yedeğine dahil edilir. Şema 14 arşivinden geri yüklemede kütüphane boş başlar.

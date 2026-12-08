@@ -32,13 +32,14 @@ internal fun TeamWhatsAppPanel() {
     }
     AdmCard {
         AdmSection("Bağlantı durumu", Icons.Default.Chat)
-        Text("Bu ekran yalnızca durum gösterir. Canlı gönderim veya numara taşıma işlemi yapmaz.", style = MaterialTheme.typography.bodySmall)
+        Text("Bağlantı durumunu ve işlenen bildirimleri gösterir.", style = MaterialTheme.typography.bodySmall)
         if (connection == null) Text("Önce Ekip → Hesaplar ve senkronizasyon bölümünden sunucuya bağlanın.", color = MaterialTheme.colorScheme.error)
         else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
     result?.let { data ->
+        if (connection != null) TeamWhatsAppTemplateLibrary(connection)
         val checks = data.optJSONObject("checks") ?: JSONObject()
         AdmCard {
             AdmSection("Sunucu yapılandırması", Icons.Default.VerifiedUser)

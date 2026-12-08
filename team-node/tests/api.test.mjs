@@ -60,6 +60,48 @@ async function fixture(t, options = {}) {
 }
 const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
 
+integration('WhatsApp template drafts are private, localized, revision checked and independent of dispatch', async t => {
+  const f = await fixture(t, {config: {
+    whatsappLocaleTemplates: {nl: {name: 'synthetic_hours', language: 'nl'}},
+    bestellingAlertTemplate: 'synthetic_orders', bestellingAlertLanguage: 'nl',
+  }});
+  const base = '/api/admin/whatsapp-templates';
+  const read = locale => f.request('GET', base + '/' + locale, undefined, f.admin);
+  const put = (locale, kind, message, revision = 0, state = 'draft', token = f.admin) =>
+    f.request('PUT', [base, locale, kind].join('/'), {message, revision, state}, token);
+  const select = (response, kind = 'start_question') => response.data.templates.find(x => x.kind === kind);
+  assert.equal((await f.request('GET', base + '/nl', undefined, f.employee)).status, 403);
+  assert.equal((await f.request('GET', base + '/nl')).status, 401);
+  assert.equal((await put('nl', 'start_question', 'Test', 0, 'draft', f.employee)).status, 403);
+  assert.equal((await read('zz')).status, 404);
+  assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
+  const initial = await read('nl');
+  assert.equal(initial.status, 200);
+  assert.equal(initial.data.templates.length, 11);
+  assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
+  assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
+  assert.equal(select(await read('en')).configured, null);
+  assert.equal((await put('nl', 'start_question', 'Hello @musteri')).status, 422);
+  assert.equal((await put('nl', 'start_question', ' ', 0, 'pending_review')).status, 422);
+  assert.equal((await put('nl', 'start_question', 'Hello', 0, 'approved')).status, 422);
+  const message = 'Hallo @isim\n@mesaj · @portal';
+  const writes = await Promise.all([
+    put('nl', 'start_question', message.replace('\n', '\r\n'), 0, 'pending_review'),
+    put('nl', 'start_question', message, 0, 'pending_review'),
+  ]);
+  assert.deepEqual(writes.map(r => r.status).sort(), [200, 409]);
+  const recorded = select(await read('nl'));
+  assert.deepEqual([recorded.message, recorded.revision, recorded.state], [message, 1, 'pending_review']);
+  assert.deepEqual(recorded.configured, select(initial).configured);
+  assert.equal(select(await read('en')).message, '');
+  const audit = await f.db.one("SELECT details FROM audit WHERE action='whatsapp_template_draft_saved'");
+  assert.doesNotMatch(audit.details, /Hallo|synthetic_hours/);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM reminders')).n), 0);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM workflow_notifications')).n), 0);
+  assert.equal((await put('nl', 'start_question', '', 1)).status, 200);
+  assert.deepEqual([select(await read('nl')).message, select(await read('nl')).revision], ['', 2]);
+});
+
 integration('missing public assets do not expose absolute hosting paths to anonymous visitors', async t => {
   const f = await fixture(t, { config: { staticDir: '/adm-test-private-path-with-no-assets' } });
   for (const asset of ['/', '/favicon.ico', '/manifest.webmanifest', '/app.js']) {

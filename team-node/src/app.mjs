@@ -8,6 +8,7 @@ import { cancelObsolete, listReminders } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminderScheduleView, saveReminderSchedule } from './reminder-settings.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
@@ -846,6 +847,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
+  });
+  read('get','/api/admin/whatsapp-templates/:locale',true,async req=>listTemplateDrafts(db,config,req.params.locale));
+  write('put','/api/admin/whatsapp-templates/:locale/:kind',templateDraftSchema,true,async(req,p,c,admin)=>{
+    const {locale,kind}=req.params;
+    await saveTemplateDraft(c,db,admin,kind,locale,p,nowIso());
+    return listTemplateDrafts(c,config,locale);
   });
   read('get', '/api/admin/reminder-schedules', true, async () =>
     db.transaction(c=>listScheduleSettings(c,todayAmsterdam())));

@@ -13,14 +13,14 @@ const enabled=c=>c.outboundEnabled===true&&c.whatsappSignatureEnabled===true;
 const PHONE=/^\+[1-9]\d{7,14}$/;
 const LOCALES=['tr','nl','ro','en','fr','de','bg'];
 export function signatureReminderId(userId,projectId,day){return tokenHash(JSON.stringify(['signature-reminder-v1',userId,projectId,day]));}
-function template(config,user){
+export function signatureTemplate(config,user){
   const locale=user.preferred_language||'tr',t=config.whatsappSignatureTemplates?.[locale];
   return LOCALES.includes(locale)&&t&&/^[a-z0-9_]{1,512}$/.test(t.name||'')&&/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(t.language||'')&&t.language.split('_')[0]===locale?t:null;
 }
 function ready(config,user){
   if(!enabled(config)||!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
-    pilotPhones(config).length===0||!template(config,user))return false;
+    pilotPhones(config).length===0||!signatureTemplate(config,user))return false;
   try {const u=new URL(config.publicUrl);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/';}
   catch{return false;}
 }
@@ -69,7 +69,7 @@ async function candidate(c,config,user,projectId,parts,rows){
   return {project,dates};
 }
 export function buildSignatureReminder(config,user,target){
-  const t=template(config,user);
+  const t=signatureTemplate(config,user);
   if(!ready(config,user)||!t)throw new Error('İmza hatırlatma şablonu eksik.');
   const code=String(target.project.code||'').replace(/[\x00-\x1f\x7f\s]+/g,' ').trim().slice(0,80);
   if(!code||target.dates.length<1||target.dates.length>7)throw new Error('İmza hatırlatma dönemi geçersiz.');

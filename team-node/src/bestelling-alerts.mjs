@@ -31,11 +31,15 @@ export async function setBestellingPolicies(c,admin,names,stamp=nowIso()){
   for(const n of names)await c.execute('INSERT INTO bestelling_mail_policies(user_id,customer_key,customer_name,updated_at) VALUES(?,?,?,?)',[admin.id,tokenHash(n),n,stamp]);
   return true;
 }
+export function bestellingTemplate(config, locale = config.bestellingAlertLanguage?.split('_')[0]){
+  const name=config.bestellingAlertTemplate, language=config.bestellingAlertLanguage;
+  return /^[a-z0-9_]{1,512}$/.test(name||'')&&/^(?:tr|nl|ro|en|fr|de|bg)(?:_[A-Z]{2})?$/.test(language||'')&&
+    language.split('_')[0]===locale ? {name,language} : null;
+}
 export function alertConfigured(config){
   if(config.outboundEnabled!==true||config.bestellingAlertsEnabled!==true||!mailboxConfigured(config)||
     !/^[a-z0-9._-]{2,64}$/.test(config.bestellingOwnerUsername||'')||!iso(config.bestellingNotifyFrom)||
-    !/^[a-z0-9_]{1,512}$/.test(config.bestellingAlertTemplate||'')||
-    !/^(?:tr|nl|ro|en|fr|de|bg)(?:_[A-Z]{2})?$/.test(config.bestellingAlertLanguage||'')||
+    !bestellingTemplate(config)||
     !config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken)return false;
   try {const u=new URL(config.publicUrl);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/';}
