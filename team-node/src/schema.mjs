@@ -1,5 +1,5 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
   'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';

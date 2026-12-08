@@ -31,7 +31,8 @@ export const schemas = {
   assignments: { workerId: id, projectIds: array(500, { items: id }) },
   reminderSchedule: { revision: integer(0,2147483646), useDefault: {type:'boolean'}, start: optional(array(3,{items:text(5,5)})), end: optional(array(3,{items:text(5,5)})),
     timing:optional({type:'object',schema:{advanceStartMinutes:integer(5,240,{nullable:true}),advanceEndMinutes:integer(5,240,{nullable:true}),
-      retryMinutes:integer(5,240),ownerAlertMinutes:integer(5,240,{nullable:true})}}) },
+      retryMinutes:integer(5,240),ownerAlertMinutes:integer(5,240,{nullable:true}),
+      mutedMessages:optional(array(4,{items:text(1,20)}))}}) },
   profile: { whatsappOptIn: optional({ type: 'boolean' }), preferredLanguage: optional(text(2, 8)) },
   leave: { clientId: text(8,100), startDate: text(10,10), endDate: text(10,10), kind: text(2,16), note: text(0,500,{default:''}), revision: {...revision,default:null,nullable:true} },
   signature: { projectId: id, weekStart: text(10,10), previewHash: text(64,64), signerName: text(2,100), imageBase64: text(100,300000), revision: {...revision,default:null,nullable:true} },
@@ -52,7 +53,10 @@ function validField(value, descriptor) {
     case 'integer': return Number.isSafeInteger(value) && value >= descriptor.min && value <= descriptor.max;
     case 'number': return typeof value === 'number' && Number.isFinite(value);
     case 'boolean': return typeof value === 'boolean';
-    case 'object': return !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === Object.keys(descriptor.schema).length && Object.entries(descriptor.schema).every(([key,field]) => Object.hasOwn(value,key) && validField(value[key],field));
+    case 'object': return !!value && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).every(key=>Object.hasOwn(descriptor.schema,key)) &&
+      Object.entries(descriptor.schema).every(([key,field]) =>
+        Object.hasOwn(value,key) ? validField(value[key],field) : field.optional===true);
     case 'array': return Array.isArray(value) && value.length <= descriptor.max && (!descriptor.items || value.every(v => validField(v, descriptor.items)));
     default: return false;
   }

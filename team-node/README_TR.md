@@ -265,7 +265,7 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 16 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 16 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 17 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 17 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
@@ -286,3 +286,7 @@ Ayarlar → Bağlantılar → WhatsApp → Şablon kütüphanesi, yedi dilde var
 ### Şirketin otomatik WhatsApp gönderim saatleri (şema 16)
 
 Ayarlar → Bağlantılar → WhatsApp → Otomatik bildirim saatleri aynı gün içindeki ilk ve son saati ayarlar. Varsayılan 06:00–21:00 aralığı Europe/Amsterdam saatine göre uygulanır. Son saat aralığa dahil değildir. Düzen ertesi yerel gün başlar ve vardiya mesajları, çalışma durumu, eksik imza ve WhatsApp sipariş uyarısı için geçerlidir. Gelen mesajlara verilen pilot cevaplar kendi kurallarını kullanır. Şirket aralığı gönderim izinlerini yönetmez ve etkinleştirme yapmaz. Yedek aralığı saklar. Şema 15 ve daha eski arşivlerde varsayılan aralık kullanılır.
+
+### Kişiye göre günlük WhatsApp mesajları (şema 17)
+
+Vardiya esaslı düzen sabah ve akşam ön bildirimlerini, soruları ve eksik kayıt tekrarlarını ayrı ayrı ayarlatır. Düzen ertesi yerel gün uygulanır. Standart kullanan çalışan şirket düzenini takip eder. Bir soru veya tekrar kapanırsa önceki bildirim gecikmiş olarak yeniden gönderilmez. Sabit saat kullanan hesaplar vardiya düzenine açık seçimle geçebilir. Mevcut izinler ve dil şablonları geçerli olmaya devam eder.

@@ -157,7 +157,7 @@ jobs:
           SCHEMA_VERSION="$(node --input-type=module -e "import { SCHEMA_VERSION } from '../team-node/src/schema.mjs'; console.log(SCHEMA_VERSION)")"
           test "$VERSION_NAME" = "2.5.1-rc1"
           test "$VERSION_CODE" = "30"
-          test "$SCHEMA_VERSION" = "16"
+          test "$SCHEMA_VERSION" = "17"
           test "$(git -C .. rev-parse HEAD)" = "$SOURCE_SHA"
           printf 'Werkbon %s (versionCode %s) / schema %s\nSource commit: %s\nGitHub Actions run: %s\nPassed: Android unit/render/build, Hostinger Node/MySQL, portal layout, team-service\nTest package only. Not a production deployment.\n' "$VERSION_NAME" "$VERSION_CODE" "$SCHEMA_VERSION" "$SOURCE_SHA" "$RUN_ID" > BUILD_INFO.txt
           cp ../docs/ADM_2_5_1_PILOT_KONTROL.md PILOT_KONTROL.md

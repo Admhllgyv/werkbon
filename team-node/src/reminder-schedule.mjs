@@ -9,6 +9,7 @@ export const DEFAULT_SENDING_WINDOW = Object.freeze({start: WINDOW_START, end: W
 export const DEFAULT_REMINDER_TIMING = Object.freeze({
   advanceStartMinutes: null, advanceEndMinutes: null, retryMinutes: 120, ownerAlertMinutes: null,
 });
+const OPTIONAL_SHIFT_MESSAGES = ['start_question','start_retry','end_question','end_retry'];
 export const DEFAULT_SHIFT = Object.freeze({start:'07:00',end:'15:45'});
 export function nextDay(day) {
   const date = new Date(day + 'T00:00:00.000Z');
@@ -43,22 +44,30 @@ export function inSendingWindow({hour, minute}, window = DEFAULT_SENDING_WINDOW)
 }
 export function normalizeReminderTiming(value) {
   const keys=Object.keys(DEFAULT_REMINDER_TIMING);
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||
+  if(!value||typeof value!=='object'||Array.isArray(value)||
+    Object.keys(value).some(key=>!keys.includes(key)&&key!=='mutedMessages')||
     !keys.every(key=>Object.hasOwn(value,key)&&(key!=='retryMinutes'&&value[key]===null||
       Number.isInteger(value[key])&&value[key]>=5&&value[key]<=240))) {
     throw new TypeError('Hatırlatma aralıkları 5–240 dakika arasında olmalı.');
   }
-  return Object.fromEntries(keys.map(key=>[key,value[key]]));
+  const timing=Object.fromEntries(keys.map(key=>[key,value[key]]));
+  if(Object.hasOwn(value,'mutedMessages')){
+    const muted=value.mutedMessages;
+    if(!Array.isArray(muted)||new Set(muted).size!==muted.length||
+      !muted.every(key=>OPTIONAL_SHIFT_MESSAGES.includes(key)))throw new TypeError('Bildirim seçimi geçersiz.');
+    timing.mutedMessages=OPTIONAL_SHIFT_MESSAGES.filter(key=>muted.includes(key));
+  }
+  return timing;
 }
 export function phaseTiming(phase, shift, timing, snoozedMinute=null, window=DEFAULT_SENDING_WINDOW) {
   const question=snoozedMinute??clockMinutes(shift[phase]);
   const advance=phase==='start'?timing.advanceStartMinutes:timing.advanceEndMinutes;
   const within=minute=>minute>=window.start&&minute<window.end;
   return [
-    {stage:1,kind:'advance',minute:snoozedMinute===null&&advance!==null?question-advance:null},
-    {stage:2,kind:'question',minute:question},
-    {stage:3,kind:'retry',minute:question+timing.retryMinutes},
-  ].filter(item=>item.minute!==null&&within(item.minute));
+    {stage:1,kind:'advance',minute:snoozedMinute===null&&advance!==null?question-advance:null,until:question},
+    {stage:2,kind:'question',minute:question,until:question+timing.retryMinutes},
+    {stage:3,kind:'retry',minute:question+timing.retryMinutes,until:window.end},
+  ].filter(item=>item.minute!==null&&within(item.minute)&&!timing.mutedMessages?.includes(phase+'_'+item.kind));
 }
 export function timingPreview(shift, timing, window=DEFAULT_SENDING_WINDOW) {
   const format=minute=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');

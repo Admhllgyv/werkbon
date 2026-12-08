@@ -68,7 +68,10 @@ export async function saveReminderSchedule(c, scope, payload, day, stamp) {
       if (payload.start!==undefined || payload.end!==undefined || payload.timing!==undefined) throw new TypeError('Standart seçildiğinde özel saat gönderilmemeli.');
     } else if(payload.timing!==undefined) {
       if(payload.start!==undefined||payload.end!==undefined)throw new TypeError('Tek bir zamanlama türü seçin.');
-      next={timing:normalizeReminderTiming(payload.timing)};
+      const timing=normalizeReminderTiming(payload.timing);
+      const savedMessages=configured(old)?.timing?.mutedMessages;
+      if(timing.mutedMessages===undefined&&savedMessages!==undefined)timing.mutedMessages=savedMessages;
+      next={timing};
     } else {
       next = normalizeReminderSchedule({start:payload.start,end:payload.end});
     }

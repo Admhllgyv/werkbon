@@ -60,6 +60,30 @@ async function fixture(t, options = {}) {
 }
 const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
 
+integration('personal shift message choices are independent and older APK saves preserve them', async t => {
+  const f=await fixture(t);
+  const timing={advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null};
+  const save=(value,revision=0)=>f.request('PUT','/api/admin/reminder-schedules/'+f.uid,
+    {revision,useDefault:false,timing:value},f.admin);
+  for(const mutedMessages of [['start_retry','start_retry'],['end_advance'],null])
+    assert.equal((await save({...timing,mutedMessages})).status,422);
+  const result=await save({...timing,mutedMessages:['end_question','start_retry']});
+  assert.equal(result.status,200);
+  const worker=data=>data.workers.find(row=>row.scopeId===f.uid);
+  assert.deepEqual(worker(result.data).timing.mutedMessages,['start_retry','end_question']);
+  assert.deepEqual(worker(result.data).preview,{
+    start:[{kind:'advance',time:'06:30'},{kind:'question',time:'07:00'}],
+    end:[{kind:'retry',time:'17:45'}],
+  });
+  assert.deepEqual(result.data.standard.preview.end,[{kind:'question',time:'15:45'},{kind:'retry',time:'17:45'}]);
+  const old=await save({...timing,retryMinutes:90},1);
+  assert.equal(old.status,200);
+  assert.deepEqual(worker(old.data).timing.mutedMessages,['start_retry','end_question']);
+  const cleared=await save({...timing,mutedMessages:[]},2);
+  assert.equal(cleared.status,200);
+  assert.deepEqual(worker(cleared.data).timing.mutedMessages,[]);
+});
+
 integration('company WhatsApp hours are admin-only, revision checked and scheduled for the next local date', async t => {
   const f = await fixture(t);
   const route = '/api/admin/whatsapp-window';

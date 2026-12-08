@@ -66,6 +66,23 @@ test('company delivery window preserves today and skips stages outside the new i
     [['start',1,'accepted'],['start',2,'accepted']]);
 });
 
+test('muted shift messages do not dispatch or revive expired advance and initial messages', options, async t => {
+  const f=await fixture(t,false);
+  const next='2026-12-08';
+  await f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    await saveReminderSchedule(c,f.uid,{revision:0,useDefault:false,timing:{
+      advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null,
+      mutedMessages:['start_question','start_retry','end_retry'],
+    }},DAY,when(8).toISOString());
+  });
+  await tick(f.db,{instant:when(7,5,next),sender:f.sender});
+  assert.equal(f.sent.length,0);
+  await tick(f.db,{instant:when(17,45,next),sender:f.sender});
+  assert.equal(f.sent.length,0);
+  assert.deepEqual(await f.rows(),[]);
+});
+
 test('concurrent cron jobs atomically claim each reminder once', options, async t => {
   const f = await fixture(t);
   await Promise.all(Array.from({ length: 5 }, () => tick(f.db, { instant: when(6, 30), sender: f.sender })));

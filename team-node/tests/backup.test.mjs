@@ -254,7 +254,7 @@ integration('restore clears pending WhatsApp confirmations and never resends res
 integration('schedule settings survive encrypted backup and old v3 archives still restore',async t=>{
   const f=await seed(t), start=['06:45','07:15','09:15'], end=['15:30','16:00','16:30'];
   const json=JSON.stringify({start,end});
-  const timing=JSON.stringify({timing:{advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null}});
+  const timing=JSON.stringify({timing:{advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null,mutedMessages:['end_retry']}});
   await f.db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
     [f.uid,null,json,'2026-12-08',1,nowIso()]);
   await f.db.execute('INSERT INTO reminder_schedules(scope_id,previous_json,schedule_json,effective_from,revision,updated_at) VALUES(?,?,?,?,?,?)',
@@ -401,7 +401,7 @@ integration('v12 Timewax grants survive encrypted restore; v11 backups have no i
   await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,HASH('synthetic source'),nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_access,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,16);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,17);
   assert.equal((await target.db.one('SELECT source_hash FROM timewax_access WHERE user_id=?',[f.uid])).source_hash,HASH('synthetic source'));
   const rows=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='timewax_access');rows[0].schemaVersion=11;
   const old=path.join(f.dir,'v11.admbak');await fs.writeFile(old,encryptSyntheticRecords(rows));
@@ -417,7 +417,7 @@ integration('v13 personal work defaults are restored; v12 backup has no implicit
   await f.db.execute('INSERT INTO apk_worker_defaults(user_id,start_min,pause_min,end_min,updated_at) VALUES(?,?,?,?,?)',[f.uid,390,50,960,nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.apk_worker_defaults,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,16);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,17);
   const row=await target.db.one('SELECT start_min,pause_min,end_min FROM apk_worker_defaults WHERE user_id=?',[f.uid]);
   assert.deepEqual([Number(row.start_min),Number(row.pause_min),Number(row.end_min)],[390,50,960]);
   const records=readSyntheticRecords(await fs.readFile(report.path));
@@ -438,7 +438,7 @@ integration('v14 correction requests preserve their review and v13 still restore
     [id,f.uid,'receipt',f.rid,1,'2026-12-03','edit','Check image','reviewed','Checked',f.uid,stamp,stamp]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,16);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,17);
   assert.equal((await target.db.one('SELECT decision_note FROM staff_correction_requests WHERE id=?',[id])).decision_note,'Checked');
   const v13=readSyntheticRecords(await fs.readFile(report.path)).filter(row=>row.table!=='staff_correction_requests');
   v13[0].schemaVersion=13;
@@ -454,7 +454,7 @@ integration('template drafts survive encrypted restore and schema 14 keeps an em
     ['end_question', 'nl', 'Hallo @isim', 'pending_review', 3, nowIso()]);
   const report = await backupDatabase(f.db);
   const target = await testDatabase(t, {backupPassphrase: SECRET});
-  assert.equal((await restoreBackup(target.db, report.path)).schemaVersion, 16);
+  assert.equal((await restoreBackup(target.db, report.path)).schemaVersion, 17);
   const restored = await target.db.one('SELECT * FROM whatsapp_template_drafts');
   assert.deepEqual([restored.locale, restored.message, restored.state, restored.revision], ['nl', 'Hallo @isim', 'pending_review', 3]);
   const rows = readSyntheticRecords(await fs.readFile(report.path));
@@ -477,7 +477,7 @@ integration('company WhatsApp window survives backup and prior archives use defa
   await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,390,1170,'2026-12-09',1,?)",[nowIso()]);
   const report=await backupDatabase(f.db);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,16);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,17);
   assert.deepEqual(await target.db.one('SELECT start_min,end_min FROM whatsapp_delivery_window'),{start_min:390,end_min:1170});
   const rows=readSyntheticRecords(await fs.readFile(report.path));
   const invalid=structuredClone(rows);invalid.find(row=>row.table==='whatsapp_delivery_window').values[4]=380;

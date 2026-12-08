@@ -76,13 +76,15 @@ private data class ScheduleView(
 }
 private data class ReminderTiming(
     val advanceStart: Int? = null, val advanceEnd: Int? = null,
-    val retry: Int = 120, val ownerAlert: Int? = null
+    val retry: Int = 120, val ownerAlert: Int? = null, val mutedMessages: Set<String> = emptySet()
 ) {
     companion object {
         fun from(json: JSONObject): ReminderTiming {
             fun value(key: String) = if (json.isNull(key)) null else json.getInt(key)
+            val muted = json.optJSONArray("mutedMessages")
             return ReminderTiming(value("advanceStartMinutes"), value("advanceEndMinutes"),
-                json.getInt("retryMinutes"), value("ownerAlertMinutes"))
+                json.getInt("retryMinutes"), value("ownerAlertMinutes"),
+                if (muted == null) emptySet() else (0 until muted.length()).map(muted::getString).toSet())
         }
     }
 
@@ -93,6 +95,7 @@ private data class ReminderTiming(
         return JSONObject().put("advanceStartMinutes", advanceStart ?: JSONObject.NULL)
             .put("advanceEndMinutes", advanceEnd ?: JSONObject.NULL).put("retryMinutes", retry)
             .put("ownerAlertMinutes", ownerAlert ?: JSONObject.NULL)
+            .put("mutedMessages", JSONArray(mutedMessages.toList()))
     }
 }
 private data class ScheduleSettings(val today: String, val standard: ScheduleView, val workers: List<ScheduleView>) {
@@ -128,7 +131,7 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
     }
     AdmCard {
         AdmSection("Hatırlatma düzeni", Icons.Default.Schedule)
-        Text("Sorular çalışma başlangıcında ve bitişinde gider. Ön bildirim ve ek yönetici uyarısı isteğe bağlıdır. Ayarlar ertesi gün uygulanır.",
+        Text("Açık olan sorular çalışma başlangıcında ve bitişinde gider. Ayarlar ertesi gün uygulanır.",
             style = MaterialTheme.typography.bodySmall)
         if (connection == null) Text("Önce Hesaplar ve senkronizasyon bölümünden bağlanın.", color = MaterialTheme.colorScheme.error)
         else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
@@ -185,6 +188,7 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
     var advanceEnd by remember(item) { mutableStateOf(initialTiming.advanceEnd?.toString()) }
     var retry by remember(item) { mutableStateOf(initialTiming.retry.toString()) }
     var ownerAlert by remember(item) { mutableStateOf(initialTiming.ownerAlert?.toString()) }
+    var mutedMessages by remember(item) { mutableStateOf(initialTiming.mutedMessages) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     val stageNames = listOf("İlk mesaj", "Tekrar", "Yönetici uyarısı")
@@ -207,8 +211,13 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
             }
             if (byShift) {
                 ReminderOffsetField("Başlangıçtan önce", advanceStart, "30", !saving) {advanceStart=it;error=""}
+                ReminderMessageSwitch("Başlangıç sorusu", "start_question", mutedMessages, !saving) { mutedMessages = it }
+                ReminderMessageSwitch("Eksik başlangıç hatırlatması", "start_retry", mutedMessages, !saving) { mutedMessages = it }
                 ReminderOffsetField("Bitişten önce", advanceEnd, "30", !saving) {advanceEnd=it;error=""}
-                OutlinedTextField(retry,{retry=it;error=""},Modifier.fillMaxWidth(),enabled=!saving,
+                ReminderMessageSwitch("Bitiş ve mola sorusu", "end_question", mutedMessages, !saving) { mutedMessages = it }
+                ReminderMessageSwitch("Eksik bitiş hatırlatması", "end_retry", mutedMessages, !saving) { mutedMessages = it }
+                OutlinedTextField(retry,{retry=it;error=""},Modifier.fillMaxWidth(),
+                    enabled=!saving&&!("start_retry" in mutedMessages && "end_retry" in mutedMessages),
                     label={Text("Yanıt yoksa tekrar (dakika)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
                 ReminderOffsetField("Tekrardan sonra yönetici uyarısı",ownerAlert,"30",!saving) {ownerAlert=it;error=""}
                 Text("Yönetici uyarısı Ekip ekranında görünür.",style=MaterialTheme.typography.bodySmall)
@@ -249,7 +258,7 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
                         if (!useDefault && byShift) {
                             fun minutes(text:String):Int = requireNotNull(text.toIntOrNull()) { "Dakika değerini girin." }
                             payload.put("timing", ReminderTiming(advanceStart?.let(::minutes), advanceEnd?.let(::minutes),
-                                minutes(retry),ownerAlert?.let(::minutes)).json())
+                                minutes(retry),ownerAlert?.let(::minutes),mutedMessages).json())
                         } else if (!useDefault) {
                             validateReminderClocks(values)
                             payload.put("start", JSONArray(values.take(3).map(::reminderClock)))
@@ -263,6 +272,16 @@ private fun ReminderScheduleEditor(session: TeamConnection, item: ScheduleView, 
                 }
             }, Modifier.weight(1f), Icons.Default.Check, enabled = !saving)
         }
+    }
+}
+
+@Composable
+private fun ReminderMessageSwitch(
+    label: String, key: String, muted: Set<String>, enabled: Boolean, change: (Set<String>) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Switch(checked = key !in muted, onCheckedChange = { change(if (it) muted - key else muted + key) }, enabled = enabled)
     }
 }
 

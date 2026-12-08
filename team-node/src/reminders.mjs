@@ -115,7 +115,8 @@ async function scheduleFor(c, userId, day, phase, instant, window) {
         try { return [{...stage,dueAt:localTime(day,Math.floor(stage.minute/60),stage.minute%60).toISOString()}]; }
         catch (error) { if (error instanceof TypeError) return []; throw error; }
       });
-    const current=scheduled.findLast(stage=>instantDate(stage.dueAt)<=instantDate(instant))??null;
+    const now=localParts(instant);
+    const current=scheduled.findLast(stage=>now.hour*60+now.minute<stage.until&&instantDate(stage.dueAt)<=instantDate(instant))??null;
     return {current,cycle,scheduled,ownerAlertMinutes:schedule.timing.ownerAlertMinutes};
   }
   const normal = scheduledLocalTime(day, schedule[phase][0]);

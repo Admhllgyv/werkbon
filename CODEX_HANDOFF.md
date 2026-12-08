@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Individual shift message controls
+
+- The relative reminder editor now controls each of the six employee messages separately. The two optional advance notices retain their offsets, and the two questions and two missing-record retries have separate switches. Company defaults still apply for workers using the standard schedule. Saved fixed-clock schedules retain their clocks and can opt into relative timing. The revisioned choices apply the following local day.
+- Turning off a later message cannot make an earlier advance or question eligible past its stage deadline. Saves from an earlier matched APK without the new field preserve known message choices. Schema 17 records the settings contract without changing the table structure. See the latest Actions run for the matched release.
+
 ## Company WhatsApp sending window
 
 - APK Settings → Connections → WhatsApp now edits the company interval. The default is 06:00–21:00, same-day with an exclusive end in Europe/Amsterdam. Changes are revision-checked, go live the next local day and separately display today's interval and the planned interval. An interval doesn't enable WhatsApp or grant consent.
