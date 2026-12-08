@@ -152,7 +152,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 18);
+  assert.equal(initial.data.templates.length, 19);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -408,6 +408,45 @@ integration('new work manager alerts follow the current employee submission and 
     [draft.id,signedDraft.id].map(id=>'https://example.test/open/work/'+id).sort());
   assert.doesNotMatch(JSON.stringify(messages),/Synthetic private work note|2026-12-01|17:00/);
   assert.equal((await outbox()).find(item=>item.entry_id===reviewed.id).status,'cancelled');
+});
+
+integration('manager missing-work alerts use only due unresolved reminder evidence',async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappManagerMissingEnabled:true,whatsappManagerMissingAppLinks:true,
+    whatsappManagerMissingAdmin:'owner',whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',
+    whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappManagerMissingTemplates:{en:{name:'synthetic_missing_en',language:'en'}},
+  }});
+  await f.db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1 WHERE id=?',[phone,f.ownerId]);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  const day='2026-12-08',stamp=day+'T10:00:00.000Z',start='a'.repeat(32),end='b'.repeat(32),future='c'.repeat(32);
+  for(const [id,phase,due,cycle] of [[start,'start',stamp,'synthetic-start'],[end,'end',stamp,'synthetic-end'],[future,'end',day+'T19:00:00.000Z','synthetic-future']]){
+    await f.db.execute("INSERT INTO reminders(id,user_id,work_date,phase,stage,due_at,cycle,status,detail,created_at,updated_at) VALUES(?,?,?,?,3,?,?,'alert','',?,?)",[id,f.uid,day,phase,due,cycle,stamp,stamp]);
+  }
+  const detail=id=>'/api/admin/reminders/'+id+'/alert';
+  assert.equal((await f.request('GET',detail(end),undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',detail(end),undefined,undefined,{Cookie:'adm_session='+f.admin})).status,403);
+  assert.equal((await f.request('GET',detail(end),undefined,f.admin)).data.alert.id,end);
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-missing-notice-'+messages.length}]})};
+  };
+  const deliver=clock=>deliverWorkflowNotifications(f.db,{instant:`${day}T${clock}:00Z`,fetchImpl});
+  const outbox=()=>f.db.query("SELECT entry_id,status FROM workflow_notifications WHERE event='missing_work' ORDER BY entry_id");
+  await deliver('12:00');
+  assert.deepEqual(await outbox(),[{entry_id:start,status:'waiting_setup'},{entry_id:end,status:'waiting_setup'}]);
+  assert.deepEqual(messages,[]);
+  assert.equal((await f.request('POST','/api/admin/reminders/'+start+'/resolve',{},f.admin)).status,200);
+  assert.equal((await f.request('GET',detail(start),undefined,f.admin)).status,404);
+  f.config.whatsappManagerMissingTemplates.tr={name:'synthetic_missing_tr',language:'tr'};
+  await deliver('12:05');await deliver('12:10');
+  assert.deepEqual(await outbox(),[{entry_id:start,status:'cancelled'},{entry_id:end,status:'accepted'}]);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].to,phone.slice(1));
+  assert.equal(messages[0].template.name,'synthetic_missing_tr');
+  assert.equal(messages[0].template.components[0].parameters[1].text,'https://example.test/open/missing/'+end);
+  assert.doesNotMatch(JSON.stringify(messages),/Çalışan|2026-12-08|32470000001/);
 });
 
 integration('leave decisions use only their own approved language, honor consent and revisions, and never leak notes', async t=>{

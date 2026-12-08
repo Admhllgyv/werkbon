@@ -127,6 +127,10 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("Yöneticiye yeni çalışma kaydı gönderimi açık",data.optBoolean("managerWorkEnabled"))
                 WhatsAppCheck("Yeni çalışma kaydı şablonu ve bağlantısı",data.optBoolean("managerWorkConfigured"))
             }
+            if (data.has("managerMissingEnabled")) {
+                WhatsAppCheck("Yöneticiye eksik çalışma uyarısı gönderimi açık",data.optBoolean("managerMissingEnabled"))
+                WhatsAppCheck("Eksik çalışma uyarısı şablonu ve bağlantısı",data.optBoolean("managerMissingConfigured"))
+            }
             val rows=data.optJSONArray("workflowLast24Hours")
             val labels=mapOf("pending" to "Sırada","waiting_setup" to "Şablon bekliyor","dispatching" to "Gönderiliyor",
                 "accepted" to "Meta isteği kabul etti","sent" to "Gönderildi","delivered" to "Teslim edildi","read" to "Okundu",
@@ -155,6 +159,7 @@ internal fun TeamWhatsAppPanel() {
                 if(row.has("correctionRequestTemplateConfigured")) WhatsAppCheck("$label · düzeltme talebi şablonu",row.optBoolean("correctionRequestTemplateConfigured"))
                 if(row.has("signatureReceivedTemplateConfigured")) WhatsAppCheck("$label · imza alındı şablonu",row.optBoolean("signatureReceivedTemplateConfigured"))
                 if(row.has("managerWorkTemplateConfigured")) WhatsAppCheck("$label · yeni çalışma kaydı şablonu",row.optBoolean("managerWorkTemplateConfigured"))
+                if(row.has("managerMissingTemplateConfigured")) WhatsAppCheck("$label · eksik çalışma uyarısı şablonu",row.optBoolean("managerMissingTemplateConfigured"))
             }
             Text("Yeşil durum yalnızca şablon ayarının tanımlandığını gösterir; Meta onayı panelden kontrol edilir.", style = MaterialTheme.typography.bodySmall)
         }

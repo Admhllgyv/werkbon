@@ -400,18 +400,9 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         } else {
             val alerts = pending.rows("alerts")
             if (alerts.isEmpty()) AdmCard { AdmEmpty("Eksik kayıt uyarısı yok", "Yanıtlanmayan hatırlatmalar bu bölümde görünür.", Icons.Default.NotificationsNone) }
-            alerts.forEach { alert ->
-                AdmCard {
-                    Text(alert.optString("workerName", "Çalışan"), style = MaterialTheme.typography.titleSmall)
-                    Text(alert.optString("message", "Çalışma bilgisi eksik."))
-                    Text(alert.optString("workDate"), style = MaterialTheme.typography.bodySmall)
-                    val phone = alert.optString("phone").filter { it.isDigit() || it == '+' }
-                    if (phone.isNotBlank()) AdmAction("Çalışanı ara", {
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
-                            .onFailure { error = "Telefon uygulaması açılamadı." }
-                    }, icon = Icons.Default.Call, primary = false)
-                }
-            }
+            connection?.let { active -> alerts.forEach { alert ->
+                key(alert.getString("id")) { MissingWorkAlertCard(active,alert) { notice = "Uyarı kapatıldı."; refresh++ } }
+            } }
             Text("Arama düğmesi telefonun arama ekranını açar. Sistem kendi kendine arama başlatmaz.", style = MaterialTheme.typography.bodySmall)
         }
         if (accountMode) TextButton(onClick = {
@@ -656,6 +647,69 @@ internal fun LinkedPendingWorkSheet(state: AppState, link: ManagerAppLink, onDis
             message.isNotBlank() -> Text(message,color=MaterialTheme.colorScheme.primary)
             else -> LinearProgressIndicator(Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+internal fun LinkedMissingWorkSheet(link: ManagerAppLink, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val connection = remember(link) { TeamCredentials.load(context) }
+    val verified = connection?.takeIf { link.matchesPortal(it.url) }
+    var alert by remember(link) { mutableStateOf<JSONObject?>(null) }
+    var error by remember(link) { mutableStateOf("") }
+    LaunchedEffect(verified,link) {
+        if (verified == null) return@LaunchedEffect
+        try {
+            alert = TeamApi(verified).json("/api/admin/reminders/${TeamApi.id(link.requestId)}/alert")
+                .getJSONObject("alert").also { require(it.getString("id") == link.requestId) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (problem: Exception) {
+            error = problem.message ?: "Eksik çalışma uyarısı alınamadı."
+        }
+    }
+    AdmSheet("Eksik çalışma kaydı",onDismiss,"Werkbon · Ekip") {
+        val record=alert
+        when {
+            connection == null -> Text("Uyarıyı açmak için Werkbon’da yönetici hesabınıza bağlanın.")
+            verified == null -> Text("Bu bağlantı kayıtlı Ekip sunucunuza ait değil.")
+            error.isNotBlank() -> Text(error,color=MaterialTheme.colorScheme.error)
+            record == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            else -> MissingWorkAlertCard(verified,record,onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun MissingWorkAlertCard(connection: TeamConnection, alert: JSONObject, onResolved: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    AdmCard {
+        Text(alert.optString("workerName","Çalışan"),style=MaterialTheme.typography.titleSmall)
+        Text(alert.optString("message","Çalışma bilgisi eksik."))
+        Text(alert.optString("workDate"),style=MaterialTheme.typography.bodySmall)
+        val phone=alert.optString("phone").filter { it.isDigit() || it=='+' }
+        if(phone.isNotBlank()) AdmAction("Çalışanı ara",{
+            runCatching{context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:$phone")))}
+                .onFailure{error="Telefon uygulaması açılamadı."}
+        },icon=Icons.Default.Call,primary=false)
+        AdmAction("İlgilenildi",{
+            scope.launch {
+                busy=true
+                error=""
+                try {
+                    TeamApi(connection).json("/api/admin/reminders/${TeamApi.id(alert.getString("id"))}/resolve","POST",JSONObject())
+                    onResolved()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (problem: Exception) {
+                    error=problem.message ?: "Uyarı kapatılamadı."
+                } finally { busy=false }
+            }
+        },icon=Icons.Default.Check,primary=false,enabled=!busy)
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
     }
 }
 

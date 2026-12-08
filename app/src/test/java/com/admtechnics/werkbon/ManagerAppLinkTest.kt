@@ -59,4 +59,12 @@ class ManagerAppLinkTest {
         assertEquals(id, link.requestId)
         assertTrue(link.matchesPortal("https://team.example.test"))
     }
+
+    @Test
+    fun routesTheExactMissingWorkAlertToTheSamePortal() {
+        val link = requireNotNull(ManagerAppLink.parse("adm-werkbon://missing/$id?origin=https%3A%2F%2Fteam.example.test"))
+        assertEquals(ManagerAppLink.Kind.MISSING, link.kind)
+        assertEquals(id, link.requestId)
+        assertTrue(link.matchesPortal("https://team.example.test"))
+    }
 }

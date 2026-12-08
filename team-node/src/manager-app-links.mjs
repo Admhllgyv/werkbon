@@ -4,6 +4,7 @@ const screens = {
   correction:{flag:'whatsappCorrectionRequestAppLinks',title:'Düzeltme veya iptal talebi',menu:'İade / iptal'},
   signature:{flag:'whatsappSignatureReceivedAppLinks',title:'Müşteri imzası',menu:'İmzalar'},
   work:{flag:'whatsappManagerWorkAppLinks',title:'Yeni çalışma kaydı',menu:'Gelen kayıtlar'},
+  missing:{flag:'whatsappManagerMissingAppLinks',title:'Eksik çalışma kaydı',menu:'Eksikler'},
 };
 
 function portalOrigin(config,screen) {

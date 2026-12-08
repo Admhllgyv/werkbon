@@ -334,3 +334,9 @@ Portalda bir döneme ait müşteri imzası kaydedildiğinde, seçilmiş ve izin 
 Çalışan portalda çalışma kaydını gönderdiğinde, seçilmiş ve izin vermiş yöneticiye genel bir uyarı sıraya alınabilir. Portalda imzayla birlikte gönderilen çalışma da kapsamdadır. Düzenlenen bekleyen kayıt aynı bildirimi günceller. Onay veya aktarım tamamlanırsa bekleyen bildirim iptal edilir. Mesajda çalışanın adı, proje, çalışma saatleri ve açıklama bulunmaz.
 
 Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_MANAGER_WORK_ALERTS_ENABLED=1`, `ADM_MANAGER_WORK_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_MANAGER_WORK_TEMPLATE_<DİL>` ile `WHATSAPP_MANAGER_WORK_LANGUAGE_<DİL>` gerekir. Meta şablonu uygunsa `ADM_MANAGER_WORK_APP_LINKS_ENABLED=1` ile ilgili kayıt APK’daki Gelen kayıtlar incelemesini açar. Yönetici kararı ayrıca verir.
+
+### Yöneticiye eksik çalışma uyarısı (şema 26)
+
+Çalışanın kişisel hatırlatma düzeninde yönetici uyarısının vakti geldiyse ve çalışma hâlâ eksikse, seçilmiş ve izin vermiş yöneticiye bir genel uyarı hazırlanabilir. Uyarı, seçilen gönderim aralığında ve aynı yerel günde işlenir. Çalışan kaydı tamamlamışsa, iletişim iznini kaldırmışsa veya yönetici uyarıyı kapatmışsa bekleyen gönderim iptal edilir. Ertesi gün geçmiş uyarı toplu olarak gönderilmez.
+
+Özellik varsayılan kapalıdır. Pilot için `ADM_OUTBOUND_ENABLED=1`, `ADM_MANAGER_MISSING_ALERTS_ENABLED=1`, `ADM_MANAGER_MISSING_ALERT_ADMIN` ile tekil izinli pilot yönetici ve yöneticinin dilinde `WHATSAPP_MANAGER_MISSING_TEMPLATE_<DİL>` ile `WHATSAPP_MANAGER_MISSING_LANGUAGE_<DİL>` gerekir. Şablonda genel mesaj ve HTTPS bağlantısı kullanılır. Meta şablonu uygunsa `ADM_MANAGER_MISSING_APP_LINKS_ENABLED=1` ile ilgili açık uyarı APK’nın Ekip → Eksikler bölümünden görüntülenir. Yönetici arama ekranını açabilir veya uyarıyı kapatabilir.

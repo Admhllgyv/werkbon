@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Manager alert after a missing shift
+
+- The existing due and unresolved missing-shift alert can reach the nominated, consenting pilot manager. Target data and phone number remain behind the manager APK credential. The APK can resolve that actual alert, and recording the missing work or revoking consent suppresses a pending send. The verified schema 25 bundle is [Actions 48098330235](https://github.com/Admhllgyv/werkbon/actions/runs/48098330235). The new event is on schema 26.
+
 ## Home portal and approval shortcuts
 
 - The home portal opens the approved connection sheet and has a real route to portal setup or the verified URL. Home approval shortcuts open the distinct signature and correction screens. All 223 Android checks passed. The isolated browser receipt smoke used real OCR and MariaDB, with approval, import acknowledgement and original-file integrity verified.

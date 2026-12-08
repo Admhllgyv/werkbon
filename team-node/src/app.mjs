@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
-import { cancelObsolete, listReminders } from './reminders.mjs';
+import { cancelObsolete, listReminders, reminderJson } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminderScheduleView, saveReminderSchedule } from './reminder-settings.mjs';
 import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
@@ -15,7 +15,7 @@ import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWi
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
-import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,leaveDecisionReady,leaveDecisionTemplate,
+import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,managerMissingReady,managerMissingTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
   leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
@@ -878,6 +878,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       signatureReceivedConfigured:signatureReceivedReady(config),
       managerWorkEnabled:!!config.whatsappManagerWorkEnabled&&!!config.outboundEnabled,
       managerWorkConfigured:managerWorkReady(config),
+      managerMissingEnabled:!!config.whatsappManagerMissingEnabled&&!!config.outboundEnabled,
+      managerMissingConfigured:managerMissingReady(config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
@@ -887,6 +889,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         correctionRequestTemplateConfigured:!!correctionRequestTemplate(config,{preferred_language:code}),
         signatureReceivedTemplateConfigured:!!signatureReceivedTemplate(config,{preferred_language:code}),
         managerWorkTemplateConfigured:!!managerWorkTemplate(config,{preferred_language:code}),
+        managerMissingTemplateConfigured:!!managerMissingTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });
@@ -920,6 +923,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return listScheduleSettings(c,day);
   });
   read('get', '/api/admin/reminders', true, async () => listReminders(db));
+  read('get','/api/admin/reminders/:id/alert',true,async req=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Eksik çalışma uyarısı bulunamadı.');
+    const row=await db.one("SELECT r.*,u.name,u.phone FROM reminders r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.status='alert' AND r.resolved=0 AND r.due_at<=?",[req.params.id,nowIso()]);
+    if(!row)fail(404,'Eksik çalışma uyarısı bulunamadı.');
+    return {alert:reminderJson(row)};
+  });
   write('post', '/api/admin/reminders/:id/resolve', schemas.empty, true, async (req, _p, c, admin) => {
     if (!await c.one('SELECT 1 FROM reminders WHERE id=?', [req.params.id])) fail(404, 'Uyarı bulunamadı.');
     await c.execute('UPDATE reminders SET resolved=1,updated_at=? WHERE id=?', [nowIso(), req.params.id]);

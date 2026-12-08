@@ -1,16 +1,18 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 export const WORK_NOTIFICATION_EVENTS = Object.freeze(['returned','approved','cancelled']);
 export const WORK_RECEIVED_NOTIFICATION = 'received';
 export const WEEKLY_MISSING_NOTIFICATION = 'weekly_missing';
 export const CORRECTION_REQUEST_NOTIFICATION = 'correction_req';
 export const SIGNATURE_RECEIVED_NOTIFICATION = 'signature_added';
 export const MANAGER_WORK_NOTIFICATION = 'work_submitted';
+export const MANAGER_MISSING_NOTIFICATION = 'missing_work';
 export const LEAVE_NOTIFICATION_EVENTS = Object.freeze(['leave_approved','leave_rejected']);
 export const LEAVE_REQUEST_NOTIFICATION = 'leave_requested';
 export const WORKFLOW_EVENT_CHECK = "CHECK(event IN ('" +
   [...WORK_NOTIFICATION_EVENTS, ...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION,
-    WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION].join("','") + "'))";
+    WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION,
+    MANAGER_MISSING_NOTIFICATION].join("','") + "'))";
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
   'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window', 'whatsapp_event_settings', 'whatsapp_weekly_missing'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';

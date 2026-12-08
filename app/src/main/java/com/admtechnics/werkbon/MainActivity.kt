@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
                                         ManagerAppLink.Kind.CORRECTION -> LinkedCorrectionSheet(current, link) { managerLink = null }
                                         ManagerAppLink.Kind.SIGNATURE -> LinkedSignatureSheet(link) { managerLink = null }
                                         ManagerAppLink.Kind.WORK -> LinkedPendingWorkSheet(current, link) { managerLink = null }
+                                        ManagerAppLink.Kind.MISSING -> LinkedMissingWorkSheet(link) { managerLink = null }
                                     }
                                 }
                             }

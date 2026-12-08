@@ -436,3 +436,11 @@ Optional manager alerts now cover genuine pending portal work, including a draft
 ### 2026-12-08 — home portal and review shortcuts
 
 The home portal action now opens the approved Ekip sayfası sheet with the actual connection state. A saved portal opens via the explicit browser action. An unconnected installation can jump directly to the real setup form. Home approval shortcuts now open the distinct signature and correction queues. Rendered comparison used the 393 px reference. Android passed 223 checks. A separate local Chromium and real MariaDB smoke used a synthetic receipt photograph with real OCR, held the manually selected date separately, approved and imported the receipt, and confirmed the preserved original image byte-for-byte.
+
+- [GitHub Actions 48098330235](https://github.com/Admhllgyv/werkbon/actions/runs/48098330235) passed all five jobs and published [matched artifact 16185397241](https://github.com/Admhllgyv/werkbon/actions/runs/48098330235/artifacts/16185397241) for `8444eeae3819485cd4bc24500b7323d50800a802`, portal schema 25. Local checks passed 223 Android, 409 Node/MariaDB and 16 browser tests. Local package archives and checksums passed, and the APK matches the older test APK certificate. A physical phone installation was not tested.
+
+### 2026-12-08 — manager alert after a missing shift
+
+Current due, unresolved daily shift alerts can queue one generic manager message. The employee’s consent, workdays, absence, leave and completed work are rechecked with the existing reminder rules. The manager’s unique pilot identity, consent, preferred-language template and company preference are checked before dispatch. The optional short link reveals no personal information and uses the paired APK’s authentic alert and resolution action. Focused integration tests passed for due-time gating, employee/admin scope, pending cancellation, exact routing and duplicate prevention. Schema 26 expands the existing notification journal. No live WhatsApp message or production changes were made.
+
+- Isolated migration from actual schema 25 preserved the prior queue and settings. The verified pre-upgrade backup restored in a separate schema 25 database.

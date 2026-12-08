@@ -3,14 +3,14 @@ import {tokenHash,nowIso} from './auth.mjs';
 import {automaticImport} from './api-support.mjs';
 import {customerWorkflowForProject} from './customer-workflows.mjs';
 import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
-import {localParts,instantDate} from './reminders.mjs';
+import {localParts,instantDate,phaseMissing} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -70,6 +70,15 @@ const MANAGER_WORK_COPY=Object.freeze({
   de:'Eine neue Arbeitszeiterfassung wartet. Öffnen Sie Team → Eingegangene Einträge in Werkbon.',
   bg:'Има нов работен запис. Отворете Екип → Входящи записи в Werkbon.',
 });
+const MANAGER_MISSING_COPY=Object.freeze({
+  tr:'Eksik çalışma kaydı var. Werkbon’da Ekip → Eksikler bölümünü açın.',
+  nl:'Een urenregistratie ontbreekt. Open Team → Ontbrekende registraties in Werkbon.',
+  ro:'Lipsește o înregistrare de lucru. Deschideți Echipă → Înregistrări lipsă în Werkbon.',
+  en:'A work record is missing. Open Team → Missing records in Werkbon.',
+  fr:'Une saisie de travail manque. Ouvrez Équipe → Saisies manquantes dans Werkbon.',
+  de:'Eine Arbeitszeiterfassung fehlt. Öffnen Sie Team → Fehlende Einträge in Werkbon.',
+  bg:'Липсва работен запис. Отворете Екип → Липсващи записи в Werkbon.',
+});
 const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
@@ -84,6 +93,8 @@ const signatureReceivedEnabled=config=>config.outboundEnabled===true&&config.wha
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappSignatureReceivedAdmin||'');
 const managerWorkEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerWorkEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerWorkAdmin||'');
+const managerMissingEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerMissingEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerMissingAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -103,6 +114,7 @@ export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsa
 export const correctionRequestTemplate=(config,user)=>localizedTemplate(config.whatsappCorrectionRequestTemplates,user);
 export const signatureReceivedTemplate=(config,user)=>localizedTemplate(config.whatsappSignatureReceivedTemplates,user);
 export const managerWorkTemplate=(config,user)=>localizedTemplate(config.whatsappManagerWorkTemplates,user);
+export const managerMissingTemplate=(config,user)=>localizedTemplate(config.whatsappManagerMissingTemplates,user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -121,6 +133,7 @@ export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config
 export const correctionRequestReady=config=>correctionRequestEnabled(config)&&ready(config,correctionRequestTemplate);
 export const signatureReceivedReady=config=>signatureReceivedEnabled(config)&&ready(config,signatureReceivedTemplate);
 export const managerWorkReady=config=>managerWorkEnabled(config)&&ready(config,managerWorkTemplate);
+export const managerMissingReady=config=>managerMissingEnabled(config)&&ready(config,managerMissingTemplate);
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -237,6 +250,25 @@ async function planWeeklyMissing(db,weekStart,parts,instant){
   });
 }
 
+const unresolvedMissingAlert=`SELECT r.id,r.user_id,r.work_date,r.phase,r.due_at,u.active,u.work_days FROM reminders r JOIN users u ON u.id=r.user_id
+  WHERE r.status='alert' AND r.resolved=0 AND r.stage=3 AND u.role='employee' AND u.active=1 AND u.whatsapp_opt_in=1`;
+const stillMissing=(c,row,time)=>phaseMissing(c,{id:row.user_id,active:row.active,work_days:row.work_days},row.work_date,row.phase,time);
+
+async function planManagerMissing(db,day,instant){
+  const config=db.config,stamp=instant.toISOString();
+  await db.transaction(async c=>{
+    await lock(c);
+    if(!await allowedWhatsAppEvent(c,MANAGER_MISSING_NOTIFICATION))return;
+    const manager=await managerRecipient(c,config,config.whatsappManagerMissingAdmin);
+    if(!manager)return;
+    const alerts=await c.query(unresolvedMissingAlert+` AND r.work_date=? AND r.due_at<=? AND NOT EXISTS (
+      SELECT 1 FROM workflow_notifications n WHERE n.event=? AND n.entry_id=r.id) ORDER BY r.due_at,r.id LIMIT 20`,
+      [day,stamp,MANAGER_MISSING_NOTIFICATION]);
+    for(const alert of alerts)if(await stillMissing(c,alert,instant))
+      await enqueue(c,manager,{id:alert.id,revision:1},MANAGER_MISSING_NOTIFICATION,'manager-missing-v1',stamp);
+  });
+}
+
 function templateWithDates(config,user,template,dates){
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
@@ -299,12 +331,14 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!correctionRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,CORRECTION_REQUEST_NOTIFICATION]);
     if(!signatureReceivedEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,SIGNATURE_RECEIVED_NOTIFICATION]);
     if(!managerWorkEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_WORK_NOTIFICATION]);
+    if(!managerMissingEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_MISSING_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config)&&!managerMissingEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
   if(weekly)await planWeeklyMissing(db,weeklyMissingSlot(weekly,first,window),first,started);
+  if(managerMissingEnabled(config))await planManagerMissing(db,first.day,started);
   const rows=await db.query("SELECT id FROM workflow_notifications WHERE status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[limit]);
   for(const item of rows){
     const time=clock(),parts=localParts(time);
@@ -391,6 +425,20 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         const template=managerWorkTemplate(config,admin);
         if(!template||!managerWorkReady(config)){await setStatus('waiting_setup');return null;}
         const payload=buildManagerRequestTemplate(config,admin,template,row.id,'work',MANAGER_WORK_COPY);
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
+      if(n.event===MANAGER_MISSING_NOTIFICATION){
+        const row=await c.one(unresolvedMissingAlert+' AND r.id=? AND r.work_date=? AND r.due_at<=?',[n.entry_id,parts.day,time.toISOString()]);
+        if(!managerMissingEnabled(config)||!row||
+          !await allowedWhatsAppEvent(c,MANAGER_MISSING_NOTIFICATION)||!await stillMissing(c,row,time)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config,config.whatsappManagerMissingAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const template=managerMissingTemplate(config,admin);
+        if(!template||!managerMissingReady(config)){await setStatus('waiting_setup');return null;}
+        const payload=buildManagerRequestTemplate(config,admin,template,row.id,'missing',MANAGER_MISSING_COPY);
         await setStatus('dispatching');
         return {id:n.id,payload};
       }

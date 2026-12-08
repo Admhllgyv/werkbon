@@ -79,6 +79,9 @@ export function configFromEnv(env = process.env) {
     whatsappManagerWorkEnabled:flag(env.ADM_MANAGER_WORK_ALERTS_ENABLED),
     whatsappManagerWorkAppLinks:flag(env.ADM_MANAGER_WORK_APP_LINKS_ENABLED),
     whatsappManagerWorkAdmin:(env.ADM_MANAGER_WORK_ALERT_ADMIN||'').trim().toLowerCase(),
+    whatsappManagerMissingEnabled:flag(env.ADM_MANAGER_MISSING_ALERTS_ENABLED),
+    whatsappManagerMissingAppLinks:flag(env.ADM_MANAGER_MISSING_APP_LINKS_ENABLED),
+    whatsappManagerMissingAdmin:(env.ADM_MANAGER_MISSING_ALERT_ADMIN||'').trim().toLowerCase(),
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
     timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),
     timewaxGoogleClientId: env.ADM_TIMEWAX_GOOGLE_CLIENT_ID||'',
@@ -185,6 +188,15 @@ export function configFromEnv(env = process.env) {
       if(!name&&!language)return [];
       if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
         throw new Error('WhatsApp yeni çalışma bildirimi için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
+    whatsappManagerMissingTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_MANAGER_MISSING_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_MANAGER_MISSING_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp eksik çalışma uyarısı için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
     // Dedicated signature template: never repurpose an approval or ordinary time reminder.
