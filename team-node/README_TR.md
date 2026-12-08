@@ -143,8 +143,9 @@ resimde işlemin beklemede göründüğünü belirtir; bankanın şu anki durumu
 Web uygulamasının içinde sürekli çalışan bir zamanlayıcı yoktur. Hostinger'ın
 **Advanced → Cron Jobs** bölümü, `cron.mjs` dosyasını **her beş dakikada** çalıştırır.
 
-- Sabah: 06:30 ilk soru, 07:00 tekrar, 09:05 yönetici panelinde eksik kayıt uyarısı.
-- Akşam: 15:15 ilk soru, 15:45 tekrar, 16:15 yönetici panelinde eksik kayıt uyarısı. Otomatik arama yapılmaz.
+- Sorular, APK’dan eşitlenen kişisel çalışma başlangıcında ve bitişinde gider. Kayıt yoksa varsayılan tekrar süresi 120 dakikadır. Örneğin 07:00–15:45 düzeninde sorular 07:00 ve 15:45, tekrarlar 09:00 ve 17:45 olur.
+- Sabah ve akşam ön bildirimleri ile tekrar sonrası yönetici paneli uyarısı ayrı ayrı açılabilir. Ön bildirimler ve yönetici uyarısı yeni düzende varsayılan kapalıdır.
+- Gönderim aralığı 06:00–21:00. Otomatik arama yoktur. Önceden kaydedilmiş altı saatli özel düzenler, APK’dan çalışma saatine göre hesaplama seçilene kadar geçerlidir.
 - Saatini önceden giren, çalışmadığını işaretleyen veya erteleyen kişiye gereksiz soru gönderilmez.
 - Saatler `Europe/Amsterdam` diliminde değerlendirilir; yaz/kış saati test edilmiştir.
 - Aynı cron iki kez çalışsa da aynı hatırlatma yeniden gönderilmez.
@@ -239,8 +240,8 @@ ve kurulum ZIP'ine konmamıştır.
 - [Node.js cron, UTC ve ortam değişkenleri](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/)
 
 
-### 2.5: Standart ve çalışan bazında hatırlatma düzeni
-APK yönetici API'si (Bearer + yönetici yetkisi) altı saati kaydeder. Özel saat seçilmezse çalışan standart düzeni kullanır. Değişiklik ertesi yerel günden itibaren geçerlidir; aynı gün yinelenen mesajları önler. Çakışan veya 06:00–20:59 dışında saatler kabul edilmez. Şema 4 yeni tabloyu ekler; şifreli v3 arşivleri boş veritabanına geri yüklenebilir. Dağıtımdan önce SQL ve şifreli yedek alın. Otomatik arama yoktur.
+### Standart ve çalışan bazında hatırlatma düzeni
+Çalışan ayarlarında standart düzen kullanılabilir veya kişiye özel zamanlama kaydedilebilir. Göreli zamanlamada ön bildirim, yanıtsız tekrar ve panel uyarısı için 5–240 dakika aralık seçilebilir. Ayar değişiklikleri ertesi yerel gün uygulanır; eşitlenen vardiya saatinin değişmesi henüz gönderilmemiş soruyu aynı gün yeniden zamanlar. Belirsiz gönderimler otomatik tekrar edilmez. Eski altı saatli düzenler ve yeni ayarlar aynı şifreli yedekte korunur.
 
 
 ### 2.5 — Şehir ve firma ile WhatsApp kaydı
@@ -272,4 +273,8 @@ APK versionCode 30 ve sunucu veritabanı şeması 14 aynı commit'ten gelen test
 
 
 ### Kişiye özel çalışma varsayılanları (şema 13)
-APK'da Çalışanlar kartındaki başlangıç/mola/bitiş, doğrulanmış hesaplar için başarılı tam senkronizasyonla portala aktarılır. Yalnız yeni çalışma formunu doldurur; çalışan düzenleyebilir. Mevcut çalışma, imza, maaş, WhatsApp hatırlatma saati veya Timewax planı değişmez. Bağlantısı olmayan veya eski sunucu kaydı bulunmayan hesap için eski portal 07:00 / 00:45 / 15:45 varsayılanı kalır. Eski APK alanı göndermediğinde mevcut kişisel değer silinmez. Yeni tablo şifreli yedekle birlikte korunur; v12 ve daha eski arşivler varsayılan tablo boş olarak geri yüklenebilir. APK ve sunucu birlikte yükseltilmelidir.
+APK'da Çalışanlar kartındaki başlangıç/mola/bitiş, doğrulanmış hesaplar için başarılı tam senkronizasyonla portala aktarılır. Yeni çalışma formunu doldurur ve göreli WhatsApp hatırlatmalarına vardiya saatini sağlar. Mevcut çalışma, imza, maaş veya Timewax planı değişmez. Kişisel ayarı bulunmayan hesapta form 07:00 / 00:45 / 15:45 ile açılır. Eski APK alanı göndermediğinde mevcut kişisel değer silinmez. Tablo şifreli yedekte korunur. v12 ve daha eski arşivler varsayılanlar tablosu boş olarak geri yüklenebilir.
+
+### Kilitli kayıtlar için çalışan talepleri (şema 14)
+
+Çalışan, kendi onaylanmış veya aktarılmış portal çalışma ya da fiş kaydı için gerekçeli düzeltme/iptal talebi gönderebilir. Yönetici talebi ve bağlı kaydı APK’da Ekip → İade / iptal bölümünden açar. İnceleme kararı kaynak kaydı değiştirmez. Gerekli çalışma düzeltmeleri mevcut kontrollü APK akışından yapılır. Talepler şifreli yedekle korunur. Şema 13 arşivi geri yüklendiğinde yeni talep tablosu boş başlar.
