@@ -1,5 +1,9 @@
 # Current checkpoint — 8 December 2026
 
+## Receipt edit photo and evidence
+
+- The employee receipt editor now opens its real photo on demand and keeps earlier confirmed fields distinct from OCR suggestions. A live local browser and isolated MariaDB confirmed OCR, edit revision, approval, import and intact original bytes. Continue from this source for the matched release and the outstanding physical/provider and visual acceptance.
+
 ## Manager alert after a missing shift
 
 - The existing due and unresolved missing-shift alert can reach the nominated, consenting pilot manager. Target data and phone number remain behind the manager APK credential. The APK can resolve that actual alert, and recording the missing work or revoking consent suppresses a pending send. The verified schema 25 bundle is [Actions 48098330235](https://github.com/Admhllgyv/werkbon/actions/runs/48098330235). The new event is on schema 26.

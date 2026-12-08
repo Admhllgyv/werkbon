@@ -444,3 +444,7 @@ The home portal action now opens the approved Ekip sayfası sheet with the actua
 Current due, unresolved daily shift alerts can queue one generic manager message. The employee’s consent, workdays, absence, leave and completed work are rechecked with the existing reminder rules. The manager’s unique pilot identity, consent, preferred-language template and company preference are checked before dispatch. The optional short link reveals no personal information and uses the paired APK’s authentic alert and resolution action. Focused integration tests passed for due-time gating, employee/admin scope, pending cancellation, exact routing and duplicate prevention. Schema 26 expands the existing notification journal. No live WhatsApp message or production changes were made.
 
 - Isolated migration from actual schema 25 preserved the prior queue and settings. The verified pre-upgrade backup restored in a separate schema 25 database.
+
+### 2026-12-08 — receipt photo in the edit form
+
+The confirmed receipt editor keeps the form compact and opens the stored photo on demand. A confirmed amount or date is never presented as a fresh OCR suggestion. The actual Chromium and MariaDB flow verified OCR, photo opening, edit revision, approval, import acknowledgement and the original photo after import. A fresh 393 px comparison used the private original edit reference. The receipt date remains an editable stored field.

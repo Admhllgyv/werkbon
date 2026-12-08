@@ -608,10 +608,11 @@ function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
   const dayEditor=Boolean(day&&!admin);
   const title=st(locked?'receiptDetail':dayEditor?(newlyUploaded?'addReceipt':'editReceipt'):'checkReceipt');
   showModal(title,body=>{
-    const photo=el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:st('receiptDetail')});
+    const photo=el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:st('receiptDetail'),
+      loading:dayEditor?'lazy':null});
     if(!dayEditor)body.append(photo);
     const hasProposal=Number.isFinite(receipt.amount)&&receipt.amount>0&&Boolean(receipt.receiptDate);
-    if(!locked)body.append(notice(hasProposal?st('receiptOcrHint'):st('receiptNoOcr'),hasProposal?'':'amber'));
+    if(!locked&&!receipt.confirmed)body.append(notice(hasProposal?st('receiptOcrHint'):st('receiptNoOcr'),hasProposal?'':'amber'));
     for(const warning of (receipt.warnings||[]))body.append(notice(warning,'amber'));
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const amount=field(st('amount'),'amount','text',receipt.amount===null||receipt.amount===undefined?'':String(receipt.amount).replace('.',','),{required:true,attrs:{inputmode:'decimal',placeholder:'Örn. 42,80',disabled:locked}});
@@ -625,7 +626,8 @@ function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
       grid.append(project.wrap,amount.wrap,category.wrap,date.wrap);
     }else grid.append(amount.wrap,date.wrap,project.wrap,category.wrap);
     form.append(grid);
-    if(dayEditor)form.append(photo);
+    if(dayEditor)form.append(el('details',{class:'receipt-photo-disclosure'},
+      el('summary',{class:'button'},icon('photo'),st('receiptPhoto')),photo));
     if(receipt.ocrText)form.append(el('details',{},el('summary',{},st('photoText')),el('pre',{class:'ocr-text'},receipt.ocrText)));
     if(!locked){
       const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?st('confirm'):st('confirmSend'));

@@ -837,6 +837,8 @@ for(const [lang,[addReceipt,editReceipt,backToDay,backToReceipts,receiptPhotoUna
   de:['Beleg hinzufügen','Beleg bearbeiten','Zurück zum Tag','Zurück zu den Belegen','Das Belegfoto konnte nicht geladen werden.'],
   bg:['Добави разписка','Редактирай разписката','Към деня','Към разписките','Снимката на разписката не може да се зареди.'],
 })) Object.assign(STAFF_COPY[lang],{addReceipt,editReceipt,backToDay,backToReceipts,receiptPhotoUnavailable});
+for(const [lang,receiptPhoto] of Object.entries({tr:'Fiş fotoğrafı',nl:'Bonfoto',ro:'Fotografia bonului',en:'Receipt photo',
+  fr:'Photo du reçu',de:'Belegfoto',bg:'Снимка на разписката'})) STAFF_COPY[lang].receiptPhoto=receiptPhoto;
 for(const [lang,label] of Object.entries({tr:'Saatlik ücret',nl:'Uurloon',ro:'Tarif orar',en:'Hourly rate',
   fr:'Taux horaire',de:'Stundenlohn',bg:'Почасова ставка'}))STAFF_COPY[lang].ownHourlyRate=label;
 for(const [lang,[profileDefaultShift,profileCustomers,profileAvailable,profileUnavailable]] of Object.entries({

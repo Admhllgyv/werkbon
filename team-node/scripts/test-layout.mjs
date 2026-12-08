@@ -312,6 +312,12 @@ try{
   assert.equal(await page.locator('.modal .notice.amber').count(),1,'The selected day must not be presented as an OCR date');
   assert.deepEqual(await page.locator('.modal .form-grid [name]').evaluateAll(nodes=>nodes.map(node=>node.name)),
     ['projectId','amount','category','receiptDate']);
+  const disclosure=page.locator('.modal .receipt-photo-disclosure');
+  assert.equal(await disclosure.locator('img').isVisible(),false);
+  await disclosure.locator('summary').click();
+  await disclosure.locator('img').waitFor({state:'visible'});
+  assert.match(await disclosure.locator('img').getAttribute('src'),/new-receipt\/image$/);
+  await disclosure.locator('summary').click();
   if(lang==='tr'&&viewport.width===393){
     assert.equal(await page.locator('.modal h2').textContent(),'Fiş ekle');
     await capturePortal(page,'portal-receipt-create.png');

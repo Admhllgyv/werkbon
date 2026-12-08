@@ -538,6 +538,9 @@ summary { cursor:pointer; min-height:32px; }
 .staff-receipt-actions { display:flex; flex-wrap:wrap; gap:6px; padding:0; margin-top:8px; }
 .staff-receipt-actions[hidden] { display:none; }
 .staff-receipt-actions > .button { flex:1 1 74px; min-height:44px; margin:0; justify-content:center; }
+.receipt-photo-disclosure { margin-top:10px; }
+.receipt-photo-disclosure > summary.button { width:100%; min-height:44px; list-style:none; }
+.receipt-photo-disclosure[open] .receipt-preview { margin-top:8px; margin-bottom:0; }
 .staff-profile-details { margin-bottom:12px; padding:4px 12px; }
 .staff-profile-detail { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; padding:8px 0; overflow-wrap:anywhere; }
 .staff-profile-detail strong { text-align:end; }
