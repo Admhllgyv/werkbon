@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window', 'whatsapp_event_settings'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -197,6 +197,10 @@ export const SCHEMA = [
     revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
     CHECK(id='company'), CHECK(previous_start_min>=0 AND previous_start_min<previous_end_min AND previous_end_min<=1439),
     CHECK(start_min>=0 AND start_min<end_min AND end_min<=1439), CHECK(revision>=1))`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_event_settings (
+    scope_id VARCHAR(32) PRIMARY KEY, disabled_json VARCHAR(200) NOT NULL,
+    bestelling_from VARCHAR(32), revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    CHECK(revision>=1))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

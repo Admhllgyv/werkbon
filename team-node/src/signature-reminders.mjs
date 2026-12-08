@@ -4,6 +4,7 @@ import {monday,unsignedProjectWork} from './people.mjs';
 import {instantDate,localParts} from './reminders.mjs';
 import {clockMinutes,inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
+import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {customerWorkflowForProject} from './customer-workflows.mjs';
 import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
@@ -29,7 +30,7 @@ async function eligible(c,config,user){
   if(!user||user.role!=='employee'||!Number(user.active)||!Number(user.whatsapp_opt_in)||
     !PHONE.test(user.phone||'')||!pilotPhoneAllowed(config,user.phone))return false;
   const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
-  return owners.length===1&&owners[0].id===user.id;
+  return owners.length===1&&owners[0].id===user.id&&await allowedWhatsAppEvent(c,'signature_missing',user.id);
 }
 function weekDays(user){
   try{const parsed=JSON.parse(user.work_days);return Array.isArray(parsed)?parsed.filter(d=>Number.isInteger(d)&&d>=0&&d<=6):[];}

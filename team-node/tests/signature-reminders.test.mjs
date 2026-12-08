@@ -6,6 +6,7 @@ import {uncoveredSignatureRows} from '../src/people.mjs';
 import {localTime} from '../src/reminders.mjs';
 import {reminderDue,planSignatureReminders,deliverSignatureReminders,tickSignatureReminders} from '../src/signature-reminders.mjs';
 import {testDatabase,hasTestDb} from './helpers.mjs';
+import {saveWhatsAppEventSettings} from '../src/whatsapp-event-settings.mjs';
 const DAY='2026-12-11',MON='2026-12-07',WED='2026-12-09',THU='2026-12-10';
 const row=(day,project='a',end='15:45')=>({project_id:project,work_date:day,start:'07:00',end});
 const user={work_days:'[0,1,2,3,4]'};
@@ -46,6 +47,23 @@ async function fixture(t){
   return {db,config,uid,pid,other,work,sign,sent,fetchImpl};
 }
 const integration=(name,fn)=>test(name,{skip:!hasTestDb},fn);
+integration('disabling an employee signature notification cancels queued delivery without reviving it',async t=>{
+  const f=await fixture(t);await f.work(DAY);
+  const instant=localTime(DAY,16), options={instant,fetchImpl:f.fetchImpl};
+  assert.equal(await planSignatureReminders(f.db,instant),1);
+  const save=(revision,disabled)=>f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    return saveWhatsAppEventSettings(c,f.db,{id:f.uid},f.uid,{revision,disabled},instant.toISOString());
+  });
+  await save(0,['signature_missing']);
+  await tickSignatureReminders(f.db,options);
+  assert.equal((await f.db.one('SELECT status FROM signature_reminders')).status,'cancelled');
+  await save(1,[]);
+  await tickSignatureReminders(f.db,options);
+  assert.equal(f.sent.length,0);
+  assert.equal((await f.db.one('SELECT status FROM signature_reminders')).status,'cancelled');
+});
+
 integration('Friday sends exact uncovered dates only; optional client and concurrent cron suppressed',async t=>{
   const f=await fixture(t);await f.work(MON);await f.work(WED);await f.work(THU);await f.work(DAY);await f.work(MON,f.other);
   await f.sign(MON,WED,[MON,WED]);

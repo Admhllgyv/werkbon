@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setBestellingPolicies,mailAlertCandidate,tickBestellingAlerts,planBestellingAlerts,deliverBestellingAlerts} from '../src/bestelling-alerts.mjs';
 import {testDatabase,hasTestDb} from './helpers.mjs';
+import {saveWhatsAppEventSettings} from '../src/whatsapp-event-settings.mjs';
 const instant=new Date('2026-12-07T10:00:00.000Z'),received='2026-12-07T09:00:00.000Z',from='2026-12-07T08:00:00.000Z';
 const customer='Synthetic BE',phone='+32470000001',pdf=Buffer.from('%PDF-1.4\nSynthetic\n%%EOF');
 test('only recent unambiguous order PDF metadata is eligible',()=>{
@@ -36,6 +37,25 @@ async function fixture(t){
   return {db,config,uid,sent,fetchImpl,calls:()=>calls};
 }
 const integration=(name,fn)=>test(name,{skip:!hasTestDb},fn);
+integration('pausing order alerts stops polling, cancels queued notices and starts fresh on resume',async t=>{
+  const f=await fixture(t),opts={instant,fetchImpl:f.fetchImpl};
+  const save=(revision,disabled)=>f.db.transaction(async c=>{
+    await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+    return saveWhatsAppEventSettings(c,f.db,{id:f.uid},'company',{revision,disabled},instant.toISOString());
+  });
+  await planBestellingAlerts(f.db,opts);
+  const calls=f.calls();
+  await save(0,['bestelling_received']);
+  await tickBestellingAlerts(f.db,opts);
+  assert.equal(f.calls(),calls);
+  assert.equal((await f.db.one("SELECT COUNT(*) AS n FROM bestelling_mail_alerts WHERE status='cancelled'")).n,1);
+  await save(1,[]);
+  await f.db.execute("DELETE FROM bestelling_mail_alerts WHERE status='duplicate'");
+  const resumed=await tickBestellingAlerts(f.db,opts);
+  assert.equal(resumed.plan.examined,0,'Unseen mail older than reopening is not eligible');
+  assert.equal(f.sent.length,0);
+});
+
 integration('identical forwarded PDF and concurrent cron deliver only one owner candidate alert',async t=>{
   const f=await fixture(t),opts={instant,fetchImpl:f.fetchImpl};
   await f.db.execute("INSERT INTO whatsapp_delivery_window VALUES('company',360,1260,660,1080,'2026-12-07',1,?)",[instant.toISOString()]);

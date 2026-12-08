@@ -265,7 +265,7 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 17 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 17 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 18 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 18 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
@@ -290,3 +290,7 @@ Ayarlar → Bağlantılar → WhatsApp → Otomatik bildirim saatleri aynı gün
 ### Kişiye göre günlük WhatsApp mesajları (şema 17)
 
 Vardiya esaslı düzen sabah ve akşam ön bildirimlerini, soruları ve eksik kayıt tekrarlarını ayrı ayrı ayarlatır. Düzen ertesi yerel gün uygulanır. Standart kullanan çalışan şirket düzenini takip eder. Bir soru veya tekrar kapanırsa önceki bildirim gecikmiş olarak yeniden gönderilmez. Sabit saat kullanan hesaplar vardiya düzenine açık seçimle geçebilir. Mevcut izinler ve dil şablonları geçerli olmaya devam eder.
+
+### WhatsApp iş akışı tercihleri (şema 18)
+
+Ayarlar → Bağlantılar → WhatsApp → İş akışı bildirimleri, çalışma onayı veya aktarımı, iade, iptal, eksik imza ve gelen sipariş uyarısını ayrı ayrı yönetir. Çalışan kartındaki kişisel hatırlatma ekranından dört çalışan bildirimi ayrı kapatılabilir. Firma ayarı kapalıysa kişi tercihi gönderimi açmaz. Değişiklik kaydedildiğinde uygulanır. Henüz gönderim için alınmamış bekleyen bildirimler iptal edilir ve tekrar açıldığında gönderilmez. Sipariş uyarısı yeniden açıldığında yalnız açılıştan sonra gelen e-postalar değerlendirilir. İzin, pilot ve onaylı şablon kuralları geçerlidir. Eski yedek ve mevcut hesaplar önceki tercihleriyle devam eder.

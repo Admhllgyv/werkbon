@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Non-shift WhatsApp controls
+
+- APK Connections → WhatsApp now offers individual company switches for work approved/imported, returned, cancelled, missing signature and new order-document alerts. A linked employee's reminder screen also permits personal opt-outs for the first four groups. Company opt-outs take priority. Existing defaults and provider/consent gates are preserved.
+- Preference changes immediately cancel pending or setup-blocked messages within the affected scope. Existing claims are left for the delivery journal to reconcile. Reopening order alerts processes only newly received emails and does not poll while paused. Schema 18 backs up the switches and reopening cutoff, and supports schema 17 archives. Targeted isolated MariaDB tests passed authorization, concurrency protection by revision, scope, work/signature/order queue cancellation and encrypted restore.
+
 ## Individual shift message controls
 
 - The relative reminder editor now controls each of the six employee messages separately. The two optional advance notices retain their offsets, and the two questions and two missing-record retries have separate switches. Company defaults still apply for workers using the standard schedule. Saved fixed-clock schedules retain their clocks and can opt into relative timing. The revisioned choices apply the following local day.

@@ -60,6 +60,29 @@ async function fixture(t, options = {}) {
 }
 const integration = (name, fn) => test(name, { skip: !hasTestDb }, fn);
 
+integration('WhatsApp workflow settings are admin-only and company and employee choices remain independent', async t=>{
+  const f=await fixture(t),base='/api/admin/whatsapp-event-settings/';
+  const get=(scope,token=f.admin)=>f.request('GET',base+scope,undefined,token);
+  const save=(scope,disabled,revision=0,token=f.admin)=>f.request('PUT',base+scope,{disabled,revision},token);
+  assert.equal((await get(f.uid,f.employee)).status,403);
+  assert.equal((await save('company',['work_approved'],0,f.employee)).status,403);
+  assert.equal((await get('bad-scope')).status,404);
+  assert.equal((await get(f.ownerId)).status,404);
+  assert.equal((await save(f.uid,['bestelling_received'])).status,422);
+  assert.equal((await save('company',['work_approved','work_approved'])).status,422);
+  const first=(await get(f.uid)).data;
+  assert.equal(first.events.length,4);
+  assert.ok(first.events.every(event=>event.enabled&&event.companyEnabled));
+  assert.equal((await save('company',['work_approved'])).status,200);
+  assert.equal((await save('company',[])).status,409);
+  assert.equal((await save(f.uid,['signature_missing'])).status,200);
+  const own=(await get(f.uid)).data;
+  assert.deepEqual(own.events.find(event=>event.key==='work_approved'),{key:'work_approved',enabled:true,companyEnabled:false});
+  assert.deepEqual(own.events.find(event=>event.key==='signature_missing'),{key:'signature_missing',enabled:false,companyEnabled:true});
+  assert.equal((await save('company',[],1)).status,200);
+  assert.equal((await get(f.uid)).data.events.find(event=>event.key==='signature_missing').enabled,false);
+});
+
 integration('personal shift message choices are independent and older APK saves preserve them', async t => {
   const f=await fixture(t);
   const timing={advanceStartMinutes:30,advanceEndMinutes:null,retryMinutes:120,ownerAlertMinutes:null};
@@ -1016,6 +1039,21 @@ integration('customer policy sync is optional for old APKs and status notificati
   const e=await f.entry({clientId:'notification-e',workDate:'2026-12-11'});
   assert.equal((await f.request('POST','/api/admin/entries/'+e.id+'/reject',{revision:e.revision,reason:'Return'},f.admin)).status,200);
   assert.equal((await outbox()).length,4);
+
+  assert.equal((await sync({...base,customerWorkflows:[policy]})).status,200);
+  const pending=await f.entry({clientId:'notification-paused',workDate:'2026-12-14'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+pending.id+'/reject',{revision:pending.revision,reason:'Return'},f.admin)).status,200);
+  const eventRoute='/api/admin/whatsapp-event-settings/'+f.uid;
+  assert.equal((await outbox()).find(n=>n.entry_id===pending.id).status,'pending');
+  assert.equal((await f.request('PUT',eventRoute,{revision:0,disabled:['work_returned']},f.admin)).status,200);
+  assert.equal((await outbox()).find(n=>n.entry_id===pending.id).status,'cancelled');
+  const paused=await f.entry({clientId:'notification-while-paused',workDate:'2026-12-15'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+paused.id+'/reject',{revision:paused.revision,reason:'Return'},f.admin)).status,200);
+  assert.equal((await outbox()).some(n=>n.entry_id===paused.id),false);
+  assert.equal((await f.request('PUT',eventRoute,{revision:1,disabled:[]},f.admin)).status,200);
+  await deliverWorkflowNotifications(f.db,{instant,fetchImpl});
+  assert.equal(payloads.length,3);
+  assert.equal((await outbox()).find(n=>n.entry_id===pending.id).status,'cancelled');
 });
 
 

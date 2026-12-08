@@ -11,6 +11,7 @@ import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
+import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
@@ -860,6 +861,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const stamp=nowIso();
     return saveWhatsAppWindow(c,db,admin,p,todayAmsterdam(new Date(stamp)),stamp);
   });
+  read('get','/api/admin/whatsapp-event-settings/:scope',true,async req=>readWhatsAppEventSettings(db,req.params.scope));
+  write('put','/api/admin/whatsapp-event-settings/:scope',whatsAppEventSettingsSchema,true,async(req,p,c,admin)=>
+    saveWhatsAppEventSettings(c,db,admin,req.params.scope,p,nowIso()));
   read('get','/api/admin/whatsapp-templates/:locale',true,async req=>listTemplateDrafts(db,config,req.params.locale));
   write('put','/api/admin/whatsapp-templates/:locale/:kind',templateDraftSchema,true,async(req,p,c,admin)=>{
     const {locale,kind}=req.params;

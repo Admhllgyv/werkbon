@@ -6,6 +6,7 @@ import {mailboxConfigured,scanBestellingMail,downloadBestellingPdf,isBestellingF
 import {instantDate,localParts} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
+import {bestellingAlertFrom} from './whatsapp-event-settings.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 
@@ -92,12 +93,14 @@ export async function planBestellingAlerts(db,{instant=new Date(),fetchImpl=glob
     await c.execute("UPDATE bestelling_mail_alerts SET status='expired',updated_at=? WHERE status='pending' AND received_at<?",[stamp,new Date(time.getTime()-2*DAY_MS).toISOString()]);
   });
   if(!alertConfigured(config))return result;
+  const from=await bestellingAlertFrom(db,config.bestellingNotifyFrom);
+  if(!from)return result;
   const u=await owner(db,config);if(!u)return result;
   const ps=await policies(db,config,u);if(!ps.length)return result;
   const names=ps.map(p=>p.customer_name);
   const scanned=await scanBestellingMail(config,names,{fetchImpl,recentDays:2});
   result.truncated=scanned.truncated;
-  const eligible=scanned.candidates.filter(s=>mailAlertCandidate(s,time,config.bestellingNotifyFrom));
+  const eligible=scanned.candidates.filter(s=>mailAlertCandidate(s,time,from));
   // Process oldest first among the bounded mailbox page; ignore already seen source IDs.
   for(const source of [...eligible].reverse()){
     if(result.examined>=limit){result.truncated=true;break;}
@@ -110,7 +113,10 @@ export async function planBestellingAlerts(db,{instant=new Date(),fetchImpl=glob
     const digest=createHash('sha256').update(pdf).digest('hex');
     const inserted=await db.transaction(async c=>{
       await lock(c);
-      if(!alertConfigured(config)||await c.one('SELECT id FROM bestelling_mail_alerts WHERE id=?',[id]))return null;
+      if(!alertConfigured(config))return null;
+      const currentFrom=await bestellingAlertFrom(c,config.bestellingNotifyFrom);
+      if(!currentFrom||source.receivedAt<currentFrom||
+        await c.one('SELECT id FROM bestelling_mail_alerts WHERE id=?',[id]))return null;
       const latest=await owner(c,config);
       if(!latest||latest.id!==u.id||latest.phone!==u.phone||!await enabledPolicy(c,config,latest,key,senderHash))return null;
       const duplicate=!!await c.one("SELECT id FROM bestelling_mail_alerts WHERE (customer_key=? OR sender_hash=?) AND content_sha256=? AND status<>'duplicate' LIMIT 1",[key,senderHash,digest]);
@@ -145,7 +151,7 @@ export async function deliverBestellingAlerts(db,{instant,fetchImpl=globalThis.f
   if(!Number.isInteger(limit)||limit<1||limit>3)throw new Error('Invalid mail delivery limit');
   const clock=instant===undefined?()=>new Date():()=>instantDate(instant);
   const config=db.config,result={examined:0,accepted:0,uncertain:0};
-  if(!alertConfigured(config))return result;
+  if(!alertConfigured(config)||!await bestellingAlertFrom(db,config.bestellingNotifyFrom))return result;
   const started=localParts(clock()),window=await effectiveWhatsAppWindow(db,started.day);
   if(!inSendingWindow(started,window))return result;
   const items=await db.query("SELECT id FROM bestelling_mail_alerts WHERE status='pending' ORDER BY received_at,id LIMIT ?",[limit]);
@@ -156,10 +162,12 @@ export async function deliverBestellingAlerts(db,{instant,fetchImpl=globalThis.f
     const claim=await db.transaction(async c=>{
       await lock(c);
       if(!alertConfigured(config))return null;
+      const from=await bestellingAlertFrom(c,config.bestellingNotifyFrom);
+      if(!from)return null;
       const row=await c.one('SELECT * FROM bestelling_mail_alerts WHERE id=?',[item.id]);
       if(!row||row.status!=='pending')return null;
       const set=status=>c.execute('UPDATE bestelling_mail_alerts SET status=?,updated_at=? WHERE id=?',[status,stamp,row.id]);
-      if(Date.parse(row.received_at)<time.getTime()-2*DAY_MS||row.received_at<config.bestellingNotifyFrom){await set('expired');return null;}
+      if(Date.parse(row.received_at)<time.getTime()-2*DAY_MS||row.received_at<from){await set('expired');return null;}
       const u=await owner(c,config);
       if(!u||u.id!==row.user_id||tokenHash(u.phone)!==row.recipient_hash){await set('cancelled');return null;}
       const policy=await enabledPolicy(c,config,u,row.customer_key,row.sender_hash);

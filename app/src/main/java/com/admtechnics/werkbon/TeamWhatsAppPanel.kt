@@ -41,6 +41,7 @@ internal fun TeamWhatsAppPanel() {
     result?.let { data ->
         if (connection != null) {
             TeamWhatsAppWindow(connection)
+            TeamWhatsAppEventSettings(connection)
             TeamWhatsAppTemplateLibrary(connection)
         }
         val checks = data.optJSONObject("checks") ?: JSONObject()

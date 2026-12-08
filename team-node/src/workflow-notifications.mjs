@@ -6,6 +6,7 @@ import {pilotPhoneAllowed,pilotPhones} from './whatsapp-scope.mjs';
 import {localParts,instantDate} from './reminders.mjs';
 import {inSendingWindow} from './reminder-schedule.mjs';
 import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
+import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 
 const COPY=Object.freeze({
@@ -61,7 +62,8 @@ async function eligible(c,config,row){
 }
 /** Call within the same locked transaction as the event, never from an HTTP send. */
 export async function enqueueWorkflowNotification(c,config,row,event,stamp=nowIso()){
-  if(!enabled(config)||!EVENTS.includes(event)||!validEvent(row,event))return false;
+  if(!enabled(config)||!EVENTS.includes(event)||!validEvent(row,event)||
+    !await allowedWhatsAppEvent(c,'work_'+event,row.user_id))return false;
   const user=await eligible(c,config,row);
   if(!user)return false;
   const id=tokenHash(JSON.stringify(['entry-status-v1',row.id,Number(row.revision),event]));
@@ -121,7 +123,8 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       const setStatus=status=>c.execute('UPDATE workflow_notifications SET status=?,updated_at=? WHERE id=?',[status,time.toISOString(),n.id]);
       if(Date.parse(n.created_at)<=time.getTime()-86400000){await setStatus('expired');return null;}
       const row=await c.one('SELECT * FROM entries WHERE id=? AND user_id=?',[n.entry_id,n.user_id]);
-      if(!row||Number(row.revision)!==Number(n.entry_revision)||!validEvent(row,n.event)){
+      if(!row||Number(row.revision)!==Number(n.entry_revision)||!validEvent(row,n.event)||
+        !await allowedWhatsAppEvent(c,'work_'+n.event,n.user_id)){
         await setStatus('cancelled');return null;
       }
       const user=await eligible(c,config,row);

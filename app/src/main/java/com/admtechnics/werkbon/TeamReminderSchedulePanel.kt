@@ -140,6 +140,8 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
     settings?.let { data ->
+        if (connection != null && onlyUserId != null && data.workers.any { it.scopeId == onlyUserId })
+            TeamWhatsAppEventSettings(connection, onlyUserId)
         if(onlyUserId==null)AdmCard(padding = 0.dp) {
             AdmListRow(data.standard.name, data.standard.preview ?: scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
                 onClick = { if (!loading) selected = data.standard })
