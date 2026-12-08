@@ -102,7 +102,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             AdmField("Mola",pause,{pause=it},Modifier.weight(1f),placeholder="00:45")
             AdmField("Bitiş",end,{end=it},Modifier.weight(1f),placeholder="15:45")
         }
-        Text("Bu saatler APK'da yeni çalışma kaydının başlangıç değeridir; kaydedilmiş saatleri değiştirmez. Portal ve WhatsApp saatleri kendi doğrulanmış ayarlarından yönetilir.",style=MaterialTheme.typography.bodySmall)
+        Text("Bu saatler yeni APK çalışmasının başlangıç değeridir; doğrulanmış hesaplarda başarılı tam eşitleme sonrası portalın yeni çalışma formuna da gelir. Eski çalışma ve WhatsApp hatırlatma saatleri değişmez.",style=MaterialTheme.typography.bodySmall)
         if(account!=null){
             val days=account.optJSONArray("workDays")
             val labels=listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz")

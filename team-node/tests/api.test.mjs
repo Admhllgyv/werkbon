@@ -1287,3 +1287,30 @@ integration('only exact previously linked identity can be deactivated from worke
   assert.ok(await f.db.one('SELECT user_id FROM apk_worker_links WHERE user_id=?',[f.uid]));
   assert.equal(Number((await f.db.one('SELECT active FROM users WHERE id=?',[f.uid])).active),0);
 });
+
+
+integration('personal work defaults are private, validated and do not change actual work or reminder schedules',async t=>{
+  const f=await fixture(t);
+  const worker={userId:f.uid,name:'Worker A',rateCents:2500};
+  const project={sourceKey:'syn-project-key-01',code:'TEST',name:'Test Project',city:'Groningen',customerName:'Client'};
+  const work={sourceId:'apk:sample-defaults',workerName:worker.name,projectKey:project.sourceKey,workDate:'2026-12-03',start:'07:00',end:'15:45',breakMinutes:45};
+  const payload={workers:[worker],projects:[project],work:[work]};
+  const before=await f.request('GET','/api/me',undefined,f.employee);
+  assert.equal(before.data.settings.workDefaults,null);
+  const sync=p=>f.request('PUT','/api/admin/apk-sync',p,f.admin);
+  const withDefaults={...payload,workers:[{...worker,workDefaults:{start:390,pause:50,end:960}}]};
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',withDefaults,f.employee)).status,403);
+  assert.equal((await sync(withDefaults)).status,200);
+  const after=await f.request('GET','/api/me',undefined,f.employee);
+  assert.deepEqual(after.data.settings.workDefaults,{start:'06:30',end:'16:00',breakMinutes:50});
+  assert.deepEqual(after.data.settings.reminderSchedule,before.data.settings.reminderSchedule);
+  const own=await f.request('GET','/api/me',undefined,f.admin);
+  assert.equal(own.data.settings.workDefaults,null);
+  assert.equal((await sync(payload)).status,200);
+  assert.deepEqual((await f.request('GET','/api/me',undefined,f.employee)).data.settings.workDefaults,after.data.settings.workDefaults);
+  assert.equal((await sync({...payload,workers:[{...worker,workDefaults:{start:390,pause:50,end:400}}]})).status,422);
+  assert.equal((await sync({...payload,workers:[{...worker,workDefaults:{start:390,pause:50,end:960,email:'not-synced@example.test'}}]})).status,422);
+  const actual=await f.db.one('SELECT \x60start\x60,\x60end\x60,break_minutes FROM apk_work WHERE source_id=?',[work.sourceId]);
+  assert.deepEqual([actual.start,actual.end,Number(actual.break_minutes)],[work.start,work.end,work.breakMinutes]);
+  assert.deepEqual((await f.request('GET','/api/me',undefined,f.employee)).data.settings.workDefaults,after.data.settings.workDefaults);
+});

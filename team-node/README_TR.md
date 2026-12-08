@@ -264,8 +264,12 @@ ADM_BESTELLING_ALERTS_ENABLED, ADM_BESTELLING_OWNER_USERNAME, ADM_BESTELLING_NOT
 
 
 ## 2.5.1-rc1 güncelleme notu
-APK versionCode 30 ve sunucu veritabanı şeması 12 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 12 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
+APK versionCode 30 ve sunucu veritabanı şeması 13 aynı commit'ten gelen test paketinde birlikte dağıtılır. Eski sunucu şema 13 veritabanını açamaz; yalnızca dosyaları eski sürüme döndürmek güvenli geri dönüş değildir. Güncellemeden önce canlı yazmaları ve cron'u durdurun, eski uygulama ile doğrulanmış şifreli yedek alın ve ayrı boş veritabanında geri yüklemeyi sınayın. Pilot ortamda gönderim bayrakları kapalı kalmalıdır. Ayrıntılı kabul kontrol listesi tested-bundle içindeki PILOT_KONTROL.md dosyasındadır.
 
 
 ### Gerçek Bestellung posta biçimi ve ortak gönderici
 Şirket posta kutusunda alınan gerçek FVDL iletileriyle doğrulandı: aynı iletide Bestelling-BE… PDF, proforma ve Werkbon ekleri bulunabiliyor. Otomatik tarama yalnız sipariş adı taşıyan PDF eklerini alır; konu başlığının tek başına eşleşmesi yeterli değildir. Farklı adlı gerçek siparişler manuel PDF seçimiyle incelenebilir. Aynı gönderici BE/NL kartlarına yetkiliyse kapalı-APK WhatsApp bildirimi müşteri adı tahmin etmek yerine yerelleştirilmiş müşteri doğrulanacak etiketini kullanır. Aynı göndericiden aynı PDF tekrar bildirilmez. Kesin müşteri, proje, BTW ve tutar eşleşmesi APK'da ve kullanıcının kontrolüyle yapılır. Gmail sağlayıcısı gerçek posta kutusunda doğrulandı, sunucu için ayrı salt okunur OAuth ayarı ve Meta şablon onayı hâlâ gereklidir. Özel gönderici adreslerini sadece özel ortamda ayarlayın.
+
+
+### Kişiye özel çalışma varsayılanları (şema 13)
+APK'da Çalışanlar kartındaki başlangıç/mola/bitiş, doğrulanmış hesaplar için başarılı tam senkronizasyonla portala aktarılır. Yalnız yeni çalışma formunu doldurur; çalışan düzenleyebilir. Mevcut çalışma, imza, maaş, WhatsApp hatırlatma saati veya Timewax planı değişmez. Bağlantısı olmayan veya eski sunucu kaydı bulunmayan hesap için eski portal 07:00 / 00:45 / 15:45 varsayılanı kalır. Eski APK alanı göndermediğinde mevcut kişisel değer silinmez. Yeni tablo şifreli yedekle birlikte korunur; v12 ve daha eski arşivler varsayılan tablo boş olarak geri yüklenebilir. APK ve sunucu birlikte yükseltilmelidir.

@@ -18,7 +18,7 @@ const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path.startsWith('/api/')){
     const lang=req.headers['x-test-language']||'tr';
-    const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang}}:
+    const data=path==='/api/projects'?{projects:fixtureProjects}:path==='/api/me'?{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang},settings:{workDefaults:{start:'06:30',end:'16:00',breakMinutes:50}}}:
       path==='/api/worker-report'?{rateCents:1600,records:fixtureRows}:
       path==='/api/receipts'?{receipts:fixtureReceipts}:
       {records:[],projects:[],entries:[],receipts:[],leaves:[],absences:[],signatures:[]};
@@ -130,7 +130,9 @@ try{
   assert.equal(await customer.inputValue(),'');
   assert.equal(await select.isDisabled(),true);
   assert.equal(await page.locator('.modal input[name="workDate"]').count(),0);
-  assert.equal(await page.locator('.modal select[name="breakMinutes"]').inputValue(),'45');
+  assert.equal(await page.locator('.modal input[name="start"]').inputValue(),'06:30');
+  assert.equal(await page.locator('.modal input[name="end"]').inputValue(),'16:00');
+  assert.equal(await page.locator('.modal select[name="breakMinutes"]').inputValue(),'50');
   await page.locator('.modal select[name="breakMinutes"]').selectOption('60');
   await customer.selectOption('Synthetic customer');
   assert.deepEqual(await select.locator('option').allTextContents().then(x=>x.slice(1)),['Groningen Kruidvat']);

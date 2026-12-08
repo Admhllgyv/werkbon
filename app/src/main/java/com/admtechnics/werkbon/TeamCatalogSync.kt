@@ -149,7 +149,9 @@ internal object TeamCatalogSync {
                 "${worker.name} için geçerli bir site hesabı seçin."
             }
             require(userIds.add(userId)) { "İki Werkbon çalışanı aynı site hesabına bağlanamaz." }
-            workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
+            val defaults=worker.workDefaults()
+            workers.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))
+                .put("workDefaults",JSONObject().put("start",defaults[0]).put("pause",defaults[1]).put("end",defaults[2])))
         }
         val catalog=catalogPayload(state,bindings)
         val keyByLabel=TeamProjectKeys.plan(state.projects,bindings)

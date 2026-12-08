@@ -1,7 +1,7 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -174,6 +174,10 @@ export const SCHEMA = [
     FOREIGN KEY(user_id) REFERENCES users(id),
     CHECK(status IN ('pending','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired','duplicate')))`,
   `CREATE TABLE IF NOT EXISTS timewax_access (user_id VARCHAR(32) PRIMARY KEY, source_hash CHAR(64) NOT NULL, updated_at VARCHAR(32) NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id))`,
+  `CREATE TABLE IF NOT EXISTS apk_worker_defaults (user_id VARCHAR(32) PRIMARY KEY,
+    start_min INT NOT NULL, pause_min INT NOT NULL, end_min INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES apk_worker_links(user_id),
+    CHECK(start_min BETWEEN 0 AND 1439), CHECK(end_min BETWEEN 0 AND 1439), CHECK(pause_min BETWEEN 0 AND 720), CHECK(end_min>start_min+pause_min))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

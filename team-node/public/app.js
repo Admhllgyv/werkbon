@@ -431,9 +431,14 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
       policyHint.append(notice(st(required===true?'signatureRequired':required===false?'signatureOptional':'signatureUnknown'),required===true?'amber':''));
     };
     project.input.addEventListener('change',updatePolicy);updatePolicy();
-    const start=field(st('start'),'start','time',entry?.start||'07:00',{required:true,attrs:{step:60}});
-    const end=field(st('end'),'end','time',entry?entry.end||'':'15:45',{attrs:{step:60}});
-    const previousBreak=Number(entry?.breakMinutes??45);
+    // Personal defaults apply to new drafts only.
+    const d=state.settings?.workDefaults,begin=minutes(d?.start),finish=minutes(d?.end);
+    const validDefaults=d&&typeof d.start==='string'&&typeof d.end==='string'&&begin!==null&&finish!==null&&
+      Number.isInteger(d.breakMinutes)&&d.breakMinutes>=0&&d.breakMinutes<=720&&finish>begin+d.breakMinutes;
+    const defaults=validDefaults?d:{start:'07:00',end:'15:45',breakMinutes:45};
+    const start=field(st('start'),'start','time',entry?.start||defaults.start,{required:true,attrs:{step:60}});
+    const end=field(st('end'),'end','time',entry?entry.end||'':defaults.end,{attrs:{step:60}});
+    const previousBreak=Number(entry?entry.breakMinutes??45:defaults.breakMinutes);
     const breakChoices=[...new Set([...Array.from({length:145},(_,i)=>i*5),previousBreak])].filter(v=>Number.isInteger(v)&&v>=0&&v<=720).sort((a,b)=>a-b);
     const pause=field(st('break')+' (min)','breakMinutes','select',previousBreak,{required:true,options:breakChoices.map(value=>({value,label:value+' min'}))});
     const total=el('strong',{},'—');

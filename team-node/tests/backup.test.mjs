@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -395,11 +395,32 @@ integration('v12 Timewax grants survive encrypted restore; v11 backups have no i
   await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,HASH('synthetic source'),nowIso()]);
   const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_access,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,12);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,13);
   assert.equal((await target.db.one('SELECT source_hash FROM timewax_access WHERE user_id=?',[f.uid])).source_hash,HASH('synthetic source'));
   const rows=readSyntheticRecords(await fs.readFile(report.path)).filter(r=>r.table!=='timewax_access');rows[0].schemaVersion=11;
   const old=path.join(f.dir,'v11.admbak');await fs.writeFile(old,encryptSyntheticRecords(rows));
   const legacy=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(legacy.db,old)).schemaVersion,11);
   assert.equal(Number((await legacy.db.one('SELECT COUNT(*) AS n FROM timewax_access')).n),0);
+});
+
+
+integration('v13 personal work defaults are restored; v12 backup has no implicit preference',async t=>{
+  const f=await seed(t);
+  await f.db.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents)',[f.uid,'Synthetic worker',2000,nowIso()]);
+  await f.db.execute('INSERT INTO apk_worker_defaults(user_id,start_min,pause_min,end_min,updated_at) VALUES(?,?,?,?,?)',[f.uid,390,50,960,nowIso()]);
+  const report=await backupDatabase(f.db);assert.equal(report.counts.apk_worker_defaults,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,13);
+  const row=await target.db.one('SELECT start_min,pause_min,end_min FROM apk_worker_defaults WHERE user_id=?',[f.uid]);
+  assert.deepEqual([Number(row.start_min),Number(row.pause_min),Number(row.end_min)],[390,50,960]);
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const corrupted=structuredClone(records);corrupted.find(r=>r.table==='apk_worker_defaults').values[3]=400;
+  const invalid=path.join(f.dir,'bad-defaults.admbak');await fs.writeFile(invalid,encryptSyntheticRecords(corrupted));
+  await assert.rejects(verifyBackup(invalid,SECRET),/varsayılan saatleri geçersiz/);
+  const oldRecords=records.filter(r=>r.table!=='apk_worker_defaults');oldRecords[0].schemaVersion=12;
+  const oldPath=path.join(f.dir,'v12.admbak');await fs.writeFile(oldPath,encryptSyntheticRecords(oldRecords));
+  const old=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(old.db,oldPath)).schemaVersion,12);
+  assert.equal(Number((await old.db.one('SELECT COUNT(*) AS n FROM apk_worker_defaults')).n),0);
 });

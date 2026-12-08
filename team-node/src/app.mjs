@@ -18,6 +18,7 @@ import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
+import {parseWorkerDefaults,publishWorkerDefaults,readWorkerDefaults} from './worker-defaults.mjs';
 import { fail, body, schemas, validDate, minute, requirePhone, requireDays, nonBlank, amountCents, boolQuery, todayAmsterdam, userJson, automaticImport,entryJson, receiptJson, allowedProject, employeeProjectAllowed, owned, assign, mapRows } from './api-support.mjs';
 
 const MUTATIONS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -168,7 +169,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
       workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
       startReminder:schedule.start[0],endReminder:schedule.end[0],reminderSchedule:schedule,retryMinutes:30,
-      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user)}};
+      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user),workDefaults:await readWorkerDefaults(db,user.id)}};
   });
   // Recheck authentication and access after provider I/O.
   async function timewaxView(req,adminOnly){
@@ -557,7 +558,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const projectIdentity = (code,customer,name) => JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
     const workers = input.workers.map(w => {
       if (!w || !Number.isInteger(w.rateCents) || w.rateCents < 0 || w.rateCents > 10000000) fail(422, 'Çalışan ücreti geçersiz.');
-      return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents };
+      return { name:label(w.name, 100), userId:label(w.userId, 100), rateCents:w.rateCents,workDefaults:parseWorkerDefaults(w.workDefaults) };
     });
     const projects = input.projects.map(p => {
       if (!p||p.active!==undefined&&typeof p.active!=='boolean') fail(422, 'Proje bilgisi geçersiz.');
@@ -596,6 +597,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         if (other && other.user_id !== w.userId) fail(409, 'Werkbon çalışanı başka bir hesaba bağlı. Eşleştirmeyi kontrol edin.');
         await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',
           [w.userId,w.name,w.rateCents,stamp]);
+        await publishWorkerDefaults(c,w.userId,w.workDefaults,stamp);
       }
       const projectIds=await upsertApkProjects(c,projects,strictProjectIdentity,stamp,strictProjectIdentity&&input.catalogComplete===true);
       await replaceCustomerWorkflows(c,customerWorkflows,stamp);
