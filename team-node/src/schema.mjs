@@ -1,13 +1,14 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 export const WORK_NOTIFICATION_EVENTS = Object.freeze(['returned','approved','cancelled']);
 export const WORK_RECEIVED_NOTIFICATION = 'received';
+export const WEEKLY_MISSING_NOTIFICATION = 'weekly_missing';
 export const LEAVE_NOTIFICATION_EVENTS = Object.freeze(['leave_approved','leave_rejected']);
 export const LEAVE_REQUEST_NOTIFICATION = 'leave_requested';
 export const WORKFLOW_EVENT_CHECK = "CHECK(event IN ('" +
-  [...WORK_NOTIFICATION_EVENTS, ...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION].join("','") + "'))";
+  [...WORK_NOTIFICATION_EVENTS, ...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION].join("','") + "'))";
 export const TABLES = ['users', 'projects', 'assignments', 'entries', 'receipts', 'receipt_files',
-  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window', 'whatsapp_event_settings'];
+  'entry_receipts', 'absences', 'snoozes', 'reminders', 'audit', 'apk_worker_links', 'apk_project_links', 'apk_work', 'leave_requests', 'week_signatures', 'whatsapp_incoming', 'whatsapp_sessions', 'reminder_schedules', 'whatsapp_work_requests', 'customer_workflows', 'workflow_notifications', 'period_signatures', 'work_corrections', 'signature_reminders', 'bestelling_mail_policies', 'bestelling_mail_alerts', 'timewax_access', 'apk_worker_defaults', 'staff_correction_requests', 'whatsapp_template_drafts', 'whatsapp_delivery_window', 'whatsapp_event_settings', 'whatsapp_weekly_missing'];
 const engine = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
@@ -207,6 +208,11 @@ export const SCHEMA = [
     scope_id VARCHAR(32) PRIMARY KEY, disabled_json VARCHAR(200) NOT NULL,
     bestelling_from VARCHAR(32), revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
     CHECK(revision>=1))`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_weekly_missing (
+    id VARCHAR(8) PRIMARY KEY, previous_weekday INT NOT NULL, previous_clock CHAR(5) NOT NULL,
+    weekday INT NOT NULL, clock CHAR(5) NOT NULL, effective_from CHAR(10) NOT NULL,
+    revision INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    CHECK(id='company'), CHECK(previous_weekday BETWEEN 1 AND 7), CHECK(weekday BETWEEN 1 AND 7), CHECK(revision>=1))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

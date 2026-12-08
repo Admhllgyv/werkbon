@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseMailSenders} from './bestelling-mail.mjs';
 import {parseTimewaxMappings} from './timewax.mjs';
+import {clockMinutes} from './reminder-schedule.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -62,6 +63,9 @@ export function configFromEnv(env = process.env) {
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),
     whatsappWorkReceivedEnabled: flag(env.ADM_WORK_RECEIVED_NOTIFICATIONS_ENABLED),
+    whatsappWeeklyMissingEnabled: flag(env.ADM_WEEKLY_MISSING_ENABLED),
+    whatsappWeeklyMissingDay: integer(env.ADM_WEEKLY_MISSING_DAY,5,1,7,'ADM_WEEKLY_MISSING_DAY'),
+    whatsappWeeklyMissingClock: env.ADM_WEEKLY_MISSING_CLOCK || '17:45',
     whatsappLeaveDecisionEnabled: flag(env.ADM_LEAVE_NOTIFICATIONS_ENABLED),
     whatsappLeaveRequestEnabled: flag(env.ADM_LEAVE_REQUEST_ALERTS_ENABLED),
     whatsappLeaveRequestAppLinks: flag(env.ADM_LEAVE_REQUEST_APP_LINKS_ENABLED),
@@ -120,6 +124,15 @@ export function configFromEnv(env = process.env) {
         throw new Error('WhatsApp kayıt alındı şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
       return [[locale,{name,language}]];
     })),
+    whatsappWeeklyMissingTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+      const suffix=locale.toUpperCase();
+      const name=env['WHATSAPP_WEEKLY_MISSING_TEMPLATE_'+suffix]||'';
+      const language=env['WHATSAPP_WEEKLY_MISSING_LANGUAGE_'+suffix]||'';
+      if(!name&&!language)return [];
+      if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+        throw new Error('WhatsApp haftalık eksik kayıt şablonu için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+      return [[locale,{name,language}]];
+    })),
     whatsappLeaveDecisionTemplates: Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
       const suffix=locale.toUpperCase();
       const name=env['WHATSAPP_LEAVE_TEMPLATE_'+suffix]||'';
@@ -170,6 +183,7 @@ export function configFromEnv(env = process.env) {
     }
   };
   if(!/^(?:0[6-9]|1[0-9]|20):[0-5][0-9]$/.test(config.signatureReminderClock))throw new Error('İmza hatırlatma saati 06:00–20:59 arasında olmalı.');
+  clockMinutes(config.whatsappWeeklyMissingClock);
   return config;
 }
 

@@ -12,9 +12,11 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {registerLeaveAppLinks} from './leave-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
+import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,leaveDecisionReady,leaveDecisionTemplate,
+  weeklyMissingReady,weeklyMissingTemplate,
   leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
@@ -856,12 +858,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       remindersEnabled:!!config.outboundEnabled,remindersConfigured:whatsappReady(),
       workflowEnabled:!!config.whatsappWorkflowEnabled&&!!config.outboundEnabled,workflowConfigured:workflowReady(config),
       workReceivedEnabled:!!config.whatsappWorkReceivedEnabled&&!!config.outboundEnabled,workReceivedConfigured:workReceivedReady(config),
+      weeklyMissingEnabled:!!config.whatsappWeeklyMissingEnabled&&!!config.outboundEnabled,weeklyMissingConfigured:weeklyMissingReady(config),
       leaveDecisionEnabled:!!config.whatsappLeaveDecisionEnabled&&!!config.outboundEnabled,leaveDecisionConfigured:leaveDecisionReady(config),
       leaveRequestEnabled:!!config.whatsappLeaveRequestEnabled&&!!config.outboundEnabled,leaveRequestConfigured:leaveRequestReady(config),
       leaveRequestRecipientReady:await leaveRequestRecipientReady(db,config),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
+        weeklyMissingTemplateConfigured:!!weeklyMissingTemplate(config,{preferred_language:code}),
         leaveDecisionTemplateConfigured:!!leaveDecisionTemplate(config,{preferred_language:code}),
         leaveRequestTemplateConfigured:!!leaveRequestTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
@@ -871,6 +875,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('put','/api/admin/whatsapp-window',whatsappWindowSchema,true,async(_req,p,c,admin)=>{
     const stamp=nowIso();
     return saveWhatsAppWindow(c,db,admin,p,todayAmsterdam(new Date(stamp)),stamp);
+  });
+  read('get','/api/admin/whatsapp-weekly-missing',true,async()=>readWeeklyMissing(db,config,todayAmsterdam()));
+  write('put','/api/admin/whatsapp-weekly-missing',weeklyMissingSchema,true,async(_req,p,c,admin)=>{
+    const stamp=nowIso();
+    return saveWeeklyMissing(c,db,admin,p,todayAmsterdam(new Date(stamp)),stamp);
   });
   read('get','/api/admin/whatsapp-event-settings/:scope',true,async req=>readWhatsAppEventSettings(db,req.params.scope));
   write('put','/api/admin/whatsapp-event-settings/:scope',whatsAppEventSettingsSchema,true,async(req,p,c,admin)=>

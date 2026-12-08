@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=22||t!=='whatsapp_weekly_missing')&&(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -575,4 +575,24 @@ integration('work received messages restore as uncertain and schema 20 keeps its
   const restored=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(restored.db,older)).schemaVersion,20);
   assert.deepEqual(await restored.db.query('SELECT event,status FROM workflow_notifications'),[{event:'approved',status:'delivered'}]);
+});
+
+integration('the weekly reminder schedule is restored and schema 21 backups have no stored schedule',async t=>{
+  const f=await seed(t),stamp=nowIso();
+  await f.db.execute("INSERT INTO whatsapp_weekly_missing VALUES('company',5,'17:45',4,'18:20','2026-12-09',1,?)",[stamp]);
+  await f.db.execute("INSERT INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,1,'weekly_missing',?,'pending',?,?)",[HASH(f.uid),f.uid,f.eid,HASH('+32470000001'),stamp,stamp]);
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.deepEqual(await target.db.one('SELECT weekday,clock FROM whatsapp_weekly_missing'),{weekday:4,clock:'18:20'});
+  assert.equal((await target.db.one("SELECT status FROM workflow_notifications WHERE event='weekly_missing'")).status,'uncertain');
+  const rows=readSyntheticRecords(await fs.readFile(report.path));
+  rows[0].schemaVersion=21;
+  const older=path.join(f.dir,'v21.admbak');
+  await fs.writeFile(older,encryptSyntheticRecords(rows));
+  await assert.rejects(verifyBackup(older,SECRET),/durum bildirimi geçersiz/);
+  await fs.writeFile(older,encryptSyntheticRecords(rows.filter(row=>!['whatsapp_weekly_missing','workflow_notifications'].includes(row.table))));
+  const restored=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(restored.db,older)).schemaVersion,21);
+  assert.equal(await restored.db.one('SELECT id FROM whatsapp_weekly_missing'),null);
 });

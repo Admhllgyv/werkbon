@@ -9,7 +9,8 @@ import {effectiveWhatsAppWindow} from './whatsapp-window.mjs';
 import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerLeaveLink} from './leave-app-links.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION} from './schema.mjs';
+import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -46,6 +47,7 @@ const ACTIVE="('pending','waiting_setup')";
 const lock=c=>c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
 const enabled=config=>config.outboundEnabled===true&&config.whatsappWorkflowEnabled===true;
 const workReceivedEnabled=config=>config.outboundEnabled===true&&config.whatsappWorkReceivedEnabled===true;
+const weeklyMissingEnabled=config=>config.outboundEnabled===true&&config.whatsappWeeklyMissingEnabled===true;
 const leaveEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveDecisionEnabled===true;
 const leaveRequestEnabled=config=>config.outboundEnabled===true&&config.whatsappLeaveRequestEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappLeaveRequestAdmin||'');
@@ -62,6 +64,7 @@ function localizedTemplate(templates,user){
 }
 export const workflowTemplate=(config,user)=>localizedTemplate(config.whatsappWorkflowTemplates,user);
 export const workReceivedTemplate=(config,user)=>localizedTemplate(config.whatsappWorkReceivedTemplates,user);
+export const weeklyMissingTemplate=(config,user)=>localizedTemplate(config.whatsappWeeklyMissingTemplates,user);
 export const leaveDecisionTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveDecisionTemplates,user);
 export const leaveRequestTemplate=(config,user)=>localizedTemplate(config.whatsappLeaveRequestTemplates,user);
 function ready(config,getTemplate){
@@ -76,6 +79,7 @@ function ready(config,getTemplate){
 }
 export const workflowReady=config=>enabled(config)&&ready(config,workflowTemplate);
 export const workReceivedReady=config=>workReceivedEnabled(config)&&ready(config,workReceivedTemplate);
+export const weeklyMissingReady=config=>weeklyMissingEnabled(config)&&ready(config,weeklyMissingTemplate);
 export const leaveDecisionReady=config=>leaveEnabled(config)&&ready(config,leaveDecisionTemplate);
 export const leaveRequestReady=config=>leaveRequestEnabled(config)&&ready(config,leaveRequestTemplate);
 function validEvent(row,event){
@@ -92,7 +96,7 @@ async function consentingRecipient(c,config,user,role){
   return owners.length===1&&owners[0].id===user.id?user:null;
 }
 async function recipient(c,config,userId){
-  const user=await c.one('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE id=?',[userId]);
+  const user=await c.one('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language,work_days FROM users WHERE id=?',[userId]);
   return consentingRecipient(c,config,user,'employee');
 }
 async function managerRecipient(c,config){
@@ -148,13 +152,37 @@ export async function advanceQueuedLeaveRequest(c,row,stamp){
   await c.execute(`UPDATE workflow_notifications SET entry_revision=?,updated_at=? WHERE entry_id=? AND entry_revision=? AND event=? AND status IN ${ACTIVE}`,
     [row.revision,stamp,row.id,Number(row.revision)-1,LEAVE_REQUEST_NOTIFICATION]);
 }
+const notificationKey=(namespace,targetId,revision,event)=>tokenHash(JSON.stringify([namespace,targetId,Number(revision),event]));
 async function enqueue(c,user,row,event,namespace,stamp){
   if(!user)return false;
-  const id=tokenHash(JSON.stringify([namespace,row.id,Number(row.revision),event]));
+  const id=notificationKey(namespace,row.id,row.revision,event);
   // entry_id and entry_revision are the legacy column names for the target ID and revision.
   const result=await c.execute("INSERT IGNORE INTO workflow_notifications(id,user_id,entry_id,entry_revision,event,recipient_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,?)",
     [id,user.id,row.id,row.revision,event,tokenHash(user.phone),stamp,stamp]);
   return Boolean(result.affectedRows);
+}
+
+async function planWeeklyMissing(db,weekStart,parts,instant){
+  const config=db.config,phones=pilotPhones(config);
+  if(!weekStart||phones.length===0)return;
+  await db.transaction(async c=>{
+    await lock(c);
+    for(const phone of phones){
+      const accounts=await c.query('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language,work_days FROM users WHERE phone=? LIMIT 2',[phone]);
+      const user=accounts.length===1?await consentingRecipient(c,config,accounts[0],'employee'):null;
+      if(!user||!await allowedWhatsAppEvent(c,WEEKLY_MISSING_NOTIFICATION,user.id))continue;
+      const id=weeklyMissingId(user.id,weekStart);
+      if(await c.one('SELECT id FROM workflow_notifications WHERE id=?',[notificationKey('weekly-missing-v1',id,1,WEEKLY_MISSING_NOTIFICATION)]))continue;
+      if((await weeklyMissingDates(c,user,weekStart,parts,instant)).length)
+        await enqueue(c,user,{id,revision:1},WEEKLY_MISSING_NOTIFICATION,'weekly-missing-v1',instant.toISOString());
+    }
+  });
+}
+
+function templateWithDates(config,user,template,dates){
+  return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
+    template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
+      [dates,config.publicUrl].map(text=>({type:'text',text}))}]}};
 }
 function buildLeaveTemplate(config,user,row,event){
   const template=leaveDecisionTemplate(config,user),locale=user.preferred_language||'tr';
@@ -207,12 +235,15 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       [stamp,new Date(started.getTime()-86400000).toISOString()]);
     if(!enabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?,?)",[stamp,...EVENTS]);
     if(!workReceivedEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,WORK_RECEIVED_NOTIFICATION]);
+    if(!weeklyMissingEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,WEEKLY_MISSING_NOTIFICATION]);
     if(!leaveEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...LEAVE_NOTIFICATION_EVENTS]);
     if(!leaveRequestEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,LEAVE_REQUEST_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
+  const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
+  if(weekly)await planWeeklyMissing(db,weeklyMissingSlot(weekly,first,window),first,started);
   const rows=await db.query("SELECT id FROM workflow_notifications WHERE status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[limit]);
   for(const item of rows){
     const time=clock(),parts=localParts(time);
@@ -224,6 +255,21 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       if(!n||!['pending','waiting_setup'].includes(n.status))return null;
       const setStatus=status=>c.execute('UPDATE workflow_notifications SET status=?,updated_at=? WHERE id=?',[status,time.toISOString(),n.id]);
       if(Date.parse(n.created_at)<=time.getTime()-86400000){await setStatus('expired');return null;}
+      if(n.event===WEEKLY_MISSING_NOTIFICATION){
+        const weekStart=weekly?weeklyMissingSlot(weekly,parts,window):null;
+        if(!weekStart||localParts(n.created_at).day!==parts.day||n.entry_id!==weeklyMissingId(n.user_id,weekStart)||
+          !await allowedWhatsAppEvent(c,WEEKLY_MISSING_NOTIFICATION,n.user_id)){
+          await setStatus('cancelled');return null;
+        }
+        const user=await recipient(c,config,n.user_id);
+        if(!user||tokenHash(user.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const dates=await weeklyMissingDates(c,user,weekStart,parts,time);
+        if(!dates.length){await setStatus('cancelled');return null;}
+        const template=weeklyMissingTemplate(config,user);
+        if(!template||!weeklyMissingReady(config)){await setStatus('waiting_setup');return null;}
+        await setStatus('dispatching');
+        return {id:n.id,payload:templateWithDates(config,user,template,dates.join(', '))};
+      }
       if(n.event===LEAVE_REQUEST_NOTIFICATION){
         const row=await c.one('SELECT id,user_id,status,revision FROM leave_requests WHERE id=?',[n.entry_id]);
         if(!leaveRequestEnabled(config)||!row||row.status!=='submitted'||Number(row.revision)!==Number(n.entry_revision)||
@@ -249,11 +295,8 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
         if(!user||tokenHash(user.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
         const template=workReceivedTemplate(config,user);
         if(!template||!workReceivedReady(config)){await setStatus('waiting_setup');return null;}
-        const payload={messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
-          template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-            [row.work_date,config.publicUrl].map(text=>({type:'text',text}))}]}};
         await setStatus('dispatching');
-        return {id:n.id,payload};
+        return {id:n.id,payload:templateWithDates(config,user,template,row.work_date)};
       }
       if(!(leave?leaveEnabled(config):enabled(config))||!row||Number(row.revision)!==Number(n.entry_revision)||
         !(leave?validLeave(row,n.event):validEvent(row,n.event))||

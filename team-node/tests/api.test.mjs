@@ -72,7 +72,7 @@ integration('WhatsApp workflow settings are admin-only and company and employee 
   assert.equal((await save('company',['work_approved','work_approved'])).status,422);
   const first=(await get(f.uid)).data;
   assert.deepEqual(first.events.map(event=>event.key),
-    ['work_approved','work_returned','work_cancelled','work_received','signature_missing','leave_decision']);
+    ['work_approved','work_returned','work_cancelled','work_received','signature_missing','leave_decision','weekly_missing']);
   assert.ok(first.events.every(event=>event.enabled&&event.companyEnabled));
   assert.equal((await save('company',['work_approved'])).status,200);
   assert.equal((await save('company',[])).status,409);
@@ -149,7 +149,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 14);
+  assert.equal(initial.data.templates.length, 15);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -232,6 +232,74 @@ integration('portal submission receipts honor consent, pending revisions, event 
   await create('2026-12-05');
   assert.equal((await outbox()).length,3);
   assert.equal(messages.length,1);
+});
+
+integration('weekly missing work follows the local configured slot and sends only missing non-exempt days once', async t=>{
+  const f=await fixture(t,{config:{
+    outboundEnabled:true,whatsappWeeklyMissingEnabled:true,
+    whatsappPilotPhones:'+32470000001',whatsappToken:'synthetic',whatsappPhoneId:'1234',whatsappGraphVersion:'v99.0',
+    whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappWeeklyMissingTemplates:{en:{name:'synthetic_weekly_en',language:'en'}},
+  }});
+  await f.db.execute("INSERT INTO whatsapp_weekly_missing VALUES('company',5,'17:45',4,'18:20','2026-12-01',1,'2026-11-30T12:00:00.000Z')");
+  const consent=await f.request('PUT','/api/profile',{preferredLanguage:'nl',whatsappOptIn:true},f.employee);
+  assert.equal(consent.status,200);
+  await f.entry({clientId:'weekly-complete-record',workDate:'2026-11-30'});
+  assert.equal((await f.request('POST','/api/absence',{workDate:'2026-12-01'},f.employee)).status,200);
+  const leave=await f.request('POST','/api/leave',{
+    clientId:'weekly-leave-exempt',startDate:'2026-12-02',endDate:'2026-12-02',kind:'leave',note:''},f.employee);
+  assert.equal(leave.status,200,JSON.stringify(leave.data));
+  assert.equal((await f.request('POST','/api/admin/leave/'+leave.data.request.id+'/decide',
+    {revision:1,decision:'approved',reason:''},f.admin)).status,200);
+  const outbox=()=>f.db.query("SELECT id,status FROM workflow_notifications WHERE event='weekly_missing' ORDER BY created_at");
+  const messages=[];
+  const fetchImpl=async(_url,options)=>{
+    messages.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-weekly-'+messages.length}]})};
+  };
+  const deliver=instant=>deliverWorkflowNotifications(f.db,{instant,fetchImpl});
+  await deliver('2026-12-02T18:00:00Z');
+  await deliver('2026-12-03T17:19:00Z');
+  await deliver('2026-12-03T20:00:00Z');
+  assert.deepEqual(await outbox(),[]);
+  await deliver('2026-12-03T17:20:00Z');
+  assert.deepEqual((await outbox()).map(n=>n.status),['waiting_setup']);
+  assert.deepEqual(messages,[]);
+  f.config.whatsappWeeklyMissingTemplates.nl={name:'synthetic_weekly_nl',language:'nl'};
+  await Promise.all([deliver('2026-12-03T17:24:00Z'),deliver('2026-12-03T17:24:00Z')]);
+  await deliver('2026-12-03T18:00:00Z');
+  assert.deepEqual((await outbox()).map(n=>n.status),['accepted']);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].template.name,'synthetic_weekly_nl');
+  assert.deepEqual(messages[0].template.components[0].parameters.map(p=>p.text),['2026-12-03','https://example.test']);
+  delete f.config.whatsappWeeklyMissingTemplates.nl;
+  await deliver('2026-12-10T17:20:00Z');
+  assert.deepEqual((await outbox()).map(n=>n.status),['accepted','waiting_setup']);
+  assert.equal((await f.request('PUT','/api/admin/whatsapp-event-settings/'+f.uid,{disabled:['weekly_missing'],revision:0},f.admin)).status,200);
+  assert.deepEqual((await outbox()).map(n=>n.status),['accepted','cancelled']);
+  await deliver('2026-12-10T18:00:00Z');
+  assert.equal(messages.length,1);
+});
+
+integration('weekly reminder timing is admin-only and uses the next local date with revision checks',async t=>{
+  const f=await fixture(t),route='/api/admin/whatsapp-weekly-missing';
+  const save=(value,token=f.admin)=>f.request('PUT',route,{revision:0,weekday:4,clock:'18:20',...value},token);
+  assert.equal((await f.request('GET',route,undefined,f.employee)).status,403);
+  assert.equal((await save({},f.employee)).status,403);
+  assert.equal((await save({weekday:0})).status,422);
+  assert.equal((await save({clock:'25:00'})).status,422);
+  assert.equal((await save({clock:'21:00'})).status,422);
+  const first=await save({});
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.deepEqual(first.data.current,{weekday:5,clock:'17:45'});
+  assert.deepEqual(first.data.planned,{weekday:4,clock:'18:20'});
+  assert.ok(first.data.effectiveFrom>first.data.today);
+  assert.equal((await save({})).status,409);
+  const next=await save({revision:1,weekday:6,clock:'19:30'});
+  assert.equal(next.status,200);
+  assert.deepEqual(next.data.current,first.data.current);
+  assert.deepEqual(next.data.planned,{weekday:6,clock:'19:30'});
+  assert.deepEqual((await f.request('GET',route,undefined,f.admin)).data,next.data);
 });
 
 integration('leave decisions use only their own approved language, honor consent and revisions, and never leak notes', async t=>{

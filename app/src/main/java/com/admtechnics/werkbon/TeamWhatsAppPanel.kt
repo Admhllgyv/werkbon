@@ -41,6 +41,7 @@ internal fun TeamWhatsAppPanel() {
     result?.let { data ->
         if (connection != null) {
             TeamWhatsAppWindow(connection)
+            if (data.has("weeklyMissingEnabled")) TeamWhatsAppWeeklyMissing(connection)
             TeamWhatsAppEventSettings(connection)
             TeamWhatsAppTemplateLibrary(connection)
         }
@@ -101,6 +102,10 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("Çalışma kaydı alındı gönderimi açık",data.optBoolean("workReceivedEnabled"))
                 WhatsAppCheck("Çalışma kaydı alındı şablonu ve bağlantısı",data.optBoolean("workReceivedConfigured"))
             }
+            if (data.has("weeklyMissingEnabled")) {
+                WhatsAppCheck("Haftalık eksik çalışma gönderimi açık", data.optBoolean("weeklyMissingEnabled"))
+                WhatsAppCheck("Haftalık eksik çalışma şablonu ve bağlantısı", data.optBoolean("weeklyMissingConfigured"))
+            }
             if (data.has("leaveDecisionEnabled")) {
                 WhatsAppCheck("İzin kararı gönderimi açık",data.optBoolean("leaveDecisionEnabled"))
                 WhatsAppCheck("İzin kararı şablonu ve bağlantısı",data.optBoolean("leaveDecisionConfigured"))
@@ -132,6 +137,7 @@ internal fun TeamWhatsAppPanel() {
                 WhatsAppCheck("$label · ${row.optInt("consentingWorkers")} izinli çalışan", row.optBoolean("templateConfigured"))
                 if(row.has("workflowTemplateConfigured")) WhatsAppCheck("$label · durum şablonu",row.optBoolean("workflowTemplateConfigured"))
                 if(row.has("workReceivedTemplateConfigured")) WhatsAppCheck("$label · çalışma kaydı alındı şablonu",row.optBoolean("workReceivedTemplateConfigured"))
+                if(row.has("weeklyMissingTemplateConfigured")) WhatsAppCheck("$label · haftalık eksik kayıt şablonu",row.optBoolean("weeklyMissingTemplateConfigured"))
                 if(row.has("leaveDecisionTemplateConfigured")) WhatsAppCheck("$label · izin kararı şablonu",row.optBoolean("leaveDecisionTemplateConfigured"))
                 if(row.has("leaveRequestTemplateConfigured")) WhatsAppCheck("$label · yeni izin talebi şablonu",row.optBoolean("leaveRequestTemplateConfigured"))
             }

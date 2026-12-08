@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Weekly WhatsApp missing-work reminder
+
+- The APK administrator can select the weekday and local time. Company-window, worker consent and event preferences are checked before the reminder. Work, confirmed or pending leave, public holidays and non-working days come from the existing reminder rules. Pending sends recheck missing dates and the queue allows one notice per pilot worker and week. Real provider sending remains disabled by default.
+- Schema 22 adds the schedule and preserves the earlier journal. Verified actual schema 21 upgrade and rollback in isolated MariaDB. The previous matched schema 21 package is [GitHub run 48090884826](https://github.com/Admhllgyv/werkbon/actions/runs/48090884826). Continue with pending manager event cases, remaining screen pairs and authorized device/provider acceptance.
+
 ## Employee WhatsApp acknowledgement of portal work
 
 - A committed employee portal submission can queue one opt-in acknowledgement. Pending edits refresh its revision. Drafts, administrator-entered work, already-reviewed entries and ordinary WhatsApp replies do not produce another delivered acknowledgement. Only the date and portal link enter the approved template. Each user, company and customer preference is applied, and the feature is off by default.

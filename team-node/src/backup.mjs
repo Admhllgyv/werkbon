@@ -1,4 +1,5 @@
 import {validateWhatsAppEventSettings} from './whatsapp-event-settings.mjs';
+import {validateWeeklyMissing} from './weekly-missing.mjs';
 import {validateWindowRow} from './whatsapp-window.mjs';
 import {validateTemplateDraft} from './whatsapp-template-library.mjs';
 import {validateStaffCorrection} from './staff-corrections.mjs';
@@ -15,7 +16,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
-import { SCHEMA_VERSION, TABLES, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION } from './schema.mjs';
+import { SCHEMA_VERSION, TABLES, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION } from './schema.mjs';
 import {defaultsFromRow} from './worker-defaults.mjs';
 import { DEFAULT_SCOPE, validateScheduleRow } from './reminder-settings.mjs';
 
@@ -60,10 +61,12 @@ const COLUMNS = Object.freeze({
   apk_worker_defaults:['user_id','start_min','pause_min','end_min','updated_at'],
   whatsapp_event_settings:['scope_id','disabled_json','bestelling_from','revision','updated_at'],
   whatsapp_delivery_window:['id','previous_start_min','previous_end_min','start_min','end_min','effective_from','revision','updated_at'],
+  whatsapp_weekly_missing:['id','previous_weekday','previous_clock','weekday','clock','effective_from','revision','updated_at'],
   whatsapp_template_drafts:['kind','locale','message','state','revision','updated_at'],
   staff_correction_requests:['id','user_id','target_type','target_id','target_revision','work_date','action','reason','state','decision_note','decided_by','created_at','updated_at'],
 });
 const PRIMARY_KEYS = Object.freeze({
+  whatsapp_weekly_missing:['id'],
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
   snoozes: ['user_id','work_date','phase'], reminders: ['id'], audit: ['id'], apk_worker_links: ['user_id'], apk_project_links: ['source_key'], apk_work: ['source_id'],
@@ -125,6 +128,9 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
   if(record.table==='whatsapp_delivery_window'){
     try{validateWindowRow(row);}catch{bad('Yedekte WhatsApp gönderim aralığı geçersiz.');}
   }
+  if(record.table==='whatsapp_weekly_missing'){
+    try{validateWeeklyMissing(row);}catch{bad('Yedekte haftalık hatırlatma ayarı geçersiz.');}
+  }
   if(record.table==='whatsapp_template_drafts'){
     try{validateTemplateDraft(row);}catch{bad('Yedekte WhatsApp şablon taslağı geçersiz.');}
   }
@@ -144,7 +150,8 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
     if(!/^[a-f0-9]{64}$/.test(row.id)||!/^[a-f0-9]{64}$/.test(row.recipient_hash)||
       !/^[a-f0-9]{32}$/.test(row.entry_id)||!Number.isInteger(row.entry_revision)||row.entry_revision<1||
       !(WORK_NOTIFICATION_EVENTS.includes(row.event)||(archiveVersion>=19&&LEAVE_NOTIFICATION_EVENTS.includes(row.event))||
-        (archiveVersion>=20&&row.event===LEAVE_REQUEST_NOTIFICATION)||(archiveVersion>=21&&row.event===WORK_RECEIVED_NOTIFICATION))||
+        (archiveVersion>=20&&row.event===LEAVE_REQUEST_NOTIFICATION)||(archiveVersion>=21&&row.event===WORK_RECEIVED_NOTIFICATION)||
+        (archiveVersion>=22&&row.event===WEEKLY_MISSING_NOTIFICATION))||
       !['pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired'].includes(row.status))bad('Yedekte durum bildirimi geçersiz.');
   }
   if (record.table === 'whatsapp_work_requests') {
@@ -293,7 +300,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       if (!metadata) {
         if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || !Number.isInteger(record.schemaVersion) || record.schemaVersion<3 || record.schemaVersion>SCHEMA_VERSION || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=18||table!=='whatsapp_event_settings')&&(record.schemaVersion>=16||table!=='whatsapp_delivery_window')&&(record.schemaVersion>=15||table!=='whatsapp_template_drafts')&&(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=22||table!=='whatsapp_weekly_missing')&&(record.schemaVersion>=18||table!=='whatsapp_event_settings')&&(record.schemaVersion>=16||table!=='whatsapp_delivery_window')&&(record.schemaVersion>=15||table!=='whatsapp_template_drafts')&&(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');

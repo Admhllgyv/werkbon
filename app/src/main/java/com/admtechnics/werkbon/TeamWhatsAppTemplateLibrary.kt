@@ -23,6 +23,7 @@ private val templateTitles = mapOf(
     "end_question" to "Bitiş ve mola sorusu", "end_retry" to "Eksik bitiş hatırlatması",
     "work_approved" to "Çalışma onayı veya aktarımı", "work_returned" to "Düzeltme için iade",
     "work_received" to "Çalışma kaydı alındı",
+    "weekly_missing" to "Haftalık eksik çalışma kaydı",
     "work_cancelled" to "Çalışma iptali", "signature_missing" to "Eksik müşteri imzası",
     "bestelling_received" to "Yeni sipariş belgesi", "leave_decision" to "İzin kararı",
     "leave_requested" to "Yöneticiye yeni izin talebi"
