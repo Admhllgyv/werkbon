@@ -3,6 +3,9 @@
 ## Start here, every task
 Read CODEX_HANDOFF.md, REQUIREMENTS.md, DESIGN.md and TESTS.md; then read the latest relevant entries in PROJECT_STATE.md and docs/ADM_QUALITY_GATE.md. Check current branch HEAD and CI, not a stale chat summary. Work from this branch or a focused child branch. Do not restart or redesign the application. The last known successful source baseline is a594ee4f245fa7b11591d6728430556b0f819df0; later commits may supersede it.
 
+## Immediate delivery instruction (overrides older task order)
+Read the current release-priority section at the top of CODEX_HANDOFF.md and open issue #4 first. APK is the independent primary management system. Fix the confirmed direct Werkbon edit/delete blocker before optional feature development. Finish a small, tested matched candidate and hand it over for device testing. Avoid repeated general audits, redundant builds and CI polling; record pending CI links and return control to the owner. Never skip failing checks or claim production readiness without evidence.
+
 ## Work rules
 - Native Android Kotlin/Compose and existing Node/MySQL portal are the production implementations. HTML is an approved design fixture, not a replacement backend. Keep the existing app ID, signing compatibility and data.
 - Prefer small, working commits; after each coherent change record the exact commit/test evidence, known limitations, and next task in CODEX_HANDOFF.md or PROJECT_STATE.md. Push through the authorized Git workflow or prepare a reviewable PR. Do not rely on an uncommitted workspace surviving a new task. Never claim a push succeeded without evidence.

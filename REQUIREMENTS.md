@@ -19,3 +19,6 @@ Detailed private acceptance examples, actual account identifiers and original de
 | Data/release | Durable backups on changes and scheduled where supported; verified restore, legacy compatibility, identity and immutable documents, migration and rollback; preserve app ID and existing installation. Same-commit APK + server schema/ZIP; stage before explicit production acceptance. |
 
 For fine-grained private examples and requirements, use the original handoff in the separately supplied private archive. Resolve conflicts in favor of latest explicit user decision, not an old prototype or legacy checkpoint.
+
+## Owner clarification: manager authority (mandatory)
+APK is the primary management system, not dependent on employee portal input. From the existing Werkbon screen, the manager must create, edit and delete ordinary work independently and directly correct or cancel approved/imported work regardless of source. Use safe journaled correction/reconciliation with clear pending/error status and preserve signature/invoice/history constraints. Portal/WhatsApp do not determine manager access. Apply equivalent safe manager access to receipts; see issue #4. Do not treat forcing another menu as resolution.

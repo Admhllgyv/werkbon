@@ -24,3 +24,6 @@ Run existing GitHub Actions .github/workflows/build.yml; Android gradle testDebu
 
 ## Additional document acceptance gate
 Industrial PDF implementation and automated CI: existing source and green runs verified. Exact approved-reference visual parity of the final generated PDF files and physical-device PDF generation/sharing: OPEN. Apply PDF_ACCEPTANCE.md including receipt appendices, missing/partial signatures, pagination, preservation of stored originals and customer-specific workflow. Billit invoice template unchanged. Never use private reference data in public test fixtures.
+
+## Release blocker #4 — OPEN, must pass before test-candidate handover
+Verify actual Werkbon create/edit/delete of ordinary local records without portal input, and directly edit/delete approved/imported non-invoiced records via the existing manager screen. Check restart persistence, mixed imported/local data, disconnect/reconnect, revision conflicts, signatures, invoices, and no duplicate import. Check analogous receipt correction. Maintain genuine protections and provide clear recovery. Report evidence by exact source and test. Then produce one matched APK/server artifact, backup/rollback and device pilot checklist. Prior green CI does not close this gate.
