@@ -9,6 +9,7 @@
 
 - APK Connections → WhatsApp now offers individual company switches for work approved/imported, returned, cancelled, missing signature and new order-document alerts. A linked employee's reminder screen also permits personal opt-outs for the first four groups. Company opt-outs take priority. Existing defaults and provider/consent gates are preserved.
 - Preference changes immediately cancel pending or setup-blocked messages within the affected scope. Existing claims are left for the delivery journal to reconcile. Reopening order alerts processes only newly received emails and does not poll while paused. Schema 18 backs up the switches and reopening cutoff, and supports schema 17 archives. Targeted isolated MariaDB tests passed authorization, concurrency protection by revision, scope, work/signature/order queue cancellation and encrypted restore.
+- The personal workflow option is shown only for links to employee-role accounts, matching the API and recipient eligibility. Company settings remain available in Connections even when the owner also has a linked work record.
 
 ## Individual shift message controls
 

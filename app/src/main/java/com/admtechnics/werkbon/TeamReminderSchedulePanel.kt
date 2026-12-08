@@ -36,7 +36,7 @@ internal fun validateReminderClocks(values: List<Int>) {
     }
 }
 private data class ScheduleView(
-    val scopeId: String, val name: String, val active: Boolean, val revision: Int,
+    val scopeId: String, val name: String, val role: String, val active: Boolean, val revision: Int,
     val useDefault: Boolean, val effectiveFrom: String?, val clocks: List<Int>, val effective: List<Int>,
     val timing: ReminderTiming?, val preview: String?, val effectivePreview: String?
 ) {
@@ -52,7 +52,7 @@ private data class ScheduleView(
             val revision = json.getInt("revision")
             require(revision >= 0)
             return ScheduleView(id, if (id == "default") "Standart hatırlatma düzeni" else json.getString("name"),
-                json.optBoolean("active", true), revision, json.getBoolean("useDefault"),
+                json.optString("role"), json.optBoolean("active", true), revision, json.getBoolean("useDefault"),
                 json.optString("effectiveFrom").takeIf { !json.isNull("effectiveFrom") && it.isNotBlank() },
                 clocks(json.getJSONObject("schedule")), clocks(json.getJSONObject("effectiveSchedule")),
                 json.optJSONObject("timing")?.let(ReminderTiming::from),
@@ -140,7 +140,7 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
     settings?.let { data ->
-        if (connection != null && onlyUserId != null && data.workers.any { it.scopeId == onlyUserId })
+        if (connection != null && onlyUserId != null && data.workers.any { it.scopeId == onlyUserId && it.role == "employee" })
             TeamWhatsAppEventSettings(connection, onlyUserId)
         if(onlyUserId==null)AdmCard(padding = 0.dp) {
             AdmListRow(data.standard.name, data.standard.preview ?: scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
