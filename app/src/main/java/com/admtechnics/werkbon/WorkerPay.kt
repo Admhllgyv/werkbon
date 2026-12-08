@@ -51,6 +51,28 @@ internal object WorkerPay {
         require(worker.payRevisions.size<5000)
         return worker.copy(payTerms=terms(worker).filterNot{it.start==expected.start},payRevisions=worker.payRevisions+WorkerPayRevision(expected,"CANCELLED_SCHEDULE",stamp))
     }
+    /** Saving present pay supersedes speculative future schedules, not historical pay. */
+    fun discardFuture(worker:Worker,today:LocalDate):Worker =
+        terms(worker).filter{LocalDate.parse(it.start)>today}.fold(worker){current,term->
+            cancelScheduled(current,term,today)
+        }
+
+    /** Backfill legacy owner dates only when no earlier dated pay exists.
+     * Do not apply a future-only salary plan to historical work.
+     */
+    fun contributionTerm(worker:Worker,date:LocalDate,asOf:LocalDate=LocalDate.now()):WorkerPayTerm? =
+        at(worker,date) ?: terms(worker).firstOrNull()?.takeIf{
+            it.kind==WorkerPayKind.OWNER && LocalDate.parse(it.start)<=asOf
+        }
+
+    fun contributionKind(worker:Worker,date:LocalDate,asOf:LocalDate=LocalDate.now()):WorkerPayKind =
+        if(kind(worker,asOf)==WorkerPayKind.OFFICE) WorkerPayKind.OFFICE
+        else contributionTerm(worker,date,asOf)?.kind?:WorkerPayKind.HOURLY
+
+    fun contributionDaily(worker:Worker,date:LocalDate,asOf:LocalDate=LocalDate.now()):Double =
+        if(contributionKind(worker,date,asOf)==WorkerPayKind.OWNER)
+            (contributionTerm(worker,date,asOf)?.monthly?:0.0)*12.0/261.0 else 0.0
+
     private fun encodeTerm(t:WorkerPayTerm)=JSONObject().put("start",t.start).put("kind",t.kind.name)
         .put("hourlyRate",t.hourlyRate).put("salaryEnabled",t.salaryEnabled).put("salary",t.salary).put("extra",t.extra).put("meal",t.meal)
     private fun decodeTerm(t:JSONObject)=WorkerPayTerm(t.getString("start"),WorkerPayKind.valueOf(t.getString("kind")),t.getDouble("hourlyRate"),
@@ -84,7 +106,7 @@ private fun personForWork(state:AppState,name:String):Worker? =
     state.workers.singleOrNull { it.name.trim().equals(name.trim(),true) }
 
 internal fun contributionWork(state:AppState,work:List<ReportWork>):List<ReportWork> =
-    work.filter { row -> personForWork(state,row.entry.worker)?.let{WorkerPay.kind(it,row.date)}!=WorkerPayKind.OFFICE }
+    work.filter { row -> personForWork(state,row.entry.worker)?.let{WorkerPay.contributionKind(it,row.date)}!=WorkerPayKind.OFFICE }
 
 internal fun contributionRevenue(state:AppState,work:List<ReportWork>):Double =
     contributionWork(state,work).sumOf { row ->
@@ -96,7 +118,7 @@ internal fun datedWorkforceCosts(state:AppState,work:List<ReportWork>):Workforce
     val lines=contributionWork(state,work).groupBy{it.entry.worker}.map{(name,rows)->
         val person=personForWork(state,name)
         val rates=rows.map{row->person?.let{w->
-            if(WorkerPay.kind(w,row.date).hourly)WorkerPay.hourly(w,row.date) else 0.0
+            if(WorkerPay.contributionKind(w,row.date).hourly)WorkerPay.hourly(w,row.date) else 0.0
         }}
         val hours=rows.sumOf{it.entry.netMinutes()}/60.0
         val amount=if(rates.any{it==null})null else rows.indices.sumOf{i->rows[i].entry.netMinutes()/60.0*rates[i]!!}
@@ -108,7 +130,7 @@ internal fun periodFinance(state:AppState,work:List<ReportWork>,first:LocalDate,
     require(last>=first&&work.all{it.date>=first&&it.date<=last})
     val included=contributionWork(state,work)
     val dates=included.filter{it.entry.netMinutes()>0}.map{it.date}.distinct()
-    val fixedByWorker=state.workers.associateWith{worker->dates.sumOf{WorkerPay.ownerDaily(worker,it)}}
+    val fixedByWorker=state.workers.associateWith{worker->dates.sumOf{WorkerPay.contributionDaily(worker,it)}}
     val costs=datedWorkforceCosts(state,included)
     val names=(included.map{it.entry.worker}+fixedByWorker.filterValues{it>0}.keys.map{it.name}).distinct()
     val lines=names.map{name->
@@ -117,7 +139,7 @@ internal fun periodFinance(state:AppState,work:List<ReportWork>,first:LocalDate,
         val cost=costs.lines.singleOrNull{it.name==name}
         AdmPayLine(name,rows.sumOf{it.entry.netMinutes()}/60.0,contributionRevenue(state,rows).takeIf{reportMissing(state,rows).isEmpty()},
             if(rows.isEmpty())0.0 else cost?.amount,person?.let{fixedByWorker[it]}?:0.0,
-            person?.let{WorkerPay.kind(it,last)})
+            person?.let{WorkerPay.contributionKind(it,last)})
     }
     return AdmPeriodFinance(work.sumOf{it.entry.netMinutes()}/60.0,contributionRevenue(state,included),costs.total,
         fixedByWorker.values.sum(),reportMissing(state,included),costs.missingWorkers,lines)

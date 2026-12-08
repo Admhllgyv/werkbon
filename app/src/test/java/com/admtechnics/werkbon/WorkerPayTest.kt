@@ -36,4 +36,20 @@ class WorkerPayTest{
         assertEquals(42.0,WorkerPay.hourly(earlier,LocalDate.of(2027,1,1))!!,.001)
         assertThrows(IllegalArgumentException::class.java){WorkerPay.append(earlier,WorkerPayTerm("2026-12-09",WorkerPayKind.SUBCONTRACTOR,50.0))}
     }
+    @Test fun oldOwnerDatesUseFirstAppliedSalaryAndOfficeDesignationExcludesLegacyHours(){
+        val before=LocalDate.of(2020,1,6)
+        val applied=LocalDate.of(2020,2,1)
+        val owner=Worker("Legacy manager",22.0,listOf(WorkerPayTerm(applied.toString(),WorkerPayKind.OWNER,salaryEnabled=true,salary=1700.0,extra=100.0)))
+        val office=Worker("Excluded",19.0,listOf(WorkerPayTerm(applied.toString(),WorkerPayKind.OFFICE)))
+        assertEquals(1800.0*12/261,WorkerPay.contributionDaily(owner,before,applied),.001)
+        assertEquals(WorkerPayKind.OWNER,WorkerPay.contributionKind(owner,before,applied))
+        assertEquals(WorkerPayKind.OFFICE,WorkerPay.contributionKind(office,before,applied))
+        assertEquals(0.0,WorkerPay.contributionDaily(owner,before,before),.001)
+        val worker=Worker("Other",20.0)
+        val future=WorkerPay.append(worker,WorkerPayTerm("2030-01-01",WorkerPayKind.SUBCONTRACTOR,25.0))
+        val clean=WorkerPay.discardFuture(future,applied)
+        assertTrue(clean.payTerms.isEmpty())
+        assertEquals(20.0,WorkerPay.hourly(clean,LocalDate.of(2030,1,1))!!,.001)
+        assertEquals("CANCELLED_SCHEDULE",clean.payRevisions.single().action)
+    }
 }

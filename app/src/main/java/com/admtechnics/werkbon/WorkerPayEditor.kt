@@ -15,10 +15,18 @@ import java.time.LocalDate
 internal fun payTermLabel(t:WorkerPayTerm)=if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"
 
 @Composable
-internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->Unit,onSave:(Worker)->Unit){
+internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->Unit,onSave:(Worker)->Unit) =
+    WorkerPayEditor(original,others,onDismiss,"",null,onSave)
+
+@Composable
+internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->Unit,
+    country:String,onCreate:((Worker,String,String)->Unit)?,onSave:(Worker)->Unit){
     val today=LocalDate.now()
     val latest=original?.let{WorkerPay.at(it,today)}
     var name by remember{mutableStateOf(original?.name.orEmpty())}
+    var phone by remember{mutableStateOf("")}
+    var username by remember{mutableStateOf("")}
+    var password by remember{mutableStateOf("")}
     var kind by remember{mutableStateOf(latest?.kind?:WorkerPayKind.HOURLY)}
     val date=today.toString()
     var rate by remember{mutableStateOf((latest?.hourlyRate?:original?.rate?:0.0).toString())}
@@ -31,8 +39,16 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
     var proposed by remember{mutableStateOf<Pair<WorkerPayTerm,WorkerPayTerm>?>(null)}
     var showRevisions by remember{mutableStateOf(false)}
     AdmSheet(if(original==null)"Çalışan ekle" else original.name,onDismiss,"Ücret ve maliyet · tarihli kayıt"){
-        if(original==null)AdmField("Çalışan adı",name,{name=it},icon=Icons.Default.PersonOutline)
-        else AdmCard{
+        if(original==null){
+            AdmField("Çalışan adı",name,{name=it},icon=Icons.Default.PersonOutline)
+            if(onCreate!=null){
+                AdmField("Telefon",phone,{phone=it},icon=Icons.Default.Phone,keyboardType=KeyboardType.Phone,placeholder="+32… / +31…")
+                AdmSection("Portal girişi (isteğe bağlı)",Icons.Default.Language)
+                AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
+                AdmField("Şifre (en az 12 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
+                Text("Boş bırakırsanız çalışan yalnız APK'ya kaydedilir. Daha sonra aynı çalışan kartından portal hesabı oluşturabilirsiniz.",style=MaterialTheme.typography.bodySmall)
+            }
+        }else AdmCard{
             AdmSection("Bugün geçerli ücret",Icons.Default.Payments)
             Text(latest?.let(::payTermLabel)?:money(original.rate)+" / saat",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary)
             Text(latest?.let{it.start+" tarihinden itibaren"}?:"Eski saatlik kayıt",style=MaterialTheme.typography.bodySmall)
@@ -53,19 +69,31 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
             Text("Kapalı veya sıfır maaş için düşüm yapılmaz. Saatlik ücret uygulanmaz.",style=MaterialTheme.typography.bodySmall)
         }
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        AdmAction("Ücret bilgilerini kaydet",{
+        AdmAction(if(original==null)"Çalışanı kaydet" else "Ücret bilgilerini kaydet",{
             try{
                 require(name.isNotBlank()&&others.none{it.name.trim().equals(name.trim(),true)}){"Çalışan adı boş veya tekrarlı."}
                 fun number(s:String)=s.trim().replace(',','.').toDoubleOrNull()?.takeIf{it.isFinite()&&it>=0}?:error("Geçerli ücret girin.")
                 val term=if(kind.hourly)WorkerPayTerm(date,kind,number(rate)) else WorkerPayTerm(date,kind,0.0,enabled,number(salary),number(extra),number(meal))
-                val worker=original?:Worker(name.trim(),0.0)
+                val newPhone=if(original==null)workerPhone(phone,country) else original.profile.phone
+                if(original==null&&onCreate!=null&&(username.isNotBlank()||password.isNotEmpty())){
+                    require(username.trim().matches(Regex("[A-Za-z0-9._-]{2,64}"))){"Geçerli kullanıcı adı girin."}
+                    require(password.length in 12..200){"Şifre 12–200 karakter olmalı."}
+                }
+                val worker=WorkerPay.discardFuture(original?:Worker(name.trim(),0.0,profile=WorkerProfile(phone=newPhone)),today)
                 if(kind==WorkerPayKind.OWNER)require(others.none{WorkerPay.kind(it,LocalDate.parse(date))==WorkerPayKind.OWNER}){"Aynı dönemde yalnız bir firma sahibi tanımlayın."}
                 val old=history.singleOrNull{it.start==date}
                 if(old!=null&&old!=term){proposed=old to term;error=""}
-                else onSave(if(old==term)worker else WorkerPay.append(worker,term))
+                else {
+                    val updated=if(old==term)worker else WorkerPay.append(worker,term)
+                    if(original==null&&onCreate!=null) {
+                        val secret=password
+                        password=""
+                        onCreate(updated,username.trim(),secret)
+                    }else onSave(updated)
+                }
             }catch(e:Exception){error=e.message?:"Ücret bilgileri geçersiz."}
         },icon=Icons.Default.Check)
-        Text("Ücret değişiklikleri bugün geçerli olur. Önceki çalışma ve ücret kayıtları geçmişte kalır.",style=MaterialTheme.typography.bodySmall)
+        Text("Ücret değişiklikleri bugün geçerli olur. Önceki ücretler korunur; kaydedildiğinde ileri tarihli eski planlar kaldırılır.",style=MaterialTheme.typography.bodySmall)
         original?.let{w->
             AdmSection("Ücret geçmişi",Icons.Default.History)
             if(history.isEmpty())Text("Eski saatlik ücret: "+money(w.rate)+"/sa",style=MaterialTheme.typography.bodySmall)
@@ -86,7 +114,7 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
         AlertDialog(onDismissRequest={proposed=null},title={Text("Aynı tarihli ücreti düzelt")},
             text={Text(old.start+"\n"+payTermLabel(old)+" → "+payTermLabel(next)+"\n\nDiğer tarihli kayıtlar korunur; önceki değer düzeltme geçmişinde saklanır.")},
             confirmButton={TextButton(onClick={
-                try{onSave(WorkerPay.correct(requireNotNull(original),old,next));proposed=null}
+                try{onSave(WorkerPay.correct(WorkerPay.discardFuture(requireNotNull(original),today),old,next));proposed=null}
                 catch(e:Exception){error=e.message?:"Düzeltme kaydedilemedi.";proposed=null}
             }){Text("Düzeltmeyi kaydet")}},dismissButton={TextButton(onClick={proposed=null}){Text("Vazgeç")}})
     }

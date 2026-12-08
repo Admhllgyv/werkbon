@@ -42,6 +42,9 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String, onRestored: (() -> Unit)? = null,
                    portalConnection: Boolean = false) {
     val ctx = LocalContext.current
+    val registrationScope=rememberCoroutineScope()
+    var registrationBusy by remember{mutableStateOf(false)}
+    var registrationNotice by remember{mutableStateOf("")}
     val backupStatus by remember(ctx) { BackupManager.observe(ctx) }.collectAsState()
     var section by rememberSaveable { mutableStateOf(if(portalConnection)18 else -1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
@@ -123,7 +126,9 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     }
                 }
                 16 -> state.workers.singleOrNull{it.name==profileName}?.let{person->
-                    WorkerProfileCard(state,person,onSave={updated->
+                    if(registrationNotice.isNotBlank())FinanceNotice(registrationNotice)
+                    if(registrationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else WorkerProfileCard(state,person,onSave={updated->
                         val removable = !updated.profile.active && !TeamWorkerLinks.hasSavedAccount(ctx, person.name) &&
                             WeekStore.load(ctx).values.none { rows -> rows.any { it.worker == person.name } }
                         val workers = if (removable) state.workers.filterNot { it.name == person.name }
@@ -173,12 +178,12 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         if (people.isEmpty()) AdmEmpty("Henüz çalışan yok", "İlk çalışanınızı ekleyin.", Icons.Default.Groups)
                         people.forEachIndexed { index, worker ->
                             if (index > 0) AdmDivider()
-                            AdmListRow(worker.name, (if(worker.profile.active)"Aktif · " else "Pasif · ")+WorkerPay.kind(worker,java.time.LocalDate.now()).label+" · "+(WorkerPay.at(worker,java.time.LocalDate.now())?.let{t->if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"}?:money(worker.rate)+" / saat"), Icons.Default.PersonOutline, onClick = { profileName=worker.name;section=16 })
+                            AdmListRow(worker.name, (if(worker.profile.active)"Aktif · " else "Pasif · ")+WorkerPay.kind(worker,java.time.LocalDate.now()).label+" · "+(WorkerPay.at(worker,java.time.LocalDate.now())?.let{t->if(t.kind.hourly)money(t.hourlyRate)+" / saat" else if(t.salaryEnabled)money(t.monthly)+" / ay" else "Maaş kapalı"}?:money(worker.rate)+" / saat"), Icons.Default.PersonOutline, onClick = { registrationNotice="";profileName=worker.name;section=16 })
                         }
                     }
                     AdmSection("Çalışan hesapları ve iletişim", Icons.Default.Groups)
                     AdmCard(padding = 0.dp) {
-                        AdmListRow("Hesaplar ve senkronizasyon", "Web hesabı, telefon, dil ve çalışma günleri", Icons.Default.Sync, onClick = { profileName=null;fromConnections=false;section = 9 })
+                        AdmListRow("Portal senkronizasyonu", "Bağlı hesaplar otomatik eşitlenir", Icons.Default.Sync, onClick = { profileName=null;fromConnections=false;section = 9 })
                         AdmDivider()
                         AdmListRow("WhatsApp hatırlatma saatleri", "Standart düzen ve kişiye özel saatler", Icons.Default.Schedule, onClick = { fromConnections=false;section = 10 })
                         AdmDivider()
@@ -217,12 +222,30 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         }, onDelete = if (original != null) ({ editingCustomer = null; deletingCustomer = index }) else null)
     }
     editingWorker?.let { index ->
-        WorkerPayEditor(state.workers.getOrNull(index),state.workers.filterIndexed{i,_->i!=index},{editingWorker=null}){worker->
+        fun saveWorker(worker:Worker){
             val updated=state.workers.toMutableList()
             if(index in updated.indices)updated[index]=worker else updated.add(worker)
             onChange(state.copy(workers=updated));editingWorker=null
-            if (index < 0) { profileName = worker.name; section = 16 }
+            if(index<0){profileName=worker.name;section=16}
         }
+        WorkerPayEditor(state.workers.getOrNull(index),state.workers.filterIndexed{i,_->i!=index},{editingWorker=null},
+            country=state.compCountry,onCreate={worker,username,password->
+                registrationNotice=""
+                saveWorker(worker)
+                if(username.isNotBlank()){
+                    registrationBusy=true
+                    registrationScope.launch {
+                        try{
+                            val session=TeamCredentials.load(ctx)?:error("Portal bağlantısı yok. Çalışan APK'ya kaydedildi; web hesabını çalışan kartından oluşturun.")
+                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,worker.profile.phone)
+                            registrationNotice="Çalışan ve portal hesabı oluşturuldu."
+                            runCatching{TeamCatalogSync.synchronize(ctx,Store.load(ctx))}
+                        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception){registrationNotice=e.message?:"Çalışan kaydedildi. Portal hesabının durumunu karttan kontrol edin."}
+                        finally{registrationBusy=false}
+                    }
+                }
+            },onSave=::saveWorker)
     }
     editingCategory?.let { index ->
         var name by rememberSaveable(index) { mutableStateOf(state.categories.getOrNull(index).orEmpty()) }
