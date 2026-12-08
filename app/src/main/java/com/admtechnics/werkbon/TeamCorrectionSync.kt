@@ -30,6 +30,37 @@ internal object TeamCorrectionSync {
         requireClear(ctx)
         check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) { "Saat aktarımı, düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin." }
     }
+    private fun requireIdleLedger() {
+        check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) {
+            "Saat aktarımı, düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin."
+        }
+    }
+    fun requireManualWorkAllowed(ctx:Context,replacement:Located?)=DataFiles.withLock {
+        // Imports recheck overlaps under DataFiles' lock before inserting. Waiting
+        // for the portal's response must not block an independent local write.
+        check(!invoiceInFlight&&!correctionInFlight) {
+            "Düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin."
+        }
+        val reserved=journal(read(ctx))?.after
+        if(reserved!=null&&replacement!=null){
+            val a=reserved.row;val b=replacement.row
+            check(reserved.date!=replacement.date||a.worker!=b.worker||a.start>=b.end||b.start>=a.end) {
+                "Bu saatler yarım kalan bir düzeltmeyle çakışıyor. Werkbon’da düzeltmeyi tamamlayın."
+            }
+        }
+    }
+    fun requireWerkbonReadable(ctx:Context,key:String,project:String)=DataFiles.withLock {
+        requireIdleLedger()
+        val staged=journal(read(ctx))
+        check(staged==null||listOfNotNull(staged.before,staged.after).none{it.key==key&&it.row.project==project}) {
+            "Bu Werkbon için yarım kalan düzeltmeyi tamamlayın."
+        }
+    }
+    fun checkLedgerInvoice(ctx:Context,state:AppState,project:String,date:LocalDate) {
+        val pendingInvoice=BillitInvoiceJournal.read(ctx)?.invoice
+        val protected=if(pendingInvoice==null)state else state.copy(sentInvoices=state.sentInvoices+pendingInvoice)
+        TeamImport.checkInvoice(protected,project,date)
+    }
     private fun beginCorrection()=DataFiles.withLock {
         check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) { "Fatura veya otomatik saat aktarımı devam ediyor." }
         correctionInFlight=true
@@ -99,8 +130,8 @@ internal object TeamCorrectionSync {
     private fun validateLocal(ctx:Context,before:Located,after:Located?,allowApplied:Boolean) {
         requireNoInvoice()
         val state=Store.load(ctx)
-        TeamImport.checkInvoice(state,before.row.project,before.date)
-        if(after!=null)TeamImport.checkInvoice(state,after.row.project,after.date)
+        checkLedgerInvoice(ctx,state,before.row.project,before.date)
+        if(after!=null)checkLedgerInvoice(ctx,state,after.row.project,after.date)
         require(state.workers.count{it.name==before.row.worker}==1)
         require(listOfNotNull(before,after).all{loc->state.projects.count{TeamProjectKeys.label(it)==loc.row.project}==1})
         val weeks=WeekStore.load(ctx)
@@ -175,17 +206,47 @@ internal object TeamCorrectionSync {
             try { finish(ctx,session) } finally { endCorrection() }
         }
     }
-    suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject)=mutex.withLock{
+    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?):Unit=withContext(Dispatchers.IO){
+        val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
+        check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+        val j=DataFiles.withLock{journal(read(ctx))}
+        if(j!=null){
+            val expected=replacement?.let{Located(before.date,it)}
+            check(j.before==before&&j.after==expected){"Önce Werkbon’daki yarım kalan düzeltmeyi tamamlayın."}
+            resume(ctx,session)
+            return@withContext
+        }
+        val id=TeamApi.id(before.row.sourceId.removePrefix("team:"))
+        val api=TeamApi(session)
+        val row=api.json("/api/admin/entries/$id/werkbon").getJSONObject("entry")
+        check(row.getString("id")==id){"Sunucudaki kaynak kayıt uyuşmuyor."}
+        val request=JSONObject().put("revision",row.getInt("revision"))
+        if(replacement==null) request.put("action","cancel").put("reason","Yönetici kaydı Werkbon’dan iptal etti.")
+        else {
+            check(replacement.worker==before.row.worker&&replacement.day==before.row.day&&replacement.sourceId==before.row.sourceId)
+            val state=Store.load(ctx)
+            val selected=state.projects.singleOrNull { TeamProjectKeys.label(it)==replacement.project }
+                ?: error("Yerel proje eşleşmesi belirsiz.")
+            val project=TeamCatalogSync.projectBindings(api).singleOrNull { TeamProjectKeys.matches(selected,it) }
+                ?: error("Bu proje Ekip portalıyla eşleşmemiş. Bağlantılar → Senkronizasyon bölümünden katalog eşitlemesini kontrol edin.")
+            request.put("action","edit").put("reason","").put("note",row.getString("note"))
+                .put("workDate",before.date.toString()).put("projectId",project.projectId)
+                .put("start",hm(replacement.start)).put("end",hm(replacement.end)).put("breakMinutes",replacement.pause)
+        }
+        change(ctx,session,row,request,before)
+    }
+    suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject,expected:Located?=null)=mutex.withLock{
         withContext(Dispatchers.IO){
             check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
             requireClear(ctx)
             beginCorrection()
             try {
             val api=TeamApi(session);val id=TeamApi.id(row.getString("id"))
-            require(row.getString("status")=="imported"&&request.getInt("revision")==row.getInt("revision"))
+            require(row.getString("status") in setOf("approved","imported")&&request.getInt("revision")==row.getInt("revision"))
             val bindings=TeamCatalogSync.projectBindings(api)
             DataFiles.withLock{
                 val (before,after)=locations(ctx,session,row,request,bindings)
+                check(expected==null||expected==before){"Telefondaki kayıt ve portalın güncel saatleri farklı; değişiklik uygulanmadı."}
                 validateLocal(ctx,before,after,false)
             }
             val op=api.json("/api/admin/entries/$id/prepare-correction","POST",request).getJSONObject("correction")

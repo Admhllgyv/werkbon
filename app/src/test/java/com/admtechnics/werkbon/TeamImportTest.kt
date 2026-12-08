@@ -57,12 +57,14 @@ class TeamImportTest {
         try {
             assertFalse(TeamCorrectionSync.tryBeginTransfer(ctx))
             assertThrows(IllegalStateException::class.java){TeamCorrectionSync.beginInvoice(ctx)}
+            TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
         }finally{TeamCorrectionSync.endTransfer()}
         val revision=WeekStore.changes.value
         TeamCorrectionSync.beginInvoice(ctx,revision)
         try{
             assertFalse(TeamCorrectionSync.tryBeginTransfer(ctx))
             assertThrows(IllegalStateException::class.java){TeamImport.work(ctx,work(),worker,project)}
+            assertThrows(IllegalStateException::class.java){TeamCorrectionSync.requireManualWorkAllowed(ctx,null)}
         }finally{TeamCorrectionSync.endInvoice()}
         TeamImport.work(ctx,work(),worker,project)
         assertTrue(WeekStore.changes.value>revision)
@@ -90,6 +92,31 @@ class TeamImportTest {
         val old=TeamCorrectionSync.Located(date,row.copy(end=row.end-15))
         assertThrows(IllegalStateException::class.java){TeamCorrectionSync.applyLocal(ctx,old,null)}
         assertEquals(listOf(row),WeekStore.load(ctx).getValue(key))
+    }
+
+    @Test fun anUnfinishedCorrectionProtectsItsExactWorkAndLeavesUnrelatedManualWorkAvailable() {
+        val date=TeamImport.date("2026-12-04")
+        val source="team:work-1"
+        val label=TeamProjectKeys.label(project)
+        val original=JSONObject().put("id","work-1").put("revision",1).put("workDate",date.toString())
+            .put("start","07:00").put("end","15:45").put("breakMinutes",45)
+        val change=JSONObject().put("action","edit").put("revision",1).put("workDate",date.toString())
+            .put("start","08:00").put("end","16:00").put("breakMinutes",45)
+        val operation=JSONObject().put("id","operation-1").put("state","prepared").put("original",original).put("change",change)
+        fun stored(start:Int,end:Int)=JSONObject().put("source",source).put("date",date.toString()).put("project",label)
+            .put("worker",worker.name).put("start",start).put("end",end).put("pause",45)
+        DataFiles.writeText(ctx,TeamCorrectionSync.FILE,JSONObject().put("version",1).put("url","https://example.test")
+            .put("operation",operation).put("before",stored(420,945)).put("after",stored(480,960)).toString())
+        val manual=WorkEntry(4,label,worker.name,900,0,990)
+        assertThrows(IllegalStateException::class.java){
+            TeamCorrectionSync.requireManualWorkAllowed(ctx,TeamCorrectionSync.Located(date,manual))
+        }
+        TeamCorrectionSync.requireManualWorkAllowed(ctx,TeamCorrectionSync.Located(date,manual.copy(worker="Another worker")))
+        TeamCorrectionSync.requireManualWorkAllowed(ctx,TeamCorrectionSync.Located(date.plusDays(1),manual.copy(day=5)))
+        TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
+        val week=TeamImport.weekKey(date)
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.requireWerkbonReadable(ctx,week,label)}
+        TeamCorrectionSync.requireWerkbonReadable(ctx,week,"Another project")
     }
 
     @Test fun repeatedDownloadAfterLostAcknowledgmentDoesNotDuplicateOrOverwrite() {

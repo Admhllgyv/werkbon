@@ -289,6 +289,18 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         return try {
             DataFiles.withLock {
                 val all = LinkedHashMap(ExpenseStore.load(ctx))
+                val latest=all[key].orEmpty().filter{it.day==day}
+                check(latest==items) {
+                    items=latest
+                    draft=null
+                    confirmDelete=null
+                    "Fişler değişti. Güncel fişi yeniden açın."
+                }
+                TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
+                val date=requireNotNull(workDate){"Gider günü okunamadı."}
+                val currentState=Store.load(ctx)
+                for(expense in (items.filterNot{it in list}+list.filterNot{it in items}))
+                    TeamCorrectionSync.checkLedgerInvoice(ctx,currentState,expense.project,date)
                 all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
                 ExpenseStore.save(ctx, all)
                 items = list
@@ -365,10 +377,11 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         }
     }
     confirmDelete?.let { expense ->
-        AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri ve bağlı fotoğrafı silinecek.", "Sil", {
+        AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri Werkbon’dan kaldırılacak.", "Sil", {
             DataFiles.withLock {
                 if (update(items.filterNot { it.id == expense.id })) {
-                    if (expense.image.isNotBlank()) File(receiptsDir(ctx), expense.image).delete()
+                    if (!expense.id.startsWith("team_")&&expense.image.isNotBlank()&&
+                        ExpenseStore.load(ctx).values.flatten().none{it.image==expense.image}) File(receiptsDir(ctx), expense.image).delete()
                     BackupManager.dataChanged(ctx)
                     draft = null; confirmDelete = null
                 }

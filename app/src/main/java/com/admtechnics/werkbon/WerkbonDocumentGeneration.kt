@@ -11,7 +11,7 @@ internal object WerkbonDocumentGeneration {
         withContext(Dispatchers.IO) {
         val selectedKey="$selectedYear-W$selectedWeek"
         val (allWeeks,allExpenses,currentState)=DataFiles.withLock {
-            TeamCorrectionSync.requireFinancialStable(ctx)
+            TeamCorrectionSync.requireWerkbonReadable(ctx,selectedKey,label)
             Triple(WeekStore.load(ctx),ExpenseStore.load(ctx),Store.load(ctx))
         }
         val snapshot=allWeeks[selectedKey].orEmpty()
@@ -28,7 +28,7 @@ internal object WerkbonDocumentGeneration {
         val signatures=bundle.signatures
         val coverage=if(requiresSignature)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
         val record = DataFiles.withLock {
-            TeamCorrectionSync.requireFinancialStable(ctx)
+            TeamCorrectionSync.requireWerkbonReadable(ctx,selectedKey,label)
             val latestWeeks=WeekStore.load(ctx)
             val latest=latestWeeks[selectedKey].orEmpty()
             check(latest==snapshot&&ExpenseStore.load(ctx)[selectedKey].orEmpty()==expenseSnapshot&&

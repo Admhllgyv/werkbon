@@ -732,6 +732,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if(!row)fail(404,'Bekleyen çalışma kaydı bulunamadı.');
     return {entry:await entryJson(db,row)};
   });
+  read('get','/api/admin/entries/:id/werkbon',true,async(req)=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Werkbon kaydı bulunamadı.');
+    const row=await db.one("SELECT * FROM entries WHERE id=? AND status IN ('approved','imported')",[req.params.id]);
+    if(!row)fail(404,'Werkbon kaydı bulunamadı veya durumu değişti.');
+    return {entry:await entryJson(db,row)};
+  });
   write('post','/api/admin/whatsapp-work/:id/map',schemas.mapWhatsAppWork,true,async(req,p,c,admin)=>mapRequest(c,db,admin,req.params.id,p,saveEntry));
   write('post','/api/admin/whatsapp-work/:id/cancel',schemas.rejection,true,async(req,p,c,admin)=>cancelRequest(c,db,admin,req.params.id,p));
   read('get','/api/admin/entry-review-projects',true,async()=>({projects:await db.query("SELECT p.id,p.code,p.name,p.city,COALESCE(l.customer_name,'') AS customerName FROM projects p LEFT JOIN apk_project_links l ON l.project_id=p.id WHERE p.active=1 ORDER BY p.city,p.name,p.id")}));

@@ -8,6 +8,13 @@
 - Provide one matching APK + Hostinger test bundle from the same verified source commit, signing compatibility and verified backup/rollback instructions, and a short Turkish handover containing download link, version, completed functionality, remaining known defects, real-device/external-service test steps, and precise user actions. Mark actual blockers explicitly. Do not claim production-ready before real acceptance. No automatic deployment, live migrations, live invoices/messages or destructive device actions. If the owner needs to act, give one clear next step.
 - Last source before this documentation-only checkpoint: `9a9e2e9c3f397c5b1aff23762a53e0905f0a0933`; [CI run 48107435168](https://github.com/Admhllgyv/werkbon/actions/runs/48107435168) succeeded. Its success is not evidence that issue #4 is fixed. Continue from branch HEAD and record the next actual code change and test outcome.
 
+## Issue #4 device pilot candidate
+
+- Werkbon Save and Delete now open the existing journaled correction path directly for approved or imported entries. The app preserves the source ID, employee identity, earlier evidence, and revision protection. The exact saved correction can resume in Werkbon and on foreground reconnect. A portal connection is needed to change records held by both systems.
+- Ordinary local work remains editable without a portal or while publication is paused. An unrelated pending correction allows non-conflicting local work and unrelated Werkbon PDFs. Invoice protection and checks for overlapping hours, stale UI rows and competing transactions remain. A collapsed Sunday entry point allows work on a fresh Sunday.
+- Receipt management keeps its existing local actions. Saving or deleting now checks for changes since opening and protects invoiced totals. Deleting an imported copy retains the original photo. Direct cross-device editing and cancellation of imported receipts remains open.
+- Focused Android tests open the real Werkbon buttons and read back disk, with a simulated connection failure for imported work. Local MariaDB checks cover manager-only exact lookup, approved/imported edits, retries, cancellation and the employee-facing result. Schema 27 remains unchanged. Await physical installation and the separate pilot for Billit, WhatsApp, Bestelling and Timewax.
+
 ## Manager summaries and Timewax day details
 
 - The APK has independent, initially disabled daily and weekly manager summaries. The private handoff's 19:00 and Friday defaults apply. Clock or weekday changes take effect the next local date. Switching a summary off cancels its pending messages immediately.

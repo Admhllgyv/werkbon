@@ -1764,6 +1764,9 @@ integration('imported work corrections preserve evidence, reopen exact revision 
     assert.equal(a.status,200,JSON.stringify(a.data));return a.data.entry;
   };
   const imported=await claim(e.revision);
+  const direct='/api/admin/entries/'+e.id+'/werkbon';
+  assert.equal((await f.request('GET',direct,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET',direct,undefined,f.admin)).data.entry.revision,imported.revision);
   const oldWork={sourceId:'team:'+e.id,workerName:'Synthetic worker',projectKey:key,workDate:date,start:'07:00',end:'15:45',breakMinutes:45};
   assert.equal((await sync([oldWork])).status,200);
   const prepare=(payload,token=f.admin)=>f.request('POST','/api/admin/entries/'+e.id+'/prepare-correction',payload,token);
@@ -1806,10 +1809,31 @@ integration('imported work corrections preserve evidence, reopen exact revision 
   const cancel=await prepare({revision:again.revision,action:'cancel',reason:'Duplicate request'});
   assert.equal(cancel.status,200,JSON.stringify(cancel.data));
   assert.equal((await complete(cancel.data.correction.id,again.revision)).data.entry.status,'cancelled');
+  assert.equal((await f.request('GET',direct,undefined,f.admin)).status,404);
   assert.equal((await sync([oldWork])).status,409);
   const history=await f.db.query('SELECT * FROM work_corrections WHERE entry_id=? ORDER BY entry_revision',[e.id]);
   assert.deepEqual(history.map(r=>r.state),['completed','completed','completed']);
   assert.equal(JSON.parse(history[0].original_json).end,'15:45');
+});
+
+integration('Werkbon can correct an exact approved record already saved on the APK before import acknowledgement',async t=>{
+  const f=await fixture(t),key='a'.repeat(64),date='2026-01-05';
+  const setup={workers:[{name:'Synthetic worker',userId:f.uid,rateCents:2000}],
+    projects:[{sourceKey:key,code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic customer'}],work:[]};
+  assert.equal((await f.request('PUT','/api/admin/apk-sync',setup,f.admin)).status,200);
+  const saved=await f.entry({workDate:date,start:'07:00',end:'15:45',breakMinutes:45});
+  const base='/api/admin/entries/'+saved.id;
+  assert.equal((await f.request('GET',base+'/werkbon',undefined,f.admin)).status,404);
+  assert.equal((await f.request('POST',base+'/approve',{revision:saved.revision},f.admin)).status,200);
+  const approved=(await f.request('GET',base+'/werkbon',undefined,f.admin)).data.entry;
+  assert.equal(approved.status,'approved');
+  const payload={revision:approved.revision,action:'edit',workDate:date,projectId:f.pid,start:'08:00',end:'16:00',breakMinutes:30,note:'',reason:''};
+  const prepared=await f.request('POST',base+'/prepare-correction',payload,f.admin);
+  assert.equal(prepared.status,200,JSON.stringify(prepared.data));
+  const done=await f.request('POST','/api/admin/work-corrections/'+prepared.data.correction.id+'/complete',{revision:approved.revision},f.admin);
+  assert.equal(done.status,200,JSON.stringify(done.data));
+  const report=await f.request('GET','/api/worker-report',undefined,f.employee);
+  assert.deepEqual(report.data.records.map(row=>[row.start,row.end,row.breakMinutes,row.status]),[['08:00','16:00',30,'imported']]);
 });
 
 

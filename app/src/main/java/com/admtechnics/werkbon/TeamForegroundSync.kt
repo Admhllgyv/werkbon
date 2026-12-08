@@ -36,8 +36,7 @@ internal object TeamForegroundSync {
             val before=WeekStore.changes.value
             try {
                 if(TeamCorrectionSync.pending(ctx)) {
-                    mutableStatus.value=Status(true,message="Yarım kalan düzeltme var; Ekip bölümünü açın.")
-                    return@withContext
+                    if(TeamCorrectionSync.resume(ctx,session))dirtyCatalog=true
                 }
                 val api=TeamApi(session)
                 val pending=api.json("/api/admin/pending")

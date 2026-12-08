@@ -61,7 +61,8 @@ export async function pendingCorrection(c,id){
   return row?decodeCorrection(row):null;
 }
 export async function prepareCorrection(c,db,admin,entry,p){
-  if(entry.status!=='imported'||entry.revision!==p.revision)fail(409,'Aktarılmış kayıt değişti; listeyi yenileyin.');
+  if(!['approved','imported'].includes(entry.status)||entry.revision!==p.revision)
+    fail(409,'Onaylı Werkbon kaydı değişti; listeyi yenileyin.');
   const original=correctionOriginal(entry),change=correctionChange(p);
   const old=await c.one('SELECT * FROM work_corrections WHERE entry_id=? AND entry_revision=?',[entry.id,p.revision]);
   if(old){
@@ -85,7 +86,7 @@ export async function completeCorrection(c,db,config,admin,id,revision){
   if(original.revision!==revision)fail(409,'Düzeltme sürümü uyuşmuyor.');
   if(correction.state==='completed')return {correction};
   const entry=await c.one('SELECT * FROM entries WHERE id=?',[original.id]);
-  if(!entry||entry.status!=='imported'||JSON.stringify(correctionOriginal(entry))!==JSON.stringify(original))
+  if(!entry||!['approved','imported'].includes(entry.status)||JSON.stringify(correctionOriginal(entry))!==JSON.stringify(original))
     fail(409,'Eski çalışma kaydı değişti; düzeltme korunuyor.');
   await checkOldSnapshot(c,original);await validateChange(c,entry,change);
   const stamp=nowIso();

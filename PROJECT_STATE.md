@@ -468,3 +468,9 @@ The confirmed receipt editor keeps the form compact and opens the stored photo o
 - Schema 27 stores the two summary schedules and new outbox events. A private rehearsal upgraded the actual schema 26 source in place and restored its verified backup into a separate schema 26 database. The automated test confirms that a restored in-flight summary is uncertain and cannot be sent again.
 - The Timewax employee day sheet uses the reference's header, planning cards and fixed return action. It displays the selected planning date, the current employee and source times when provided. Date-only plans do not gain fabricated hours. Provider traffic was simulated in automated checks.
 - Continue with the remaining Bestelling, invoice, Timewax change and connection-failure notification cases and the outstanding individual visual pairs. Physical phone and authorized provider verification are separate.
+
+### 2026-12-08 — issue #4 manager Werkbon device candidate
+
+- Continued from owner priority `24f1f90`. The current Werkbon edit and delete controls now use the existing journal for approved/imported work. The exact current record is fetched using the paired manager credential. The original source, worker identity, signatures, invoice constraints and correction history stay protected.
+- Manual work is independent of portal input and publication. Sunday is reachable from an empty week. An unrelated durable correction no longer locks every local work edit or unrelated PDF. Active operations and real overlaps remain protected.
+- Focused real UI/disk tests included weekend manual creation/edit/deletion and direct imported edit/cancellation in a mixed week with injected connection failure. The corresponding API checks passed on isolated MariaDB. Physical upgrade and real provider tests remain open. No external sends or production changes.

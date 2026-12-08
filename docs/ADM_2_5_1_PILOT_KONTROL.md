@@ -2,12 +2,18 @@
 
 Bu test paketidir. APK versionCode 30 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
+## İlk telefon denemesi
+
+1. Mevcut uygulamada **Ayarlar → Yedekleme → Şimdi yedekle** yolunu açın. Yedeği telefon dışındaki özel bir klasöre kopyalayın.
+2. Test APK’sını tercihen ayrı bir Android telefona kurun. Var olan kurulum üzerinde denerken Android güncellemeyi kabul etmiyorsa durun ve mevcut uygulamayı koruyun.
+3. Bir deneme haftasında **Werkbon** ekranından çalışma ekleyin, saat ve molayı değiştirip kaydedin, ardından kaydı silin. Portal bağlantılı denemeyi, paketteki portal ZIP’iyle hazırlanmış ayrı test ortamında yapın. Onaylı bir deneme kaydını telefona aktarın. Aynı Werkbon ekranından düzenleyip iptal edin ve portalın sonucu gösterdiğini kontrol edin.
+
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.
 - [ ] Mevcut APK'yı silme. Mevcut imzalama anahtarıyla uyumluluğu pilot telefonda yükseltme testiyle doğrula. İmza uyuşmazlığı varsa dur; uygulamayı kaldırma.
 - [ ] Ayrı pilot ortamında otomatik dağıtımı, cron'u ve veri yazımlarını duraklat. Yedekleme ve yükseltme adımlarını bu ortamda uygula.
 - [ ] Pilotun mevcut sunucu sürümüyle manage.mjs backup ve verify çalıştır; yedeği özel kalıcı konumda sakla. Ayrı boş pilot DB'de restore dene.
-- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Şema 20'ye yükseltilen DB için geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
+- [ ] Eski uygulama sürümünü ve özel ortam ayarlarını koru. Geri dönüşü eski sunucu ve yükseltme öncesi doğrulanmış yedekle prova et. Yükseltmeden sonraki kayıtlar için ayrıca veri aktarımı planla.
 
 ## 2. İzole pilot kurulum
 - [ ] Node 24, team-node kök dizin, npm ci, npm run build, npm start; HTTPS ve MySQL bağlantısı.

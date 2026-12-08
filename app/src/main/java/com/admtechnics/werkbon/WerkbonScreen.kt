@@ -159,7 +159,9 @@ private fun WorkTimeDropdown(label: String, value: Int, options: IntRange, onSel
 private fun WorkEntryEditor(
     entry: WorkEntry, projects: List<String>, workers: List<String>, isNew: Boolean,
     onDismiss: () -> Unit, onSave: (WorkEntry) -> Unit, onDelete: () -> Unit,
-    defaults:(String)->List<Int> = ::defaultTimes
+    defaults:(String)->List<Int> = ::defaultTimes,
+    busy:Boolean = false,
+    error:String = ""
 ) {
     var draft by rememberSaveable(entry, stateSaver = WorkDraftSaver) { mutableStateOf(entry) }
     var editorPage by rememberSaveable(entry) { mutableStateOf("entry") }
@@ -183,27 +185,30 @@ private fun WorkEntryEditor(
     key(editorPage) {
         AdmSheet(sheetTitle, {
             focus.clearFocus(); keyboard?.hide()
-            if (editorPage == "entry") onDismiss() else editorPage = "entry"
+            if (!busy) { if (editorPage == "entry") onDismiss() else editorPage = "entry" }
         }, sheetSubtitle) {
             when (editorPage) {
                 "pause" -> WorkTimePickerContent(draft.pause, pause = true) { draft = draft.copy(pause = it); editorPage = "entry" }
                 "start" -> WorkTimePickerContent(draft.start, pause = false) { draft = draft.copy(start = it); editorPage = "entry" }
                 "end" -> WorkTimePickerContent(draft.end, pause = false) { draft = draft.copy(end = it); editorPage = "entry" }
                 else -> {
-                    Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
-                    Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
+                    Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { if(!busy) draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
+                    if(entry.sourceId.startsWith("team:")) AdmListRow("Çalışan",entry.worker,Icons.Default.PersonOutline)
+                    else Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
                         val times = defaults(worker)
-                        draft = draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
+                        if(!busy) draft = draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
                     }, Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TimeButton("Başlangıç", draft.start, { openPage("start") }, Modifier.weight(1f))
-                        TimeButton("Mola", draft.pause, { openPage("pause") }, Modifier.weight(1f))
-                        TimeButton("Bitiş", draft.end, { openPage("end") }, Modifier.weight(1f))
+                        TimeButton("Başlangıç", draft.start, { if(!busy) openPage("start") }, Modifier.weight(1f))
+                        TimeButton("Mola", draft.pause, { if(!busy) openPage("pause") }, Modifier.weight(1f))
+                        TimeButton("Bitiş", draft.end, { if(!busy) openPage("end") }, Modifier.weight(1f))
                     }
                     AdmStat("Net çalışma", "${hoursText(draft.hours())} saat", Icons.Default.Schedule)
                     if (!valid) Text("Bitiş, başlangıç ve mola toplamından sonra olmalı.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    AdmAction("Kaydet", { onSave(draft) }, icon = Icons.Default.Check, enabled = valid)
-                    if (!isNew) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+                    AdmAction("Kaydet", { onSave(draft) }, icon = Icons.Default.Check, enabled = valid&&!busy)
+                    if (!isNew) TextButton(onClick = { confirmDelete = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(6.dp))
                         Text("Çalışma kaydını sil", color = MaterialTheme.colorScheme.error)
@@ -212,25 +217,27 @@ private fun WorkEntryEditor(
             }
         }
     }
-    if (confirmDelete) AdmConfirm("Çalışma silinsin mi?", "${entry.worker} · ${hoursText(entry.hours())} saat kaydı silinecek.", "Sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
+    if (confirmDelete) AdmConfirm("Çalışma silinsin mi?", if(entry.sourceId.startsWith("team:"))
+        "${entry.worker} · Bu çalışma portalda da iptal edilecek. Geçmiş ve bağlı fişler korunur."
+        else "${entry.worker} · ${hoursText(entry.hours())} saat kaydı silinecek.",
+        "Sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
 }
 
 @Composable
-fun EntryCard(e: WorkEntry, projects: List<String>, workers: List<String>, onChange: (WorkEntry) -> Boolean, onDelete: () -> Boolean, defaults:(String)->List<Int> = ::defaultTimes) {
-    var edit by rememberSaveable(e) { mutableStateOf(false) }
+private fun EntryCard(e: WorkEntry,onEdit:()->Unit) {
     AdmListRow(
         title = e.worker, subtitle = "${e.project}\n${hm(e.start)} – ${hm(e.end)} · Mola ${hm(e.pause)}",
         icon = Icons.Default.PersonOutline,
         trailing = { Column(horizontalAlignment = Alignment.End) {
             Text("${hoursText(e.hours())} sa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Icon(Icons.Default.Edit, "Düzenle", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        } }, onClick = { edit = true }
+        } }, onClick = onEdit
     )
-    if (edit) WorkEntryEditor(e, projects, workers, false, { edit = false }, { if (onChange(it)) edit = false }, { if (onDelete()) edit = false },defaults)
 }
 
 @Composable
-fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initialDay:Int=0) {
+internal fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initialDay:Int=0,
+    correctImported:suspend (Context,TeamCorrectionSync.Located,WorkEntry?)->Unit=TeamCorrectionSync::changeFromWerkbon) {
     val ctx = LocalContext.current
     val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
@@ -242,6 +249,11 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
     var weeks by remember { mutableStateOf(WeekStore.load(ctx)) }
     LaunchedEffect(workRevision) { weeks=WeekStore.load(ctx) }
     var newEntry by rememberSaveable(stateSaver = OptionalWorkDraftSaver) { mutableStateOf<WorkEntry?>(null) }
+    var editing by rememberSaveable(stateSaver = OptionalWorkDraftSaver) { mutableStateOf<WorkEntry?>(null) }
+    var workBusy by remember { mutableStateOf(false) }
+    var workError by remember { mutableStateOf("") }
+    var recoveryPending by remember { mutableStateOf(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)) }
+    var showSunday by rememberSaveable(year, week) { mutableStateOf(false) }
     var expenseRevision by remember { mutableStateOf(0) }
     val weekKey = "$year-W$week"
     val entries = weeks[weekKey].orEmpty()
@@ -249,20 +261,26 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
     val projects = orderedProjectLabels(state, state.projects.filterNot{it.archived}.map { "${it.code} - ${it.name}" })
     fun workersOn(day:Int)=state.workers.filter{it.isField(mondayOf(year,week).plusDays(day.toLong()))}.map{it.name}
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    fun saveEntries(list: List<WorkEntry>): Boolean {
+    fun dayOf(row:WorkEntry)=mondayOf(year,week).plusDays(row.day.toLong())
+    fun saveEntries(previous:WorkEntry?,replacement:WorkEntry?): Boolean {
         return try {
             DataFiles.withLock {
-                TeamCorrectionSync.requireFinancialStable(ctx)
+                TeamCorrectionSync.requireManualWorkAllowed(ctx,replacement?.let{TeamCorrectionSync.Located(dayOf(it),it)})
                 val current = LinkedHashMap(WeekStore.load(ctx))
-                val previousTeam=entries.filter{it.sourceId.startsWith("team:")}
-                check(previousTeam==list.filter{it.sourceId.startsWith("team:")}) {
-                    "Ekipten gelen saatleri Ekip > Gelen kayıtlar > Aktarım > Aktarılan kayıtları düzenle bölümünden değiştirin."
+                val latest=current[weekKey].orEmpty().toMutableList()
+                val index=if(previous==null)-1 else latest.indexOf(previous)
+                check(previous==null||latest.count{it==previous}==1){"Bu çalışma değişti veya aynı kayıttan birden fazla var. Güncel listeyi kontrol edin."}
+                if(replacement!=null){
+                    check(replacement.worker in workersOn(replacement.day)||replacement.worker==previous?.worker){"Etkin bir saha çalışanı seçin."}
+                    check(replacement.project in projects||replacement.project==previous?.project){"Etkin bir proje seçin."}
+                    check(latest.withIndex().none{(i,row)->i!=index&&row.day==replacement.day&&row.worker==replacement.worker&&
+                        row.start<replacement.end&&replacement.start<row.end}){"Bu saatler çalışanın başka bir kaydıyla çakışıyor."}
                 }
-                check(current[weekKey].orEmpty()==entries) {
-                    weeks=current
-                    "Bu haftanın saatleri başka bir işlemde değişti. Güncel listeyi kontrol edip tekrar deneyin."
-                }
-                current[weekKey] = list
+                val currentState=Store.load(ctx)
+                for(row in listOfNotNull(previous,replacement)) TeamCorrectionSync.checkLedgerInvoice(ctx,currentState,row.project,dayOf(row))
+                if(index>=0) latest.removeAt(index)
+                if(replacement!=null)latest.add(if(index>=0)index else latest.size,replacement)
+                current[weekKey] = latest
                 WeekStore.save(ctx, current); weeks = current
             }
             // Keep the portal synchronized after every successful Werkbon edit.
@@ -273,8 +291,33 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
             }
             true
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Çalışma kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+            workError=e.message?:"Çalışma kaydedilemedi."; false
         }
+    }
+    fun runWorkOperation(operation:suspend ()->Unit){
+        if(workBusy)return
+        workError="";workBusy=true
+        syncScope.launch {
+            try{
+                operation()
+                editing=null
+                Toast.makeText(ctx,"Werkbon ve portal güncellendi.",Toast.LENGTH_SHORT).show()
+            }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+            catch(problem:Exception){workError=problem.message?:"Düzeltme tamamlanamadı."}
+            finally{
+                workBusy=false
+                recoveryPending=runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)
+                weeks=WeekStore.load(ctx)
+            }
+        }
+    }
+    fun changeWork(previous:WorkEntry,replacement:WorkEntry?){
+        workError=""
+        if(previous.sourceId.startsWith("team:")){
+            if(replacement==previous){editing=null;return}
+            val before=TeamCorrectionSync.Located(dayOf(previous),previous)
+            runWorkOperation{correctImported(ctx,before,replacement)}
+        }else if(saveEntries(previous,replacement))editing=null
     }
     LaunchedEffect(year, week) { WeekNav.year = year; WeekNav.week = week }
     var quickConsumed by rememberSaveable { mutableStateOf(false) }
@@ -288,7 +331,15 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
-        val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0)
+        if(recoveryPending) AdmAction("Yarım kalan düzeltmeyi tamamla", {
+            runWorkOperation{
+                check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+                val session=TeamCredentials.load(ctx)?:error("Kayıtlı Ekip portalına bağlanın.")
+                TeamCorrectionSync.resume(ctx,session)
+            }
+        },icon=Icons.Default.Sync,enabled=!workBusy)
+        if(workError.isNotBlank()&&editing==null&&newEntry==null)Text(workError,color=MaterialTheme.colorScheme.error)
+        val lastDay = maxOf(lastVisibleWorkDay(entries, expenses),if(initialAction in listOf("work","receipt"))initialDay.coerceIn(0,6) else 0,if(showSunday)6 else 0)
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             for (day in 0..lastDay) {
                 key(weekKey, day) {
@@ -309,13 +360,11 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
                             if (rows.isEmpty()) Text("Henüz çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val workers=workersOn(day)
                             rows.forEach { indexed ->
-                                EntryCard(indexed.value, orderedProjectLabels(state, projects + indexed.value.project), workers,
-                                    { value -> saveEntries(entries.toMutableList().also { it[indexed.index] = value }) },
-                                    { saveEntries(entries.toMutableList().also { it.removeAt(indexed.index) }) },state::workDefaults)
+                                EntryCard(indexed.value){workError="";editing=indexed.value}
                             }
                             AdmAction("Çalışma ekle", {
                                 val worker = workers.first(); val times = state.workDefaults(worker)
-                                newEntry = WorkEntry(day, projects.first(), worker, times[0], times[1], times[2])
+                                workError="";newEntry = WorkEntry(day, projects.first(), worker, times[0], times[1], times[2])
                             }, icon = Icons.Default.Add, enabled = projects.isNotEmpty() && workers.isNotEmpty())
                             if (projects.isEmpty() || workers.isEmpty()) Text("Önce bir proje ve çalışan ekleyin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             AdmSection("Fiş ve giderler", Icons.Default.ReceiptLong)
@@ -326,6 +375,7 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
                 }
             }
         }
+        if(lastDay<6) AdmAction("Pazar gününü göster",{showSunday=true},icon=Icons.Default.CalendarToday,primary=false)
         AdmSection("Werkbon PDF", Icons.Default.PictureAsPdf)
         val pdfProjects = orderedProjectLabels(state, (entries.map { it.project } + expenses.map { it.project }).distinct())
         if (pdfProjects.isEmpty()) AdmEmpty("Bu hafta henüz boş", "Çalışma veya gider eklediğinde proje PDF’leri burada görünecek.", Icons.Default.Description)
@@ -339,7 +389,12 @@ fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initia
         }
     }
     newEntry?.let { draft ->
-        WorkEntryEditor(draft, projects, workersOn(draft.day), true, { newEntry = null }, { if(it.worker in workersOn(it.day)&&it.project in projects&&saveEntries(entries + it)) newEntry = null }, { newEntry = null },state::workDefaults)
+        WorkEntryEditor(draft, projects, workersOn(draft.day), true, { newEntry = null }, { if(saveEntries(null,it)) newEntry = null },
+            { newEntry = null },state::workDefaults,error=workError)
+    }
+    editing?.let{row->
+        WorkEntryEditor(row,projects,workersOn(row.day),false,{ editing=null },{changeWork(row,it)},{changeWork(row,null)},state::workDefaults,
+            busy=workBusy,error=workError)
     }
     fun generatePdf(label: String) {
         if (pdfBusy) return

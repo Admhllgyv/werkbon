@@ -22,3 +22,5 @@ For fine-grained private examples and requirements, use the original handoff in 
 
 ## Owner clarification: manager authority (mandatory)
 APK is the primary management system, not dependent on employee portal input. From the existing Werkbon screen, the manager must create, edit and delete ordinary work independently and directly correct or cancel approved/imported work regardless of source. Use safe journaled correction/reconciliation with clear pending/error status and preserve signature/invoice/history constraints. Portal/WhatsApp do not determine manager access. Apply equivalent safe manager access to receipts; see issue #4. Do not treat forcing another menu as resolution.
+
+Ordinary local entries and unrelated PDFs remain available during a safe sync pause or unrelated pending correction. An exact synced work correction uses the saved portal account and preserves the original employee identity. The manager can complete a pending correction from Werkbon after reconnecting.
