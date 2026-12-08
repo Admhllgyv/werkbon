@@ -56,12 +56,19 @@ internal data class TimewaxAccessSnapshot(val configured:Boolean,val accounts:Li
     }
 }
 
+/** Show only active employees in the APK registry, with an exact verified source link. */
+internal fun currentTimewaxIds(currentWorkers:Set<String>,users:List<JSONObject>):Set<String> =
+    currentWorkers.mapNotNull{name->
+        users.singleOrNull{it.optString("apkSourceWorker")==name&&it.optBoolean("active")}
+            ?.optString("id")?.takeIf{id->id.matches(Regex("[a-f0-9]{32}"))&&users.count{it.optString("id")==id}==1}
+    }.toSet()
+
 /** Permission controls remain visible even when the provider is unavailable.
  * A missing permission or failed connection is never shown as an empty plan. */
 @Composable
-internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean=false){
+internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean=false,currentWorkers:Set<String>?=null){
     var reload by remember(session){mutableStateOf(0)}
-    var snapshot by remember(session,reload){mutableStateOf<TimewaxAccessSnapshot?>(null)}
+    var snapshot by remember(session,reload,currentWorkers){mutableStateOf<TimewaxAccessSnapshot?>(null)}
     var loading by remember(session,reload){mutableStateOf(session!=null)}
     var error by remember(session,reload){mutableStateOf("")}
     var edit by remember(session){mutableStateOf(false)}
@@ -69,9 +76,18 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
     val today=LocalDate.now()
     var year by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR))}
     var week by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))}
-    LaunchedEffect(session,reload){
+    LaunchedEffect(session,reload,currentWorkers){
         if(session==null)return@LaunchedEffect
-        try{snapshot=TimewaxAccessSnapshot.parse(TeamApi(session).json("/api/admin/timewax-access"))}
+        loading=true;error=""
+        try{
+            val api=TeamApi(session)
+            val data=TimewaxAccessSnapshot.parse(api.json("/api/admin/timewax-access"))
+            snapshot=if(currentWorkers==null)data else {
+                val rows=api.json("/api/admin/users").getJSONArray("users")
+                val ids=currentTimewaxIds(currentWorkers,(0 until rows.length()).map{rows.getJSONObject(it)})
+                data.copy(accounts=data.accounts.filter{it.id in ids&&it.active})
+            }
+        }
         catch(e:CancellationException){throw e}
         catch(e:Exception){error=e.message?:"Timewax durumu doğrulanamadı."}
         finally{loading=false}
@@ -89,7 +105,7 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
         },style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        AdmAction("Timewax erişimleri",{editingUser=null;edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading)
+        AdmAction("Timewax erişimleri",{editingUser=null;edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading&&snapshot?.accounts?.isNotEmpty()==true)
         AdmAction("Bağlantı durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=session!=null&&!loading)
         if(session==null)Text("Ayarlar → Bağlantılar → Ekip portalı üzerinden bağlanın. Yetki verilmeden plan gösterilmez.",style=MaterialTheme.typography.bodySmall)
     }
@@ -109,26 +125,27 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
             }
         }
     }
-    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++},onlyUserId=editingUser)
+    if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++},onlyUserId=editingUser,
+        allowedUserIds=if(currentWorkers==null)null else snapshot?.accounts.orEmpty().map{it.id}.toSet())
 }
 
 @Composable
-internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit,onlyUserId:String?=null){
+internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit,onlyUserId:String?=null,allowedUserIds:Set<String>?=null){
     val scope=rememberCoroutineScope()
     val endpoint="/api/admin/timewax-access"
-    var accounts by remember(session,onlyUserId){mutableStateOf<List<TimewaxAccount>?>(null)}
-    var draft by remember(session,onlyUserId){mutableStateOf<Map<String,Boolean>>(emptyMap())}
-    var loading by remember(session,onlyUserId){mutableStateOf(true)}
-    var saving by remember(session,onlyUserId){mutableStateOf(false)}
-    var configured by remember(session,onlyUserId){mutableStateOf(false)}
-    var reload by remember(session,onlyUserId){mutableStateOf(0)}
-    var error by remember(session,onlyUserId){mutableStateOf("")}
-    LaunchedEffect(session,onlyUserId,reload){
+    var accounts by remember(session,onlyUserId,allowedUserIds){mutableStateOf<List<TimewaxAccount>?>(null)}
+    var draft by remember(session,onlyUserId,allowedUserIds){mutableStateOf<Map<String,Boolean>>(emptyMap())}
+    var loading by remember(session,onlyUserId,allowedUserIds){mutableStateOf(true)}
+    var saving by remember(session,onlyUserId,allowedUserIds){mutableStateOf(false)}
+    var configured by remember(session,onlyUserId,allowedUserIds){mutableStateOf(false)}
+    var reload by remember(session,onlyUserId,allowedUserIds){mutableStateOf(0)}
+    var error by remember(session,onlyUserId,allowedUserIds){mutableStateOf("")}
+    LaunchedEffect(session,onlyUserId,allowedUserIds,reload){
         loading=true;error="";accounts=null;draft=emptyMap()
         try{
             val data=TeamApi(session).json(endpoint)
             configured=data.getBoolean("configured")
-            accounts=TimewaxAccount.parse(data).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)}
+            accounts=TimewaxAccount.parse(data).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)&&(allowedUserIds==null||it.id in allowedUserIds)}
         }catch(e:CancellationException){throw e}
         catch(e:Exception){error=e.message?:"Timewax ayarları alınamadı."}
         finally{loading=false}
@@ -186,7 +203,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                         saving=true;error=""
                         try{
                             val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
-                            val updated=TimewaxAccount.parse(result).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)}
+                            val updated=TimewaxAccount.parse(result).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)&&(allowedUserIds==null||it.id in allowedUserIds)}
                             require(changes.all{change->
                                 val a=updated.singleOrNull{it.id==change.getString("userId")}
                                 a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available||!a.configured)

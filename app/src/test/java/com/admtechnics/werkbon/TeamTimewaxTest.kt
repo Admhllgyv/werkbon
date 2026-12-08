@@ -41,4 +41,10 @@ class TeamTimewaxTest{
         assertTrue(booking.on(LocalDate.of(2026,12,8)))
         assertFalse(booking.on(LocalDate.of(2026,12,9)))
     }
+    @Test fun onlyCurrentExactlyBoundActiveEmployeesAppearInPermissionList(){
+        fun user(id:String,source:String,active:Boolean=true)=JSONObject().put("id",id.repeat(32)).put("apkSourceWorker",source).put("active",active)
+        val users=listOf(user("a","Current"),user("b","Former"),user("c","Disabled",false),
+            user("d","").put("name","Unbound"))
+        assertEquals(setOf("a".repeat(32)),currentTimewaxIds(setOf("Current","Disabled","Unbound"),users))
+    }
 }

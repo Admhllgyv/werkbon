@@ -71,7 +71,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             }
         } else if(plan){
             AdmAction("Ekip takvimine dön",{plan=false},icon=Icons.Default.CalendarToday,primary=false)
-            TeamTimewaxStatusPanel(session,showPlanning=true)
+            TeamTimewaxStatusPanel(session,showPlanning=true,currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet())
         } else {
             // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
             val allWork = remember(state,workRevision) { reportWork(WeekStore.load(ctx)) }
@@ -148,7 +148,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 },Modifier.weight(1f),Icons.Default.Language,primary=false,enabled=session!=null)
             }
             AdmSection("Çalışanlar", Icons.Default.Groups)
-            val names = (state.workers.map { it.name } + work.map { it.entry.worker }).distinct()
+            val names = (state.workers.filter{it.profile.active}.map { it.name } + work.map { it.entry.worker }).distinct()
             if (names.isEmpty()) AdmEmpty("Henüz çalışan yok", "Ayarlar → Çalışanlar bölümünden ekleyin.", Icons.Default.Groups)
             else AdmCard(padding = 0.dp) {
                 names.forEachIndexed { index, name ->

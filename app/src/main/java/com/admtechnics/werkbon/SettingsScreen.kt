@@ -113,7 +113,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         AdmListRow("Senkronizasyon",if(TeamRestoreGate.paused(ctx))"Geri yükleme sonrası duraklatıldı" else if(sync.checkedAt>0)"Son sunucu kontrolü mevcut" else "Bağlantı doğrulanmadı",Icons.Default.Sync,onClick={profileName=null;fromConnections=true;section=9})
                     }
                 }
-                14 -> TeamTimewaxStatusPanel(remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()})
+                14 -> TeamTimewaxStatusPanel(remember{runCatching{TeamCredentials.load(ctx)}.getOrNull()},currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet())
                 15 -> {
                     val mail by BestellingInbox.snapshot.collectAsState()
                     val scope=rememberCoroutineScope()

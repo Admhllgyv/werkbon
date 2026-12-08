@@ -43,10 +43,6 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     var historyError by remember { mutableStateOf("") }
     var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
-    var showAccountForm by remember { mutableStateOf(false) }
-    var newWorker by remember { mutableStateOf(focusWorker.orEmpty()) }
-    var newUsername by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -157,8 +153,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }, Modifier.weight(1f), Icons.Default.OpenInBrowser, primary = false)
             }
             if (accountMode&&!connectionOnly) {
-            Text("APK tek yönetim merkezidir. Çalışan hesaplarıyla bir kez eşleştir, ardından tüm proje ve haftalık kayıtlarını siteye gönder.", style = MaterialTheme.typography.bodySmall)
-            for (worker in state.workers.filter{it.profile.active&&(focusWorker==null||it.name==focusWorker)}) {
+            Text(if(focusWorker==null) "Çalışan hesabı ve şifre çalışan kartından oluşturulur. Doğrulanmış hesaplar otomatik bağlanır." else "Yalnız eski veya çakışan bir hesabı doğrulamak için bu ekranı kullanın.", style = MaterialTheme.typography.bodySmall)
+            for (worker in state.workers.filter{it.profile.active&&it.name==focusWorker}) {
                 val assigned = workerLinks[worker.name].orEmpty()
                 val choices = siteUsers.filter { u->(u.optBoolean("active",true)||u.optString("id")==assigned)&&
                     (u.optString("apkSourceWorker").isBlank()||u.optString("apkSourceWorker")==worker.name)&&
@@ -186,48 +182,6 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                         } catch (e: Exception) { error = e.message ?: "Hesap seçimi kaydedilemedi." }
                     }
                 })
-            }
-            TextButton(onClick = { showAccountForm = !showAccountForm }, enabled = !busy) {
-                Text(if (showAccountForm) "Yeni hesap formunu kapat" else "Yeni çalışan hesabı oluştur (APK)")
-            }
-            if (showAccountForm) {
-                Picker("Werkbon çalışanı", newWorker, state.workers.filter{it.profile.active&&(focusWorker==null||it.name==focusWorker)&&workerLinks[it.name].orEmpty().isBlank()}.map { it.name }, { newWorker = it })
-                AdmField("Çalışan kullanıcı adı", newUsername, { newUsername = it },
-                    icon = Icons.Default.Person, placeholder = "Örnek: yusuf")
-                AdmField("İlk giriş şifresi (en az 12 karakter)", newPassword, { newPassword = it },
-                    icon = Icons.Default.Lock, secret = true, keyboardType = KeyboardType.Password)
-                AdmAction(if (busy) "Hesap oluşturuluyor…" else "Çalışana site hesabı oluştur", {
-                    val active = connection ?: return@AdmAction
-                    scope.launch {
-                        busy = true; error = ""
-                        try {
-                            val worker = state.workers.singleOrNull { it.name == newWorker }
-                                ?: throw IllegalArgumentException("Önce çalışanı seçin.")
-                            require(worker.profile.active&&workerLinks[worker.name].orEmpty().isBlank()&&siteUsers.none{it.optString("apkSourceWorker")==worker.name}){"Çalışanın mevcut bağlantısını kullanın; ikinci hesap oluşturmayın."}
-                            require(newUsername.matches(Regex("[A-Za-z0-9._-]{2,64}"))) {
-                                "Kullanıcı adı en az 2 karakter olmalı; yalnızca harf, rakam, nokta, alt çizgi veya tire kullanılabilir."
-                            }
-                            require(newPassword.length >= 12) { "Şifre en az 12 karakter olmalı." }
-                            require(siteUsers.none { it.optString("username").equals(newUsername, true) }) {
-                                "Bu kullanıcı adı zaten kayıtlı. Yeni hesap açmak yerine listeden eşleştirin."
-                            }
-                            val response = TeamApi(active).json("/api/admin/users", "POST",
-                                JSONObject().put("username", newUsername.trim())
-                                    .put("name", worker.name).put("password", newPassword)
-                                    .put("role", "employee").put("phone", "").put("projectIds", JSONArray())
-                                    .put("workDays", JSONArray().apply { for (day in 0..5) put(day) }))
-                            val createdId = response.getJSONObject("user").getString("id")
-                            val next = workerLinks + (worker.name to createdId)
-                            TeamWorkerLinks.saveDraft(ctx,active.url,next)
-                            workerLinks = next
-                            newPassword = ""; newUsername = ""; newWorker = ""; showAccountForm = false
-                            notice = "Çalışan hesabı oluşturuldu ve Werkbon çalışanına bağlandı. Senkronizasyon ile projeleri ve ücretleri gönderin."
-                            refresh++
-                        } catch (e: Exception) { error = e.message ?: "Çalışan hesabı oluşturulamadı." }
-                        finally { busy = false }
-                    }
-                }, icon = Icons.Default.PersonAdd, enabled = !busy && newWorker.isNotBlank() &&
-                    newUsername.isNotBlank() && newPassword.length >= 12)
             }
             if(focusWorker!=null){
                 val chosen=workerLinks[focusWorker].orEmpty()
@@ -311,40 +265,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (accountMode) {
-            if(focusWorker==null&&!connectionOnly)AdmCard {
-                AdmSection("Çalışan web hesapları", Icons.Default.PersonOutline)
-                Text("Telefon, dil, çalışma günleri, müşteri erişimleri ve hesap durumunu yönetin. WhatsApp izni çalışanın kendi profilinden verilir.", style = MaterialTheme.typography.bodySmall)
-                var showTimewaxAccess by remember { mutableStateOf(false) }
-                AdmListRow("Timewax erişimleri", "Kişi bazında salt okunur planlama", Icons.Default.CalendarToday, onClick = { if (!busy && connection!=null) showTimewaxAccess=true })
-                val employees=siteUsers.filter{it.optString("role")=="employee"}
-                if(employees.isEmpty()&&!busy)AdmEmpty("Henüz çalışan hesabı yok","Yukarıdaki formdan web hesabı oluşturabilirsiniz.",Icons.Default.PersonAdd)
-                if(employees.any{it.optString("apkSourceWorker").isNotBlank()})Text("Bağlı çalışan hesaplarını ilgili çalışan kartından düzenleyin.",style=MaterialTheme.typography.bodySmall)
-                employees.filter{u->u.optString("apkSourceWorker").isNotBlank()&&state.workers.none{it.name==u.optString("apkSourceWorker")}}.forEach{u->
-                    FinanceNotice(u.optString("name")+": Bağlı yerel çalışan bulunamadı. Mevcut sunucu hesabı korunuyor; eşleşmeyi kontrol edin.",true)
-                }
-                var editingUser by remember { mutableStateOf<String?>(null) }
-                var accessUser by remember { mutableStateOf<String?>(null) }
-                siteUsers.filter { it.optString("role") == "employee"&&it.optString("apkSourceWorker").isBlank() }.forEach { user ->
-                    val id = user.optString("id")
-                    val phone = user.optString("phone")
-                    AdmListRow(user.optString("name"),
-                        "${if (user.optBoolean("active")) "Etkin" else "Kapalı"} · ${phone.ifBlank { "Telefon yok" }} · ${user.optString("preferredLanguage", "tr").uppercase()}",
-                        Icons.Default.PersonOutline, onClick = { if (!busy) editingUser = id })
-                    AdmListRow("Müşteri erişimleri", user.optString("name"), Icons.Default.Business,
-                        onClick = { if (!busy) accessUser = id })
-                    AdmDivider()
-                }
-                val editing = siteUsers.firstOrNull { it.optString("id") == editingUser }
-                val activeConnection = connection
-                if(showTimewaxAccess&&activeConnection!=null)TeamTimewaxAccessEditor(activeConnection,{showTimewaxAccess=false},{message->showTimewaxAccess=false;notice=message;refresh++})
-                if (editing != null && activeConnection != null) TeamWorkerAccountEditor(
-                    activeConnection, editing, siteUsers, { editingUser = null },
-                    { message -> editingUser = null; notice = message; refresh++ })
-                val access=siteUsers.firstOrNull { it.optString("id")==accessUser }
-                if(access!=null&&activeConnection!=null)TeamCustomerAccessEditor(
-                    activeConnection,access,{accessUser=null},
-                    {message->accessUser=null;notice=message;refresh++})
-            }
+            // Current employees and their permissions are managed only from their APK cards.
         } else if (page == 3) {
             connection?.let { TeamLeavePanel(it, refresh) { message -> notice = message; refresh++ } }
         } else if (page != 2) {
@@ -470,7 +391,7 @@ private fun TeamReviewSheet(state: AppState, session: TeamConnection, record: JS
             if (record.optString("note").isNotBlank()) Text(record.getString("note"))
         }
         if (approved) {
-            if (!isReceipt) Picker("Werkbon çalışanı", workerName, state.workers.map { it.name }, { workerName = it })
+            if (!isReceipt) Picker("Werkbon çalışanı", workerName, state.workers.filter{it.profile.active||it.name==workerName}.map { it.name }, { workerName = it })
             Picker("Werkbon projesi", projectLabel, labels, { projectLabel = it })
             if (isReceipt) Picker("Gider kategorisi", category, state.categories, { category = it })
             AdmAction(if (busy) "İşleniyor…" else "Werkbon'a işle", {
