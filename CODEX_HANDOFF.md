@@ -1,11 +1,19 @@
 # Current checkpoint — 8 December 2026
 
+## Manager summaries and Timewax day details
+
+- The APK has independent, initially disabled daily and weekly manager summaries. The private handoff's 19:00 and Friday defaults apply. Clock or weekday changes take effect the next local date. Switching a summary off cancels its pending messages immediately.
+- Approved pilot templates send the date range and a link. The paired manager APK reads the current totals for that exact date range. Overlapping copies of imported work are counted once. Employee details and financial amounts are absent from the message.
+- Schema 27 adds the two schedule records and extends the notification journal. Focused API and backup checks passed for timing, independent settings, stale revisions, duplicate prevention, private totals and compatibility with schema 26. An isolated in-place upgrade from the actual schema 26 source and a separate backup rollback both passed.
+- Timewax day details use the approved read-only cards and fixed close button. Planned times appear only for timed items returned by the permitted source. The live read-only source still requires authorization and verification.
+
 ## Work entry, time controls and signature range
 
 - The APK hour and break sheets match the approved hour/minute selectors and six shortcuts. Exact minutes are still available without a keyboard. Choosing a time updates the edit form, and only saving that form changes the work record.
 - Portal work forms show their day in the sheet header. The correction and removal sheets use fixed actions, and the signature range sheet previews its selected work and total before requesting the authoritative signer preview.
 - An employee can withdraw their own current pending submission. The cancelled record remains visible in history, linked receipts and original images are preserved, and queued submission alerts are cancelled. Existing approval and import revision checks prevent a withdrawn or stale record from being processed.
 - Android compile/render tests and an isolated real Chromium and MariaDB start-only, finish, withdraw, replace, approve and import-acknowledgement flow passed. See the latest GitHub Actions run for this source before distributing a matched package. Continue with the remaining manager notification events and visual pairs.
+- All five jobs passed in [GitHub Actions 48105396946](https://github.com/Admhllgyv/werkbon/actions/runs/48105396946). [Matched artifact 16187597546](https://github.com/Admhllgyv/werkbon/actions/runs/48105396946/artifacts/16187597546) was produced from `d3f0acd0624037c0991cc6e89af90f3e36a9b55e` with schema 26. Local checks passed 224 Android, 411 Node/MariaDB and 16 browser tests.
 
 ## Latest verified test package
 

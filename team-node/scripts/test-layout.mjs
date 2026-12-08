@@ -463,7 +463,8 @@ try{
   await page.close();
  }
  // Test authorized view separately so the existing three-tab design assertions remain intact.
- for(const {viewport,lang} of [{viewport:{width:320,height:640},lang:'tr'},{viewport:{width:360,height:740},lang:'nl'},{viewport:{width:1280,height:800},lang:'en'}]){
+ for(const {viewport,lang} of [{viewport:{width:320,height:640},lang:'tr'},{viewport:{width:393,height:820},lang:'tr'},
+   {viewport:{width:360,height:740},lang:'nl'},{viewport:{width:1280,height:800},lang:'en'}]){
    const page=await browser.newPage({viewport,extraHTTPHeaders:{'x-test-language':lang},locale:lang,timezoneId:'Europe/Brussels'});
    let permitted=true;const errors=[],requests=[];
    page.on('pageerror',e=>errors.push(e.message));
@@ -472,7 +473,8 @@ try{
      const q=new URL(route.request().url()).searchParams;
      requests.push(route.request().method());
      return permitted?route.fulfill({json:{source:'Timewax',start:q.get('start'),end:q.get('end'),
-       events:q.get('start')==='2026-08-10'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false},{title:'Synthetic second plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'16:00',endTime:'17:00',allDay:false}]:[]}}):
+       fetchedAt:'2026-08-13T10:00:00Z',
+       events:q.get('start')==='2026-08-10'?[{title:'Synthetic Timewax plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',startTime:'07:00',endTime:'15:45',allDay:false},{title:'Synthetic second plan',startDate:'2026-08-13',endDate:'2026-08-13',endAtDate:'2026-08-13',allDay:true}]:[]}}):
        route.fulfill({status:403,json:{detail:'Access revoked'}});
    });
    await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
@@ -480,7 +482,7 @@ try{
    await page.locator('[data-tw-date="2026-08-13"]').waitFor();
    assert.equal(await page.locator('[data-tw-date]').count(),7);
    assert.equal(await page.locator('[data-tw-date="2026-08-10"]').count(),1);
-   if(lang==='tr')await capturePortal(page,'portal-timewax.png');
+   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-timewax.png');
    assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
    assert.equal(await page.locator('.nav-item[aria-current="page"]').getAttribute('data-tab'),'timewax');
    await page.locator('.profile-button').click();
@@ -492,16 +494,21 @@ try{
    const first=await geometry();
    for(const rect of first){assert.ok(Math.abs(rect[2]-first[0][2])<.1);assert.equal(rect[1],first[0][1]);assert.equal(rect[3],first[0][3]);}
    await page.locator('[data-tw-date="2026-08-13"]').click();
-   assert.deepEqual(await page.locator('.modal .timewax-event strong').allTextContents(),['Synthetic Timewax plan','Synthetic second plan']);
+   await checkStaffSheet(page,viewport);
+   await checkStaffFooter(page);
+   assert.deepEqual(await page.locator('.modal .timewax-event h3').allTextContents(),['Synthetic Timewax plan','Synthetic second plan']);
+   assert.equal(await page.locator('.modal .timewax-event').first().locator('.staff-profile-detail').count(),3,'Timed plan includes its source time');
+   assert.equal(await page.locator('.modal .timewax-event').last().locator('.staff-profile-detail').count(),2,'Date-only plan does not invent a time');
    assert.doesNotMatch(await page.locator('.modal .modal-body').textContent(),/\[object HTMLElement\]/);
    assert.equal(await page.locator('.modal input,.modal textarea,.modal select,.modal .staff-sign-trigger').count(),0);
-   await page.keyboard.press('Escape');
+   if(lang==='tr')await capturePortal(page,`portal-timewax-day-${viewport.width}.png`);
+   await page.locator('.modal .staff-sheet-footer button').click();
    await page.locator('.staff-period-nav .icon-button').last().click();
    await page.locator('[data-tw-date="2026-08-17"]').waitFor();
    assert.equal(await page.locator('.timewax-event').count(),0);
    await page.locator('[data-tw-date="2026-08-17"]').click();
    assert.equal(await page.locator('.modal .timewax-event').count(),0);
-   assert.equal(await page.locator('.modal .modal-body > p').count(),2);
+   assert.equal(await page.locator('.modal .modal-body p').count(),1);
    await page.keyboard.press('Escape');
    for(const tab of ['calendar','weekly','monthly','timewax']){
      await page.locator('[data-tab="'+tab+'"]').click();

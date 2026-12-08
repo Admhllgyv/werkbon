@@ -25,6 +25,16 @@ function languagePath() {
   try { return path.join(path.dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int'); }
   catch { return path.join(root, 'ocr-data'); }
 }
+function managerSummaryTemplates(env,mode){
+  return Object.fromEntries(['tr','nl','ro','en','fr','de','bg'].flatMap(locale=>{
+    const key='WHATSAPP_MANAGER_'+mode.toUpperCase(),suffix=locale.toUpperCase();
+    const name=env[key+'_TEMPLATE_'+suffix]||'',language=env[key+'_LANGUAGE_'+suffix]||'';
+    if(!name&&!language)return [];
+    if(!/^[a-z0-9_]{1,512}$/.test(name)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language)||language.split('_')[0]!==locale)
+      throw new Error('WhatsApp firma özeti için '+suffix+' adı ve aynı dile ait onaylı dil kodu gerekli.');
+    return [[locale,{name,language}]];
+  }));
+}
 
 export function configFromEnv(env = process.env) {
   const publicUrl = (env.ADM_PUBLIC_URL || '').replace(/\/+$/, '');
@@ -82,6 +92,13 @@ export function configFromEnv(env = process.env) {
     whatsappManagerMissingEnabled:flag(env.ADM_MANAGER_MISSING_ALERTS_ENABLED),
     whatsappManagerMissingAppLinks:flag(env.ADM_MANAGER_MISSING_APP_LINKS_ENABLED),
     whatsappManagerMissingAdmin:(env.ADM_MANAGER_MISSING_ALERT_ADMIN||'').trim().toLowerCase(),
+    whatsappManagerSummariesEnabled:flag(env.ADM_MANAGER_SUMMARIES_ENABLED),
+    whatsappManagerSummaryAppLinks:flag(env.ADM_MANAGER_SUMMARY_APP_LINKS_ENABLED),
+    whatsappManagerSummaryAdmin:(env.ADM_MANAGER_SUMMARY_ADMIN||'').trim().toLowerCase(),
+    whatsappManagerSummaryTemplates:{
+      daily:managerSummaryTemplates(env,'daily'),
+      weekly:managerSummaryTemplates(env,'weekly'),
+    },
     whatsappSignatureEnabled: flag(env.ADM_SIGNATURE_REMINDERS_ENABLED),
     timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),
     timewaxGoogleClientId: env.ADM_TIMEWAX_GOOGLE_CLIENT_ID||'',

@@ -5,6 +5,7 @@ const screens = {
   signature:{flag:'whatsappSignatureReceivedAppLinks',title:'Müşteri imzası',menu:'İmzalar'},
   work:{flag:'whatsappManagerWorkAppLinks',title:'Yeni çalışma kaydı',menu:'Gelen kayıtlar'},
   missing:{flag:'whatsappManagerMissingAppLinks',title:'Eksik çalışma kaydı',menu:'Eksikler'},
+  summary:{flag:'whatsappManagerSummaryAppLinks',title:'Firma özeti',fallback:'Uygulama açılmazsa Werkbon’da Özet bölümüne gidin.'},
 };
 
 function portalOrigin(config,screen) {
@@ -35,7 +36,7 @@ export function registerManagerAppLinks(app, config) {
 <body><main><h1>${screen.title}</h1>
 <p>Kaydı görüntülemek için Werkbon’da yönetici hesabınızla açın.</p>
 <nav><a href="${appLink}">Werkbon’da aç</a></nav>
-<p>Uygulama açılmazsa Werkbon’da Ekip → ${screen.menu} bölümüne gidin.</p>
+<p>${screen.fallback||'Uygulama açılmazsa Werkbon’da Ekip → '+screen.menu+' bölümüne gidin.'}</p>
 </main></body></html>`);
   });
 }

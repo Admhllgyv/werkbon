@@ -10,7 +10,8 @@ import {allowedWhatsAppEvent} from './whatsapp-event-settings.mjs';
 import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION} from './schema.mjs';
+import {readManagerSummaries,managerSummaryDue,managerSummaryId} from './manager-summary.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION, MANAGER_SUMMARY_EVENTS} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -95,6 +96,8 @@ const managerWorkEnabled=config=>config.outboundEnabled===true&&config.whatsappM
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerWorkAdmin||'');
 const managerMissingEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerMissingEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerMissingAdmin||'');
+export const managerSummariesEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerSummariesEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerSummaryAdmin||'');
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -115,6 +118,7 @@ export const correctionRequestTemplate=(config,user)=>localizedTemplate(config.w
 export const signatureReceivedTemplate=(config,user)=>localizedTemplate(config.whatsappSignatureReceivedTemplates,user);
 export const managerWorkTemplate=(config,user)=>localizedTemplate(config.whatsappManagerWorkTemplates,user);
 export const managerMissingTemplate=(config,user)=>localizedTemplate(config.whatsappManagerMissingTemplates,user);
+export const managerSummaryTemplate=(config,user,mode)=>localizedTemplate(config.whatsappManagerSummaryTemplates?.[mode],user);
 function ready(config,getTemplate){
   if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId||'')||
     !/^v\d+\.\d+$/.test(config.whatsappGraphVersion||'')||!config.whatsappAppSecret||!config.whatsappVerifyToken||
@@ -134,6 +138,7 @@ export const correctionRequestReady=config=>correctionRequestEnabled(config)&&re
 export const signatureReceivedReady=config=>signatureReceivedEnabled(config)&&ready(config,signatureReceivedTemplate);
 export const managerWorkReady=config=>managerWorkEnabled(config)&&ready(config,managerWorkTemplate);
 export const managerMissingReady=config=>managerMissingEnabled(config)&&ready(config,managerMissingTemplate);
+export const managerSummaryReady=(config,mode)=>managerSummariesEnabled(config)&&ready(config,(c,user)=>managerSummaryTemplate(c,user,mode));
 function validEvent(row,event){
   return event==='returned'?row.status==='rejected':event==='approved'?(automaticImport(row)?row.status==='imported':['approved','imported'].includes(row.status)):
     event==='cancelled'&&row.status==='cancelled';
@@ -273,10 +278,26 @@ async function planManagerMissing(db,day,instant){
   });
 }
 
-function templateWithDates(config,user,template,dates){
+const summaryEvents=Object.values(MANAGER_SUMMARY_EVENTS);
+async function planManagerSummaries(db,parts,window,instant){
+  const config=db.config,stamp=instant.toISOString();
+  await db.transaction(async c=>{
+    await lock(c);
+    const admin=await managerRecipient(c,config,config.whatsappManagerSummaryAdmin);
+    if(!admin)return;
+    const {schedules}=await readManagerSummaries(c,parts.day);
+    for(const schedule of schedules){
+      const range=managerSummaryDue(schedule,parts,window);
+      if(range)await enqueue(c,admin,{id:managerSummaryId(schedule.mode,range),revision:1},
+        MANAGER_SUMMARY_EVENTS[schedule.mode],'manager-summary-v1',stamp);
+    }
+  });
+}
+
+function templateWithDates(config,user,template,dates,link=config.publicUrl){
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-      [dates,config.publicUrl].map(text=>({type:'text',text}))}]}};
+      [dates,link].map(text=>({type:'text',text}))}]}};
 }
 function buildLeaveTemplate(config,user,row,event){
   const template=leaveDecisionTemplate(config,user),locale=user.preferred_language||'tr';
@@ -336,13 +357,15 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!signatureReceivedEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,SIGNATURE_RECEIVED_NOTIFICATION]);
     if(!managerWorkEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_WORK_NOTIFICATION]);
     if(!managerMissingEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_MISSING_NOTIFICATION]);
+    if(!managerSummariesEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...summaryEvents]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config)&&!managerMissingEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config)&&!managerMissingEnabled(config)&&!managerSummariesEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
   if(weekly)await planWeeklyMissing(db,weeklyMissingSlot(weekly,first,window),first,started);
   if(managerMissingEnabled(config))await planManagerMissing(db,first.day,started);
+  if(managerSummariesEnabled(config))await planManagerSummaries(db,first,window,started);
   const rows=await db.query("SELECT id FROM workflow_notifications WHERE status IN "+ACTIVE+" ORDER BY (status='waiting_setup'),created_at,id LIMIT ?",[limit]);
   for(const item of rows){
     const time=clock(),parts=localParts(time);
@@ -354,6 +377,21 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       if(!n||!['pending','waiting_setup'].includes(n.status))return null;
       const setStatus=status=>c.execute('UPDATE workflow_notifications SET status=?,updated_at=? WHERE id=?',[status,time.toISOString(),n.id]);
       if(Date.parse(n.created_at)<=time.getTime()-86400000){await setStatus('expired');return null;}
+      if(summaryEvents.includes(n.event)){
+        const {schedules}=await readManagerSummaries(c,parts.day);
+        const schedule=schedules.find(item=>MANAGER_SUMMARY_EVENTS[item.mode]===n.event);
+        const range=managerSummaryDue(schedule,parts,window);
+        if(!managerSummariesEnabled(config)||!range||localParts(n.created_at).day!==parts.day||n.entry_id!==managerSummaryId(schedule.mode,range)){
+          await setStatus('cancelled');return null;
+        }
+        const admin=await managerRecipient(c,config,config.whatsappManagerSummaryAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        const template=managerSummaryTemplate(config,admin,schedule.mode);
+        if(!template||!managerSummaryReady(config,schedule.mode)){await setStatus('waiting_setup');return null;}
+        const dates=range.start===range.end?range.end:range.start+' – '+range.end;
+        await setStatus('dispatching');
+        return {id:n.id,payload:templateWithDates(config,admin,template,dates,managerRequestLink(config,'summary',n.entry_id))};
+      }
       if(n.event===WEEKLY_MISSING_NOTIFICATION){
         const weekStart=weekly?weeklyMissingSlot(weekly,parts,window):null;
         if(!weekStart||localParts(n.created_at).day!==parts.day||n.entry_id!==weeklyMissingId(n.user_id,weekStart)||

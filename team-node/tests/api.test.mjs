@@ -6,6 +6,7 @@ import { createApp } from '../src/app.mjs';
 import { parseReceipt } from '../src/ocr.mjs';
 import { todayAmsterdam } from '../src/api-support.mjs';
 import {deliverWorkflowNotifications} from '../src/workflow-notifications.mjs';
+import {localTime} from '../src/reminders.mjs';
 import {applyStatuses} from '../src/whatsapp.mjs';
 import { hasTestDb, testDatabase } from './helpers.mjs';
 
@@ -152,7 +153,7 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal((await put('nl', 'unknown', 'Test')).status, 404);
   const initial = await read('nl');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.templates.length, 19);
+  assert.equal(initial.data.templates.length, 21);
   assert.deepEqual(select(initial).configured, {name: 'synthetic_hours', language: 'nl'});
   assert.deepEqual(select(initial, 'bestelling_received').configured, {name: 'synthetic_orders', language: 'nl'});
   assert.equal(select(await read('en')).configured, null);
@@ -175,6 +176,68 @@ integration('WhatsApp template drafts are private, localized, revision checked a
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM workflow_notifications')).n), 0);
   assert.equal((await put('nl', 'start_question', '', 1)).status, 200);
   assert.deepEqual([select(await read('nl')).message, select(await read('nl')).revision], ['', 2]);
+});
+
+integration('daily and weekly manager summaries use approved local slots and link to private current totals',async t=>{
+  const phone='+32470000009';
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappManagerSummariesEnabled:true,whatsappManagerSummaryAppLinks:true,
+    whatsappManagerSummaryAdmin:'owner',whatsappPilotPhones:phone,whatsappToken:'synthetic',whatsappPhoneId:'1234',
+    whatsappGraphVersion:'v99.0',whatsappAppSecret:'synthetic',whatsappVerifyToken:'synthetic',publicUrl:'https://example.test',
+    whatsappManagerSummaryTemplates:{daily:{en:{name:'synthetic_daily_en',language:'en'}},weekly:{en:{name:'synthetic_weekly_en',language:'en'}}},
+  }});
+  await f.db.execute("UPDATE users SET phone=?,whatsapp_opt_in=1,preferred_language='en' WHERE id=?",[phone,f.ownerId]);
+  const url='/api/admin/whatsapp-manager-summaries';
+  const load=(token=f.admin)=>f.request('GET',url,undefined,token);
+  const save=(mode,payload,token=f.admin)=>f.request('PUT',url+'/'+mode,payload,token);
+  assert.equal((await load(f.employee)).status,403);
+  const {schedules}= (await load()).data;
+  assert.ok(schedules.every(row=>!row.current.enabled));
+  const daily={enabled:true,weekday:0,clock:'19:00',revision:0};
+  assert.equal((await save('daily',daily,f.employee)).status,403);
+  assert.equal((await save('daily',{...daily,clock:'21:00'})).status,422);
+  const activated=await save('daily',daily);
+  assert.equal(activated.status,200,JSON.stringify(activated.data));
+  assert.equal((await save('daily',daily)).status,409);
+  const setting=activated.data.schedules[0];
+  assert.equal(setting.current.enabled,false);
+  const {effectiveFrom:day}=setting,weekday=(new Date(day+'T00:00:00Z').getUTCDay()+6)%7+1;
+  assert.equal((await save('weekly',{...daily,weekday})).status,200);
+  const confirmed=await f.entry({workDate:day,end:'11:00'});
+  assert.equal((await f.request('POST','/api/admin/entries/'+confirmed.id+'/approve',{revision:1},f.admin)).status,200);
+  await f.db.execute("INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    ['team:'+confirmed.id,f.uid,f.pid,day,'07:00','11:00',30,1600,new Date().toISOString()]);
+  await f.entry({workDate:day,start:'12:00',note:'Synthetic private note',clientId:'summary-pending-work'});
+  const sent=[];
+  const fetchImpl=async(_url,options)=>{
+    sent.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({messages:[{id:'synthetic-summary-'+sent.length}]})};
+  };
+  await deliverWorkflowNotifications(f.db,{instant:localTime(setting.today,19),fetchImpl});
+  await deliverWorkflowNotifications(f.db,{instant:localTime(day,18,59),fetchImpl});
+  assert.equal(sent.length,0);
+  await Promise.all([0,1].map(()=>deliverWorkflowNotifications(f.db,{instant:localTime(day,19),fetchImpl})));
+  assert.equal(sent.length,2);
+  for(const [mode,template] of [['daily','synthetic_daily_en'],['weekly','synthetic_weekly_en']]){
+    const message=sent.find(item=>item.template.name===template);
+    assert.equal(message.to,phone.slice(1));
+    assert.equal(message.template.language.code,'en');
+    const link=new URL(message.template.components[0].parameters[1].text),id=link.pathname.split('/').at(-1);
+    const landing=await f.request('GET',link.pathname);
+    assert.match(landing.bytes.toString(),/adm-werkbon:\/\/summary\//);
+    assert.doesNotMatch(landing.bytes.toString(),/Synthetic|private note/);
+    const target='/api/admin/whatsapp-manager-summary/'+id;
+    assert.equal((await f.request('GET',target,undefined,f.employee)).status,403);
+    const response=await f.request('GET',target,undefined,f.admin);
+    assert.equal(response.status,200,JSON.stringify(response.data));
+    const {summary}=response.data;
+    assert.equal(summary.mode,mode);
+    assert.equal(summary.end,day);
+    assert.equal(summary.confirmedWork,1);
+    assert.equal(summary.pendingWork,1);
+    assert.equal(summary.minutes,210);
+  }
+  assert.doesNotMatch(JSON.stringify(sent),/Synthetic private note|1600|07:00/);
+  assert.equal((await save('daily',{...daily,enabled:false,revision:1})).status,200);
 });
 
 integration('portal submission receipts honor consent, pending revisions, event switches and the local window', async t=>{

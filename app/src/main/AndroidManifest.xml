@@ -34,6 +34,7 @@
                 <data android:scheme="adm-werkbon" android:host="signature" android:pathPrefix="/" />
                 <data android:scheme="adm-werkbon" android:host="work" android:pathPrefix="/" />
                 <data android:scheme="adm-werkbon" android:host="missing" android:pathPrefix="/" />
+                <data android:scheme="adm-werkbon" android:host="summary" android:pathPrefix="/" />
             </intent-filter>
         </activity>
     </application>

@@ -1206,12 +1206,24 @@ const TIMEWAX_COPY={
  bg:['График само за четене','Графикът на FVDL може да се промени. Записвайте реалните часове в календара ADM.','Графикът се зарежда…','Графикът не е наличен. Обновете страницата.','Няма планирани задачи','Цял ден','Планирана задача']
 };
 for(const [lang,copy] of Object.entries(TIMEWAX_COPY))Object.assign(STAFF_COPY[lang],Object.fromEntries(['twReadonly','twNotice','twLoading','twError','twEmpty','twAllDay','twBooking'].map((k,i)=>[k,copy[i]])));
-function timewaxEventCard(r){
-  const period=r.allDay?((r.startDate===r.endDate?staffDate(r.startDate):staffRangeLabel(r.startDate,r.endDate))+' · '+st('twAllDay')):
-    (r.startDate===r.endAtDate?staffDate(r.startDate)+' · '+r.startTime+' – '+r.endTime:
-      staffDate(r.startDate)+' '+r.startTime+' – '+staffDate(r.endAtDate)+' '+r.endTime);
-  return el('article',{class:'timewax-event'},el('span',{class:'entry-icon'},icon('calendar')),el('div',{},
-    el('strong',{},r.title),el('p',{class:'inline-meta'},period)));
+for(const [lang,[twWorker,twDate,twTime]] of Object.entries({
+  tr:['Çalışan','Planlama tarihi','Planlanan saat'],
+  nl:['Medewerker','Planningsdatum','Geplande tijd'],
+  ro:['Angajat','Data planificată','Ora planificată'],
+  en:['Employee','Planning date','Scheduled time'],
+  fr:['Employé','Date de planification','Horaire prévu'],
+  de:['Mitarbeitende Person','Planungsdatum','Geplante Zeit'],
+  bg:['Служител','Планирана дата','Планиран час'],
+}))Object.assign(STAFF_COPY[lang],{twWorker,twDate,twTime});
+function timewaxEventCard(event,day){
+  const date=staffDate(day,{day:'numeric',month:'long',year:'numeric'});
+  const period=event.allDay?null:event.startDate===event.endAtDate
+    ?event.startTime+' – '+event.endTime
+    :staffDate(event.startDate)+' '+event.startTime+' – '+staffDate(event.endAtDate)+' '+event.endTime;
+  const field=(label,value)=>el('div',{class:'staff-profile-detail'},el('span',{},st(label)),el('strong',{},value));
+  return el('article',{class:'card card-pad timewax-event'},
+    el('h3',{},el('strong',{},event.title)),
+    field('twWorker',state.user.name),field('twDate',date),period?field('twTime',period):null);
 }
 function staffTimewax(main){
   const first=mondayOf(state.timewaxDate||todayISO()),last=addDays(first,6),next=addDays(first,7),period=staffRangeLabel(first,last);
@@ -1242,9 +1254,10 @@ function staffTimewax(main){
           const items=onDay(day);
           return staffPeriodRow({title:staffDate(day,{weekday:'long',day:'numeric',month:'short'}),
             subtitle:items.map(r=>r.title).join(' · ')||st('twEmpty'),value:items.length?String(items.length):'',
-            attrs:{'data-tw-date':day},onClick:()=>showModal(staffDate(day),body=>{
-              body.append(el('p',{class:'inline-meta'},st('twReadonly')),...(items.length?items.map(timewaxEventCard):[el('p',{},st('twEmpty'))]));
-            })});
+            attrs:{'data-tw-date':day},onClick:()=>showModal(staffSheetDate(day),body=>{
+              body.append(el('div',{class:'stack'},items.length?items.map(event=>timewaxEventCard(event,day)):
+                el('p',{class:'inline-meta'},st('twEmpty'))),el('div',{class:'modal-actions'},button(st('close'),closeModal)));
+            },false,'Timewax · '+st('twReadonly'))});
         })));
     }catch(e){
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;

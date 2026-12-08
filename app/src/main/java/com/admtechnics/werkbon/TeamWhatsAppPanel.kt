@@ -42,6 +42,7 @@ internal fun TeamWhatsAppPanel() {
         if (connection != null) {
             TeamWhatsAppWindow(connection)
             if (data.has("weeklyMissingEnabled")) TeamWhatsAppWeeklyMissing(connection)
+            if (data.has("managerSummariesEnabled")) TeamWhatsAppManagerSummaries(connection)
             TeamWhatsAppEventSettings(connection)
             TeamWhatsAppTemplateLibrary(connection)
         }
@@ -130,6 +131,11 @@ internal fun TeamWhatsAppPanel() {
             if (data.has("managerMissingEnabled")) {
                 WhatsAppCheck("Yöneticiye eksik çalışma uyarısı gönderimi açık",data.optBoolean("managerMissingEnabled"))
                 WhatsAppCheck("Eksik çalışma uyarısı şablonu ve bağlantısı",data.optBoolean("managerMissingConfigured"))
+            }
+            if (data.has("managerSummariesEnabled")) {
+                WhatsAppCheck("Yönetici özetleri için sunucu gönderimi",data.optBoolean("managerSummariesEnabled"))
+                WhatsAppCheck("Günlük özet şablonu ve bağlantısı",data.optBoolean("managerDailyConfigured"))
+                WhatsAppCheck("Haftalık firma özeti şablonu ve bağlantısı",data.optBoolean("managerWeeklyConfigured"))
             }
             val rows=data.optJSONArray("workflowLast24Hours")
             val labels=mapOf("pending" to "Sırada","waiting_setup" to "Şablon bekliyor","dispatching" to "Gönderiliyor",

@@ -13,11 +13,12 @@ import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
+import {readManagerSummaries,saveManagerSummary,managerSummarySchema,readLinkedManagerSummary} from './manager-summary.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,managerMissingReady,managerMissingTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
-  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices} from './workflow-notifications.mjs';
+  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices,managerSummariesEnabled,managerSummaryReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
@@ -890,6 +891,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       managerWorkConfigured:managerWorkReady(config),
       managerMissingEnabled:!!config.whatsappManagerMissingEnabled&&!!config.outboundEnabled,
       managerMissingConfigured:managerMissingReady(config),
+      managerSummariesEnabled:managerSummariesEnabled(config),
+      managerDailyConfigured:managerSummaryReady(config,'daily'),
+      managerWeeklyConfigured:managerSummaryReady(config,'weekly'),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
         workReceivedTemplateConfigured:!!workReceivedTemplate(config,{preferred_language:code}),
@@ -912,6 +916,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('put','/api/admin/whatsapp-weekly-missing',weeklyMissingSchema,true,async(_req,p,c,admin)=>{
     const stamp=nowIso();
     return saveWeeklyMissing(c,db,admin,p,todayAmsterdam(new Date(stamp)),stamp);
+  });
+  read('get','/api/admin/whatsapp-manager-summaries',true,async()=>readManagerSummaries(db,todayAmsterdam()));
+  write('put','/api/admin/whatsapp-manager-summaries/:mode',managerSummarySchema,true,async(req,p,c,admin)=>{
+    const stamp=nowIso();
+    return saveManagerSummary(c,db,admin,req.params.mode,p,todayAmsterdam(new Date(stamp)),stamp);
+  });
+  read('get','/api/admin/whatsapp-manager-summary/:id',true,async(req,admin)=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Firma özeti bulunamadı.');
+    return readLinkedManagerSummary(db,admin,req.params.id);
   });
   read('get','/api/admin/whatsapp-event-settings/:scope',true,async req=>readWhatsAppEventSettings(db,req.params.scope));
   write('put','/api/admin/whatsapp-event-settings/:scope',whatsAppEventSettingsSchema,true,async(req,p,c,admin)=>
