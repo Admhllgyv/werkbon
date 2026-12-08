@@ -718,8 +718,7 @@ function staffDayDialog(day,holidays=[]){
     body.append(actions);
   });
 }
-function staffConfirmRemoval(day,label,path,revision){
-  const returnToDay=()=>staffDayDialog(day,staffDayHolidays(day));
+function staffConfirmRemoval(day,label,path,revision,returnToDay=()=>staffDayDialog(day,staffDayHolidays(day))){
   showModal(label,body=>{
     body.append(el('p',{},st('deleteConfirm')),el('div',{class:'modal-actions'},
       button(st('cancel'),returnToDay,'','back'),

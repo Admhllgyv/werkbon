@@ -307,6 +307,24 @@ integration('receipts remain owner-bound, confirmed before submitting and single
   assert.equal((await f.request('POST', '/api/entries', f.entryBody({ receiptIds: [r.id] }), f.admin)).status, 422);
 });
 
+integration('only the owner can discard an unsubmitted receipt draft at its current revision',async t=>{
+  const f=await fixture(t);
+  const draft=await f.upload();
+  const url='/api/receipts/'+draft.id;
+  assert.equal((await f.request('DELETE',url,{revision:draft.revision},f.admin)).status,404);
+  assert.equal((await f.request('DELETE',url,{revision:draft.revision+1},f.employee)).status,409);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM receipt_files WHERE receipt_id=?',[draft.id])).n),2);
+  assert.equal((await f.request('DELETE',url,{revision:draft.revision},f.employee)).status,200);
+  assert.equal(await f.db.one('SELECT id FROM receipts WHERE id=?',[draft.id]),null);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM receipt_files WHERE receipt_id=?',[draft.id])).n),0);
+  const receipt=await f.upload();
+  const submitted=await f.request('PUT','/api/receipts/'+receipt.id,{revision:receipt.revision,
+    amount:12.10,receiptDate:'2026-12-07',projectId:f.pid,category:'Parking'},f.employee);
+  assert.equal(submitted.status,200);
+  assert.equal((await f.request('DELETE','/api/receipts/'+receipt.id,{revision:submitted.data.receipt.revision},f.employee)).status,409);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM receipt_files WHERE receipt_id=?',[receipt.id])).n),2);
+});
+
 integration('image checksum failure is detected before serving bytes', async t => {
   const f = await fixture(t), r = await f.upload();
   await f.db.execute("UPDATE receipt_files SET data=? WHERE receipt_id=? AND kind='original'", [Buffer.from('corrupt'), r.id]);

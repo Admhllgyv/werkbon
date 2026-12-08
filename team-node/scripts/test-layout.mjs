@@ -225,6 +225,10 @@ try{
   await chooser.setFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=','base64')});
   await page.locator('.modal input[name="receiptDate"]').waitFor();
   assert.equal(await page.locator('.modal input[name="receiptDate"]').inputValue(),'2026-08-13','Selected day pre-fills receipt date when OCR has no date');
+  await page.locator('.modal-actions .button.danger').click();
+  await checkStaffSheet(page,viewport);
+  await page.locator('.modal-actions .button').first().click();
+  await page.locator('.modal .upload-area').waitFor();
   await page.unroute('**/api/receipts');
   await page.keyboard.press('Escape');
   await page.locator('[data-tab="calendar"]').click();

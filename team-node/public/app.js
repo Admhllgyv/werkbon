@@ -549,11 +549,11 @@ function renderReceipts(main,day=null) {
   main.append(el('div',{class:'stats-strip'},stat(st('receiptTotal'),money(receipts.filter(r=>['approved','imported'].includes(r.status)&&r.confirmed&&Number.isFinite(r.amount)).reduce((n,r)=>n+r.amount,0)))));
   main.append(el('div',{class:'section-label'},st('receipts'),el('small',{},receipts.length)));
   if(!receipts.length){main.append(el('section',{class:'card'},empty(st('receiptEmpty'),st('receiptHint'),'receipt')));return;}
-  main.append(el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r))));
+  main.append(el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r,false,day))));
 }
-function receiptTile(r,admin=false) {
+function receiptTile(r,admin=false,day=null) {
   const image=el('img',{src:'/api/receipts/'+encodeURIComponent(r.id)+'/image',alt:'Fiş fotoğrafı',loading:'lazy'});
-  const imageButton=el('button',{type:'button',class:'receipt-image-button','aria-label':'Fişi görüntüle',onClick:()=>receiptDialog(r,admin)},image);
+  const imageButton=el('button',{type:'button',class:'receipt-image-button','aria-label':st('view'),onClick:()=>receiptDialog(r,admin,day)},image);
   const p=findProject(r.projectId);
   const card=el('article',{class:'receipt-tile'},imageButton,el('div',{class:'receipt-tile-body'},el('strong',{},money(r.amount)),
     el('p',{},r.receiptDate?staffDate(r.receiptDate,{day:'numeric',month:'long'}):st('date')),
@@ -561,7 +561,7 @@ function receiptTile(r,admin=false) {
     admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
     el('p',{},staffProjectTitle(p||r)),
     badge(r.status || (r.confirmed?'submitted':'draft')),
-    button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin),'small', 'receipt')));
+    button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin,day),'small', 'receipt')));
   return card;
 }
 function chooseReceipt(camera=false,day=null) {
@@ -575,12 +575,12 @@ function chooseReceipt(camera=false,day=null) {
     try {
       const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Fotoğraf okunamadı.'));reader.readAsDataURL(file);});
       const data=await api('/api/receipts','POST',{imageBase64:base64,mimeType:file.type,fileName:file.name});
-      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false);
+      await refresh();receiptDialog({...data.receipt,receiptDate:data.receipt.receiptDate||day||''},false,day);
     }catch(e){closeModal();toast(e.message,true);}
   },{once:true});
   input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();
 }
-function receiptDialog(receipt,admin=false) {
+function receiptDialog(receipt,admin=false,day=null) {
   const locked=['approved','imported'].includes(receipt.status);
   showModal(locked?st('receiptDetail'):st('checkReceipt'),(body)=>{
     body.append(el('img',{class:'receipt-preview',src:'/api/receipts/'+encodeURIComponent(receipt.id)+'/image',alt:'Yüklenen fişin tamamı'}));
@@ -597,7 +597,10 @@ function receiptDialog(receipt,admin=false) {
     if(receipt.ocrText)form.append(el('details',{},el('summary',{},st('photoText')),el('pre',{class:'ocr-text'},receipt.ocrText)));
     if(!locked){
       const submit=el('button',{class:'button primary',type:'submit'},icon('check'),admin?st('confirm'):st('confirmSend'));
-      form.append(error,el('div',{class:'modal-actions'},button(st('later'),()=>closeModal()),submit));
+      const returnToReceipts=()=>day?staffDayReceipts(day):closeModal();
+      form.append(error,el('div',{class:'modal-actions'},button(st('later'),returnToReceipts),submit,
+        !admin&&receipt.status==='draft'&&!receipt.confirmed?button(st('delete'),()=>staffConfirmRemoval(day,st('delete'),
+          '/api/receipts/'+encodeURIComponent(receipt.id),receipt.revision,returnToReceipts),'danger','close'):null));
       form.addEventListener('submit',async evt=>{
         evt.preventDefault();if(!form.reportValidity())return;
         const value=parseAmount(amount.input.value);
@@ -606,7 +609,8 @@ function receiptDialog(receipt,admin=false) {
         try {
           const updated=await api('/api/receipts/'+encodeURIComponent(receipt.id),'PUT',{revision:receipt.revision,amount:value,receiptDate:date.input.value,projectId:project.input.value,category:category.input.value});
           if(admin)await api('/api/admin/receipts/'+encodeURIComponent(receipt.id)+'/approve','POST',{revision:updated.receipt.revision});
-          closeModal();await refresh();toast(admin?'Fiş onaylandı. Werkbon aktarımı bekleniyor.':st('uploaded'));
+          closeModal();await refresh();if(day)staffDayReceipts(day);
+          toast(admin?'Fiş onaylandı. Werkbon aktarımı bekleniyor.':st('uploaded'));
         }catch(e){
           if(e.status===409){closeModal();await refresh();toast(e.message,true);}
           else formError(error,e);

@@ -340,6 +340,18 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await db.audit(c, user.id, 'receipt_confirmed', old.id);
     return { receipt: await receiptJson(c, await c.one('SELECT * FROM receipts WHERE id=?', [old.id])) };
   });
+  write('delete', '/api/receipts/:id', schemas.revision, false, async (req, p, c, user) => {
+    const receipt=await owned(c,'receipts',req.params.id,user);
+    if(receipt.user_id!==user.id)fail(404,'Fiş bulunamadı.');
+    if(receipt.revision!==p.revision||receipt.status!=='draft'||Number(receipt.confirmed)||
+      await c.one('SELECT 1 FROM entry_receipts WHERE receipt_id=?',[receipt.id])) {
+      fail(409,'Yalnızca henüz gönderilmemiş ve çalışma kaydına bağlanmamış taslak fiş silinebilir.');
+    }
+    await c.execute('DELETE FROM receipt_files WHERE receipt_id=?',[receipt.id]);
+    await c.execute('DELETE FROM receipts WHERE id=?',[receipt.id]);
+    await db.audit(c,user.id,'receipt_draft_deleted',receipt.id);
+    return {ok:true};
+  });
   app.get('/api/receipts/:id/image', async (req, res) => {
     const user = await getUser(req); await owned(db, 'receipts', req.params.id, user);
     const kind = boolQuery(req.query.original) ? 'original' : 'normalized';

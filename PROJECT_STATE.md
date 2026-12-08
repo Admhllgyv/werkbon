@@ -302,3 +302,7 @@ External acceptance still needed:
 - Bestelling: confirmed production-representative read-only mailbox, approved sender rules and permitted test PDFs for candidate matching and duplicate checks.
 - Timewax: authorized read-only planning source or permitted fallback, with proof of completeness and scoped resources. No Timewax API credentials requested.
 - Physical phone: upgrade the existing installation after a verified backup and exercise PDF rendering/sharing, settings and real sync with a staging portal. Production Hostinger, actual data and real message dispatch were outside this development run.
+
+### 2026-12-08 — receipt draft follow-up
+
+The approved day receipt flow can return to the day's receipt list after saving, and discard an unsent, unlinked draft with an explicit confirmation. The revision-checked owner-only server transaction deletes the draft images and records an audit event. Submitted and locked receipt evidence is preserved. The local MariaDB API regression passed ownership, stale revision, file cleanup and submitted-receipt protection. The staff UI test now provides a sheet body and button builder and verifies the day is forwarded to the real renderer and the cancel action is displayed. The previous full local run found this missing test fixture; the updated unit suite passes. Verify the following full CI run for the matched release artifact.

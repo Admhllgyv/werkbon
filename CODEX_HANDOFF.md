@@ -1,5 +1,10 @@
 # Current checkpoint — 8 December 2026
 
+## Codex final development, receipt draft follow-up
+
+- Staff can discard an unsubmitted, unlinked receipt draft through its day sheet after confirmation. The server requires the current revision and exact receipt owner, and removes only that draft and its two image representations within the audited transaction. Submitted, approved and imported receipt evidence stays protected.
+- The standalone staff UI test now exercises the day renderer with the sheet navigation dependency present. This corrects the isolated test failure from the preceding source commit. Reproduce with `node --test tests/staff-ui.test.mjs`, the targeted API receipt test and the unchanged full CI workflow.
+
 ## Codex final development, second increment
 
 - Parent `b70b1e5`; continue on `werkbon-2.5.1-codex`. The two-hour reminder timing and shared sub-screen changes are in this increment. See PROJECT_STATE.md for local evidence and check Actions for the matched artifact on the code commit.
