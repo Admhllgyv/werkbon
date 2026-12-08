@@ -81,7 +81,11 @@ internal object TeamWorkerLinks {
             if (blanks.isNotEmpty()) { blanks.forEach { remaining.remove(it) }; dirty = true }
             if (dirty || remaining.isEmpty()) {
                 if (remaining.isEmpty()) edit.remove(draftKey(url))
-                else edit.putString(draftKey(url),JSONObject(remaining).toString())
+                else {
+                    val json = JSONObject()
+                    remaining.forEach { (name,id) -> json.put(name,id) }
+                    edit.putString(draftKey(url),json.toString())
+                }
                 dirty = true
             }
         }
