@@ -1,5 +1,37 @@
 // Self-contained reader for the explicitly selected Agenda tab; no navigation or network.
-function readVisiblePlans(sources, requireVisible=false) {
+function readVisiblePlans(sources, requireVisible=false, needScope=false) {
+  function inspectAgendaScope(sources) {
+    if(location.origin!=='https://apps.timewax.com'||!/^\/calendar\/?$/.test(location.pathname))return null;
+    const clean=s=>String(s||'').replace(/\s+/g,' ').trim().replace(/[\u2013\u2014]/g,'-');
+    const visible=e=>{
+      const r=e.getBoundingClientRect(),css=getComputedStyle(e);
+      return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&css.visibility==='visible'&&css.display!=='none'&&!!e.getClientRects().length;
+    };
+    const wanted=sources.map(s=>clean('Agenda - '+s));
+    const headings=new Set(),periods=new Set();
+    const range=/^\d{1,2}\s+[a-z]{3,15}\.?(?:\s+\d{4})?\s*-\s*\d{1,2}\s+[a-z]{3,15}\.?(?:\s+\d{4})?(?:\s+Week\s+\d{1,2}(?:\s*-\s*\d{1,2})?)?$/i;
+    const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    let n,count=0;
+    while(n=walker.nextNode()){
+      if(++count>30000)return null;
+      if(!/Agenda|\d/.test(n.nodeValue))continue;
+      for(let e=n.parentElement,i=0;e&&i<5;i++,e=e.parentElement){
+        const r=e.getBoundingClientRect();
+        if(r.top<0||r.top>Math.min(260,innerHeight/2)||r.height>100||!visible(e))continue;
+        const value=clean(e.innerText||e.textContent);
+        if(value.length>160)continue;
+        if(wanted.includes(value))headings.add(value);
+        if(range.test(value)&&/\b20\d{2}\b/.test(value))periods.add(value.replace(/\s+Week\s+\d{1,2}(?:\s*-\s*\d{1,2})?$/i,''));
+      }
+    }
+    if(headings.size!==1||periods.size!==1)return null;
+    // Avoid reloading an editor/dialog. No interaction with provider controls.
+    const editing=[...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],textarea,[contenteditable="true"]')].some(visible);
+    const focused=document.activeElement;
+    const safe=!editing&&!(focused&&focused.matches('input,textarea,select,[contenteditable="true"]'));
+    return {key:JSON.stringify([[...headings][0],[...periods][0]]),epoch:performance.timeOrigin,safe};
+  }
+
   const fail = message => ({ok:false,message});
   if (location.origin !== 'https://apps.timewax.com' || !/^\/calendar\/?$/.test(location.pathname))
     return fail('Timewax Agenda ekranini acin.');
@@ -76,5 +108,5 @@ function readVisiblePlans(sources, requireVisible=false) {
     out.set(key,{date:date.date,code:codes[0],title:titles[0],people:[...new Set([...(old?.people||[]),...people])].sort()});
   }
   const rows=[...out.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code));
-  return {ok:true,rows,plans:rows.length,personDays:rows.reduce((sum,r)=>sum+r.people.length,0),skipped,ambiguous,complete:false};
+  return {ok:true,rows,plans:rows.length,personDays:rows.reduce((sum,r)=>sum+r.people.length,0),skipped,ambiguous,complete:false,scope:needScope?inspectAgendaScope(sources):null};
 }

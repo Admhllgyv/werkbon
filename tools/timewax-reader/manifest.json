@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ADM Timewax - Okuma Testi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Read-only local preview and monitoring of selected resources in the open Timewax agenda.",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "background": {"service_worker": "monitor.js"},

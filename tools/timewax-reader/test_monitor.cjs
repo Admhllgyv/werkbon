@@ -2,39 +2,53 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-let stored={},alarm=null,messageListener,alarmListener,reads=0,tab={id:1,active:true,url:'https://apps.timewax.com/calendar/'};
+let stored={},alarm=null,messageListener,alarmListener,updatedListener,reads=0,reloads=0,clock=1000000,tab={id:1,active:true,url:'https://apps.timewax.com/calendar/',status:'complete'};
 const sources=['ADM Synthetic A','ADM Synthetic B'];
+const scope={key:'same-period-and-resource',epoch:100,safe:true};
 const good={ok:true,complete:false,plans:1,personDays:2,ambiguous:0,skipped:0,rows:[{date:'2026-12-07',code:'E123456',title:'Synthetic site',people:[0,1]}]};
-let output=good,failInjection=false;
+let output=good,view=scope,failInjection=false,failReload=false;
 const chrome={
   storage:{session:{get:async k=>structuredClone({[k]:stored[k]}),set:async o=>Object.assign(stored,structuredClone(o))}},
-  tabs:{get:async id=>{if(id!==tab?.id)throw Error('Closed');return tab;}},
-  scripting:{executeScript:async o=>{assert.equal(o.target.tabId,1);assert.deepEqual(o.args[0],sources);assert.equal(o.args[1],false);reads++;if(failInjection)throw Error('No grant');return [{result:output}];}},
+  tabs:{get:async id=>{if(id!==tab?.id)throw Error('Closed');return tab;},reload:async id=>{assert.equal(id,1);if(failReload)throw Error('Reload denied');reloads++;},onUpdated:{addListener:fn=>updatedListener=fn}},
+  scripting:{executeScript:async o=>{assert.equal(o.target.tabId,1);assert.deepEqual(o.args[0],sources);assert.equal(o.args[1],false);reads++;if(failInjection)throw Error('No grant');return [{result:{...output,scope:o.args[2]?view:null}}];}},
   alarms:{create:async(name,options)=>{alarm={name,...options};},clear:async()=>{alarm=null;return true;},onAlarm:{addListener:fn=>alarmListener=fn}},
   runtime:{id:'synthetic',getURL:p=>'chrome-extension://synthetic/'+p,onMessage:{addListener:fn=>messageListener=fn}}
 };
-const ctx=vm.createContext({chrome,importScripts:()=>{},readVisiblePlans:()=>{},console});
+class FakeDate extends Date{static now(){return clock;}}
+const ctx=vm.createContext({chrome,importScripts:()=>{},readVisiblePlans:()=>{},console,Date:FakeDate});
 vm.runInContext(fs.readFileSync(path.join(__dirname,'monitor.js'),'utf8'),ctx);
 const sender={id:'synthetic',url:chrome.runtime.getURL('popup.html')};
 const send=(action,extra={})=>new Promise(resolve=>messageListener({action,tabId:1,sources,...extra},sender,resolve));
 const state=()=>stored.timewaxMonitor;
-const tick=()=>alarmListener({name:'timewaxLocalRead'});
+const tick=async(ms=60000)=>{clock+=ms;await alarmListener({name:'timewaxLocalRead'});};
+const rows=()=>state().result.rows;
 (async()=>{
   assert.equal(messageListener({action:'start'}, {id:'other'},()=>{throw Error('Unexpected reply');}),false);
   assert.equal((await send('start')).ok,true);assert.equal(state().reads,1);assert.equal(alarm.periodInMinutes,1);
-  await tick();assert.equal(state().reads,2);assert.equal(reads,2);
-  tab.active=false;await tick();assert.equal(reads,3);assert.equal(state().reads,3);assert.equal(state().backgroundReads,1);assert.deepEqual(state().result,good);
-  assert.equal((await send('read',{tabId:99,sources:['Wrong','Tab']})).ok,true);assert.equal(state().reads,4);assert.equal(state().backgroundReads,2);
+  tab.active=false;await tick();assert.equal(state().reads,2);assert.equal(state().backgroundReads,1);assert.equal(reloads,0);
+  await tick(300000);assert.equal(reloads,0); // default off
+  assert.equal((await send('read',{tabId:99,sources:['Wrong','Tab']})).ok,true);
+  const saved=state().reads;
   for(const field of ['discarded','frozen','status']){
-    tab[field]=field==='status'?'loading':true;await tick();assert.equal(reads,4);assert.equal(state().reads,4);assert.deepEqual(state().result,good);delete tab[field];
+    tab[field]=field==='status'?'loading':true;await tick();assert.equal(state().reads,saved);assert.deepEqual(rows(),good.rows);delete tab[field];
   }
-  tab.active=true;output={...good,rows:[],plans:0,personDays:0};await tick();assert.deepEqual(state().result,good);assert.equal(state().reads,4);
-  output={...good,ambiguous:1};await tick();assert.deepEqual(state().result,good);
-  output={ok:false,message:'Hidden'};await tick();assert.deepEqual(state().result,good);
-  output={...good,rows:[{...good.rows[0],code:'E123457'}]};await tick();assert.equal(state().reads,5);assert.match(state().message,/değişti/);
-  assert.equal((await send('start',{sources:['ADM Synthetic A','ADM Other']})).ok,false);
-  assert.equal((await send('stop')).ok,true);assert.equal(alarm,null);const count=reads;await tick();assert.equal(reads,count);
-  output=good;assert.equal((await send('start')).ok,true);tab.url='https://apps.timewax.com/login/';await tick();assert.equal(state().running,false);assert.equal(alarm,null);assert.deepEqual(state().result,good);
-  tab.url='https://apps.timewax.com/calendar/';assert.equal((await send('start')).ok,true);failInjection=true;await tick();assert.equal(state().running,false);assert.equal(alarm,null);
-  console.log('Monitor: start, alarm, background read, original target, discarded/frozen/loading, empty/ambiguous preservation, change, scope, stop, navigation and permission-loss checks passed.');
+  tab.status='complete';output={...good,rows:[],plans:0,personDays:0};await tick();assert.deepEqual(rows(),good.rows);
+  output={...good,ambiguous:1};await tick();assert.deepEqual(rows(),good.rows);
+  output=good;assert.equal((await send('refresh')).ok,true);assert.equal(reloads,1);assert.ok(state().pending);assert.equal(state().refreshes,0);
+  await tick();assert.equal(state().refreshes,0);assert.equal(reloads,1); // old document is not a successful refresh
+  view={...scope,epoch:101};await updatedListener(1,{status:'complete'});assert.equal(state().refreshes,1);assert.equal(state().pending,null);
+  assert.equal((await send('stop')).ok,true);assert.equal(alarm,null);
+  view={...scope,epoch:101};tab.active=true;assert.equal((await send('start',{autoRefresh:true})).ok,true);
+  await tick(300000);assert.equal(reloads,1); // auto refresh never interrupts active tab
+  tab.active=false;view={...view,safe:false};await tick();assert.equal(reloads,1);
+  view={...view,safe:true};await tick();assert.equal(reloads,2);assert.ok(state().pending);
+  // New document with wrong scope must stop and preserve prior read.
+  view={...view,epoch:102,key:'wrong-period'};output={...good,rows:[{...good.rows[0],code:'E123457'}]};
+  await updatedListener(1,{status:'complete'});assert.equal(state().running,false);assert.equal(state().refreshes,1);assert.deepEqual(rows(),good.rows);
+  output=good;view={...scope,epoch:103};assert.equal((await send('start',{autoRefresh:true})).ok,true);await tick(300000);assert.equal(reloads,3);
+  view=null;await tick(121000);assert.equal(state().running,false);assert.deepEqual(rows(),good.rows);
+  view={...scope,epoch:104};assert.equal((await send('start')).ok,true);failReload=true;await send('refresh');assert.equal(state().running,false);assert.deepEqual(rows(),good.rows);failReload=false;
+  assert.equal((await send('start')).ok,true);tab.url='https://apps.timewax.com/login/';await tick();assert.equal(state().running,false);assert.equal(alarm,null);
+  tab.url='https://apps.timewax.com/calendar/';assert.equal((await send('start')).ok,true);failInjection=true;await tick();assert.equal(state().running,false);
+  console.log('Monitor: foreground/background, opt-in reload, new document and exact scope, editing/sleep guards, empty/ambiguous preservation, timeout, provider navigation and permission failure passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

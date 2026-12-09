@@ -27,4 +27,18 @@ with sync_playwright() as pw:
     assert result['result']['ok'] and result['result']['plans']==6 and result['result']['personDays']==12,result
     assert not result['strict']['ok'],result
     print('Chromium fixture: simulated hidden flag permits 6/12 without foreground guard; actual hidden-tab lifecycle not tested.')
+    scoped='<h2 style="margin:8px 0">Agenda - ADM Synthetic B</h2><div style="padding:8px"><span>7 dec. – 3 jan. 2027</span> <span>Week 50 – 53</span></div>'+html
+    page.set_content(scoped)
+    def scoped_read():
+        return page.evaluate('({reader,sources})=>{const location={origin:"https://apps.timewax.com",pathname:"/calendar/"};return eval(reader+";readVisiblePlans(sources,false,true)")}',{'reader':reader,'sources':['ADM Synthetic A','ADM Synthetic B']})
+    first=scoped_read()
+    assert first['ok'] and first['plans']==6 and first['scope']['safe'],first
+    page.evaluate("document.querySelector('h2').textContent='Agenda - ADM Synthetic A'")
+    second=scoped_read();assert second['scope']['key']!=first['scope']['key'],second
+    page.evaluate("document.querySelector('h2').textContent='Agenda - Other resource'")
+    assert scoped_read()['scope'] is None
+    page.evaluate("document.querySelector('h2').textContent='Agenda - ADM Synthetic B'")
+    page.evaluate("document.body.insertAdjacentHTML('beforeend','<textarea style=position:absolute;left:1050px;top:200px>Unsaved</textarea>')")
+    assert not scoped_read()['scope']['safe']
+    print('Chromium fixture: split period label, exact selected resource, missing scope and editing guard passed.')
     browser.close()
