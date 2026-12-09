@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"><title>ADM Timewax test hesabı kurtarma</title><style>body{font:16px system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;background:#f4f6f9;color:#152637}main{background:white;border:1px solid #d5dce3;padding:24px;border-radius:12px}h1{font-size:24px;margin-top:0}label{display:block;font-weight:600;margin-top:16px}input,textarea{box-sizing:border-box;width:100%;padding:11px;border:1px solid #aeb9c4;border-radius:6px;font:inherit;margin-top:6px}textarea{font:13px monospace;min-height:180px}button{border:0;border-radius:6px;background:#16334b;color:white;padding:12px 18px;font:inherit;margin:16px 8px 0 0;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px}.note{font-size:14px;color:#526174}</style></head>
+<body><main><h1>ADM | Timewax test hesabı</h1><p>Yalnız ayrı, boş Timewax test ortamı içindir. İnternet bağlantısı kurmaz. Şifreniz tarayıcıdan dışarı gönderilmez.</p><label for="db">Test veritabanının tam adı</label><input id="db" placeholder="u123456789_timewax_test" autocomplete="off" spellcheck="false"><label for="pw">Yeni test yönetici şifresi</label><input id="pw" type="password" autocomplete="new-password" minlength="16" maxlength="128"><label for="pw2">Yeni şifreyi tekrar yazın</label><input id="pw2" type="password" autocomplete="new-password" minlength="16" maxlength="128"><p class="note">En az 16 karakter, yalnız bu test hesabına özel. Yeni şifreyi güvenli şekilde kaydedin. Kullanıcı adı: timewaxtestadmin.</p><button id="generate">SQL oluştur</button><button id="clear" type="button">Temizle</button><p id="status" role="status"></p><label for="sql">phpMyAdmin SQL sorgusu</label><textarea id="sql" readonly spellcheck="false" placeholder="Oluşturulan sorgu burada görünecek."></textarea><button id="copy" disabled>Kodu seç / kopyala</button><p class="note">Yalnız test DB'de tam bir aktif yönetici varsa uygulayın. Bir satır değişmeli. SQL sorgusunun veya şifrenin ekran görüntüsünü paylaşmayın. İşiniz bittiğinde bu sayfayı kapatın.</p></main>
+<script>
+'use strict';
+// RFC 7914 scrypt: N=16384, r=8, p=1, 32 byte output, 16 byte salt.
+// Matches team-node/src/auth.mjs. PBKDF2 uses the browser Web Crypto API.
+const N=16384,R=8,W=32*R;
+const rol=(x,n)=>(x<<n)|(x>>>(32-n));
+function salsa(b,x){
+  x.set(b);
+  for(let i=0;i<8;i+=2){
+    x[4]^=rol(x[0]+x[12],7);x[8]^=rol(x[4]+x[0],9);x[12]^=rol(x[8]+x[4],13);x[0]^=rol(x[12]+x[8],18);
+    x[9]^=rol(x[5]+x[1],7);x[13]^=rol(x[9]+x[5],9);x[1]^=rol(x[13]+x[9],13);x[5]^=rol(x[1]+x[13],18);
+    x[14]^=rol(x[10]+x[6],7);x[2]^=rol(x[14]+x[10],9);x[6]^=rol(x[2]+x[14],13);x[10]^=rol(x[6]+x[2],18);
+    x[3]^=rol(x[15]+x[11],7);x[7]^=rol(x[3]+x[15],9);x[11]^=rol(x[7]+x[3],13);x[15]^=rol(x[11]+x[7],18);
+    x[1]^=rol(x[0]+x[3],7);x[2]^=rol(x[1]+x[0],9);x[3]^=rol(x[2]+x[1],13);x[0]^=rol(x[3]+x[2],18);
+    x[6]^=rol(x[5]+x[4],7);x[7]^=rol(x[6]+x[5],9);x[4]^=rol(x[7]+x[6],13);x[5]^=rol(x[4]+x[7],18);
+    x[11]^=rol(x[10]+x[9],7);x[8]^=rol(x[11]+x[10],9);x[9]^=rol(x[8]+x[11],13);x[10]^=rol(x[9]+x[8],18);
+    x[12]^=rol(x[15]+x[14],7);x[13]^=rol(x[12]+x[15],9);x[14]^=rol(x[13]+x[12],13);x[15]^=rol(x[14]+x[13],18);
+  }
+  for(let i=0;i<16;i++)b[i]=(b[i]+x[i])>>>0;
+}
+function blockMix(b,y,x,s){
+  x.set(b.subarray(W-16));
+  for(let i=0;i<2*R;i++){
+    for(let j=0;j<16;j++)x[j]^=b[i*16+j];
+    salsa(x,s);y.set(x,((i&1)*R+(i>>>1))*16);
+  }
+  b.set(y);
+}
+async function derive(password,salt){
+  const raw=new TextEncoder().encode(password),key=await crypto.subtle.importKey('raw',raw,'PBKDF2',false,['deriveBits']);raw.fill(0);
+  const pb=async(s,bits)=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:1},key,bits));
+  const bytes=await pb(salt,W*32),view=new DataView(bytes.buffer),b=new Uint32Array(W),v=new Uint32Array(N*W),y=new Uint32Array(W),x=new Uint32Array(16),s=new Uint32Array(16);
+  try{
+    for(let j=0;j<W;j++)b[j]=view.getUint32(j*4,true);
+    for(let i=0;i<N;i++){v.set(b,i*W);blockMix(b,y,x,s);}
+    for(let i=0;i<N;i++){const off=(b[W-16]&(N-1))*W;for(let j=0;j<W;j++)b[j]^=v[off+j];blockMix(b,y,x,s);}
+    for(let j=0;j<W;j++)view.setUint32(j*4,b[j],true);
+    return await pb(bytes,256);
+  }finally{bytes.fill(0);b.fill(0);v.fill(0);y.fill(0);x.fill(0);s.fill(0);}
+}
+const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function hash(password,salt){const out=await derive(password,salt);try{return 'scrypt$'+b64(salt)+'$'+b64(out);}finally{out.fill(0);}}
+function query(db,digest){
+  if(!/^u[0-9]+_timewax_test$/.test(db))throw Error('Yalnız tam Timewax test DB adı kabul edilir.');
+  if(!/^scrypt\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/.test(digest))throw Error('Şifre özeti biçimi yanlış.');
+  return "UPDATE users\nSET username = 'timewaxtestadmin',\n    password_hash = '"+digest+"'\nWHERE DATABASE() = '"+db+"'\n  AND role = 'admin' AND active = 1\nLIMIT 1;\nSELECT ROW_COUNT() AS changed;";
+}
+const $=id=>document.getElementById(id);
+$('generate').onclick=async()=>{
+  $('generate').disabled=true;$('copy').disabled=true;$('sql').value='';$('status').textContent='';
+  try{
+    if(!/^u[0-9]+_timewax_test$/.test($('db').value.trim()))throw Error('Tam test veritabanı adını girin.');
+    let pass=$('pw').value;
+    if([...pass].length<16||[...pass].length>128||pass!==pass.trim()||/^REPLACE_/i.test(pass))throw Error('16–128 karakterli, başında/sonunda boşluk olmayan yeni bir şifre girin.');
+    if(pass!==$('pw2').value)throw Error('İki şifre eşleşmiyor.');
+    const salt=crypto.getRandomValues(new Uint8Array(16));
+    $('status').textContent='Şifre özeti hesaplanıyor…';
+    const digest=await hash(pass,salt);pass='';$('pw').value='';$('pw2').value='';
+    $('sql').value=query($('db').value.trim(),digest);$('copy').disabled=false;$('status').textContent='Hazır. SQL kodunu kopyalayın; şifrenizi paylaşmayın.';
+  }catch(e){$('status').textContent=e.message;}finally{$('generate').disabled=false;}
+};
+$('copy').onclick=async()=>{$('sql').focus();$('sql').select();try{await navigator.clipboard.writeText($('sql').value);$('status').textContent='SQL kopyalandı.';}catch{$('status').textContent='SQL seçildi. Ctrl+C ile kopyalayın.';}};
+$('clear').onclick=()=>{$('pw').value='';$('pw2').value='';$('sql').value='';$('copy').disabled=true;$('status').textContent='Temizlendi.';};
+</script></body></html>
