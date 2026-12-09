@@ -1,5 +1,16 @@
 # ADM Technics — 9 Aralık 2026 sabah devir notu
 
+## 9 Aralık sabahı — doğrulanmış RC3 teslim kontrol noktası
+
+- Önceki geceki JSON derleme düzeltmesini içeren kaynak commit: `3f28e7cf2691a9918123c5a850238e52c1121768`.
+- [GitHub Actions 48188557518](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518) tamamlandı: build (Gradle testDebugUnitTest ve assembleDebug), hostinger-node (MySQL dahil), portal-layout, team-service ve tested-bundle olmak üzere 5/5 başarılı. Paket eşleştirme ve provenance adımı da başarılı. İlk RC3 derleme hatası bu kaynakta giderildi.
+- [APK](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518/artifacts/16230117223), [eşleşen APK + Hostinger test paketi](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518/artifacts/16229727971), [Hostinger paketi](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518/artifacts/16230491489), [Android test sonuçları](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518/artifacts/16230791057), [portal ekran görüntüleri](https://github.com/Admhllgyv/werkbon/actions/runs/48188557518/artifacts/16231455201). CI artifact listesinde bu beş paket mevcut ve süresi dolmamış.
+- APK 2.5.1-rc3, versionCode 32, schema 27. Bu sabahki kontrol yalnız belge güncellemesidir; uygulama kaynak kodu değişmedi. Paket yukarıdaki kesin kaynak commitine aittir, belge commitine değil; gereksiz yeniden derleme yapılmaz.
+- Sonraki zorunlu kabul: mevcut telefonda APK kaldırmadan önce doğrulanmış telefon dışı yedek, mevcut sürüm/imza uyumu ve sunucu yedeği; uygun yükseltme sonrası doğrudan Werkbon saat düzeltme/iptal, gerçek hesap ve çalışan yönetimi, Timewax erişim seçimi. Canlı kaynak, gerçek roster, fiziksel telefon, portal dağıtımı, ithal fişin çift yönlü düzeltmesi ve Bestelling/Billit/WhatsApp izinli pilotları hâlâ açık. Canlıya dağıtım, gerçek kayıt temizliği ve dış gönderim yapılmadı.
+- Kalıcı çalışma kuralı (kullanıcının 9 Aralık talebi): Her tutarlı yazılım değişikliğini doğru geliştirme dalına küçük commitlerle kaydet; her geliştirme oturumunun/yanıtının sonunda, tamamlanan ve açık işleri, kaynak SHA'sını, test/CI kanıtını ve sonraki somut adımı devir dosyasında güncelle. Yazma başarısını doğrula; güncel HEAD'i yeniden kontrol et, başka değişiklikleri ezme, force push kullanma. Belge-only kontrol noktalarında gereksiz CI başlatma. Gerçek personel/müşteri verileri, ücretler, şifreler, anahtarlar, özel yedekler public depoya konmaz. Bilgisayarın açık olması sohbetin kendiliğinden gün boyu çalışacağı anlamına gelmez; yalnızca gerçekten yapılan ve kaydedilen işi tamamlandı göster.
+
+Aşağıdaki gece devir kaydı tarihsel bağlamdır; CI hakkında yukarıdaki sabah doğrulaması önceliklidir.
+
 Bu dosya yeni ChatGPT sohbetinde doğrudan devam etmek içindir. Kullanıcı Adem. Sorunları tekrar yazmasını isteme. Türkçe, kısa ve somut ilerle. Yeni Codex görevi veya abonelik/kredi önerme; kaynak kodunu doğrudan GitHub üzerinden düzelt. Öncelik çalışan bir APK ve mevcut verilerin korunmasıdır. Yeniden tasarım veya eski sürüme dönüş yapma.
 
 ## Kaynak ve son durum
