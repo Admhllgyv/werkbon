@@ -9,6 +9,7 @@ import {readPeriodSnapshot} from './period-signatures.mjs';
 import {decodeCorrection} from './work-corrections.mjs';
 import {decodeReceiptCorrection} from './receipt-corrections.mjs';
 import {decodePilotSnapshot} from './timewax-pilot.mjs';
+import {decodeObservationRow} from './timewax-observation-store.mjs';
 import {validateAlertBackup} from './bestelling-alerts.mjs';
 /** Encrypted, streaming backups. No plaintext temporary archive or production secrets in metadata. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt as scryptCallback } from 'node:crypto';
@@ -63,6 +64,7 @@ const COLUMNS = Object.freeze({
   bestelling_mail_alerts:['id','user_id','customer_key','content_sha256','sender_hash','recipient_hash','received_at','status','message_id','created_at','updated_at'],
   timewax_access:['user_id','source_hash','updated_at'],
   timewax_pilot_snapshots:['user_id','week_start','revision','rows_json','actor_id','created_at'],
+  timewax_observations:['user_id','source_hash','observed_at','start_date','end_date','payload_json','content_sha256','received_at'],
   apk_worker_defaults:['user_id','start_min','pause_min','end_min','updated_at'],
   whatsapp_event_settings:['scope_id','disabled_json','bestelling_from','revision','updated_at'],
   whatsapp_delivery_window:['id','previous_start_min','previous_end_min','start_min','end_min','effective_from','revision','updated_at'],
@@ -75,6 +77,7 @@ const PRIMARY_KEYS = Object.freeze({
   whatsapp_manager_summaries:['id'],
   receipt_corrections:['id'],
   timewax_pilot_snapshots:['user_id','week_start','revision'],
+  timewax_observations:['user_id','source_hash','observed_at'],
   whatsapp_weekly_missing:['id'],
   users: ['id'], projects: ['id'], assignments: ['user_id','project_id'], entries: ['id'], receipts: ['id'],
   receipt_files: ['receipt_id','kind'], entry_receipts: ['entry_id','receipt_id'], absences: ['user_id','work_date'],
@@ -129,6 +132,10 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
   }
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');
+  }
+  if(record.table==='timewax_observations'){
+    if(archiveVersion<31)bad('Yedek sürümü Timewax gözlemlerini desteklemiyor.');
+    try{decodeObservationRow(row);}catch{bad('Yedekte Timewax gözlem bütünlüğü geçersiz.');}
   }
   if(record.table==='timewax_pilot_snapshots'){
     if(archiveVersion<30)bad('Yedek sürümü Timewax pilot geçmişini desteklemiyor.');
@@ -324,7 +331,7 @@ async function scanArchive(archivePath, passphrase, onRow = null) {
       if (!metadata) {
         if (!validObject(record, ['type','format','schemaVersion','createdAt']) || record.type !== 'metadata' || record.format !== FORMAT || !Number.isInteger(record.schemaVersion) || record.schemaVersion<3 || record.schemaVersion>SCHEMA_VERSION || typeof record.createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))) bad('Yedek sürümü veya başlığı geçersiz.');
         metadata = record;
-        archiveTables = TABLES.filter(table=>(record.schemaVersion>=30||table!=='timewax_pilot_snapshots')&&(record.schemaVersion>=28||table!=='receipt_corrections')&&(record.schemaVersion>=27||table!=='whatsapp_manager_summaries')&&(record.schemaVersion>=22||table!=='whatsapp_weekly_missing')&&(record.schemaVersion>=18||table!=='whatsapp_event_settings')&&(record.schemaVersion>=16||table!=='whatsapp_delivery_window')&&(record.schemaVersion>=15||table!=='whatsapp_template_drafts')&&(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
+        archiveTables = TABLES.filter(table=>(record.schemaVersion>=31||table!=='timewax_observations')&&(record.schemaVersion>=30||table!=='timewax_pilot_snapshots')&&(record.schemaVersion>=28||table!=='receipt_corrections')&&(record.schemaVersion>=27||table!=='whatsapp_manager_summaries')&&(record.schemaVersion>=22||table!=='whatsapp_weekly_missing')&&(record.schemaVersion>=18||table!=='whatsapp_event_settings')&&(record.schemaVersion>=16||table!=='whatsapp_delivery_window')&&(record.schemaVersion>=15||table!=='whatsapp_template_drafts')&&(record.schemaVersion>=14||table!=='staff_correction_requests')&&(record.schemaVersion>=13||table!=='apk_worker_defaults')&&(record.schemaVersion>=12||table!=='timewax_access')&&(record.schemaVersion>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(table))&&(record.schemaVersion>=10||table!=='signature_reminders')&&(record.schemaVersion>=9||table!=='work_corrections')&&(record.schemaVersion>=8||table!=='period_signatures')&&(record.schemaVersion>=7||!['customer_workflows','workflow_notifications'].includes(table))&&(record.schemaVersion>=6||table!=='whatsapp_work_requests')&&(record.schemaVersion>=4||table!=='reminder_schedules'));
         digest.update(bytes); continue;
       }
       if (manifest) bad('Yedek bitiş kaydından sonra beklenmeyen veri var.');

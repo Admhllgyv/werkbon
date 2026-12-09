@@ -160,7 +160,7 @@ jobs:
           test "$VERSION_CODE" = "35"
           test -n "$ZIP_SCHEMA_VERSION"
           test "$SCHEMA_VERSION" = "$ZIP_SCHEMA_VERSION"
-          test "$SCHEMA_VERSION" = "30"
+          test "$SCHEMA_VERSION" = "31"
           test "$(git -C .. rev-parse HEAD)" = "$SOURCE_SHA"
           printf 'Werkbon %s (versionCode %s) / schema %s\nSource commit: %s\nGitHub Actions run: %s\nPassed: Android unit/render/build, Hostinger Node/MySQL, portal layout, team-service\nTest package only. Not a production deployment.\n' "$VERSION_NAME" "$VERSION_CODE" "$SCHEMA_VERSION" "$SOURCE_SHA" "$RUN_ID" > BUILD_INFO.txt
           cp ../docs/ADM_2_5_1_PILOT_KONTROL.md PILOT_KONTROL.md

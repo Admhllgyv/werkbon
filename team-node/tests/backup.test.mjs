@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=30||t!=='timewax_pilot_snapshots')&&(version>=28||t!=='receipt_corrections')&&(version>=27||t!=='whatsapp_manager_summaries')&&(version>=22||t!=='whatsapp_weekly_missing')&&(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=31||t!=='timewax_observations')&&(version>=30||t!=='timewax_pilot_snapshots')&&(version>=28||t!=='receipt_corrections')&&(version>=27||t!=='whatsapp_manager_summaries')&&(version>=22||t!=='whatsapp_weekly_missing')&&(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -677,4 +677,36 @@ integration('reviewed browser pilot snapshots retain exact revisions in encrypte
   const legacy=await testDatabase(t,{backupPassphrase:SECRET});
   assert.equal((await restoreBackup(legacy.db,old)).schemaVersion,29);
   assert.equal(Number((await legacy.db.one('SELECT COUNT(*) AS n FROM timewax_pilot_snapshots')).n),0);
+});
+
+integration('partial Timewax observations survive encrypted backup and old v30 archives stay readable',async t=>{
+  const f=await seed(t);
+  const {saveObservation,decodeObservationRow}=await import('../src/timewax-observation-store.mjs');
+  const scope={userId:f.uid,sourceHash:HASH('synthetic-observation-scope')};
+  const now=Date.parse('2026-01-05T12:05:00.000Z');
+  const input={version:1,complete:false,start:'2026-01-05',end:'2026-01-11',
+    observedAt:'2026-01-05T12:00:00.000Z',ambiguous:0,skipped:0,
+    rows:[{date:'2026-01-05',code:'E000001',title:'Synthetic site'}],
+    uncoded:[{date:'2026-01-06',title:'Synthetic service'}]};
+  await f.db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[f.uid,scope.sourceHash,nowIso()]);
+  await saveObservation(f.db,scope,input,now);
+  const original=await f.db.one('SELECT * FROM timewax_observations');
+  const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_observations,1);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,31);
+  assert.deepEqual(await target.db.one('SELECT * FROM timewax_observations'),original);
+  assert.deepEqual(decodeObservationRow(original).observation,input);
+  const records=readSyntheticRecords(await fs.readFile(report.path));
+  const corrupted=structuredClone(records);
+  corrupted.find(r=>r.table==='timewax_observations').values[6]='f'.repeat(64);
+  const invalid=path.join(f.dir,'corrupt-observation.admbak');
+  await fs.writeFile(invalid,encryptSyntheticRecords(corrupted));
+  await assert.rejects(verifyBackup(invalid,SECRET),/Timewax gözlem bütünlüğü/);
+  const legacy=records.filter(r=>r.table!=='timewax_observations');legacy[0].schemaVersion=30;
+  const old=path.join(f.dir,'v30-observation.admbak');
+  await fs.writeFile(old,encryptSyntheticRecords(legacy));
+  const oldTarget=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(oldTarget.db,old)).schemaVersion,30);
+  assert.equal(Number((await oldTarget.db.one('SELECT COUNT(*) AS n FROM timewax_observations')).n),0);
+  assert.equal((await oldTarget.db.one('SELECT status FROM entries WHERE id=?',[f.eid])).status,'imported');
 });
