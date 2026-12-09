@@ -2255,6 +2255,33 @@ integration('Timewax requires an explicit grant, isolates resource plans and can
   assert.equal(calls.length,before);
 });
 
+integration('Timewax independent employee selection and revocation persist; rejected batches stay atomic',async t=>{
+  const f=await fixture(t),url='/api/admin/timewax-access';
+  const second=await f.request('POST','/api/admin/users',{username:'second',name:'Second synthetic worker',password:PASSWORD,role:'employee',projectIds:[f.pid]},f.admin);
+  assert.equal(second.status,200,JSON.stringify(second.data));
+  const other=second.data.user.id,otherToken=await f.login('second');
+  const save=changes=>f.request('PUT',url,{changes},f.admin);
+  const flags=async()=>Object.fromEntries((await f.request('GET',url,undefined,f.admin)).data.accounts.map(a=>[a.id,a.enabled]));
+  const grant=(userId,enabled,expectedEnabled)=>({userId,enabled,expectedEnabled});
+  assert.equal((await save([grant(f.uid,true,false),grant(other,true,true)])).status,409);
+  assert.equal((await flags())[f.uid],false);
+  assert.equal((await flags())[other],false);
+  assert.equal((await save([grant(f.uid,true,false)])).status,200);
+  assert.equal((await flags())[f.uid],true);
+  assert.equal((await flags())[other],false);
+  const range='?start=2026-12-01&end=2026-12-31';
+  for(const token of [f.employee,otherToken]){
+    assert.equal((await f.request('GET','/api/timewax'+range,undefined,token)).status,403);
+    assert.equal((await f.request('GET','/api/me',undefined,token)).data.settings.timewaxAvailable,false);
+  }
+  assert.equal((await save([grant(f.uid,false,true),grant(other,true,false)])).status,200);
+  assert.equal((await flags())[f.uid],false);
+  assert.equal((await flags())[other],true);
+  assert.equal((await f.request('GET','/api/timewax'+range,undefined,f.employee)).status,403);
+  assert.equal((await f.request('GET','/api/timewax'+range,undefined,otherToken)).status,403);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
+});
+
 integration('Timewax selection survives reopening with no source and denies planning until exact source approval',async t=>{
   const f=await fixture(t),url='/api/admin/timewax-access';
   const request=(enabled,expectedEnabled)=>f.request('PUT',url,{changes:[{userId:f.uid,enabled,expectedEnabled}]},f.admin);

@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,6 +29,7 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
     val available get()=active&&configured&&enabled&&!sourceChanged
     val statusText get()=when{
         !active->"Hesap kapalı"
+        !configured&&enabled->"İzin seçili · plan kaynağı bekleniyor"
         !configured->"Plan kaynağı tanımlanmamış"
         sourceChanged->"Kaynak değişti · yeniden onay gerekli"
         !enabled->"Erişim kapalı"
@@ -129,21 +132,48 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
         allowedUserIds=if(currentWorkers==null)null else snapshot?.accounts.orEmpty().map{it.id}.toSet())
 }
 
+/** The actual access editor is shared with UI regression tests. Production
+ * uses only the authenticated existing portal, never a separate permission store. */
+internal interface TimewaxAccessTransport{
+    suspend fun load():JSONObject
+    suspend fun save(changes:JSONArray):JSONObject
+}
 @Composable
 internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,onSaved:(String)->Unit,onlyUserId:String?=null,allowedUserIds:Set<String>?=null){
+    val ctx=LocalContext.current
+    val transport=remember(session,ctx){
+        object:TimewaxAccessTransport{
+            private val api=TeamApi(session)
+            private fun requireCurrent(){
+                check(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti. Erişim ekranını yeniden açın."}
+            }
+            override suspend fun load():JSONObject{
+                requireCurrent()
+                return api.json("/api/admin/timewax-access").also{requireCurrent()}
+            }
+            override suspend fun save(changes:JSONArray):JSONObject{
+                requireCurrent()
+                return api.json("/api/admin/timewax-access","PUT",JSONObject().put("changes",changes)).also{requireCurrent()}
+            }
+        }
+    }
+    TeamTimewaxAccessEditor(transport,onDismiss,onSaved,onlyUserId,allowedUserIds)
+}
+@Composable
+internal fun TeamTimewaxAccessEditor(transport:TimewaxAccessTransport,onDismiss:()->Unit,onSaved:(String)->Unit,
+    onlyUserId:String?=null,allowedUserIds:Set<String>?=null){
     val scope=rememberCoroutineScope()
-    val endpoint="/api/admin/timewax-access"
-    var accounts by remember(session,onlyUserId,allowedUserIds){mutableStateOf<List<TimewaxAccount>?>(null)}
-    var draft by remember(session,onlyUserId,allowedUserIds){mutableStateOf<Map<String,Boolean>>(emptyMap())}
-    var loading by remember(session,onlyUserId,allowedUserIds){mutableStateOf(true)}
-    var saving by remember(session,onlyUserId,allowedUserIds){mutableStateOf(false)}
-    var configured by remember(session,onlyUserId,allowedUserIds){mutableStateOf(false)}
-    var reload by remember(session,onlyUserId,allowedUserIds){mutableStateOf(0)}
-    var error by remember(session,onlyUserId,allowedUserIds){mutableStateOf("")}
-    LaunchedEffect(session,onlyUserId,allowedUserIds,reload){
+    var accounts by remember(transport,onlyUserId,allowedUserIds){mutableStateOf<List<TimewaxAccount>?>(null)}
+    var draft by remember(transport,onlyUserId,allowedUserIds){mutableStateOf<Map<String,Boolean>>(emptyMap())}
+    var loading by remember(transport,onlyUserId,allowedUserIds){mutableStateOf(true)}
+    var saving by remember(transport,onlyUserId,allowedUserIds){mutableStateOf(false)}
+    var configured by remember(transport,onlyUserId,allowedUserIds){mutableStateOf(false)}
+    var reload by remember(transport,onlyUserId,allowedUserIds){mutableStateOf(0)}
+    var error by remember(transport,onlyUserId,allowedUserIds){mutableStateOf("")}
+    LaunchedEffect(transport,onlyUserId,allowedUserIds,reload){
         loading=true;error="";accounts=null;draft=emptyMap()
         try{
-            val data=TeamApi(session).json(endpoint)
+            val data=transport.load()
             configured=data.getBoolean("configured")
             accounts=TimewaxAccount.parse(data).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)&&(allowedUserIds==null||it.id in allowedUserIds)}
         }catch(e:CancellationException){throw e}
@@ -152,6 +182,7 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
     }
     AdmSheet("Timewax erişimleri",{if(!saving)onDismiss()},"Planlama · Salt okunur"){
         AdmCard{
+            Text("Çalışanın adına veya kutusuna dokunun, ardından Kaydet’e basın. İzin seçimi plan kaynağından bağımsız kaydedilir.",style=MaterialTheme.typography.bodySmall)
             Text("Her çalışan yalnızca sunucuda kendisine eşleştirilen ve doğrulanan plan kaynağını görebilir.",style=MaterialTheme.typography.bodySmall)
             Text("Planlanan saatler Werkbon saatlerine, ücretlere veya faturalara aktarılmaz.",style=MaterialTheme.typography.bodySmall)
             if(!loading&&!configured)Text("Sunucuda doğrulanmış Timewax bağlantısı henüz tanımlı değil.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
@@ -167,9 +198,13 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                 if(list.isEmpty())Text(if(onlyUserId==null)"Henüz web hesabı yok." else "Bu hesap Timewax için yönetilebilir listede bulunamadı.",style=MaterialTheme.typography.bodySmall)
                 list.forEachIndexed{index,a->
                     val checked=draft[a.id]?:if(a.configured)a.available else a.enabled
-                    val selectable=!saving&&a.active
-                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
-                        .toggleable(checked,enabled=selectable,role=Role.Checkbox,onValueChange={draft=draft+(a.id to it)}),
+                    val selectable=!saving&&!loading&&a.active
+                    // One toggle target covers both the visible checkbox and name.
+                    // A passive child checkbox must not consume the parent's touch.
+                    Row(Modifier.fillMaxWidth().heightIn(min=56.dp)
+                        .testTag("timewax-access-"+a.id)
+                        .toggleable(checked,enabled=selectable,role=Role.Checkbox,onValueChange={draft=draft+(a.id to it)})
+                        .padding(vertical=4.dp),
                         verticalAlignment=Alignment.CenterVertically){
                         Checkbox(checked=checked,onCheckedChange=null,enabled=selectable)
                         Spacer(Modifier.width(10.dp))
@@ -179,7 +214,9 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
                                 !a.active->"Hesap kapalı"
                                 !a.configured&&checked->"İzin seçildi · plan kaynağı bekleniyor"
                                 !a.configured->"Plan kaynağı bekleniyor"
+                                a.configured&&a.sourceChanged&&checked->"Yeni kaynak seçildi · kaydet"
                                 a.sourceChanged->"Kaynak değişti · yeniden onay gerekli"
+                                checked&&!a.enabled->"İzin seçildi · kaydet"
                                 checked->"Salt okunur erişim açık"
                                 else->"Erişim kapalı"
                             },style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -199,23 +236,32 @@ internal fun TeamTimewaxAccessEditor(session:TeamConnection,onDismiss:()->Unit,o
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 AdmAction("Vazgeç",onDismiss,Modifier.weight(1f),primary=false,enabled=!saving)
                 AdmAction("Kaydet",{
-                    scope.launch{
+                    if(!saving&&changes.isNotEmpty()){
                         saving=true;error=""
+                        scope.launch{
                         try{
-                            val result=TeamApi(session).json(endpoint,"PUT",JSONObject().put("changes",JSONArray(changes)))
-                            val updated=TimewaxAccount.parse(result).filter{it.active&&(onlyUserId==null||it.id==onlyUserId)&&(allowedUserIds==null||it.id in allowedUserIds)}
-                            require(changes.all{change->
-                                val a=updated.singleOrNull{it.id==change.getString("userId")}
-                                a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available||!a.configured)
-                            }){"Timewax erişimi doğrulanamadı; listeyi yenileyin."}
-                            accounts=updated
+                            fun verified(data:JSONObject):TimewaxAccessSnapshot{
+                                val snapshot=TimewaxAccessSnapshot.parse(data)
+                                val updated=snapshot.accounts.filter{it.active&&(onlyUserId==null||it.id==onlyUserId)&&(allowedUserIds==null||it.id in allowedUserIds)}
+                                require(changes.all{change->
+                                    val a=updated.singleOrNull{it.id==change.getString("userId")}
+                                    a!=null&&a.enabled==change.getBoolean("enabled")&&(!a.enabled||a.available||!a.configured)
+                                }){"Timewax erişimi doğrulanamadı; listeyi yenileyin."}
+                                return snapshot.copy(accounts=updated)
+                            }
+                            verified(transport.save(JSONArray(changes)))
+                            // Verify the stored server values, not just the local draft or PUT response.
+                            val stored=verified(transport.load())
+                            configured=stored.configured
+                            accounts=stored.accounts
                             draft=emptyMap()
                             onSaved("Timewax erişimleri güncellendi.")
                         }catch(e:CancellationException){throw e}
                         catch(e:Exception){error=e.message?:"Erişimler kaydedilemedi."}
                         finally{saving=false}
+                        }
                     }
-                },Modifier.weight(1f),Icons.Default.Check,enabled=!saving&&changes.isNotEmpty())
+                },Modifier.weight(1f).testTag("timewax-save"),Icons.Default.Check,enabled=!saving&&!loading&&changes.isNotEmpty())
             }
         }
     }
