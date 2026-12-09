@@ -325,7 +325,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }
             }
             if (page == 1) TextButton(onClick = { recoverHistory = !recoverHistory; refresh++ }, enabled = !busy) {
-                Text(if (recoverHistory) "Yalnızca aktarılacakları göster" else "Aktarılan kayıtları düzenle / geçmişi göster")
+                Text(if(recoverHistory)"Yalnız aktarım bekleyenleri göster" else "Tüm onaylı kayıtları göster")
             }
         } else {
             val alerts = pending.rows("alerts")
@@ -357,10 +357,48 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     })
     if (record != null && session != null) {
         val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
-        if (!selectedIsReceipt && record.optString("status") in setOf("draft", "submitted", "rejected", "cancelled", "imported"))
-            TeamPendingWorkReview(state, session, record, { selected = null }, done)
-        else TeamReviewSheet(state, session, record, selectedIsReceipt, onDismiss = { selected = null }, onDone = done)
+        val source=runCatching{TeamApi.id(record.getString("id"))}.getOrNull()
+        val approvedRecord=record.optString("status") in setOf("approved","imported")
+        val localWork=remember(record,selectedIsReceipt){
+            if(approvedRecord&&!selectedIsReceipt&&source!=null)reportWork(WeekStore.load(ctx)).singleOrNull{it.entry.sourceId=="team:$source"} else null
+        }
+        val localReceipt=remember(record,selectedIsReceipt){
+            if(approvedRecord&&selectedIsReceipt&&source!=null)reportExpenses(ExpenseStore.load(ctx)).singleOrNull{it.expense.id=="team_$source"} else null
+        }
+        when{
+            localWork!=null->TeamImportedWorkEditor(state,localWork,{selected=null},done)
+            localReceipt!=null->ExpensesSection(state,TeamImport.weekKey(localReceipt.date),localReceipt.expense.day,
+                initialExpenseId=localReceipt.expense.id,onEditorClosed={selected=null;refresh++})
+            !selectedIsReceipt&&record.optString("status") in setOf("draft","submitted","rejected","cancelled","imported")->
+                TeamPendingWorkReview(state,session,record,{selected=null},done)
+            else->TeamReviewSheet(state,session,record,selectedIsReceipt,onDismiss={selected=null},onDone=done)
+        }
     }
+}
+
+/** Same local manager form and durable correction path as the Werkbon day card. */
+@Composable
+private fun TeamImportedWorkEditor(state:AppState,work:ReportWork,onDismiss:()->Unit,onDone:(String)->Unit){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val projects=rememberActiveProjectLabels(state)
+    var busy by remember(work){mutableStateOf(false)}
+    var error by remember(work){mutableStateOf("")}
+    fun change(replacement:WorkEntry?){
+        if(busy)return
+        if(replacement==work.entry){onDismiss();return}
+        busy=true;error=""
+        scope.launch{
+            try{
+                TeamCorrectionSync.changeFromWerkbon(ctx,TeamCorrectionSync.Located(work.date,work.entry),replacement)
+                onDone(if(TeamCorrectionSync.pending(ctx))"Değişiklik telefona kaydedildi; portal eşitlemesi bekliyor." else "Werkbon ve portal güncellendi.")
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(e:Exception){error=e.message?:"Düzeltme tamamlanamadı."}
+            finally{busy=false}
+        }
+    }
+    WorkEntryEditor(work.entry,projects,listOf(work.entry.worker),false,onDismiss,{change(it)},{change(null)},
+        state::workDefaults,busy=busy,error=error)
 }
 
 @Composable

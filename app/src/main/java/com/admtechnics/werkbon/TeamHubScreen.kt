@@ -56,7 +56,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 Text(when(section) {
                     0 -> "Gelen kayıtlar"
                     3 -> "İzin talepleri"
-                    1 -> "Aktarılan kayıtlar"
+                    1 -> "Onaylı kayıtlar"
                     2 -> "Eksikler"
                     6 -> "İmzalar"
                     7 -> "İade / iptal"
@@ -78,6 +78,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             val work = if (monthly) allWork.filter { YearMonth.from(it.date) == month }
                 else allWork.filter { it.year == year && it.week == week }
             val costs = datedWorkforceCosts(state, work)
+            val finance=periodFinance(state,work,first,last)
             val contribution = contributionWork(state, work)
             val missing = reportMissing(state, contribution)
             if (monthly) ReportMonthPicker(month) { month = it }
@@ -113,7 +114,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmSection("Ekip kayıtları",Icons.Default.Groups)
             val countsNow=counts
-            val tiles=listOf(Triple("Gelen kayıtlar",countsNow?.incoming,0),Triple("Aktarılan",countsNow?.imported,1),Triple("Eksikler",countsNow?.missing,2),
+            val tiles=listOf(Triple("Gelen kayıtlar",countsNow?.incoming,0),Triple("Onaylı",countsNow?.imported,1),Triple("Eksikler",countsNow?.missing,2),
                 Triple("İzinler",countsNow?.leaves,3),Triple("İade / iptal",countsNow?.returned,7),
                 Triple("İmzalar",work.filter{customerForProject(state,it.entry.project)?.workflow?.signatureRequired==true}.map{Triple(it.year,it.week,it.entry.project)}.distinct().size,6))
             repeat(2){r->
@@ -129,7 +130,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                     }
                 }
             }
-            Text("İmzalar: seçili dönemde imza isteyen proje/hafta sayısı. Diğer sayaçlar sunucudaki kayıtlar; — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Onaylı: onaylanan ve telefona aktarılan kayıtlar. İmzalar: seçili dönemde imza isteyen proje/hafta sayısı. Diğer sayaçlar sunucudaki kayıtlar; — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             AdmAction("Çalışma ekle",{onQuickWork(selectedDay)},icon=Icons.Default.Add,enabled=state.projects.any{!it.archived}&&state.workers.any{it.isField(selectedDay)})
             AdmSection("Son hareketler",Icons.Default.History)
             AdmCard(padding=0.dp){
@@ -148,20 +149,19 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 },Modifier.weight(1f),Icons.Default.Language,primary=false,enabled=session!=null)
             }
             AdmSection("Çalışanlar", Icons.Default.Groups)
-            val names = (state.workers.filter{it.profile.active}.map { it.name } + work.map { it.entry.worker }).distinct()
+            val names=currentWorkerNames(state)
             if (names.isEmpty()) AdmEmpty("Henüz çalışan yok", "Ayarlar → Çalışanlar bölümünden ekleyin.", Icons.Default.Groups)
             else AdmCard(padding = 0.dp) {
                 names.forEachIndexed { index, name ->
                     val rows = work.filter { it.entry.worker == name }
-                    val rate = costs.lines.singleOrNull{it.name==name}?.rate
-                    val pay = costs.lines.singleOrNull{it.name==name}?.amount
+                    val pay=workerPayDisplay(state,name,costs,finance,last)
                     val hours = r2(rows.sumOf { it.entry.hours() })
                     val projectCount = rows.map { it.entry.project }.distinct().size
                     if (index > 0) AdmDivider()
-                    AdmListRow(name, "${hoursText(hours)} sa · $projectCount proje · ${rate?.let { money(it) + " / sa" } ?: "Ücret eksik"}", Icons.Default.PersonOutline,
+                    AdmListRow(name, "${hoursText(hours)} sa · $projectCount proje · ${pay.description}", Icons.Default.PersonOutline,
                         trailing = {
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(pay?.let(::money) ?: "—", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                Text(pay.amount?.let(::money)?:"—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
                                 Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp))
                             }
                         }, onClick = { selected = name })
@@ -169,12 +169,12 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             }
             selected?.let { name ->
                 val rows = work.filter { it.entry.worker == name }
-                val worker = state.workers.singleOrNull { it.name == name }
+                val pay=workerPayDisplay(state,name,costs,finance,last)
                 val hours = r2(rows.sumOf { it.entry.hours() })
                 AdmSheet(name, { selected = null }, if (monthly) "${reportMonths[month.monthValue - 1]} ${month.year}" else "$year · Hafta $week") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AdmStat("Çalışma", "${hoursText(hours)} sa", Icons.Default.Schedule, Modifier.weight(1f))
-                        AdmStat("Saatlik ödeme", costs.lines.singleOrNull{it.name==name}?.amount?.let(::money) ?: "—", Icons.Default.Payments, Modifier.weight(1f))
+                        AdmStat(if(pay.role==WorkerPayKind.OWNER)"Sabit maaş karşılığı" else "Saatlik ödeme",pay.amount?.let(::money)?:"—",Icons.Default.Payments,Modifier.weight(1f))
                     }
                     if (rows.isEmpty()) AdmEmpty("Bu dönemde çalışma yok", "Başka bir hafta veya ay seçebilirsiniz.", Icons.Default.EventNote)
                     else {

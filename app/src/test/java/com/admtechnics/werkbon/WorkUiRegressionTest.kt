@@ -54,13 +54,30 @@ class WorkUiRegressionTest {
     }
 
     private fun chooseClock(hour:String,minute:String) {
-        val dial=hasAnyAncestor(hasTestTag("work-clock"))
-        val hourNode=dial and hasClickAction() and hasAnyDescendant(hasContentDescription("${hour.toInt()} saat")) and !hasContentDescription("Saat seçin")
-        compose.onNode(hourNode,useUnmergedTree=true).performTouchInput { click() }
-        compose.onNodeWithContentDescription("Dakikayı seçin").performClick()
-        val minuteNode=dial and hasClickAction() and hasAnyDescendant(hasContentDescription("${minute.toInt()} dakika")) and !hasContentDescription("Dakikayı seçin")
-        compose.onNode(minuteNode,useUnmergedTree=true).performTouchInput { click() }
+        compose.onNodeWithText(if(hour.toInt()>=12)"12–23" else "00–11").performClick()
+        compose.onNodeWithContentDescription("${hour.toInt()} saat").performClick()
+        val value=minute.toInt()
+        compose.onNodeWithContentDescription("${value/5*5} dakika").performClick()
+        repeat(value%5){compose.onNodeWithContentDescription("Bir dakika artır").performClick()}
         compose.onNodeWithText("Tamam").performScrollTo().performClick()
+    }
+
+    private fun openDailyReceipts(){
+        compose.onNodeWithText("Günün fişleri",substring=true).performScrollTo().performClick()
+    }
+
+    @Test fun firstOpenAfternoonSelectionKeepsTheExactHourAndMinute(){
+        showMonday()
+        compose.onNodeWithText(original.worker).performClick()
+        compose.onNodeWithText("Bitiş").performClick()
+        compose.onNodeWithContentDescription("17 saat").performClick()
+        compose.onNodeWithText("Tamam").performScrollTo().performClick()
+        compose.onNodeWithText("17:45").assertIsDisplayed()
+        compose.onNodeWithText("Başlangıç").performClick()
+        chooseClock("07","02")
+        compose.onNodeWithText("07:02").assertIsDisplayed()
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        assertEquals(original.copy(start=422,end=1065),WeekStore.load(context).getValue("2026-W48").single())
     }
 
     @Test fun managerKeepsAnOfflineCorrectionWithoutChangingTheOriginal() {
@@ -300,6 +317,7 @@ class WorkUiRegressionTest {
         compose.onNode(hasContentDescription("Kapat") and SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button
         )).performClick()
+        openDailyReceipts()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
         compose.onNodeWithText(projectLabel).assertIsDisplayed()
         compose.onNodeWithText("Proje").performClick()
@@ -311,6 +329,7 @@ class WorkUiRegressionTest {
 
     @Test fun receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords() {
         showMonday()
+        openDailyReceipts()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performTextReplacement("12,34")
         compose.waitForIdle()
@@ -325,6 +344,21 @@ class WorkUiRegressionTest {
         assertEquals(0, expense.day)
         assertTrue(expense.id.isNotBlank())
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
+    }
+
+    @Test fun weeklyReceiptSavesIntoItsActualDateAcrossWeeks(){
+        showMonday()
+        compose.onNodeWithText("Fiş ekle / tara").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performTextReplacement("12,34")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-date"))).performTextReplacement("04.12.2026")
+        assertTrue(ExpenseStore.load(context).isEmpty())
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        val saved=ExpenseStore.load(context).getValue("2026-W49").single()
+        assertEquals(4,saved.day)
+        assertEquals("2026-12-04",saved.receiptDate)
+        assertEquals(12.34,saved.amount,.001)
+        assertTrue(ExpenseStore.load(context)["2026-W48"].orEmpty().isEmpty())
+        assertEquals(original,WeekStore.load(context).getValue("2026-W48").single())
     }
 
     @Test fun startTimeUsesCircularPickerAndCancelsWithoutSaving() {
@@ -361,14 +395,15 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Çalışanların haftalık ücretleri").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("12 sa · €25,00 / saat").assertExists()
         compose.onAllNodesWithText("€300,00").onFirst().assertExists()
-        compose.onNodeWithText("Çalışma kayıtlarını göster").performScrollTo().performClick()
+        compose.onNodeWithText("Çalışma kayıtlarını göster").assertDoesNotExist()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNode(hasText("23 Kasım 2026", substring = true)).assertExists()
         compose.onNode(hasText("24 Kasım 2026", substring = true)).assertExists()
         compose.onAllNodesWithText("Gün toplamı").assertCountEquals(2)
         captureScreenRoboImage("build/outputs/design/18-weekly-details.png")
         compose.onNodeWithContentDescription("Kapat").performClick()
         compose.onNodeWithText("Aylık").performScrollTo().performClick()
-        compose.onNodeWithText("Çalışma kayıtlarını göster").performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("2026 · Hafta 47").assertExists()
         compose.onNodeWithText("2026 · Hafta 48").assertExists()
     }

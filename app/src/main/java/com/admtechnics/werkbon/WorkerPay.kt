@@ -144,3 +144,28 @@ internal fun periodFinance(state:AppState,work:List<ReportWork>,first:LocalDate,
     return AdmPeriodFinance(work.sumOf{it.entry.netMinutes()}/60.0,contributionRevenue(state,included),costs.total,
         fixedByWorker.values.sum(),reportMissing(state,included),costs.missingWorkers,lines)
 }
+
+/** Current settings registry drives selectors; historical ledger names remain in reports. */
+internal fun currentWorkerNames(state:AppState):List<String> =
+    state.workers.filter{it.profile.active}.map{it.name}.distinct()
+
+internal data class WorkerPayDisplay(val role:WorkerPayKind?,val rate:Double?,val amount:Double?){
+    val description:String get()=when(role){
+        WorkerPayKind.OWNER->"Sabit maaş karşılığı"
+        WorkerPayKind.OFFICE->"Kazanç hesabı dışında"
+        else->rate?.let{money(it)+" / saat"}?:"Çalışan ücreti bulunamadı"
+    }
+}
+
+internal fun workerPayDisplay(state:AppState,name:String,costs:WorkforceCosts,finance:AdmPeriodFinance,last:LocalDate):WorkerPayDisplay{
+    val person=state.workers.singleOrNull{it.name==name}
+    val line=finance.lines.singleOrNull{it.name==name}
+    val role=person?.let{WorkerPay.contributionKind(it,last)}
+    val hourly=costs.lines.singleOrNull{it.name==name}
+    return when(role){
+        WorkerPayKind.OWNER->WorkerPayDisplay(role,null,line?.fixed?:0.0)
+        WorkerPayKind.OFFICE->WorkerPayDisplay(role,null,null)
+        else->WorkerPayDisplay(role,hourly?.rate?:if(hourly==null)person?.let{WorkerPay.hourly(it,last)} else null,
+            if(hourly==null&&person!=null)0.0 else hourly?.amount)
+    }
+}

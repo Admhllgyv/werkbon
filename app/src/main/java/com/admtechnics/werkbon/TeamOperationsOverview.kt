@@ -39,7 +39,7 @@ internal suspend fun loadTeamCounts(session:TeamConnection):TeamOperationCounts{
     val history=read("/api/admin/entry-review-history")
     val leave=read("/api/admin/leave")
     fun count(row:JSONObject?,vararg keys:String):Int?=row?.let{data->runCatching{keys.sumOf{data.operationRows(it).size}}.getOrNull()}
-    val imported=exported?.let{data->runCatching{listOf("entries","receipts").sumOf{key->data.operationRows(key).count{it.optString("status")=="imported"}}}.getOrNull()}
+    val imported=exported?.let{data->runCatching{listOf("entries","receipts").sumOf{key->data.operationRows(key).count{it.optString("status") in setOf("approved","imported")}}}.getOrNull()}
     return TeamOperationCounts(count(pending,"entries","receipts","unmapped"),imported,
         count(pending,"alerts"),count(leave,"requests"),count(history,"entries","unmapped")?.let { it + (count(pending,"correctionRequests") ?: 0) })
 }

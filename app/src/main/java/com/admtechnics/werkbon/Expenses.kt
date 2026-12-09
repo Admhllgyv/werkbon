@@ -62,6 +62,26 @@ internal fun expenseWithReceiptProposal(expense: Expense, fields: ReceiptFields)
     ocrText = fields.rawText
 )
 
+internal fun receiptWorkDate(key:String,day:Int):LocalDate =
+    mondayOf(key.substringBefore("-W").toInt(),key.substringAfter("-W").toInt()).plusDays(day.toLong())
+
+internal fun localReceiptAllocation(key:String,expense:Expense,routeByDate:Boolean):Pair<String,Expense>{
+    if(!routeByDate)return key to expense
+    val date=requireNotNull(ReceiptFieldsParser.parseDateInput(expense.receiptDate)){"Fiş tarihi gerekli."}
+    return TeamImport.weekKey(date) to expense.copy(day=date.dayOfWeek.value-1,receiptDate=date.toString())
+}
+
+/** Autofill only a new untouched draft with clear evidence; never writes the ledger. */
+internal fun autofillNewReceipt(current:Expense,scanStarted:Expense,fields:ReceiptFields):Expense{
+    val amount=fields.amount?.takeIf{it.isFinite()&&it>=0&&!fields.amountAmbiguous&&!fields.usedUnlabelledAmount&&
+        !fields.creditOrRefund&&!fields.bankPending&&!fields.bankIncoming&&(fields.currency==null||fields.currency=="EUR")}
+    val date=fields.receiptDate?.takeUnless{fields.dateAmbiguous}
+    return current.copy(
+        amount=if(current.amount==0.0&&scanStarted.amount==0.0)amount?:current.amount else current.amount,
+        receiptDate=if(current.receiptDate.isBlank()&&scanStarted.receiptDate.isBlank())date?.toString()?:current.receiptDate else current.receiptDate,
+        ocrText=fields.rawText)
+}
+
 object ExpenseStore {
     private const val FILE_NAME = "werkbon_expenses.json"
     private val mutableChanges=MutableStateFlow(0L)
@@ -226,17 +246,26 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
 }
 
 @Composable
-fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=false,onQuickOpened:()->Unit={},onUpdated: () -> Unit = {}) {
+fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=false,onQuickOpened:()->Unit={},
+    weekly:Boolean=false,initialExpenseId:String?=null,onEditorClosed:()->Unit={},onUpdated: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope=rememberCoroutineScope()
     val ledgerRevision by ExpenseStore.changes.collectAsState()
     var correctionBusy by remember { mutableStateOf(false) }
     var correctionError by remember { mutableStateOf("") }
-    var items by remember(key, day) { mutableStateOf(ExpenseStore.load(ctx)[key].orEmpty().filter { it.day == day }) }
-    var draft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
-    var originalDraft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
-    LaunchedEffect(ledgerRevision,key,day){
-        if(draft==null&&!correctionBusy)items=ExpenseStore.load(ctx)[key].orEmpty().filter{it.day==day}
+    fun visibleRows(all:Map<String,List<Expense>>)=all[key].orEmpty().filter{weekly||it.day==day}
+    var items by remember(key,day,weekly){mutableStateOf(visibleRows(ExpenseStore.load(ctx)))}
+    var draft by rememberSaveable(key,day,weekly,initialExpenseId,stateSaver=ExpenseDraftSaver){
+        mutableStateOf(items.singleOrNull{it.id==initialExpenseId})
+    }
+    var originalDraft by rememberSaveable(key,day,weekly,initialExpenseId,stateSaver=ExpenseDraftSaver){
+        mutableStateOf(items.singleOrNull{it.id==initialExpenseId})
+    }
+    LaunchedEffect(ledgerRevision,key,day,weekly){
+        if(draft==null&&!correctionBusy)items=visibleRows(ExpenseStore.load(ctx))
+    }
+    LaunchedEffect(draft?.id,correctionBusy){
+        if(initialExpenseId!=null&&draft==null&&!correctionBusy)onEditorClosed()
     }
     var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
@@ -245,9 +274,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     val imageBusy = imageImport != null
     var scanState by remember(key, day) { mutableStateOf<ReceiptScanState>(ReceiptScanState.Idle) }
     var scanAttempt by remember(key, day) { mutableIntStateOf(0) }
-    val workDate = remember(key, day) { runCatching {
-        mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
-    }.getOrNull() }
+    val workDate = remember(key,day){runCatching{receiptWorkDate(key,day)}.getOrNull()}
     val projects = rememberActiveProjectLabels(state)
     val workRevision by WeekStore.changes.collectAsState()
     val todayProjects=remember(key,day,state.projects,workRevision){
@@ -255,7 +282,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
             .mapNotNull{e->resolveProject(state,e.project)?.let(TeamProjectKeys::label)}.toSet()
     }
     // Preserve the relevant day's project as the default without reordering the shared picker.
-    val defaultProject=projects.firstOrNull{it in todayProjects}?:projects.firstOrNull().orEmpty()
+    val defaultProject=if(weekly)projects.firstOrNull().orEmpty() else projects.firstOrNull{it in todayProjects}?:projects.firstOrNull().orEmpty()
     val cats = state.categories
     LaunchedEffect(openNew){if(openNew){onQuickOpened();if(projects.isNotEmpty()&&cats.isNotEmpty()&&draft==null)draft=Expense(UUID.randomUUID().toString(),day,defaultProject,cats.first(),0.0,"")}}
 
@@ -294,7 +321,8 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     val current = draft
                     if (current?.id == target.id && current.image == target.image) {
                         // Retain manual edits made while recognition was running.
-                        draft = current.copy(ocrText = fields.rawText)
+                        draft=if(weekly&&originalDraft==null)autofillNewReceipt(current,target,fields)
+                            else current.copy(ocrText=fields.rawText)
                         scanState = ReceiptScanState.Ready(fields)
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -305,31 +333,35 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         }
     }
 
-    fun update(list: List<Expense>): Boolean {
-        return try {
-            DataFiles.withLock {
-                val all = LinkedHashMap(ExpenseStore.load(ctx))
-                val latest=all[key].orEmpty().filter{it.day==day}
-                check(latest==items) {
-                    items=latest
-                    draft=null
-                    confirmDelete=null
-                    "Fişler değişti. Güncel fişi yeniden açın."
+    fun update(previous:Expense?,replacement:Expense?,routeByDate:Boolean=false):Boolean {
+        return try{
+            var destination:String?=null
+            DataFiles.withLock{
+                val all=LinkedHashMap(ExpenseStore.load(ctx))
+                val id=previous?.id?:requireNotNull(replacement).id
+                val matching=all.flatMap{(period,rows)->rows.filter{it.id==id}.map{period to it}}
+                check(if(previous==null)matching.isEmpty() else matching==listOf(key to previous)){
+                    "Fiş değişti veya aynı kimlik birden fazla kayıtta var. Güncel fişi yeniden açın."
                 }
-                val changed=items.filterNot{it in list}+list.filterNot{it in items}
-                check(changed.none{TeamReceiptCorrection.isPortalSource(it.id)}){"Portal fişi yönetici düzeltmesi üzerinden işlenmeli."}
+                check(!TeamReceiptCorrection.isPortalSource(id)){"Portal fişi yönetici düzeltmesi üzerinden işlenmeli."}
+                check(replacement==null||replacement.id==id){"Fiş kimliği değiştirilemez."}
                 TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
-                val date=requireNotNull(workDate){"Gider günü okunamadı."}
                 val currentState=Store.load(ctx)
-                for(expense in (items.filterNot{it in list}+list.filterNot{it in items}))
-                    TeamCorrectionSync.checkLedgerInvoice(ctx,currentState,expense.project,date)
-                all[key] = (all[key].orEmpty().filter { it.day != day } + list).sortedBy { it.day }
-                ExpenseStore.save(ctx, all)
-                items = list
+                if(previous!=null)TeamCorrectionSync.checkLedgerInvoice(ctx,currentState,previous.project,receiptWorkDate(key,previous.day))
+                val target=replacement?.let{localReceiptAllocation(key,it,routeByDate)}
+                if(target!=null)TeamCorrectionSync.checkLedgerInvoice(ctx,currentState,target.second.project,receiptWorkDate(target.first,target.second.day))
+                if(previous!=null)all[key]=all[key].orEmpty().filterNot{it.id==id}
+                if(target!=null){
+                    all[target.first]=(all[target.first].orEmpty()+target.second).sortedBy{it.day}
+                    destination=target.first
+                }
+                ExpenseStore.save(ctx,all)
+                items=visibleRows(all)
             }
-            onUpdated(); true
-        } catch (e: Exception) {
-            Toast.makeText(ctx, "Gider kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+            if(destination!=null&&destination!=key)Toast.makeText(ctx,"Fiş $destination haftasına kaydedildi.",Toast.LENGTH_LONG).show()
+            onUpdated();true
+        }catch(e:Exception){
+            Toast.makeText(ctx,"Gider kaydedilemedi: ${e.message}",Toast.LENGTH_LONG).show();false
         }
     }
     fun changeImported(previous:Expense,replacement:Expense?) {
@@ -337,7 +369,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         correctionBusy=true;correctionError=""
         scope.launch {
             try {
-                val date=requireNotNull(workDate){"Gider günü okunamadı."}
+                val date=receiptWorkDate(key,previous.day)
                 TeamReceiptCorrection.changeFromWerkbon(ctx,TeamReceiptCorrection.Located(date,previous),replacement)
                 draft=null;originalDraft=null;confirmDelete=null
                 Toast.makeText(ctx,"Fiş Werkbon ve portalda güncellendi.",Toast.LENGTH_SHORT).show()
@@ -346,7 +378,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
             finally{
                 correctionBusy=false
                 if(TeamReceiptCorrection.pending(ctx)){draft=null;originalDraft=null;confirmDelete=null}
-                items=ExpenseStore.load(ctx)[key].orEmpty().filter{it.day==day}
+                items=visibleRows(ExpenseStore.load(ctx))
                 onUpdated()
             }
         }
@@ -379,38 +411,53 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         } catch (e: Exception) { Toast.makeText(ctx, "Kamera açılamadı: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (items.isEmpty()) Text("Bu güne ait fiş yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        items.forEach { expense ->
+    if(initialExpenseId==null)Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        if(items.isEmpty())Text(if(weekly)"Bu haftaya ait fiş yok." else "Bu güne ait fiş yok.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        items.sortedWith(compareBy<Expense>{it.day}.thenBy{it.id}).forEach{expense->
             androidx.compose.runtime.key(expense.id) {
-                AdmListRow(expense.category, expense.project, Icons.Default.ReceiptLong,
-                    trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(money(expense.amount), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        Icon(Icons.Default.ChevronRight, "Fişi düzenle", Modifier.size(20.dp))
-                    } }, onClick = { if(!correctionBusy){originalDraft=expense;correctionError="";draft=expense} })
+                val date=receiptWorkDate(key,expense.day).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                AdmListRow(expense.category,if(weekly)"$date · ${expense.project}" else expense.project,Icons.Default.ReceiptLong,
+                    trailing={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        if(weekly&&expense.image.isNotBlank())Thumb(File(receiptsDir(ctx),expense.image))
+                        Text(money(expense.amount),color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+                        Icon(Icons.Default.ChevronRight,"Fişi düzenle",Modifier.size(20.dp))
+                    }},onClick={if(!correctionBusy){originalDraft=expense;correctionError="";draft=expense}})
             }
         }
         if (items.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Günlük gider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if(weekly)"Haftalık toplam gider" else "Günlük gider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(money(items.sumOf { it.amount }), fontWeight = FontWeight.Bold)
         }
         if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
-        AdmAction("Fiş ekle", { originalDraft=null;correctionError="";draft = Expense(UUID.randomUUID().toString(), day, defaultProject, cats.first(), 0.0, "") },
+        AdmAction(if(weekly)"Fiş ekle / tara" else "Fiş ekle", { originalDraft=null;correctionError="";draft = Expense(UUID.randomUUID().toString(), day, defaultProject, cats.first(), 0.0, "") },
             icon = Icons.Default.Add, primary = false, enabled = !correctionBusy && projects.isNotEmpty() && cats.isNotEmpty())
         if (cats.isEmpty()) Text("Ayarlar’dan bir gider kategorisi ekleyin.", style = MaterialTheme.typography.bodySmall)
     }
     draft?.let { expense ->
         val imported=TeamReceiptCorrection.isPortalSource(expense.id)
-        val exists = items.any { it.id == expense.id }
-        AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { if(!correctionBusy){draft=null;originalDraft=null} }, dayTr.getOrElse(day) { "Gider" }) {
+        val exists=originalDraft?.id==expense.id
+        val parsedReceiptDate=ReceiptFieldsParser.parseDateInput(expense.receiptDate)
+        val ledgerDate=receiptWorkDate(key,originalDraft?.day?:expense.day)
+        val changedReceiptDate=parsedReceiptDate!=ReceiptFieldsParser.parseDateInput(originalDraft?.receiptDate.orEmpty())
+        var moveToReceiptDate by rememberSaveable(expense.id){mutableStateOf(false)}
+        val routeByDate=!imported&&parsedReceiptDate!=null&&(moveToReceiptDate||weekly&&(!exists||changedReceiptDate))
+        AdmSheet(if(exists)"Fişi düzenle" else "Fiş ekle",{if(!correctionBusy){draft=null;originalDraft=null}},
+            if(weekly&&!exists)"Tarih ve tutarı kontrol edip kaydedin" else ledgerDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))){
             ExpenseCard(expense, (projects+expense.project).distinct(), cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
-                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy,photoLocked=expense.id.startsWith("team_"))
+                if(weekly||routeByDate||imported)null else workDate,scanState,{draft=draft?.copy(ocrText="");scanAttempt++},imageBusy,photoLocked=expense.id.startsWith("team_"))
+            if(!imported&&parsedReceiptDate!=null&&parsedReceiptDate!=ledgerDate&&!routeByDate){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=moveToReceiptDate,onCheckedChange={moveToReceiptDate=it})
+                    Text("Fişi okunan / seçilen tarihin gününe taşı",style=MaterialTheme.typography.bodySmall)
+                }
+            }
+            if(routeByDate)Text("Kayıt günü: "+parsedReceiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))+" · ilgili haftaya kaydedilir.",style=MaterialTheme.typography.bodySmall)
+            if(weekly&&!exists&&parsedReceiptDate==null)Text("Okunan tarihi kontrol edin veya elle girin. Tarihsiz haftalık fiş kaydedilmez.",style=MaterialTheme.typography.bodySmall)
             if(imported)Text("Fiş tarihi değişirse kayıt ilgili güne ve haftaya taşınır. Orijinal fotoğraf saklanır.",style=MaterialTheme.typography.bodySmall)
             else if(expense.id.startsWith("team_"))Text("Eski kaynak biçimi · değişiklik yalnız telefona kaydedilir.",style=MaterialTheme.typography.bodySmall)
             if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
-            val parsedReceiptDate = ReceiptFieldsParser.parseDateInput(expense.receiptDate)
             AdmAction(if(correctionBusy)"İşleniyor…" else "Kaydet", {
                 val saved = expense.copy(receiptDate = parsedReceiptDate?.toString().orEmpty())
                 if(imported){
@@ -418,10 +465,10 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     if(original==null||original.id!=saved.id)correctionError="Fişi kapatıp güncel kaydı yeniden açın."
                     else if(original==saved){draft=null;originalDraft=null}
                     else changeImported(original,saved)
-                }else if (update(if (exists) items.map { if (it.id == expense.id) saved else it } else items + saved)) {draft=null;originalDraft=null}
+                }else if(update(originalDraft,saved,routeByDate)){draft=null;originalDraft=null}
             }, icon = Icons.Default.Check, enabled = !correctionBusy && !imageBusy && expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite() &&
-                (if(imported)exists&&expense.amount>0&&parsedReceiptDate!=null else expense.receiptDate.isBlank()||parsedReceiptDate!=null))
-            if (exists) TextButton(onClick = { confirmDelete = if(imported)originalDraft else expense }, enabled=!correctionBusy, modifier = Modifier.fillMaxWidth()) {
+                (if(imported)exists&&expense.amount>0&&parsedReceiptDate!=null else if(weekly&&!exists)parsedReceiptDate!=null else expense.receiptDate.isBlank()||parsedReceiptDate!=null))
+            if (exists) TextButton(onClick = { confirmDelete=originalDraft }, enabled=!correctionBusy, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp)); Text("Fişi sil", color = MaterialTheme.colorScheme.error)
             }
@@ -431,7 +478,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri Werkbon’dan kaldırılacak.", "Sil", {
             if(TeamReceiptCorrection.isPortalSource(expense.id)){confirmDelete=null;changeImported(expense,null)}
             else DataFiles.withLock {
-                if (update(items.filterNot { it.id == expense.id })) {
+                if(update(expense,null)){
                     if (!expense.id.startsWith("team_")&&expense.image.isNotBlank()&&
                         ExpenseStore.load(ctx).values.flatten().none{it.image==expense.image}) File(receiptsDir(ctx), expense.image).delete()
                     BackupManager.dataChanged(ctx)

@@ -10,9 +10,12 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,6 +27,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,19 +120,63 @@ private fun TimeButton(label: String, minutes: Int, onClick: () -> Unit, modifie
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkTimePickerContent(minutes: Int, onApply: (Int) -> Unit) {
-    val safeMinutes = minutes.coerceIn(0, 1439)
-    val time = rememberTimePickerState(safeMinutes / 60, safeMinutes % 60, is24Hour = true)
-    Box(Modifier.fillMaxWidth().testTag("work-clock"), contentAlignment = Alignment.Center) {
-        TimePicker(time)
+    val safeMinutes=minutes.coerceIn(0,1439)
+    var hour by rememberSaveable(safeMinutes){mutableIntStateOf(safeMinutes/60)}
+    var minute by rememberSaveable(safeMinutes){mutableIntStateOf(safeMinutes%60)}
+    var selectingHour by rememberSaveable(safeMinutes){mutableStateOf(true)}
+    var afternoon by rememberSaveable(safeMinutes){mutableStateOf(safeMinutes/60>=12)}
+    Column(Modifier.fillMaxWidth().testTag("work-clock"),horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            FilterChip(selected=selectingHour,onClick={selectingHour=true;afternoon=hour>=12},
+                label={Text("%02d".format(hour),fontSize=28.sp)},modifier=Modifier.semantics{contentDescription="Saat seçin"})
+            Text(":",fontSize=26.sp)
+            FilterChip(selected=!selectingHour,onClick={selectingHour=false},
+                label={Text("%02d".format(minute),fontSize=28.sp)},modifier=Modifier.semantics{contentDescription="Dakikayı seçin"})
+        }
+        if(selectingHour) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            FilterChip(selected=!afternoon,onClick={afternoon=false},label={Text("00–11")})
+            FilterChip(selected=afternoon,onClick={afternoon=true},label={Text("12–23")})
+        }else Text("Dakika seçin · gerekirse + / − ile düzeltin",style=MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
+            val diameter=minOf(maxWidth,264.dp)
+            val target=minOf(44.dp,diameter*0.17f)
+            val radius=(diameter-target)/2
+            Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.size(diameter)){
+                Box {
+                    Box(Modifier.align(Alignment.Center).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    repeat(12){index->
+                        val value=if(selectingHour)(index+if(afternoon)12 else 0) else index*5
+                        val chosen=if(selectingHour)value==hour else value==minute
+                        val angle=(index*30-90)*Math.PI/180
+                        val x=(diameter-target)/2+radius*kotlin.math.cos(angle).toFloat()
+                        val y=(diameter-target)/2+radius*kotlin.math.sin(angle).toFloat()
+                        Surface(onClick={
+                            if(selectingHour){hour=value;selectingHour=false}
+                            else minute=value
+                        },modifier=Modifier.offset(x=x,y=y).size(target).semantics{
+                            contentDescription=if(selectingHour)"$value saat" else "$value dakika"
+                        },shape=CircleShape,color=if(chosen)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor=if(chosen)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant){
+                            Box(contentAlignment=Alignment.Center){Text("%02d".format(value),fontWeight=if(chosen)FontWeight.Bold else FontWeight.Normal)}
+                        }
+                    }
+                }
+            }
+        }
+        if(!selectingHour)Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            OutlinedButton(onClick={minute=(minute+59)%60},modifier=Modifier.semantics{contentDescription="Bir dakika azalt"}){Text("−1")}
+            Text("%02d".format(minute)+" dk",style=MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick={minute=(minute+1)%60},modifier=Modifier.semantics{contentDescription="Bir dakika artır"}){Text("+1")}
+        }
+        AdmAction("Tamam",{onApply(hour*60+minute)},icon=Icons.Default.Check)
     }
-    AdmAction("Tamam", { onApply(time.hour * 60 + time.minute) }, icon = Icons.Default.Check)
 }
 
 @Composable
-private fun WorkEntryEditor(
+internal fun WorkEntryEditor(
     entry: WorkEntry, projects: List<String>, workers: List<String>, isNew: Boolean,
     onDismiss: () -> Unit, onSave: (WorkEntry) -> Unit, onDelete: () -> Unit,
     defaults:(String)->List<Int> = ::defaultTimes,
@@ -374,7 +423,8 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
             for (day in 0..lastDay) {
                 key(weekKey, day) {
                     AdmCard(Modifier.testTag("work-day-"+day),padding=0.dp){
-                    var expanded by rememberSaveable(weekKey, day) { mutableStateOf(initialAction in listOf("work","receipt")&&day==initialDay) }
+                    var expanded by rememberSaveable(weekKey, day) { mutableStateOf(initialAction=="work"&&day==initialDay) }
+                    var receiptsExpanded by rememberSaveable(weekKey,day){mutableStateOf(false)}
                     val rows = entries.withIndex().filter { it.value.day == day }
                     val dailyTotal = rows.sumOf { it.value.hours() }
                     AdmListRow(dayTr[day], mondayOf(year, week).plusDays(day.toLong()).format(dateFmt), Icons.Default.CalendarToday,
@@ -397,8 +447,10 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
                                 workError="";newEntry = WorkEntry(day, projects.first(), worker, times[0], times[1], times[2])
                             }, icon = Icons.Default.Add, enabled = projects.isNotEmpty() && workers.isNotEmpty())
                             if (projects.isEmpty() || workers.isEmpty()) Text("Önce bir proje ve çalışan ekleyin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AdmSection("Fiş ve giderler", Icons.Default.ReceiptLong)
-                            ExpensesSection(state, weekKey, day,openNew=initialAction=="receipt"&&day==initialDay&&!quickConsumed,onQuickOpened={quickConsumed=true}) { expenseRevision++ }
+                            val receiptCount=expenses.count{it.day==day}
+                            AdmAction("Günün fişleri · $receiptCount",{receiptsExpanded=!receiptsExpanded},
+                                icon=if(receiptsExpanded)Icons.Default.KeyboardArrowUp else Icons.Default.ReceiptLong,primary=false)
+                            if(receiptsExpanded)ExpensesSection(state,weekKey,day){expenseRevision++}
                         }
                     }
                     }
@@ -406,6 +458,11 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
             }
         }
         if(lastDay<6) AdmAction("Pazar gününü göster",{showSunday=true},icon=Icons.Default.CalendarToday,primary=false)
+        AdmSection("Haftanın fiş ve giderleri",Icons.Default.ReceiptLong)
+        AdmCard{
+            ExpensesSection(state,weekKey,initialDay.coerceIn(0,6),weekly=true,
+                openNew=initialAction=="receipt"&&!quickConsumed,onQuickOpened={quickConsumed=true}){expenseRevision++}
+        }
         AdmSection("Werkbon PDF", Icons.Default.PictureAsPdf)
         val pdfProjects = orderedProjectLabels(state, (entries.map { it.project } + expenses.map { it.project }).distinct())
         if (pdfProjects.isEmpty()) AdmEmpty("Bu hafta henüz boş", "Çalışma veya gider eklediğinde proje PDF’leri burada görünecek.", Icons.Default.Description)

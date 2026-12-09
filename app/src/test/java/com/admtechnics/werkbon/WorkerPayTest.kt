@@ -27,6 +27,28 @@ class WorkerPayTest{
         val disabled=WorkerPay.append(owner,WorkerPayTerm(first.plusDays(1).toString(),WorkerPayKind.OWNER))
         assertEquals(1960.0*12/261,periodFinance(state.copy(workers=listOf(disabled,office,field)),work,first,last).fixed,.001)
     }
+    @Test fun rosterAndSalaryDisplayUseTheSamePeriodCost(){
+        val first=java.time.LocalDate.of(2026,12,7)
+        val owner=Worker("Synthetic owner",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0)))
+        val hourly=Worker("Synthetic field",20.0)
+        val retired=Worker("Synthetic former",18.0,profile=WorkerProfile(active=false))
+        val office=Worker("Synthetic office",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OFFICE)))
+        val project=Project("TEST","Synthetic site","Synthetic customer")
+        val state=Store.defaults().copy(workers=listOf(owner,hourly,retired,office),projects=listOf(project),customers=listOf(Customer("Synthetic customer",rate=30.0)))
+        val label=TeamProjectKeys.label(project)
+        val rows=listOf(ReportWork(first,2026,50,WorkEntry(0,label,hourly.name,420,45,945)),
+            ReportWork(first,2026,50,WorkEntry(0,label,owner.name,420,45,945)))
+        val finance=periodFinance(state,rows,first,first.plusDays(6))
+        val costs=datedWorkforceCosts(state,rows)
+        assertEquals(listOf(owner.name,hourly.name,office.name),currentWorkerNames(state))
+        val ownerPay=workerPayDisplay(state,owner.name,costs,finance,first.plusDays(6))
+        assertEquals(WorkerPayKind.OWNER,ownerPay.role)
+        assertEquals(1800.0*12/261,ownerPay.amount!!,.001)
+        assertEquals(finance.fixed,ownerPay.amount!!,.001)
+        assertEquals(160.0,workerPayDisplay(state,hourly.name,costs,finance,first.plusDays(6)).amount!!,.001)
+        assertNull(workerPayDisplay(state,office.name,costs,finance,first.plusDays(6)).amount)
+    }
+
     @Test fun rateChangesNeverRewriteLegacyOrFutureTerms(){
         val w=Worker("Synthetic",40.0)
         val future=WorkerPay.append(w,WorkerPayTerm("2027-01-01",WorkerPayKind.SUBCONTRACTOR,42.0))

@@ -1,12 +1,14 @@
-# ADM Technics — 2.5.1-rc6 pilot kontrol listesi
+# ADM Technics — 2.5.1-rc7 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 35, portal şeması 31, Timewax okuyucu 0.6.0 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
+Bu test paketidir. APK versionCode 36, portal şeması 31, Timewax okuyucu 0.6.0 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
 ## İlk telefon denemesi
 
 1. Mevcut uygulamada **Ayarlar → Yedekleme → Şimdi yedekle** yolunu açın. Yedeği telefon dışındaki özel bir klasöre kopyalayın.
 2. Test APK’sını tercihen ayrı bir Android telefona kurun. Var olan kurulum üzerinde denerken Android güncellemeyi kabul etmiyorsa durun ve mevcut uygulamayı koruyun.
 3. Bir deneme haftasında **Werkbon** ekranından çalışma ekleyin, saat ve molayı değiştirip kaydedin, ardından kaydı silin. Portal bağlantılı denemeyi, paketteki portal ZIP’iyle hazırlanmış ayrı test ortamında yapın. Onaylı bir deneme kaydını telefona aktarın. Aynı Werkbon ekranından düzenleyip iptal edin ve portalın sonucu gösterdiğini kontrol edin.
+
+4. İlk açılan 15:45 bitişini 17:45 yapın; başlangıç ve molayı da ilk açılışta değiştirin. Haftalık fiş taramasında tarih/tutarı kontrol edin, doğru projeyi seçin; başka haftaya ait tarihi yalnız deneme fişinde sınayın. Ekip → Onaylı'dan deneme kaydını düzenleyin/iptal edin. Özet haftalık/aylık ve Ekip'te sabit maaş karşılığını karşılaştırın.
 
 ## 1. Geri dönüş hazırlığı (canlıya dokunmadan)
 - [ ] Mevcut telefonda Ayarlar > Yedekleme > Şimdi yedekle; tam doğrulanmış ZIP'i cihaz dışındaki özel klasöre kopyala. ZIP hassas veriler içerebilir.

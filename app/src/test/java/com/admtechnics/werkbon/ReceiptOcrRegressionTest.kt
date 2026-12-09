@@ -108,6 +108,23 @@ class ReceiptOcrRegressionTest {
         assertFalse(TeamReceiptCorrection.pending(context))
     }
 
+    @Test fun newWeeklyDraftAutofillsOnlyClearUntouchedFieldsAndRoutesByReceiptDate(){
+        val initial=Expense("synthetic",0,"TEST - Site","Parking",0.0,"")
+        val fields=ReceiptFields(12.34,java.time.LocalDate.of(2026,12,4),"synthetic OCR",currency="EUR")
+        val filled=autofillNewReceipt(initial,initial,fields)
+        assertEquals(12.34,filled.amount,.001)
+        assertEquals("2026-12-04",filled.receiptDate)
+        val (key,row)=localReceiptAllocation("2026-W48",filled,true)
+        assertEquals("2026-W49",key)
+        assertEquals(4,row.day)
+        assertEquals("2026-W48" to filled,localReceiptAllocation("2026-W48",filled,false))
+        val edited=initial.copy(amount=55.0,receiptDate="2026-11-23")
+        assertEquals(edited.copy(ocrText=fields.rawText),autofillNewReceipt(edited,initial,fields))
+        val uncertain=autofillNewReceipt(initial,initial,fields.copy(amountAmbiguous=true,dateAmbiguous=true))
+        assertEquals(0.0,uncertain.amount,.001)
+        assertEquals("",uncertain.receiptDate)
+    }
+
     @Test fun ambiguousFieldsDoNotEraseVerifiedAmountOrReceiptDateOnApply() {
         val original = Expense("team_123", 0, label, "Parking", 8.50, "receipt.jpg", "2026-11-23")
         val proposal = ReceiptFieldsParser.parse("TOTAAL 12,34\nTOTAAL 25,00\nDATUM 04.12.2026\nDATUM 05.12.2026")

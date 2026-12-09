@@ -31,7 +31,7 @@ fun OzetScreen(state: AppState, title: String) {
     var month by rememberSaveable(stateSaver = ReportMonthSaver) { mutableStateOf(YearMonth.from(mondayOf(WeekNav.year, WeekNav.week))) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
     var week by rememberSaveable { mutableStateOf(WeekNav.week) }
-    var details by rememberSaveable { mutableStateOf(false) }
+    var detailsProject by rememberSaveable { mutableStateOf<String?>(null) }
     var workerFilter by rememberSaveable { mutableStateOf("") }
     var selectedMonthWeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val workRevision by WeekStore.changes.collectAsState()
@@ -40,8 +40,9 @@ fun OzetScreen(state: AppState, title: String) {
     val allExpenses = remember(expenseRevision) { reportExpenses(ExpenseStore.load(ctx)) }
     val monday = mondayOf(year, week)
     val periodWork = if (monthly) allWork.filter { YearMonth.from(it.date) == month } else allWork.filter { it.year == year && it.week == week }
-    val workers = (state.workers.map { it.name } + allWork.map { it.entry.worker }).distinct().sorted()
-    val work = if (workerFilter.isBlank()) periodWork else periodWork.filter { it.entry.worker == workerFilter }
+    val workers=currentWorkerNames(state)
+    val selectedWorker=workerFilter.takeIf{it in workers}.orEmpty()
+    val work=if(selectedWorker.isBlank())periodWork else periodWork.filter{it.entry.worker==selectedWorker}
     val first=if(monthly)month.atDay(1) else monday
     val last=if(monthly)month.atEndOfMonth() else monday.plusDays(6)
     val finance=periodFinance(state,periodWork,first,last)
@@ -93,10 +94,10 @@ fun OzetScreen(state: AppState, title: String) {
         Text("Net maaş bütçesi üzerinden çalışma performansı. BTW, fişler, diğer giderler ve vergiler bu kazanç hesabına dahil değildir. Muhasebesel net kâr değildir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(!finance.complete)FinanceNotice("Eksik müşteri veya çalışan ücreti var. Kalan tutar doğrulanamadı.",true)
         AdmSection("Çalışanlar ve firma kazancı",Icons.Default.Groups)
-        Picker("Çalışan", workerFilter.ifBlank { "Tümü" }, listOf("Tümü") + workers.filter { it != "Tümü" }, { workerFilter = if (it == "Tümü") "" else it })
+        Picker("Çalışan",selectedWorker.ifBlank{"Tümü"},listOf("Tümü")+workers.filter{it!="Tümü"},{workerFilter=if(it=="Tümü")"" else it})
         AdmCard(padding=0.dp){
             val owner=finance.lines.filter{it.role==WorkerPayKind.OWNER}.singleOrNull()
-            val lines=finance.lines.filter{workerFilter.isBlank()||it.name==workerFilter}.sortedBy{if(it.name==owner?.name)0 else 1}
+            val lines=finance.lines.filter{it.name in workers&&(selectedWorker.isBlank()||it.name==selectedWorker)}.sortedBy{if(it.name==owner?.name)0 else 1}
             if(lines.isEmpty())AdmEmpty("Kayıt yok","Seçilen dönemde çalışma veya net ödeme yok.",Icons.Default.Groups)
             lines.forEachIndexed{index,line->
                 val isOwner=line.name==owner?.name
@@ -123,7 +124,7 @@ fun OzetScreen(state: AppState, title: String) {
                 val revenue=contributionRevenue(state,contributionRows)
                 if(index>0)AdmDivider()
                 AdmListRow(label,hoursText(rows.sumOf{it.entry.hours()})+" sa · "+money(revenue)+" ciro",Icons.Default.FolderOpen,
-                    trailing={Text(if(cost.missingWorkers.isEmpty()&&reportMissing(state,contributionRows).isEmpty())money(revenue-cost.total) else "—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)},onClick={details=true})
+                    trailing={Text(if(cost.missingWorkers.isEmpty()&&reportMissing(state,contributionRows).isEmpty())money(revenue-cost.total) else "—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)},onClick={detailsProject=label})
             }
         }
         AdmCard {
@@ -150,9 +151,8 @@ fun OzetScreen(state: AppState, title: String) {
         }
         if (work.isEmpty() && expenses.isEmpty()) AdmEmpty("Bu dönemde kayıt yok", "Önceki veya sonraki döneme geçebilir ya da Werkbon’dan çalışma ekleyebilirsiniz.", Icons.Default.EventNote)
         else {
-            AdmAction("Çalışma kayıtlarını göster", { details = true }, icon = Icons.Default.FormatListBulleted, primary = false, enabled = work.isNotEmpty())
-            if (work.isNotEmpty()) {
-                WorkerEarningsSummary(state, work, if (monthly) "Çalışanların aylık ücretleri" else "Çalışanların haftalık ücretleri")
+            if(work.isNotEmpty()||finance.fixed>0){
+                WorkerEarningsSummary(state,work,finance,last,selectedWorker,if(monthly)"Çalışanların aylık ücretleri" else "Çalışanların haftalık ücretleri")
             }
             AdmSection("Fiş ve giderler", Icons.Default.ReceiptLong)
             AdmStat("Toplam gider", money(expenses.sumOf { it.expense.amount }), Icons.Default.ReceiptLong)
@@ -191,8 +191,8 @@ fun OzetScreen(state: AppState, title: String) {
             else GroupedWorkDays(rows)
         }
     }
-    if (details) AdmSheet("Çalışma kayıtları", { details = false }, if (monthly) "${reportMonths[month.monthValue - 1]} ${month.year}" else "$year · Hafta $week") {
-        val groupedWeeks = work.groupBy { it.year to it.week }.entries.sortedBy { mondayOf(it.key.first, it.key.second) }
+    detailsProject?.let{label->AdmSheet("Çalışma kayıtları",{detailsProject=null},label){
+        val groupedWeeks=work.filter{it.entry.project==label}.groupBy{it.year to it.week}.entries.sortedBy{mondayOf(it.key.first,it.key.second)}
         groupedWeeks.forEach { (period, weekRows) ->
             if (monthly) {
                 AdmSection("${period.first} · Hafta ${period.second}", Icons.Default.DateRange)
@@ -200,7 +200,7 @@ fun OzetScreen(state: AppState, title: String) {
             }
             GroupedWorkDays(weekRows)
         }
-    }
+    }}
 }
 
 internal data class WorkerCostLine(val name: String, val hours: Double, val rate: Double?, val amount: Double?)
@@ -216,19 +216,24 @@ internal fun workforceCosts(state: AppState, entries: List<WorkEntry>): Workforc
 }
 
 @Composable
-private fun WorkerEarningsSummary(state: AppState, entries: List<ReportWork>, heading: String) {
-    val costs = datedWorkforceCosts(state, entries)
-    AdmSection(heading, Icons.Default.Groups)
-    AdmCard(padding = 0.dp) {
-        costs.lines.forEachIndexed { index, worker ->
-            AdmListRow(worker.name, "${hoursText(worker.hours)} sa · ${worker.rate?.let { money(it) + " / saat" } ?: "Çalışan ücreti bulunamadı"}", Icons.Default.PersonOutline,
-                trailing = { Text(worker.amount?.let(::money) ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) })
-            if (index < costs.lines.lastIndex) AdmDivider()
+private fun WorkerEarningsSummary(state:AppState,entries:List<ReportWork>,finance:AdmPeriodFinance,last:LocalDate,selectedWorker:String,heading:String){
+    val costs=datedWorkforceCosts(state,entries)
+    val rows=currentWorkerNames(state).filter{selectedWorker.isBlank()||it==selectedWorker}.map{name->
+        name to workerPayDisplay(state,name,costs,finance,last)
+    }.filter{it.second.role!=WorkerPayKind.OFFICE}
+    AdmSection(heading,Icons.Default.Groups)
+    AdmCard(padding=0.dp){
+        rows.forEachIndexed{index,(name,pay)->
+            val hours=entries.filter{it.entry.worker==name}.sumOf{it.entry.netMinutes()}/60.0
+            AdmListRow(name,"${hoursText(hours)} sa · ${pay.description}",Icons.Default.PersonOutline,
+                trailing={Text(pay.amount?.let(::money)?:"—",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)})
+            if(index<rows.lastIndex)AdmDivider()
         }
     }
-    AdmStat(if (costs.missingWorkers.isEmpty()) "Toplam çalışan ücreti" else "Bilinen çalışan ücretleri", money(costs.total), Icons.Default.Payments)
-    Text("Saatlik çalışan ödemeleri çalışma tarihinde geçerli ücretlerden hesaplanır; sabit maaşlar yukarıdaki firma hesabında bir kez düşülür.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (costs.missingWorkers.isNotEmpty()) Text("Ücreti bulunmayan çalışanlar: ${costs.missingWorkers.joinToString()}. Toplama dahil edilmediler.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    val missing=rows.filter{it.second.amount==null}.map{it.first}
+    AdmStat(if(missing.isEmpty())"Toplam çalışan ücreti" else "Bilinen çalışan ücretleri",money(rows.sumOf{it.second.amount?:0.0}),Icons.Default.Payments)
+    Text("Aktif çalışanlar · saatlik ödeme ve dönemin sabit maaş karşılığı. Maaş firma kazancından ikinci kez düşülmez. Eski kayıtlar firma toplamında ve proje geçmişinde korunur.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    if(missing.isNotEmpty())Text("Ücreti bulunmayan çalışanlar: ${missing.joinToString()}. Toplama dahil edilmediler.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
 }
 
 @Composable
