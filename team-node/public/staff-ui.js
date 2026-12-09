@@ -1215,9 +1215,18 @@ for(const [lang,[twWorker,twDate,twTime]] of Object.entries({
   de:['Mitarbeitende Person','Planungsdatum','Geplante Zeit'],
   bg:['Служител','Планирана дата','Планиран час'],
 }))Object.assign(STAFF_COPY[lang],{twWorker,twDate,twTime});
+for(const [lang,pair] of Object.entries({
+  tr:['Yönetici tarafından incelenmiş tarayıcı planı · canlı eşitleme değil; saat bilgisi yok.','En eski plan kaydı'],
+  nl:['Door de beheerder gecontroleerde browserplanning · geen live synchronisatie; tijden onbekend.','Oudste planregistratie'],
+  ro:['Plan din browser verificat de administrator · fără sincronizare live; ore necunoscute.','Cea mai veche înregistrare'],
+  en:['Manager-reviewed browser snapshot · not live; times unknown.','Oldest recorded snapshot'],
+  fr:['Planning du navigateur vérifié par le responsable · non synchronisé en direct ; heures inconnues.','Enregistrement le plus ancien'],
+  de:['Vom Administrator geprüfter Browserplan · keine Live-Synchronisierung; Zeiten unbekannt.','Ältester Planeintrag'],
+  bg:['Проверен от управителя график от браузъра · не е в реално време; часовете са неизвестни.','Най-стар запис на графика']
+}))Object.assign(STAFF_COPY[lang],{twPilotNotice:pair[0],twPilotRecorded:pair[1]});
 function timewaxEventCard(event,day){
   const date=staffDate(day,{day:'numeric',month:'long',year:'numeric'});
-  const period=event.allDay?null:event.startDate===event.endAtDate
+  const period=event.allDay||event.dateOnly===true?null:event.startDate===event.endAtDate
     ?event.startTime+' – '+event.endTime
     :staffDate(event.startDate)+' '+event.startTime+' – '+staffDate(event.endAtDate)+' '+event.endTime;
   const field=(label,value)=>el('div',{class:'staff-profile-detail'},el('span',{},st(label)),el('strong',{},value));
@@ -1239,15 +1248,17 @@ function staffTimewax(main){
       const data=await api('/api/timewax?start='+first+'&end='+last);
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
       if(data.source!=='Timewax'||!Array.isArray(data.events)||data.start!==first||data.end!==last)throw new Error('Invalid planning response');
+      const pilot=data.mode==='browser-pilot';
       const rows=data.events,days=Array.from({length:7},(_,i)=>addDays(first,i));
+      if(pilot&&rows.some(r=>r.dateOnly!==true||r.startTime!==null||r.endTime!==null))throw new Error('Invalid date-only pilot');
       const onDay=day=>rows.filter(r=>r.startDate<=day&&r.endDate>=day);
       summary.replaceChildren(el('strong',{},'FVDL · '+st('twReadonly')),
-        el('p',{class:'inline-meta'},st('twNotice')),
+        el('p',{class:'inline-meta'},st(pilot?'twPilotNotice':'twNotice')),
         el('div',{class:'timewax-stat-row'},el('span',{},st('twPlannedDays')),el('strong',{},String(days.filter(d=>onDay(d).length>0).length))));
       const fetched=typeof data.fetchedAt==='string'?new Date(data.fetchedAt):null;
       if(fetched&&Number.isFinite(fetched.getTime())){
         const formatted=new Intl.DateTimeFormat(staffLocale(),{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'}).format(fetched);
-        summary.append(el('div',{class:'timewax-stat-row'},el('span',{},st('twLastRead')),el('strong',{},formatted)));
+        summary.append(el('div',{class:'timewax-stat-row'},el('span',{},st(pilot?'twPilotRecorded':'twLastRead')),el('strong',{},formatted)));
       }
       content.replaceChildren(el('div',{class:'section-label'},st('twWeekPlan')),
         el('section',{class:'card staff-period-list'},...days.map(day=>{

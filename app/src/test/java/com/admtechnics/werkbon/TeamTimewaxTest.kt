@@ -41,6 +41,23 @@ class TeamTimewaxTest{
         assertTrue(booking.on(LocalDate.of(2026,12,8)))
         assertFalse(booking.on(LocalDate.of(2026,12,9)))
     }
+    @Test fun reviewedPilotRowsDeduplicateWithoutInventingTimes(){
+        val first=LocalDate.of(2026,12,7)
+        val rows=TimewaxPilotRow.parseText("2026-12-07 | E123456 | Synthetic site\n2026-12-07 | E123456 | Synthetic site\n2026-12-08 | E123457 | Other site",first)
+        assertEquals(2,rows.size)
+        assertThrows(IllegalArgumentException::class.java){TimewaxPilotRow.parseText("",first)}
+        assertThrows(IllegalArgumentException::class.java){TimewaxPilotRow.parseText("2026-12-14 | E123456 | Outside",first)}
+        assertThrows(IllegalArgumentException::class.java){TimewaxPilotRow.parseText("2026-12-07 | E123456 | One\n2026-12-07 | E123456 | Different",first)}
+        val event=JSONObject().put("title","Synthetic").put("startDate","2026-12-07").put("endDate","2026-12-07")
+            .put("endAtDate","2026-12-07").put("startTime",JSONObject.NULL).put("endTime",JSONObject.NULL)
+            .put("allDay",true).put("dateOnly",true)
+        val data=JSONObject().put("source","Timewax").put("mode","browser-pilot").put("start",first.toString())
+            .put("end",first.plusDays(6).toString()).put("events",JSONArray().put(event))
+        val booking=TimewaxBooking.parse(data,first,first.plusDays(6)).single()
+        assertTrue(booking.dateOnly);assertNull(booking.startTime);assertTrue(booking.period.contains("Saat bilgisi yok"))
+        event.put("dateOnly",false)
+        assertThrows(IllegalArgumentException::class.java){TimewaxBooking.parse(data,first,first.plusDays(6))}
+    }
     @Test fun onlyCurrentExactlyBoundActiveEmployeesAppearInPermissionList(){
         fun user(id:String,source:String,active:Boolean=true)=JSONObject().put("id",id.repeat(32)).put("apkSourceWorker",source).put("active",active)
         val users=listOf(user("a","Current"),user("b","Former"),user("c","Disabled",false),

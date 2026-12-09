@@ -51,11 +51,11 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
     }
 }
 
-internal data class TimewaxAccessSnapshot(val configured:Boolean,val accounts:List<TimewaxAccount>){
+internal data class TimewaxAccessSnapshot(val configured:Boolean,val accounts:List<TimewaxAccount>,val mode:String="unconfigured"){
     val available get()=if(configured)accounts.filter{it.available} else emptyList()
     companion object{
         fun parse(json:JSONObject):TimewaxAccessSnapshot=
-            TimewaxAccessSnapshot(json.getBoolean("configured"),TimewaxAccount.parse(json))
+            TimewaxAccessSnapshot(json.getBoolean("configured"),TimewaxAccount.parse(json),json.optString("mode","unconfigured"))
     }
 }
 
@@ -75,6 +75,7 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
     var loading by remember(session,reload){mutableStateOf(session!=null)}
     var error by remember(session,reload){mutableStateOf("")}
     var edit by remember(session){mutableStateOf(false)}
+    var pilot by remember(session){mutableStateOf(false)}
     var editingUser by remember(session){mutableStateOf<String?>(null)}
     val today=LocalDate.now()
     var year by rememberSaveable{mutableStateOf(today.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR))}
@@ -104,11 +105,14 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
             error.isNotBlank()->"Timewax bağlantısı doğrulanamadı."
             snapshot?.configured!=true->"Sunucuda Timewax plan kaynağı henüz tanımlı değil."
             snapshot?.available.orEmpty().isEmpty()->"Yetkili ve etkin plan kaynağı yok."
+            snapshot?.mode=="browser-pilot"->"İncelenmiş tarayıcı pilotu · canlı eşitleme değil · "+snapshot?.available.orEmpty().size+" yetkili hesap."
             else->"Kaynak tanımlı · "+snapshot?.available.orEmpty().size+" yetkili hesap. Gerçek plan okuma ayrıca doğrulanır."
         },style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         AdmAction("Timewax erişimleri",{editingUser=null;edit=true},icon=Icons.Default.Groups,enabled=session!=null&&!loading&&snapshot?.accounts?.isNotEmpty()==true)
+        if(snapshot?.mode=="browser-pilot"&&snapshot?.available.orEmpty().isNotEmpty())
+            AdmAction("İncelenmiş Timewax planı aktar",{pilot=true},icon=Icons.Default.CalendarToday,primary=false,enabled=session!=null&&!loading)
         AdmAction("Bağlantı durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=session!=null&&!loading)
         if(session==null)Text("Ayarlar → Bağlantılar → Ekip portalı üzerinden bağlanın. Yetki verilmeden plan gösterilmez.",style=MaterialTheme.typography.bodySmall)
     }
@@ -128,6 +132,8 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
             }
         }
     }
+    if(pilot&&session!=null&&snapshot?.mode=="browser-pilot"&&snapshot?.available.orEmpty().isNotEmpty())
+        TeamTimewaxPilotSheet(session,snapshot!!.available,{pilot=false},{pilot=false;reload++})
     if(edit&&session!=null)TeamTimewaxAccessEditor(session,{edit=false},{edit=false;reload++},onlyUserId=editingUser,
         allowedUserIds=if(currentWorkers==null)null else snapshot?.accounts.orEmpty().map{it.id}.toSet())
 }
@@ -267,9 +273,9 @@ internal fun TeamTimewaxAccessEditor(transport:TimewaxAccessTransport,onDismiss:
     }
 }
 
-internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:LocalDate,val endAt:LocalDate,val startTime:String?,val endTime:String?,val allDay:Boolean){
+internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:LocalDate,val endAt:LocalDate,val startTime:String?,val endTime:String?,val allDay:Boolean,val dateOnly:Boolean=false){
     fun on(day:LocalDate)=!day.isBefore(start)&&!day.isAfter(end)
-    val period get()=if(allDay){if(start==end)"$start · Tüm gün" else "$start – $end · Tüm gün"}
+    val period get()=if(dateOnly)"$start · Saat bilgisi yok" else if(allDay){if(start==end)"$start · Tüm gün" else "$start – $end · Tüm gün"}
         else if(start==endAt)"$start · $startTime – $endTime" else "$start $startTime – $endAt $endTime"
     companion object{
         fun parse(json:JSONObject,first:LocalDate,last:LocalDate):List<TimewaxBooking>{
@@ -285,7 +291,9 @@ internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:
                 val end=if(row.isNull("endTime"))null else row.getString("endTime")
                 require(title.isNotBlank()&&title.length<=200&&b>=a&&c>=b&&b>=first&&a<=last)
                 require(if(allDay)start==null&&end==null&&c==b else start?.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))==true&&end?.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))==true)
-                TimewaxBooking(title,a,b,c,start,end,allDay)
+                val dateOnly=row.optBoolean("dateOnly",false)
+                require(if(json.optString("mode")=="browser-pilot")dateOnly&&allDay&&a==b else !dateOnly)
+                TimewaxBooking(title,a,b,c,start,end,allDay,dateOnly)
             }
         }
     }
@@ -306,10 +314,12 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
     var error by remember(session,account.id,first,last,reload){mutableStateOf("")}
     var selected by remember(session,account.id,first,last,reload){mutableStateOf<LocalDate?>(null)}
     var fetchedAt by remember(session,account.id,first,last,reload){mutableStateOf<String?>(null)}
+    var pilotMode by remember(session,account.id,first,last,reload){mutableStateOf(false)}
     LaunchedEffect(session,account.id,first,last,reload){
         try{
             val data=TeamApi(session).json("/api/admin/timewax?workerId="+TeamApi.id(account.id)+"&start=$first&end=$last")
             bookings=TimewaxBooking.parse(data,first,last)
+            pilotMode=data.optString("mode")=="browser-pilot"
             fetchedAt=runCatching{java.time.Instant.parse(data.getString("fetchedAt")).atZone(java.time.ZoneId.of("Europe/Amsterdam")).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}.getOrNull()
         }catch(e:CancellationException){throw e}
         catch(e:Exception){bookings=null;error=e.message?:"Timewax planı alınamadı."}
@@ -322,7 +332,8 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         Text("FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nden yönet.",style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        fetchedAt?.let{Text("Son başarılı plan okuma: "+it,style=MaterialTheme.typography.bodySmall)}
+        if(pilotMode)Text("İncelenmiş tarayıcı planı · canlı eşitleme değil. Planlanan saatler bilinmiyor.",style=MaterialTheme.typography.bodySmall)
+        fetchedAt?.let{Text((if(pilotMode)"En eski plan kaydı: " else "Son başarılı plan okuma: ")+it,style=MaterialTheme.typography.bodySmall)}
         AdmAction("Yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!loading)
     }
     bookings?.let{rows->

@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {fail} from './api-support.mjs';
 import {nowIso} from './auth.mjs';
+import {timewaxPilotActive,pilotSourceHash} from './timewax-pilot.mjs';
 export const TIMEWAX_SCOPE='https://www.googleapis.com/auth/calendar.events.readonly';
 const ID=/^[a-f0-9]{32}$/;
 const DAY=86400000;
@@ -24,11 +25,13 @@ export function parseTimewaxMappings(raw){
   return rows;
 }
 export function timewaxConfigured(c){
+  if(c.timewaxPilotEnabled===true)return timewaxPilotActive(c);
   return c.timewaxEnabled===true&&!!c.timewaxGoogleClientId&&!!c.timewaxGoogleClientSecret&&
     !!c.timewaxGoogleRefreshToken&&Array.isArray(c.timewaxMappings)&&c.timewaxMappings.length>0;
 }
-const mapping=(c,id)=>timewaxConfigured(c)?c.timewaxMappings.find(r=>r.userId===id):null;
-const sourceHash=r=>createHash('sha256').update(JSON.stringify([r.userId,r.calendarId,r.titlePrefix])).digest('hex');
+const mapping=(c,id)=>!timewaxConfigured(c)?null:c.timewaxPilotEnabled===true?
+  (c.timewaxPilotWorkers.includes(id)?{userId:id,pilot:true}:null):c.timewaxMappings.find(r=>r.userId===id);
+const sourceHash=r=>r.pilot?pilotSourceHash(r.userId):createHash('sha256').update(JSON.stringify([r.userId,r.calendarId,r.titlePrefix])).digest('hex');
 const pendingSource='0'.repeat(64);
 export async function timewaxAvailable(db,c,user){
   const rule=user&&mapping(c,user.id);
@@ -37,7 +40,7 @@ export async function timewaxAvailable(db,c,user){
 export async function timewaxAccounts(db,c,adminId){
   const rows=await db.query("SELECT u.id,u.name,u.role,u.active,t.source_hash FROM users u LEFT JOIN timewax_access t ON t.user_id=u.id WHERE u.role='employee' OR u.id=? ORDER BY u.name,u.id LIMIT 101",[adminId]);
   if(rows.length>100)fail(422,'Timewax çalışan listesi çok büyük.');
-  return {configured:timewaxConfigured(c),accounts:rows.map(r=>{
+  return {configured:timewaxConfigured(c),mode:timewaxConfigured(c)?(c.timewaxPilotEnabled===true?'browser-pilot':'google-calendar'):'unconfigured',accounts:rows.map(r=>{
     const rule=mapping(c,r.id);
     return {id:r.id,name:r.name,role:r.role,active:Number(r.active)===1,configured:!!rule,
       enabled:!!r.source_hash,sourceChanged:!!r.source_hash&&(!rule||r.source_hash!==sourceHash(rule))};
@@ -110,7 +113,7 @@ async function providerJson(fetchImpl,url,options,limit){
 }
 export async function readTimewaxPlanning(c,userId,start,end,fetchImpl=globalThis.fetch){
   const range=timewaxRange(start,end),rule=mapping(c,userId);
-  if(!rule)fail(403,'Bu hesap için Timewax erişimi açık değil.');
+  if(!rule||rule.pilot)fail(403,'Bu hesap için Google plan kaynağı açık değil.');
   const auth=await providerJson(fetchImpl,'https://oauth2.googleapis.com/token',{method:'POST',
     headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({
     client_id:c.timewaxGoogleClientId,client_secret:c.timewaxGoogleClientSecret,refresh_token:c.timewaxGoogleRefreshToken,grant_type:'refresh_token'})},65536);

@@ -22,6 +22,7 @@ import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedR
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
+import {timewaxPilotActive,pilotSnapshot,savePilotSnapshot,pilotSaveSchema,readPilotPlanning} from './timewax-pilot.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -206,12 +207,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         fail(403,'Bu hesap için Timewax erişimi açık değil.');
     };
     await authorize();
-    const result=await readTimewaxPlanning(config,id,req.query.start,req.query.end,timewaxFetch);
+    const result=timewaxPilotActive(config)?await readPilotPlanning(db,config,id,req.query.start,req.query.end):
+      await readTimewaxPlanning(config,id,req.query.start,req.query.end,timewaxFetch);
     await authorize();
     return result;
   }
   read('get','/api/timewax',false,req=>timewaxView(req,false));
   read('get','/api/admin/timewax',true,req=>timewaxView(req,true));
+  read('get','/api/admin/timewax-pilot/:id',true,req=>mutate(req,true,(c,admin)=>pilotSnapshot(c,config,admin,req.params.id,req.query.weekStart)));
+  write('put','/api/admin/timewax-pilot/:id',pilotSaveSchema,true,(req,p,c,admin)=>savePilotSnapshot(c,db,config,admin,req.params.id,p));
   read('get','/api/admin/timewax-access',true,(_req,user)=>timewaxAccounts(db,config,user.id));
   write('put','/api/admin/timewax-access',{changes:{type:'array',max:100,items:{type:'object',schema:{
     userId:{type:'string',min:32,max:32},enabled:{type:'boolean'},expectedEnabled:{type:'boolean'}

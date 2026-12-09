@@ -2282,6 +2282,47 @@ integration('Timewax independent employee selection and revocation persist; reje
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
 });
 
+integration('reviewed browser pilot is scoped, versioned, date-only and never invents an uncovered week',async t=>{
+  const f=await fixture(t,{timewaxFetch:async()=>{throw new Error('Pilot must not call any external provider');}});
+  Object.assign(f.config,{timewaxEnabled:true,timewaxPilotEnabled:true,timewaxPilotWorkers:[f.uid]});
+  const access='/api/admin/timewax-access',path='/api/admin/timewax-pilot/'+f.uid,weekStart='2026-12-07';
+  const query='?start=2026-12-07&end=2026-12-13';
+  const read=(id=f.uid,token=f.admin)=>f.request('GET','/api/admin/timewax-pilot/'+id+'?weekStart='+weekStart,undefined,token);
+  const save=(payload,token=f.admin)=>f.request('PUT',path,payload,token);
+  const grant=(enabled,expectedEnabled)=>f.request('PUT',access,{changes:[{userId:f.uid,enabled,expectedEnabled}]},f.admin);
+  const rows=[{date:weekStart,code:'E123456',title:'Synthetic site'},{date:'2026-12-08',code:'E123457',title:'Second synthetic site'}];
+  const p={weekStart,expectedRevision:0,expectedRemoved:0,reviewed:true,rows};
+  assert.equal((await read()).status,403);
+  assert.equal((await grant(true,false)).status,200);
+  assert.equal((await f.request('GET',access,undefined,f.admin)).data.mode,'browser-pilot');
+  assert.equal((await read()).data.revision,0);
+  assert.equal((await read(f.ownerId)).status,403);
+  assert.equal((await read(f.uid,f.employee)).status,403);
+  assert.equal((await save(p,f.employee)).status,403);
+  assert.equal((await f.request('GET','/api/timewax'+query,undefined,f.employee)).status,503);
+  assert.equal((await save({...p,reviewed:false})).status,422);
+  assert.equal((await save({...p,rows:[]})).status,422);
+  assert.equal((await save({...p,rows:[{...rows[0],date:'2026-12-14'}]})).status,422);
+  assert.equal((await save({...p,rows:[{...rows[0],startTime:'07:00'}]})).status,422);
+  const first=await save({...p,rows:[...rows,rows[0]]});
+  assert.equal(first.status,200,JSON.stringify(first.data));assert.equal(first.data.revision,1);assert.equal(first.data.rows.length,2);
+  assert.equal((await read()).data.revision,1);
+  const plan=await f.request('GET','/api/timewax'+query,undefined,f.employee);
+  assert.equal(plan.status,200,JSON.stringify(plan.data));assert.equal(plan.data.mode,'browser-pilot');
+  assert.deepEqual(plan.data.events[0],{title:'E123456 · Synthetic site',startDate:weekStart,endDate:weekStart,endAtDate:weekStart,startTime:null,endTime:null,allDay:true,dateOnly:true});
+  assert.equal((await f.request('GET','/api/timewax?start=2026-12-07&end=2026-12-20',undefined,f.employee)).status,503);
+  assert.equal((await save({...p,expectedRevision:1,rows:[rows[0]]})).status,409);
+  const next=await save({...p,expectedRevision:1,expectedRemoved:1,rows:[rows[0]]});
+  assert.equal(next.status,200,JSON.stringify(next.data));assert.equal(next.data.revision,2);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM timewax_pilot_snapshots')).n),2);
+  assert.equal((await save({...p,expectedRevision:1})).status,409);
+  assert.equal((await grant(false,true)).status,200);
+  assert.equal((await f.request('GET','/api/timewax'+query,undefined,f.employee)).status,403);
+  assert.equal((await read()).status,403);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
+  assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM apk_work')).n),0);
+});
+
 integration('Timewax selection survives reopening with no source and denies planning until exact source approval',async t=>{
   const f=await fixture(t),url='/api/admin/timewax-access';
   const request=(enabled,expectedEnabled)=>f.request('PUT',url,{changes:[{userId:f.uid,enabled,expectedEnabled}]},f.admin);
