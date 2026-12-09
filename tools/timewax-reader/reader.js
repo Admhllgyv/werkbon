@@ -1,8 +1,9 @@
 // Self-contained function injected only by an explicit click on the active tab.
-function readVisiblePlans(sources) {
+function readVisiblePlans(sources, requireVisible=false) {
   const fail = message => ({ok:false,message});
   if (location.origin !== 'https://apps.timewax.com' || !/^\/calendar\/?$/.test(location.pathname))
     return fail('Timewax Agenda ekranini acin.');
+  if (requireVisible && document.visibilityState !== 'visible') return fail('Timewax sekmesi gorunur degil.');
   if (!Array.isArray(sources) || sources.length !== 2 || new Set(sources).size !== 2 ||
       sources.some(s => typeof s !== 'string' || !/^ADM\s/i.test(s) || s.length > 100))
     return fail('Iki farkli ADM kaynak adini tam olarak girin.');
