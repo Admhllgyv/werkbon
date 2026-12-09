@@ -110,27 +110,44 @@ internal object TeamImport {
         Result(true, key)
     }
     fun receipt(ctx: Context, raw: JSONObject, project: Project, category: String, photo: ByteArray): Result = DataFiles.withLock {
+        TeamCorrectionSync.requireWorkWriteAllowed(ctx)
         require(raw.getString("status") in setOf("approved", "imported") && raw.optBoolean("confirmed")) { "Fişin tutar ve tarihi önce doğrulanmalı ve onaylanmalı." }
         val id = "team_${TeamApi.id(raw.getString("id"))}"
         val weeks = ExpenseStore.load(ctx).toMutableMap()
-        val existing = weeks.entries.firstOrNull { (_, rows) -> rows.any { it.id == id } }
-        if (existing != null) return@withLock Result(false, existing.key)
         val state = Store.load(ctx)
         val date = date(raw.getString("receiptDate")); val key = weekKey(date)
         val amount = raw.getDouble("amount")
         require(amount.isFinite() && amount > 0 && amount <= 1_000_000) { "Fiş tutarı geçersiz." }
         require(category in state.categories) { "Geçerli bir yerel gider kategorisi seçin." }
-        val label = projectLabel(state, project); checkInvoice(state, label, date)
+        val label = projectLabel(state, project)
         require(photo.isNotEmpty() && photo.size <= 8 * 1024 * 1024) { "Fiş görselinin boyutu geçersiz." }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(photo, 0, photo.size, bounds)
         require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 30_000_000) { "Fiş görseli açılamadı veya çok büyük." }
         val extension = when (bounds.outMimeType) { "image/png" -> "png"; "image/webp" -> "webp"; "image/jpeg" -> "jpg"; else -> error("Desteklenmeyen fiş görseli.") }
         val filename = "$id.$extension"
+        val wanted = Expense(id, date.dayOfWeek.value - 1, label, category, amount, filename,
+            receiptDate = date.toString(), ocrText = raw.optString("ocrText"))
+        // A retry can acknowledge only the exact existing financial row and original image.
+        // Local OCR annotations can be reread; they are not the confirmed financial fields.
+        val existing = weeks.flatMap { (week, rows) -> rows.filter { it.id == id }.map { week to it } }
+        if (existing.isNotEmpty()) {
+            check(existing.size == 1 && existing.single().first == key &&
+                existing.single().second.copy(ocrText = wanted.ocrText) == wanted) {
+                "Telefondaki fiş farklı veya birden fazla kez kayıtlı. Aktarım onayı gönderilmedi; mevcut fişi kontrol edin."
+            }
+            val savedPhoto = DataFiles.resolve(ctx, "receipts/$filename")
+            check(savedPhoto.isFile && savedPhoto.length() == photo.size.toLong() &&
+                savedPhoto.readBytes().contentEquals(photo)) {
+                "Telefondaki fiş görseli eksik veya farklı. Aktarım onayı gönderilmedi; mevcut görsel korundu."
+            }
+            return@withLock Result(false, key)
+        }
+        // Protect both issued invoices and a persisted, unresolved Billit send.
+        TeamCorrectionSync.checkLedgerInvoice(ctx, state, label, date)
         // A crash can leave an orphan image, never a financial row pointing to a partial image.
         DataFiles.write(ctx, "receipts/$filename") { it.write(photo) }
-        weeks[key] = weeks[key].orEmpty() + Expense(id, date.dayOfWeek.value - 1, label, category, amount, filename,
-            receiptDate = date.toString(), ocrText = raw.optString("ocrText"))
+        weeks[key] = weeks[key].orEmpty() + wanted
         ExpenseStore.save(ctx, weeks)
         Result(true, key)
     }

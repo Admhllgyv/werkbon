@@ -35,3 +35,11 @@ Bu dosya yeni ChatGPT sohbetinde doğrudan devam etmek içindir. Kullanıcı Ade
 
 ## Çalışma biçimi
 Bu gece yazılan kodlar tamamlandı diye sunulmayacak. Önce RC3 gerçek derleme sonucunu doğrula. Kullanıcıya tekrar sekiz maddeyi yazdırma. Sadece kanıtı olan sonuçları tamamlandı olarak işaretle. Yeni sohbetin başlangıç komutu: "GitHub'daki ADM_SABAH_DEVIR_2026-12-09.md dosyasını oku ve kaldığımız yerden devam et." Bu talimatı okuyunca yeniden genel rapor döngüsüne girme, açık olan ilk somut hatayı çöz.
+
+
+## 9 Aralık — fiş düzeltmesi, ilk güvenlik adımı
+- RC3 doğrulanmış kaynak: 3f28e7cf2691a9918123c5a850238e52c1121768; beş CI işi başarılı (48188557518). Sonraki dokümantasyon HEAD'i ae070ba6e5e777c982c6dd37bd7bc43b6bc4fc9b idi.
+- TeamImport.receipt: tekrar aktarımda yalnız aynı benzersiz kaynak, hafta/gün, proje, kategori, tutar/tarih ve aynı saklanmış fotoğraf için ACK yoluna izin verilir. Yerel OCR metni yeniden okunabilir. Değişmiş, eksik görselli veya çift kaynaklı kayıt üzerine yazılmaz. Yeni aktarım fatura/saat düzeltme kilidine ve kayıtlı belirsiz Billit işlemi korumasına tabidir.
+- TeamImportTest: değiştirilmiş alanlar, çift kaynak, eksik/farklı görsel, OCR açıklamasının korunması ve devam eden fatura sırasında aktarım için regresyon eklendi. Bu yeni kaynakta CI sonucu henüz doğrulanmadı.
+- Bu adım tam çift yönlü fiş düzeltmesi değildir. Eski yerel düzenle/sil davranışı değişmedi; silinen bir ithal fişin yeniden aktarımı, sunucu sürüm kontrollü düzeltme/iptal, kalıcı işlem günlüğü ve ACK öncesi eşzamanlı düzenleme hâlâ açık. Bir sonraki adım: sunucu tarafında yöneticiye özel kesin fiş sorgusu + sürüm kontrollü hazırla/bitir/iptal işlemi, bağlı imza/fatura delili korunarak; ardından APK aynı fiş formuna kalıcı kurtarma akışı. Mevcut RC3 cihaz kabulü de açık.
+- Kullanıcı isteği: her tutarlı kod değişikliği ve kontrol noktasını doğru GitHub dalına kaydet; commit ve test durumunu doğrula. Canlı veri/dağıtım yok, force push yok.

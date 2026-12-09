@@ -219,6 +219,61 @@ class TeamImportTest {
         assertTrue(expenses.all { File(receiptsDir(ctx), it.image).isFile })
     }
 
+    @Test fun receiptReplayRejectsDifferentFinancialFieldsAndPreservesSavedRow() {
+        val bytes = photo()
+        val key = TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes).weekKey
+        val before = ExpenseStore.load(ctx)
+        assertThrows(IllegalStateException::class.java) {
+            TeamImport.receipt(ctx, receipt("r1").put("amount", 43.8), project, "Parking", bytes)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            TeamImport.receipt(ctx, receipt("r1").put("receiptDate", "2026-12-05"), project, "Parking", bytes)
+        }
+        assertEquals(before, ExpenseStore.load(ctx))
+        // Re-running OCR does not change the confirmed amount, category or original photo.
+        val changed = before.getValue(key).single().copy(ocrText = "Local OCR annotation")
+        ExpenseStore.save(ctx, mapOf(key to listOf(changed)))
+        assertFalse(TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes).added)
+        assertEquals(listOf(changed), ExpenseStore.load(ctx).getValue(key))
+    }
+
+    @Test fun receiptReplayRejectsDuplicateSourceAndMissingOrDifferentPhoto() {
+        val bytes = photo()
+        val key = TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes).weekKey
+        val row = ExpenseStore.load(ctx).getValue(key).single()
+        val original = File(receiptsDir(ctx), row.image)
+        ExpenseStore.save(ctx, mapOf(key to listOf(row, row)))
+        assertThrows(IllegalStateException::class.java) {
+            TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes)
+        }
+        ExpenseStore.save(ctx, mapOf(key to listOf(row)))
+        val different = bytes.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() }
+        original.writeBytes(different)
+        assertThrows(IllegalStateException::class.java) {
+            TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes)
+        }
+        assertArrayEquals(different, original.readBytes())
+        assertTrue(original.delete())
+        assertThrows(IllegalStateException::class.java) {
+            TeamImport.receipt(ctx, receipt("r1"), project, "Parking", bytes)
+        }
+        assertFalse(original.exists())
+        assertEquals(listOf(row), ExpenseStore.load(ctx).getValue(key))
+    }
+
+    @Test fun receiptImportCannotWriteWhileInvoiceIsInFlight() {
+        TeamCorrectionSync.beginInvoice(ctx)
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                TeamImport.receipt(ctx, receipt("r1"), project, "Parking", photo())
+            }
+            assertTrue(ExpenseStore.load(ctx).isEmpty())
+        } finally {
+            TeamCorrectionSync.endInvoice()
+        }
+        assertTrue(TeamImport.receipt(ctx, receipt("r1"), project, "Parking", photo()).added)
+    }
+
     @Test fun unconfirmedReceiptOrBadImageNeverBecomesAnExpense() {
         assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r1").put("confirmed", false), project, "Parking", photo()) }
         assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r2"), project, "Parking", "not an image".toByteArray()) }
