@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><title>ADM Timewax</title>
+<style>
+body{font:14px system-ui,sans-serif;width:365px;margin:0;padding:16px;background:#fff;color:#203047}h2{font-size:18px;margin:0 0 8px}p{line-height:1.45;margin:8px 0}label{display:block;font-weight:600;margin-top:12px}input{box-sizing:border-box;width:100%;padding:9px;margin-top:4px;border:1px solid #aeb8c3;border-radius:6px}button{background:#203047;color:white;border:0;border-radius:6px;padding:12px;width:100%;margin-top:14px;font-weight:600;cursor:pointer}button:disabled{opacity:.5}#result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#f3f5f7;padding:12px;border-radius:6px}small{color:#576474}
+</style>
+<h2>ADM · Timewax okuma testi</h2><p>Agenda / Lijstweergave açıkken yalnız görünen planları okur.</p>
+<label>1. ADM kaynak adı<input id="first" maxlength="100" placeholder="Timewax'taki tam kaynak adı"></label>
+<label>2. ADM kaynak adı<input id="second" maxlength="100" placeholder="Timewax'taki tam kaynak adı"></label>
+<button id="read">Planları oku</button><p id="status" role="status">Hazır.</p><pre id="result" hidden></pre><small>Yerel test. Sunucuya veri göndermez, planları değiştirmez. Tam liste veya otomatik eşitleme garantisi değildir.</small>
+<script src="reader.js"></script><script src="popup.js"></script>
+</html>

@@ -1,0 +1,22 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+reader=(Path(__file__).parent / 'reader.js').read_text()
+rows=[]
+for i in [7,8,9,10,11,15]:
+    rows.append(('ADM Synthetic A, ADM Synthetic B',f'{i:02}-12-2026','E123456 Synthetic site' if i!=11 else 'E123457 Other synthetic site'))
+rows += [rows[0],('Other worker','12-12-2026','E999999 Private'),('ADM Synthetic B','18-12-2026','Afwezig'),('','25-12-2026','Feestdag'),('ADM Synthetic A','31-02-2026','E123456 Invalid date')]
+html='''<style>body{margin:0;font:14px Arial}table{border-collapse:collapse;table-layout:fixed;width:980px}td,th{text-align:left;padding:5px;border:1px solid #ccc;white-space:nowrap;overflow:hidden}th:nth-child(1){width:310px}th:nth-child(2){width:100px}th:nth-child(3){width:300px}th:nth-child(4){width:100px}</style><table><tr><th>Resources</th><th>Datum</th><th>Project</th><th>Tijd van/tot</th></tr>'''+''.join('<tr>'+''.join(f'<td>{x}</td>' for x in (*r,'07:00 - 17:00'))+'</tr>' for r in rows)+'</table><div style="position:absolute;left:1050px;top:50px">ADM Synthetic A</div>'
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':1360,'height':800})
+    page.set_content(html)
+    def run(sources=['ADM Synthetic A','ADM Synthetic B'],path='/calendar/'):
+        return page.evaluate('({reader,sources,path})=>{const location={origin:"https://apps.timewax.com",pathname:path};return eval(reader+";readVisiblePlans(sources)")}', {'reader':reader,'sources':sources,'path':path})
+    r=run()
+    assert r['ok'],r
+    assert (r['plans'],r['personDays'],r['skipped'],r['ambiguous'],r['complete'])==(6,12,1,0,False),r
+    assert all(x['code']!='E999999' for x in r['rows'])
+    assert not run(['ADM Synthetic A','ADM Synthetic A'])['ok']
+    assert not run(path='/planningboard/')['ok']
+    print('Chromium: 6 plans / 12 person-days; duplicate, unrelated resource, nonproject, invalid date, wrong page and invalid source checks passed.')
+    browser.close()

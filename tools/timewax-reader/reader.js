@@ -1,0 +1,79 @@
+// Self-contained function injected only by an explicit click on the active tab.
+function readVisiblePlans(sources) {
+  const fail = message => ({ok:false,message});
+  if (location.origin !== 'https://apps.timewax.com' || !/^\/calendar\/?$/.test(location.pathname))
+    return fail('Timewax Agenda ekranini acin.');
+  if (!Array.isArray(sources) || sources.length !== 2 || new Set(sources).size !== 2 ||
+      sources.some(s => typeof s !== 'string' || !/^ADM\s/i.test(s) || s.length > 100))
+    return fail('Iki farkli ADM kaynak adini tam olarak girin.');
+  const clean = s => s.replace(/\s+/g,' ').trim();
+  const rect = (n,i,len) => {
+    const r=document.createRange(); r.setStart(n,i); r.setEnd(n,i+len);
+    const b=r.getBoundingClientRect();
+    if (!b.width || !b.height || b.left<0 || b.right>innerWidth || b.top<0 || b.bottom>innerHeight) return null;
+    const hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+    if (!hit || !n.parentElement.contains(hit)) return null;
+    return {x:b.left,right:b.right,y:b.top+b.height/2,h:b.height};
+  };
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  const nodes=[]; let n;
+  while (n=walker.nextNode()) {
+    if (nodes.length>=30000) return fail('Liste cok buyuk; daha kucuk tarih araligi secin.');
+    if (n.nodeValue.trim()) nodes.push(n);
+  }
+  const same=(a,b)=>Math.abs(a.y-b.y)<=Math.max(2,Math.min(5,Math.min(a.h,b.h)*0.45));
+  const headers=['Resources','Datum','Project','Tijd van/tot'].map(label=>nodes.flatMap(n=>{
+    const s=n.nodeValue, i=s.indexOf(label);
+    if (i<0 || clean(s)!==label) return [];
+    const b=rect(n,i,label.length); return b?[b]:[];
+  }));
+  const layouts=[];
+  for(const a of headers[0]) for(const d of headers[1]) for(const p of headers[2]) for(const t of headers[3])
+    if(a.x<d.x && d.x<p.x && p.x<t.x && same(a,d) && same(a,p) && same(a,t)) layouts.push({a,d,p,t});
+  if(layouts.length!==1) return fail('Resources / Datum / Project / Tijd van/tot sutunlari bulunamadi. Liste gorunumunu ve yatay kaydirmayi kontrol edin.');
+  const {a,d,p,t}=layouts[0], matches=[], dates=[], projects=[];
+  for(const n of nodes){
+    const s=n.nodeValue;
+    for(let k=0;k<sources.length;k++){
+      const escaped=sources[k].replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const re=new RegExp('(?:^|,\\s*)('+escaped+')(?=\\s*(?:,|$))','gi');
+      for(const m of s.matchAll(re)){
+        const i=m.index+m[0].length-m[1].length,b=rect(n,i,m[1].length);
+        if(b&&b.y>a.y+8&&b.x>=a.x-8&&b.right<=d.x+4) matches.push({...b,source:k});
+      }
+    }
+    for(const m of s.matchAll(/\b(\d{2})-(\d{2})-(\d{4})\b/g)){
+      const b=rect(n,m.index,m[0].length),iso=m[3]+'-'+m[2]+'-'+m[1],v=Date.parse(iso+'T00:00:00Z');
+      if(b&&b.y>a.y+8&&b.x>=d.x-8&&b.right<=p.x+4&&Number.isFinite(v)&&new Date(v).toISOString().slice(0,10)===iso) dates.push({...b,date:iso});
+    }
+    for(const m of s.matchAll(/\b[A-Z]\d{6}\b/gi)){
+      const b=rect(n,m.index,m[0].length);
+      if(!b||b.y<=a.y+8||b.x<p.x-8||b.right>t.x+4) continue;
+      let title=clean(s.slice(m.index+m[0].length)).replace(/^[-\u2013\u2014:\s]+/,'');
+      if(!title){
+        let e=n.parentElement;
+        for(let i=0;e&&i<3;i++,e=e.parentElement){
+          const box=e.getBoundingClientRect(),v=clean(e.textContent||'');
+          if(box.left>=p.x-8&&box.right<=t.x+4&&box.height<=b.h*2.5&&v.startsWith(m[0])&&v.length<=168){title=clean(v.slice(m[0].length)).replace(/^[-\u2013\u2014:\s]+/,'');if(title)break;}
+        }
+      }
+      if(title.length>160||/\b[A-Z]\d{6}\b/i.test(title)) title='';
+      projects.push({...b,code:m[0].toUpperCase(),title});
+    }
+  }
+  const out=new Map();let skipped=0,ambiguous=0;
+  for(const date of dates){
+    const people=[...new Set(matches.filter(m=>same(m,date)).map(m=>m.source))];
+    if(!people.length)continue;
+    const hits=projects.filter(m=>same(m,date)),codes=[...new Set(hits.map(m=>m.code))];
+    if(!codes.length){skipped++;continue;}
+    if(codes.length!==1){ambiguous++;continue;}
+    const titles=[...new Set(hits.map(m=>m.title).filter(Boolean))];
+    if(titles.length!==1){ambiguous++;continue;}
+    const key=date.date+'|'+codes[0],old=out.get(key);
+    if(old&&old.title!==titles[0]) return fail('Ayni tarih ve proje icin farkli adlar var.');
+    out.set(key,{date:date.date,code:codes[0],title:titles[0],people:[...new Set([...(old?.people||[]),...people])].sort()});
+  }
+  const rows=[...out.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code));
+  return {ok:true,rows,plans:rows.length,personDays:rows.reduce((sum,r)=>sum+r.people.length,0),skipped,ambiguous,complete:false};
+}
