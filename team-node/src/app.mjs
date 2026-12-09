@@ -24,6 +24,7 @@ import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
 import {timewaxPilotActive,pilotSnapshot,savePilotSnapshot,pilotSaveSchema,readPilotPlanning} from './timewax-pilot.mjs';
 import {READER_PREVIEW_PATH,previewOrigin,authorizePreview,inspectReaderPreview} from './timewax-reader-preview.mjs';
+import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ingestReaderObservation} from './timewax-observation-reader.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -68,9 +69,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" });
     if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) res.set('Cache-Control', 'no-store');
-    // Only the isolated no-write reader preview has its own exact origin and
-    // dedicated token guard below. All normal mutation/CSRF checks stay intact.
-    if (MUTATIONS.has(req.method)&&!(req.method==='POST'&&req.path===READER_PREVIEW_PATH)) {
+    // Only the two isolated Timewax reader routes have dedicated exact-origin
+    // and token guards. All normal mutation/CSRF checks stay intact.
+    if (MUTATIONS.has(req.method)&&!(req.method==='POST'&&[READER_PREVIEW_PATH,OBSERVATION_READER_PATH].includes(req.path))) {
       const origin = req.headers.origin;
       if (origin) {
         try {
@@ -99,6 +100,21 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       return inspectReaderPreview(c,settings,req.body);
     });
     res.json(result);
+  });
+  app.options(OBSERVATION_READER_PATH,(req,res)=>{
+    observationOrigin(req,res,config);
+    if(req.headers['access-control-request-method']!=='POST')fail(403,'Gözlem kayıt yöntemi geçersiz.');
+    const requested=String(req.headers['access-control-request-headers']||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+    if(requested.some(s=>!['authorization','content-type'].includes(s)))fail(403,'Gözlem kayıt başlığı geçersiz.');
+    res.set('Access-Control-Allow-Methods','POST').set('Access-Control-Allow-Headers','Authorization, Content-Type').status(204).end();
+  });
+  app.post(OBSERVATION_READER_PATH,(req,res,next)=>{
+    authorizeObservationReader(req,res,config);
+    if(!req.is('application/json')||Object.keys(req.query).length)fail(422,'Gözlem kaydı JSON olmalı.');
+    next();
+  },express.json({limit:160000,strict:true,inflate:false}),async(req,res)=>{
+    const authorization=authorizeObservationReader(req,res,config);
+    res.json(await ingestReaderObservation(db,authorization,req.body));
   });
   app.use(express.json({ limit: 12000000, strict: true, inflate: false, verify(req, _res, buffer) { if (req.path === '/webhooks/whatsapp') req.rawBody = Buffer.from(buffer); } }));
 

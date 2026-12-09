@@ -7,6 +7,7 @@ import {parseMailSenders} from './bestelling-mail.mjs';
 import {parseTimewaxMappings} from './timewax.mjs';
 import {parseTimewaxPilotWorkers} from './timewax-pilot.mjs';
 import {parseReaderPreviewConfig} from './timewax-reader-preview.mjs';
+import {parseObservationReaderConfig} from './timewax-observation-reader.mjs';
 import {clockMinutes} from './reminder-schedule.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -254,6 +255,7 @@ export function configFromEnv(env = process.env) {
   };
   if(!/^(?:0[6-9]|1[0-9]|20):[0-5][0-9]$/.test(config.signatureReminderClock))throw new Error('İmza hatırlatma saati 06:00–20:59 arasında olmalı.');
   clockMinutes(config.whatsappWeeklyMissingClock);
+  config.timewaxObservationReader=parseObservationReaderConfig(env,config);
   return config;
 }
 
