@@ -25,7 +25,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
 
-internal data class TimewaxAccount(val id:String,val name:String,val active:Boolean,val configured:Boolean,val enabled:Boolean,val sourceChanged:Boolean){
+internal data class TimewaxAccount(val id:String,val name:String,val active:Boolean,val configured:Boolean,val enabled:Boolean,val sourceChanged:Boolean,val observationAvailable:Boolean=false){
     val available get()=active&&configured&&enabled&&!sourceChanged
     val statusText get()=when{
         !active->"Hesap kapalı"
@@ -33,6 +33,7 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
         !configured->"Plan kaynağı tanımlanmamış"
         sourceChanged->"Kaynak değişti · yeniden onay gerekli"
         !enabled->"Erişim kapalı"
+        observationAvailable->"Kısmi Timewax planı · salt okunur"
         else->"Salt okunur erişim açık"
     }
     companion object{
@@ -43,7 +44,7 @@ internal data class TimewaxAccount(val id:String,val name:String,val active:Bool
                 val row=rows.getJSONObject(i)
                 val id=row.getString("id")
                 require(id.matches(Regex("[a-f0-9]{32}")))
-                TimewaxAccount(id,row.getString("name"),row.getBoolean("active"),row.getBoolean("configured"),row.getBoolean("enabled"),row.getBoolean("sourceChanged"))
+                TimewaxAccount(id,row.getString("name"),row.getBoolean("active"),row.getBoolean("configured"),row.getBoolean("enabled"),row.getBoolean("sourceChanged"),row.opt("observationAvailable")==true)
             }
             require(result.map{it.id}.distinct().size==result.size)
             return result
@@ -105,6 +106,7 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
             error.isNotBlank()->"Timewax bağlantısı doğrulanamadı."
             snapshot?.configured!=true->"Sunucuda Timewax plan kaynağı henüz tanımlı değil."
             snapshot?.available.orEmpty().isEmpty()->"Yetkili ve etkin plan kaynağı yok."
+            snapshot?.available.orEmpty().any{it.observationAvailable}->"Kısmi tarayıcı planları · canlı eşitleme değil · "+snapshot?.available.orEmpty().size+" yetkili hesap."
             snapshot?.mode=="browser-pilot"->"İncelenmiş tarayıcı pilotu · canlı eşitleme değil · "+snapshot?.available.orEmpty().size+" yetkili hesap."
             else->"Kaynak tanımlı · "+snapshot?.available.orEmpty().size+" yetkili hesap. Gerçek plan okuma ayrıca doğrulanır."
         },style=MaterialTheme.typography.bodySmall)
@@ -273,13 +275,13 @@ internal fun TeamTimewaxAccessEditor(transport:TimewaxAccessTransport,onDismiss:
     }
 }
 
-internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:LocalDate,val endAt:LocalDate,val startTime:String?,val endTime:String?,val allDay:Boolean,val dateOnly:Boolean=false){
+internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:LocalDate,val endAt:LocalDate,val startTime:String?,val endTime:String?,val allDay:Boolean,val dateOnly:Boolean=false,val observation:TimewaxObservationMeta?=null){
     fun on(day:LocalDate)=!day.isBefore(start)&&!day.isAfter(end)
     val period get()=if(dateOnly)"$start · Saat bilgisi yok" else if(allDay){if(start==end)"$start · Tüm gün" else "$start – $end · Tüm gün"}
         else if(start==endAt)"$start · $startTime – $endTime" else "$start $startTime – $endAt $endTime"
     companion object{
         fun parse(json:JSONObject,first:LocalDate,last:LocalDate):List<TimewaxBooking>{
-            require(json.getString("source")=="Timewax"&&json.getString("start")==first.toString()&&json.getString("end")==last.toString())
+            require(json.optString("mode")!="browser-observation"&&json.getString("source")=="Timewax"&&json.getString("start")==first.toString()&&json.getString("end")==last.toString())
             val items=json.getJSONArray("events")
             require(items.length()<=500)
             return (0 until items.length()).map{i->
@@ -300,7 +302,8 @@ internal data class TimewaxBooking(val title:String,val start:LocalDate,val end:
 }
 
 @Composable
-internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAccount>,periodFirst:LocalDate?=null,periodLast:LocalDate?=null){
+internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAccount>,periodFirst:LocalDate?=null,periodLast:LocalDate?=null,
+    loadPlan:suspend (String)->JSONObject={TeamApi(session).json(it)}){
     require(accounts.isNotEmpty())
     var workerId by rememberSaveable{mutableStateOf(accounts.first().id)}
     val account=accounts.firstOrNull{it.id==workerId}?:accounts.first()
@@ -309,20 +312,28 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
     var reload by remember{mutableStateOf(0)}
     val first=periodFirst?:month.atDay(1);val last=periodLast?:month.atEndOfMonth()
     require(!last.isBefore(first)&&java.time.temporal.ChronoUnit.DAYS.between(first,last)<=34)
-    var bookings by remember(session,account.id,first,last,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
-    var loading by remember(session,account.id,first,last,reload){mutableStateOf(true)}
-    var error by remember(session,account.id,first,last,reload){mutableStateOf("")}
-    var selected by remember(session,account.id,first,last,reload){mutableStateOf<LocalDate?>(null)}
-    var fetchedAt by remember(session,account.id,first,last,reload){mutableStateOf<String?>(null)}
-    var pilotMode by remember(session,account.id,first,last,reload){mutableStateOf(false)}
-    LaunchedEffect(session,account.id,first,last,reload){
+    var bookings by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf<List<TimewaxBooking>?>(null)}
+    var loading by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf(true)}
+    var error by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf("")}
+    var selected by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf<LocalDate?>(null)}
+    var fetchedAt by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf<String?>(null)}
+    var pilotMode by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf(false)}
+    var observation by remember(session,account.id,account.observationAvailable,first,last,reload){mutableStateOf<TimewaxObservationView?>(null)}
+    LaunchedEffect(session,account.id,account.observationAvailable,first,last,reload){
         try{
-            val data=TeamApi(session).json("/api/admin/timewax?workerId="+TeamApi.id(account.id)+"&start=$first&end=$last")
-            bookings=TimewaxBooking.parse(data,first,last)
-            pilotMode=data.optString("mode")=="browser-pilot"
-            fetchedAt=runCatching{java.time.Instant.parse(data.getString("fetchedAt")).atZone(java.time.ZoneId.of("Europe/Amsterdam")).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}.getOrNull()
+            val data=loadPlan(timewaxPlanningPath(account,first,last))
+            if(account.observationAvailable){
+                val view=TimewaxObservationView.parse(data,first,last)
+                observation=view
+                fetchedAt=view.fetchedAt?.let(::timewaxStampLabel)
+                bookings=view.bookings
+            }else{
+                bookings=TimewaxBooking.parse(data,first,last)
+                pilotMode=data.optString("mode")=="browser-pilot"
+                fetchedAt=runCatching{timewaxStampLabel(java.time.Instant.parse(data.getString("fetchedAt")))}.getOrNull()
+            }
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){bookings=null;error=e.message?:"Timewax planı alınamadı."}
+        catch(e:Exception){bookings=null;observation=null;fetchedAt=null;error=e.message?:"Timewax planı alınamadı."}
         finally{loading=false}
     }
     Picker("Timewax çalışanı",labels[accounts.indexOf(account)],labels,{label->workerId=accounts[labels.indexOf(label)].id})
@@ -332,7 +343,11 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         Text("FVDL planı değişebilir. Gerçek çalışma saatlerini ADM Takvimi’nden yönet.",style=MaterialTheme.typography.bodySmall)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
-        if(pilotMode)Text("İncelenmiş tarayıcı planı · canlı eşitleme değil. Planlanan saatler bilinmiyor.",style=MaterialTheme.typography.bodySmall)
+        if(account.observationAvailable){
+            Text("Kısmi Timewax okuması · canlı eşitleme değil. Eksik satırlar iptal veya boş gün anlamına gelmez; saat bilgisi yok.",style=MaterialTheme.typography.bodySmall)
+            if(observation!=null&&fetchedAt==null)Text("Henüz doğrulanmış plan gözlemi yok.",style=MaterialTheme.typography.bodySmall)
+            if(periodFirst==null)Text("? = henüz doğrulanmadı · Kısmi = eksik olabilir · Eski = güncel değil",style=MaterialTheme.typography.bodySmall)
+        }else if(pilotMode)Text("İncelenmiş tarayıcı planı · canlı eşitleme değil. Planlanan saatler bilinmiyor.",style=MaterialTheme.typography.bodySmall)
         fetchedAt?.let{Text((if(pilotMode)"En eski plan kaydı: " else "Son başarılı plan okuma: ")+it,style=MaterialTheme.typography.bodySmall)}
         AdmAction("Yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!loading)
     }
@@ -340,8 +355,11 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
         if(java.time.temporal.ChronoUnit.DAYS.between(first,last)==6L)AdmCard(padding=0.dp){
             (0..6).forEach{i->
                 val day=first.plusDays(i.toLong());val items=rows.filter{it.on(day)}
-                AdmListRow(dayTr[day.dayOfWeek.value-1]+" · "+day.toString(),items.joinToString(" · "){it.title}.ifBlank{"Plan yok"},
-                    Icons.Default.CalendarToday,onClick={selected=day})
+                val coverage=observation?.days?.get(day)
+                val labels=items.joinToString(" · "){r->r.title+(r.observation?.warning?.takeIf{it.isNotBlank()}?.let{" · "+it}?:"")}
+                val subtitle=if(coverage!=null)listOf(coverage.label(items.isEmpty()),labels).filter{it.isNotBlank()}.joinToString(" · ") else labels.ifBlank{"Plan yok"}
+                AdmListRow(dayTr[day.dayOfWeek.value-1]+" · "+day.toString(),subtitle,
+                    Icons.Default.CalendarToday,modifier=Modifier.testTag("timewax-day-"+day),onClick={selected=day})
                 if(i<6)AdmDivider()
             }
         }else AdmCard(padding=8.dp){
@@ -359,13 +377,15 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
                         if(n !in 1..dayCount)Spacer(Modifier.weight(1f).height(72.dp))
                         else{
                             val day=first.plusDays((n-1).toLong());val count=rows.count{it.on(day)}
-                            Surface(Modifier.weight(1f).heightIn(min=72.dp).clickable{selected=day},
+                            val coverage=observation?.days?.get(day)
+                            Surface(Modifier.weight(1f).heightIn(min=72.dp).testTag("timewax-day-"+day).clickable{selected=day},
                                 shape=RoundedCornerShape(8.dp),
                                 color=if(count>0)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                 border=BorderStroke(if(day==LocalDate.now())2.dp else 1.dp,if(day==LocalDate.now())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)){
                                 Column(Modifier.padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
                                     Text(day.dayOfMonth.toString(),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)
                                     if(count>0)Text("$count plan",fontSize=9.sp,color=MaterialTheme.colorScheme.primary)
+                                    coverage?.let{Text(it.compact,fontSize=9.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                                 }
                             }
                         }
@@ -374,14 +394,32 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
             }
         }
         AdmCard{
-            AdmSection("Planlanan işler",Icons.Default.Schedule)
-            if(rows.isEmpty())Text("Bu dönem plan kaydı yok.",style=MaterialTheme.typography.bodySmall)
-            else rows.forEach{r->AdmListRow(r.title,r.period,Icons.Default.CalendarToday)}
+            AdmSection(if(observation!=null)"Görülen planlar" else "Planlanan işler",Icons.Default.Schedule)
+            if(rows.isEmpty())Text(if(observation!=null)"Bu dönem plan doğrulanmadı; boş gün anlamına gelmez." else "Bu dönem plan kaydı yok.",style=MaterialTheme.typography.bodySmall)
+            else rows.forEach{r->
+                val warning=r.observation?.warning.orEmpty()
+                AdmListRow(r.title,listOf(warning,r.period).filter{it.isNotBlank()}.joinToString(" · "),Icons.Default.CalendarToday,onClick=if(observation!=null){{selected=r.start}} else null)
+            }
         }
         selected?.let{day->
             AdmSheet(day.toString(),{selected=null},"Timewax · Salt okunur"){
                 val items=rows.filter{it.on(day)}
-                if(items.isEmpty())Text("Bu gün plan kaydı yok.")
+                val coverage=observation?.days?.get(day)
+                if(coverage!=null){
+                    Text(coverage.label(items.isEmpty()),style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("timewax-coverage"))
+                    coverage.lastObservedAt?.let{Text("Son okuma: "+timewaxStampLabel(it),style=MaterialTheme.typography.bodySmall)}
+                    items.forEach{r->
+                        AdmCard{
+                            Text(r.title,style=MaterialTheme.typography.titleSmall)
+                            Text(r.period,style=MaterialTheme.typography.bodySmall)
+                            r.observation?.let{meta->
+                                Text(meta.seenLabel,style=MaterialTheme.typography.bodySmall)
+                                if(meta.warning.isNotBlank())Text(meta.warning,color=MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("timewax-observation-warning"))
+                            }
+                        }
+                    }
+                }else if(items.isEmpty())Text("Bu gün plan kaydı yok.")
                 else items.forEach{r->AdmListRow(r.title,r.period,Icons.Default.CalendarToday)}
             }
         }
