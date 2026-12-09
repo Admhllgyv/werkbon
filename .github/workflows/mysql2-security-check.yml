@@ -21,7 +21,7 @@ jobs:
       - name: Resolve patched mysql2 patch release from npm
         run: |
           npm install --package-lock-only --ignore-scripts --save-exact 'mysql2@3.26.3' --no-fund --no-audit
-          node --input-type=module -e 'import fs from "node:fs"; const p=JSON.parse(fs.readFileSync("package.json")), l=JSON.parse(fs.readFileSync("package-lock.json")), m=l.packages["node_modules/mysql2"]; const v=p.dependencies.mysql2; console.log(JSON.stringify({manifest:v,root:l.packages[""].dependencies.mysql2,locked:m.version,registry:m.resolved,hasIntegrity:!!m.integrity})); if(!/^3\\.26\\.\\d+$/.test(v)||Number(v.split(".")[2])<3||m.version!==v||l.packages[""].dependencies.mysql2!==v||!m.integrity?.startsWith("sha512-")||m.resolved!=="https://registry.npmjs.org/mysql2/-/mysql2-"+v+".tgz") throw Error("Unexpected lock"); console.log("Exact verified candidate:",v);'
+          node --input-type=module -e 'import fs from "node:fs"; const p=JSON.parse(fs.readFileSync("package.json")), l=JSON.parse(fs.readFileSync("package-lock.json")), m=l.packages["node_modules/mysql2"]; const v=p.dependencies.mysql2; console.log(JSON.stringify({manifest:v,root:l.packages[""].dependencies.mysql2,locked:m.version,registry:m.resolved,hasIntegrity:!!m.integrity})); if(v!=="3.26.3"||m.version!==v||l.packages[""].dependencies.mysql2!==v||!m.integrity?.startsWith("sha512-")||m.resolved!=="https://registry.npmjs.org/mysql2/-/mysql2-"+v+".tgz") throw Error("Unexpected lock"); console.log("Exact verified candidate:",v);'
       - name: Verify install integrity without lifecycle scripts
         run: npm ci --ignore-scripts --no-fund --no-audit
       - name: Audit production dependencies
