@@ -6,6 +6,7 @@ import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseMailSenders} from './bestelling-mail.mjs';
 import {parseTimewaxMappings} from './timewax.mjs';
 import {parseTimewaxPilotWorkers} from './timewax-pilot.mjs';
+import {parseReaderPreviewConfig} from './timewax-reader-preview.mjs';
 import {clockMinutes} from './reminder-schedule.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -104,6 +105,7 @@ export function configFromEnv(env = process.env) {
     timewaxEnabled: flag(env.ADM_TIMEWAX_ENABLED),
     timewaxPilotEnabled:flag(env.ADM_TIMEWAX_PILOT_ENABLED),
     timewaxPilotWorkers:parseTimewaxPilotWorkers(env.ADM_TIMEWAX_PILOT_WORKERS||''),
+    timewaxReaderPreview:parseReaderPreviewConfig(env),
     timewaxGoogleClientId: env.ADM_TIMEWAX_GOOGLE_CLIENT_ID||'',
     timewaxGoogleClientSecret: env.ADM_TIMEWAX_GOOGLE_CLIENT_SECRET||'',
     timewaxGoogleRefreshToken: env.ADM_TIMEWAX_GOOGLE_REFRESH_TOKEN||'',

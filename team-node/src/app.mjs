@@ -23,6 +23,7 @@ import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
 import {timewaxPilotActive,pilotSnapshot,savePilotSnapshot,pilotSaveSchema,readPilotPlanning} from './timewax-pilot.mjs';
+import {READER_PREVIEW_PATH,previewOrigin,authorizePreview,inspectReaderPreview} from './timewax-reader-preview.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -67,7 +68,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   app.use((req, res, next) => {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" });
     if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) res.set('Cache-Control', 'no-store');
-    if (MUTATIONS.has(req.method)) {
+    // Only the isolated no-write reader preview has its own exact origin and
+    // dedicated token guard below. All normal mutation/CSRF checks stay intact.
+    if (MUTATIONS.has(req.method)&&!(req.method==='POST'&&req.path===READER_PREVIEW_PATH)) {
       const origin = req.headers.origin;
       if (origin) {
         try {
@@ -78,6 +81,24 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       if (sessionCookie(req) && !/^Bearer [A-Za-z0-9_-]+$/.test(req.headers.authorization || '') && req.headers['x-requested-with'] !== 'XMLHttpRequest') return next(Object.assign(new Error('İstek doğrulanamadı. Sayfayı yenileyin.'), { status: 403 }));
     }
     next();
+  });
+  app.options(READER_PREVIEW_PATH,(req,res)=>{
+    previewOrigin(req,res,config);
+    if(req.headers['access-control-request-method']!=='POST')fail(403,'Aktarim testi yontemi gecersiz.');
+    const requested=String(req.headers['access-control-request-headers']||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+    if(requested.some(s=>!['authorization','content-type'].includes(s)))fail(403,'Aktarim testi basligi gecersiz.');
+    res.set('Access-Control-Allow-Methods','POST').set('Access-Control-Allow-Headers','Authorization, Content-Type').status(204).end();
+  });
+  // Authenticate before parsing a small dedicated body. No application session.
+  app.post(READER_PREVIEW_PATH,(req,res,next)=>{
+    authorizePreview(req,res,config);next();
+  },express.json({limit:65536,strict:true,inflate:false}),async(req,res)=>{
+    const settings=authorizePreview(req,res,config);
+    const result=await db.transaction(async c=>{
+      await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
+      return inspectReaderPreview(c,settings,req.body);
+    });
+    res.json(result);
   });
   app.use(express.json({ limit: 12000000, strict: true, inflate: false, verify(req, _res, buffer) { if (req.path === '/webhooks/whatsapp') req.rawBody = Buffer.from(buffer); } }));
 

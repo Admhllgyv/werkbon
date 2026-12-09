@@ -2282,6 +2282,54 @@ integration('Timewax independent employee selection and revocation persist; reje
   assert.equal(Number((await f.db.one('SELECT COUNT(*) AS n FROM entries')).n),0);
 });
 
+integration('reader transfer preview uses an isolated key and exact grants; never stores observations as plans',async t=>{
+  const f=await fixture(t),url='/api/timewax-reader/preview';
+  const origin='chrome-extension://'+'a'.repeat(32),key='twr_'+'b'.repeat(64);
+  const sources=['ADM Synthetic A','ADM Synthetic B'];
+  const mappings=[{source:sources[0],userId:f.ownerId},{source:sources[1],userId:f.uid}];
+  const payload={version:1,complete:false,observedAt:new Date().toISOString(),sources,ambiguous:0,skipped:0,
+    rows:[{date:'2026-12-07',code:'E123456',title:'Synthetic site',people:[0,1]}]};
+  const send=(p=payload,k=key,h={Origin:origin})=>f.request('POST',url,p,k,h);
+  assert.equal((await send()).status,404);
+  Object.assign(f.config,{timewaxEnabled:true,timewaxPilotEnabled:true,timewaxPilotWorkers:[f.ownerId,f.uid],
+    timewaxReaderPreview:{enabled:true,origin,tokenHash:createHash('sha256').update(key).digest('hex'),mappings}});
+  assert.equal((await send(payload,key,{})).status,403);
+  assert.equal((await send(payload,key,{Origin:'https://example.test'})).status,403);
+  assert.equal((await send(payload,f.admin)).status,401);
+  assert.equal((await send(payload,'twr_'+'c'.repeat(64))).status,401);
+  assert.equal((await send(payload,key,{Origin:origin,Cookie:'adm_session=synthetic'})).status,401);
+  assert.equal((await send()).status,403);
+  const granted=await f.request('PUT','/api/admin/timewax-access',{changes:mappings.map(m=>({userId:m.userId,enabled:true,expectedEnabled:false}))},f.admin);
+  assert.equal(granted.status,200,JSON.stringify(granted.data));
+  const tableCounts=async()=>Object.fromEntries(await Promise.all(['entries','apk_work','projects','timewax_pilot_snapshots','audit'].map(async table=>[table,Number((await f.db.one('SELECT COUNT(*) AS n FROM '+table)).n)])));
+  const before=await tableCounts();
+  for(const bad of [{...payload,complete:true},{...payload,rows:[]},{...payload,sources:[...sources].reverse()},
+    {...payload,observedAt:'2000-01-01T00:00:00.000Z'},{...payload,ambiguous:1},
+    {...payload,rows:[payload.rows[0],payload.rows[0]]},
+    {...payload,rows:[{...payload.rows[0],people:[0,0]}]},
+    {...payload,rows:[{...payload.rows[0],date:'2026-02-31'}]},
+    {...payload,rows:[{...payload.rows[0],hours:8}]}]){
+    assert.equal((await send(bad)).status,422,JSON.stringify(bad));
+  }
+  const received=await send();
+  assert.equal(received.status,200,JSON.stringify(received.data));
+  assert.equal(received.headers.get('access-control-allow-origin'),origin);
+  assert.equal(received.data.mode,'preview-only');assert.equal(received.data.stored,false);
+  assert.equal(received.data.complete,false);assert.equal(received.data.plans,1);assert.equal(received.data.personDays,2);
+  assert.deepEqual(received.data.bySource,[1,1]);
+  assert.equal(received.data.sha256,createHash('sha256').update(JSON.stringify(payload.rows)).digest('hex'));
+  assert.equal((await send()).data.sha256,received.data.sha256);
+  assert.deepEqual(await tableCounts(),before);
+  // Even the dedicated key cannot call normal APIs or create a reviewed snapshot.
+  assert.equal((await f.request('GET','/api/me',undefined,key)).status,401);
+  assert.equal((await f.request('POST','/api/entries',f.entryBody(),key,{Origin:origin})).status,403);
+  const options=await f.request('OPTIONS',url,undefined,null,{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,content-type'});
+  assert.equal(options.status,204);assert.equal(options.headers.get('access-control-allow-origin'),origin);
+  assert.equal((await f.request('OPTIONS',url,undefined,null,{Origin:'https://example.test','Access-Control-Request-Method':'POST'})).status,403);
+  assert.equal((await f.request('PUT','/api/admin/timewax-access',{changes:[{userId:f.uid,enabled:false,expectedEnabled:true}]},f.admin)).status,200);
+  assert.equal((await send()).status,403);
+});
+
 integration('reviewed browser pilot is scoped, versioned, date-only and never invents an uncovered week',async t=>{
   const f=await fixture(t,{timewaxFetch:async()=>{throw new Error('Pilot must not call any external provider');}});
   Object.assign(f.config,{timewaxEnabled:true,timewaxPilotEnabled:true,timewaxPilotWorkers:[f.uid]});
