@@ -223,7 +223,14 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     var editing by rememberSaveable(stateSaver = OptionalWorkDraftSaver) { mutableStateOf<WorkEntry?>(null) }
     var workBusy by remember { mutableStateOf(false) }
     var workError by remember { mutableStateOf("") }
+    val correctionRevision by TeamCorrectionSync.changes.collectAsState()
     var recoveryPending by remember { mutableStateOf(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)) }
+    LaunchedEffect(correctionRevision,workRevision){
+        recoveryPending=runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)
+    }
+    val localCorrectionSaved=remember(correctionRevision,workRevision,recoveryPending){
+        runCatching{TeamCorrectionSync.pendingLocalSaved(ctx)}.getOrDefault(false)
+    }
     var discardCorrection by remember { mutableStateOf(false) }
     var showSunday by rememberSaveable(year, week) { mutableStateOf(false) }
     var expenseRevision by remember { mutableStateOf(0) }
@@ -279,7 +286,9 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
             try{
                 operation()
                 editing=null
-                Toast.makeText(ctx,"Werkbon ve portal güncellendi.",Toast.LENGTH_SHORT).show()
+                val pending=TeamCorrectionSync.pending(ctx)
+                Toast.makeText(ctx,if(pending)"Telefona kaydedildi · portal eşitlemesi bekliyor." else "Werkbon ve portal güncellendi.",
+                    Toast.LENGTH_LONG).show()
             }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
             catch(problem:Exception){workError=problem.message?:"Düzeltme tamamlanamadı."}
             finally{
@@ -341,8 +350,8 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
         })
         if(receiptRecoveryError.isNotBlank())Text(receiptRecoveryError,color=MaterialTheme.colorScheme.error)
         if(recoveryPending) {
-            FinanceNotice("Portal düzeltmesi bekliyor. Bağlantı sağlandığında tekrar deneyin.")
-            AdmAction("Yarım kalan düzeltmeyi tamamla", {
+            FinanceNotice(TeamCorrectionSync.pendingMessage(ctx))
+            AdmAction(if(localCorrectionSaved)"Portal eşitlemesini tekrar dene" else "Yarım kalan düzeltmeyi tamamla", {
             runWorkOperation{
                 check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
                 val session=TeamCredentials.load(ctx)?:error("Kayıtlı Ekip portalına bağlanın.")
@@ -350,12 +359,12 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
             }
         },icon=Icons.Default.Sync,enabled=!workBusy)
             if(runCatching { TeamCorrectionSync.canDiscardQueued(ctx) }.getOrDefault(false))
-                AdmAction("Bekleyen düzeltmeyi iptal et",{discardCorrection=true},primary=false,enabled=!workBusy)
+                AdmAction(if(localCorrectionSaved)"Yerel değişikliği geri al" else "Bekleyen düzeltmeyi iptal et",{discardCorrection=true},primary=false,enabled=!workBusy)
         }
-        if(discardCorrection)AdmConfirm("Bekleyen düzeltmeyi iptal et","Mevcut çalışma kaydı korunacak.","İptal et",
+        if(discardCorrection)AdmConfirm("Bekleyen düzeltmeyi iptal et",if(localCorrectionSaved)"Eski saatler telefona geri yüklenecek. Portala yeni işlem gönderilmeyecek." else "Mevcut çalışma kaydı korunacak.","İptal et",
             onDismiss={discardCorrection=false},onConfirm={
                 runCatching { TeamCorrectionSync.discardQueued(ctx) }
-                    .onSuccess { recoveryPending=false }
+                    .onSuccess { recoveryPending=false;weeks=WeekStore.load(ctx);workError="" }
                     .onFailure { workError=it.message.orEmpty() }
                 discardCorrection=false
             })

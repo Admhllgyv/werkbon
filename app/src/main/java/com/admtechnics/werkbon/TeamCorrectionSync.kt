@@ -2,6 +2,10 @@ package com.admtechnics.werkbon
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -13,6 +17,12 @@ import java.time.LocalDate
 internal object TeamCorrectionSync {
     const val FILE="werkbon_work_correction.json"
     private val mutex=Mutex()
+    private val mutableChanges=MutableStateFlow(0L)
+    val changes:StateFlow<Long> = mutableChanges
+    private fun write(ctx:Context,raw:JSONObject){
+        DataFiles.writeText(ctx,FILE,raw.toString())
+        mutableChanges.value=mutableChanges.value+1
+    }
     private var invoiceInFlight=false
     private var transferInFlight=false
     private var correctionInFlight=false
@@ -41,10 +51,13 @@ internal object TeamCorrectionSync {
         check(!invoiceInFlight&&!correctionInFlight) {
             "Düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin."
         }
-        val reserved=journal(read(ctx))?.after
-        if(reserved!=null&&replacement!=null){
-            val a=reserved.row;val b=replacement.row
-            check(reserved.date!=replacement.date||a.worker!=b.worker||a.start>=b.end||b.start>=a.end) {
+        val staged=journal(read(ctx))
+        // A locally applied but unsent correction may still be rolled back.
+        // Reserve its original interval as well as the new one until verified.
+        val reserved=if(staged==null)emptyList() else listOfNotNull(staged.after,staged.before.takeIf{staged.localFirst})
+        if(replacement!=null)for(loc in reserved){
+            val a=loc.row;val b=replacement.row
+            check(loc.date!=replacement.date||a.worker!=b.worker||a.start>=b.end||b.start>=a.end) {
                 "Bu saatler yarım kalan bir düzeltmeyle çakışıyor. Werkbon’da düzeltmeyi tamamlayın."
             }
         }
@@ -78,7 +91,7 @@ internal object TeamCorrectionSync {
     private fun read(ctx:Context):JSONObject=JSONObject(DataFiles.readText(ctx,FILE)?:"{}")
     fun pending(ctx:Context):Boolean=DataFiles.withLock { read(ctx).length()>0 }
     fun requireClear(ctx:Context) {
-        check(!pending(ctx)) { "Ekip bölümündeki yarım kalan saat düzeltmesini tamamlayın." }
+        check(!pending(ctx)) { "Werkbon’daki bekleyen saat düzeltmesini tamamlayın. Fatura ve eşitleme korunuyor." }
         check(!TeamReceiptCorrection.pending(ctx)) { "Werkbon’daki yarım kalan fiş düzeltmesini tamamlayın." }
     }
     fun beginInvoice(ctx:Context,expectedWorkRevision:Long?=null) = DataFiles.withLock {
@@ -113,21 +126,33 @@ internal object TeamCorrectionSync {
         require(project.isNotBlank()&&worker.isNotBlank())
         return Located(date,WorkEntry(date.dayOfWeek.value-1,project,worker,start,pause,end,source))
     }
-    private data class Journal(val url:String,val op:JSONObject?,val before:Located,val after:Located?,val revision:Int=0)
+    private data class Journal(val url:String,val op:JSONObject?,val before:Located,val after:Located?,val revision:Int=0,
+        val localFirst:Boolean=false,val deferredReason:String="",val discarding:Boolean=false)
     private fun journal(raw:JSONObject):Journal? {
         if(raw.length()==0)return null
         require(raw.getInt("version")==1)
         val url=TeamApi.normalizeUrl(raw.getString("url"))
         val before=decode(raw.getJSONObject("before"))
-        val after=raw.optJSONObject("after")?.let(::decode)
-        val op=raw.optJSONObject("operation")
+        require(raw.has("after"))
+        val after=if(raw.isNull("after"))null else decode(raw.getJSONObject("after"))
+        val op=if(raw.has("operation"))raw.getJSONObject("operation") else null
+        fun flag(key:String):Boolean{
+            if(!raw.has(key))return false
+            require(raw.get(key) is Boolean)
+            return raw.getBoolean(key)
+        }
+        val localFirst=flag("localFirst")
+        val discarding=flag("discarding")
+        val reason=if(raw.has("deferredReason"))raw.getString("deferredReason") else ""
+        require(if(localFirst)reason in setOf("missing-route","offline") else reason.isEmpty())
         if(op==null){
-            require(raw.optBoolean("queued"))
+            require(flag("queued"))
             require(after==null||after.date==before.date&&after.row.sourceId==before.row.sourceId&&after.row.worker==before.row.worker)
             val revision=raw.optInt("revision")
-            require(revision>=0)
-            return Journal(url,null,before,after,revision)
+            require(revision>=0&&(!discarding||revision==0&&localFirst))
+            return Journal(url,null,before,after,revision,localFirst,reason,discarding)
         }
+        require(!discarding)
         val original=op.getJSONObject("original");val change=op.getJSONObject("change")
         TeamApi.id(op.getString("id"))
         require(op.getString("state")=="prepared"&&original.getInt("revision")>=1&&change.getInt("revision")==original.getInt("revision"))
@@ -140,9 +165,28 @@ internal object TeamCorrectionSync {
             "reject","cancel"->require(after==null&&change.getString("reason").isNotBlank())
             else->error("Düzeltme işlemi geçersiz.")
         }
-        return Journal(url,op,before,after)
+        return Journal(url,op,before,after,localFirst=localFirst,deferredReason=reason)
     }
     fun validate(ctx:Context){journal(read(ctx))}
+    private fun applied(ctx:Context,j:Journal):Boolean {
+        val actual=currentRows(WeekStore.load(ctx),j.before.row.sourceId)
+        return if(j.after==null)actual.isEmpty() else actual==listOf(j.after.key to j.after.row)
+    }
+    fun pendingLocalSaved(ctx:Context):Boolean=DataFiles.withLock{
+        journal(read(ctx))?.let{!it.discarding&&(it.localFirst||it.op!=null)&&applied(ctx,it)}==true
+    }
+    fun pendingMessage(ctx:Context):String=DataFiles.withLock {
+        val j=journal(read(ctx))?:return@withLock ""
+        when{
+            j.discarding->"Bekleyen değişiklik geri alınıyor. Eski saatler korunuyor."
+            (j.localFirst||j.op!=null)&&applied(ctx,j)->{
+                val detail=if(j.deferredReason=="missing-route")"Portalın saat düzeltme adresi bulunamadı. APK ile uyumlu portal sürümünü kontrol edin."
+                    else "Portal eşitlemesi bekliyor."
+                "Değişiklik telefona kaydedildi. $detail Eşitleme tamamlanana kadar ilgili belge ve fatura işlemleri korunur."
+            }
+            else->"Portal düzeltmesi bekliyor. Mevcut saatler henüz değiştirilmedi. Bağlantıyı kontrol edin."
+        }
+    }
     private fun currentRows(weeks:Map<String,List<WorkEntry>>,source:String)=weeks.flatMap{(key,rows)->rows.filter{it.sourceId==source}.map{key to it}}
     private fun validateLocal(ctx:Context,before:Located,after:Located?,allowApplied:Boolean) {
         requireNoInvoice()
@@ -192,57 +236,157 @@ internal object TeamCorrectionSync {
             if(x is JSONObject&&y is JSONObject)same(x,y) else x==y
         }
     }
-    private suspend fun finish(ctx:Context,session:TeamConnection):Boolean {
+    /** The production protocol and its regression tests share the same state
+     * machine. Only the authenticated HTTP boundary is replaceable in tests. */
+    internal interface Transport {
+        val session:TeamConnection
+        fun requireCurrent()
+        suspend fun json(path:String,method:String="GET",body:JSONObject?=null):JSONObject
+    }
+    private fun live(ctx:Context,connection:TeamConnection):Transport=object:Transport{
+        override val session=connection
+        private val api=TeamApi(session)
+        override fun requireCurrent(){check(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}}
+        override suspend fun json(path:String,method:String,body:JSONObject?):JSONObject{
+            requireCurrent()
+            return api.json(path,method,body).also{requireCurrent()}
+        }
+    }
+    private suspend fun bindings(transport:Transport):List<TeamProjectKeys.Binding> =
+        TeamProjectKeys.parse(transport.json("/api/admin/apk-project-links").getJSONArray("links"))
+
+    private class ReadUnavailable(val reason:String,val original:Exception):Exception(original)
+    // Only read-only preflight failures can qualify for deferred local save.
+    // 404 for an individual missing record, auth/conflict errors and ambiguous
+    // POST outcomes must never be treated as an old portal or safe offline write.
+    private suspend fun <T> queuedRead(block:suspend ()->T):T {
+        try{return block()}
+        catch(e:CancellationException){throw e}
+        catch(e:TeamApi.HttpFailure){
+            if(e.status==404&&e.detail=="Sayfa bulunamadı.")throw ReadUnavailable("missing-route",e)
+            throw e
+        }
+        catch(e:IOException){throw ReadUnavailable("offline",e)}
+    }
+    private suspend fun finishOrDefer(ctx:Context,transport:Transport):Boolean{
+        val j=DataFiles.withLock{journal(read(ctx))}?:return false
+        check(j.url==transport.session.url){"Yarım kalan düzeltme başka bir ekip bağlantısına ait."}
+        if(j.discarding){
+            DataFiles.withLock{finishDiscard(ctx,j)}
+            return false
+        }
+        if(j.localFirst&&j.op==null){
+            check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+            transport.requireCurrent()
+            applyLocal(ctx,j.before,j.after)
+        }
+        return try{finish(ctx,transport)}
+        catch(e:ReadUnavailable){
+            DataFiles.withLock{
+                val raw=read(ctx);val saved=journal(raw)?:throw e.original
+                if(saved.op!=null||saved.revision!=0||saved.discarding||
+                    saved.url!=transport.session.url||TeamRestoreGate.paused(ctx))throw e.original
+                transport.requireCurrent()
+                validateLocal(ctx,saved.before,saved.after,saved.localFirst)
+                if(!saved.localFirst||saved.deferredReason!=e.reason){
+                    // Write the complete original and intended row BEFORE changing
+                    // the local ledger. Backups preserve the exact pending intent.
+                    raw.put("localFirst",true).put("deferredReason",e.reason)
+                    journal(raw);write(ctx,raw)
+                }
+                applyLocal(ctx,saved.before,saved.after)
+                false // local save, not a successful portal completion
+            }
+        }
+    }
+
+    private suspend fun finish(ctx:Context,transport:Transport):Boolean {
+        val session=transport.session
         val j=DataFiles.withLock{journal(read(ctx))}?:return false
         check(j.url==session.url) { "Yarım kalan düzeltme başka bir ekip bağlantısına ait." }
-        val operation=j.op ?: return prepareQueued(ctx,session,j)
-        val api=TeamApi(session);val id=TeamApi.id(operation.getString("id"))
-        val current=api.json("/api/admin/work-corrections/$id").getJSONObject("correction")
+        val operation=j.op ?: return prepareQueued(ctx,transport,j)
+        val id=TeamApi.id(operation.getString("id"))
+        val current=transport.json("/api/admin/work-corrections/$id").getJSONObject("correction")
         check(current.getString("id")==id&&same(current.getJSONObject("original"),operation.getJSONObject("original"))&&same(current.getJSONObject("change"),operation.getJSONObject("change"))) { "Sunucu düzeltmesi değişti." }
         val original=operation.getJSONObject("original");val change=operation.getJSONObject("change")
-        val bindings=TeamCatalogSync.projectBindings(api)
+        val bindings=bindings(transport)
         DataFiles.withLock {
+            transport.requireCurrent()
             check(locations(ctx,session,original,change,bindings)==(j.before to j.after)) { "Çalışan veya proje bağlantısı değişti." }
             if(current.getString("state")=="prepared")applyLocal(ctx,j.before,j.after)
             else {
                 check(current.getString("state")=="completed")
-                val actual=currentRows(WeekStore.load(ctx),j.before.row.sourceId)
-                check(if(j.after==null)actual.isEmpty() else actual==listOf(j.after.key to j.after.row)) { "Sunucu tamamlandı ancak telefon kaydı farklı; otomatik tekrar uygulanmadı." }
+                check(applied(ctx,j)) { "Sunucu tamamlandı ancak telefon kaydı farklı; otomatik tekrar uygulanmadı." }
             }
         }
         if(current.getString("state")=="prepared"){
-            val result=api.json("/api/admin/work-corrections/$id/complete","POST",JSONObject().put("revision",original.getInt("revision"))).getJSONObject("correction")
-            check(result.getString("id")==id&&result.getString("state")=="completed")
+            val result=transport.json("/api/admin/work-corrections/$id/complete","POST",JSONObject().put("revision",original.getInt("revision"))).getJSONObject("correction")
+            check(result.getString("id")==id&&result.getString("state")=="completed"&&
+                same(result.getJSONObject("original"),original)&&same(result.getJSONObject("change"),change))
         }
-        DataFiles.withLock{DataFiles.writeText(ctx,FILE,"{}")}
+        DataFiles.withLock{
+            transport.requireCurrent()
+            check(applied(ctx,j)){"Telefondaki sonuç değişti."}
+            write(ctx,JSONObject())
+        }
         return true
     }
-    suspend fun resume(ctx:Context,session:TeamConnection):Boolean=mutex.withLock{
+    suspend fun resume(ctx:Context,session:TeamConnection):Boolean=resumeUsing(ctx,live(ctx,session))
+    internal suspend fun resumeUsing(ctx:Context,transport:Transport):Boolean=mutex.withLock{
         withContext(Dispatchers.IO){
             if(!pending(ctx))return@withContext false
             beginCorrection()
-            try { finish(ctx,session) } finally { endCorrection() }
+            try { finishOrDefer(ctx,transport) } finally { endCorrection() }
         }
     }
     fun canDiscardQueued(ctx:Context):Boolean=DataFiles.withLock {
         journal(read(ctx))?.let { it.op==null&&it.revision==0 }==true
     }
 
+    private fun finishDiscard(ctx:Context,j:Journal)=DataFiles.withLock{
+        check(j.op==null&&j.revision==0&&j.discarding)
+        validateLocal(ctx,j.before,j.after,true)
+        val weeks=WeekStore.load(ctx).toMutableMap()
+        val actual=currentRows(weeks,j.before.row.sourceId)
+        if(actual!=listOf(j.before.key to j.before.row)){
+            check(applied(ctx,j)){"Telefondaki kayıt değişti; geri alınmadı."}
+            val old=j.before.row
+            check(weeks[j.before.key].orEmpty().none{
+                it.sourceId!=old.sourceId&&it.day==old.day&&it.worker==old.worker&&it.start<old.end&&old.start<it.end
+            }){"Eski saatler başka bir çalışmayla çakışıyor. Geri alınmadı."}
+            if(j.after!=null)weeks[j.after.key]=weeks[j.after.key].orEmpty().filterNot{it.sourceId==old.sourceId}
+            weeks[j.before.key]=weeks[j.before.key].orEmpty()+old
+            WeekStore.save(ctx,weeks)
+        }
+        write(ctx,JSONObject())
+    }
     fun discardQueued(ctx:Context)=DataFiles.withLock {
         requireIdleLedger()
-        check(canDiscardQueued(ctx)) { "Gönderilmiş düzeltme önce portalda doğrulanmalı." }
-        DataFiles.writeText(ctx,FILE,"{}")
+        val raw=read(ctx);val j=journal(raw)?:error("Bekleyen düzeltme yok.")
+        check(j.op==null&&j.revision==0) { "Gönderilmiş düzeltme önce portalda doğrulanmalı." }
+        if(j.localFirst){
+            // A crash between restoring the original and clearing the journal
+            // must resume the rollback, not submit the discarded edit.
+            validateLocal(ctx,j.before,j.after,true)
+            raw.put("discarding",true)
+            write(ctx,raw)
+            finishDiscard(ctx,requireNotNull(journal(raw)))
+        }else write(ctx,JSONObject())
     }
 
-    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?):Unit=mutex.withLock{
+    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?){
+        val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
+        changeUsing(ctx,live(ctx,session),before,replacement)
+    }
+    internal suspend fun changeUsing(ctx:Context,transport:Transport,before:Located,replacement:WorkEntry?):Unit=mutex.withLock{
         withContext(Dispatchers.IO){
-            val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
             check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+            transport.requireCurrent()
             val after=replacement?.let{Located(before.date,it)}
             beginCorrection()
             try {
-                stageFromWerkbon(ctx,session.url,before,after)
-                finish(ctx,session)
+                stageFromWerkbon(ctx,transport.session.url,before,after)
+                finishOrDefer(ctx,transport)
             } finally { endCorrection() }
         }
     }
@@ -251,40 +395,45 @@ internal object TeamCorrectionSync {
         check(!TeamReceiptCorrection.pending(ctx)) { "Önce yarım kalan fiş düzeltmesini tamamlayın." }
         val current=journal(read(ctx))
         if(current!=null) {
-            check(current.before==before&&current.after==after){"Önce Werkbon’daki yarım kalan düzeltmeyi tamamlayın."}
-        } else {
-            validateLocal(ctx,before,after,false)
-            val queued=JSONObject().put("version",1).put("url",url).put("queued",true)
-                .put("before",encode(before)).put("after",after?.let(::encode)?:JSONObject.NULL)
-            journal(queued)
-            DataFiles.writeText(ctx,FILE,queued.toString())
+            check(current.url==url&&!current.discarding){"Önce mevcut düzeltmeyi tamamlayın."}
+            if(current.before==before&&current.after==after)return@withLock
+            // RC4 may have left an unsent old request after a missing GET route.
+            // Replace only an unapplied intent for the exact same original row.
+            check(current.op==null&&current.revision==0&&!current.localFirst&&current.before==before){
+                "Önce Werkbon’daki bekleyen düzeltmeyi tamamlayın veya gönderilmediyse geri alın."
+            }
         }
+        validateLocal(ctx,before,after,false)
+        val queued=JSONObject().put("version",1).put("url",url).put("queued",true)
+            .put("before",encode(before)).put("after",after?.let(::encode)?:JSONObject.NULL)
+        journal(queued)
+        write(ctx,queued)
     }
 
-    private suspend fun prepareQueued(ctx:Context,session:TeamConnection,saved:Journal):Boolean {
+    private suspend fun prepareQueued(ctx:Context,transport:Transport,saved:Journal):Boolean {
         val before=saved.before
         val replacement=saved.after?.row
         val id=TeamApi.id(before.row.sourceId.removePrefix("team:"))
-        val api=TeamApi(session)
-        val row=api.json("/api/admin/entries/$id/werkbon").getJSONObject("entry")
+        val row=queuedRead{transport.json("/api/admin/entries/$id/werkbon")}.getJSONObject("entry")
         check(row.getString("id")==id){"Sunucudaki kaynak kayıt uyuşmuyor."}
         val revision=row.getInt("revision")
         check(saved.revision==0||saved.revision==revision){"Portal kaydının sürümü değişti. Bekleyen işlem uygulanmadı."}
         val request=JSONObject().put("revision",revision)
+        val currentBindings=queuedRead{bindings(transport)}
         if(replacement==null) request.put("action","cancel").put("reason","Yönetici kaydı Werkbon’dan iptal etti.")
         else {
             check(replacement.worker==before.row.worker&&replacement.day==before.row.day&&replacement.sourceId==before.row.sourceId)
             val state=Store.load(ctx)
             val selected=state.projects.singleOrNull { TeamProjectKeys.label(it)==replacement.project }
                 ?: error("Yerel proje eşleşmesi belirsiz.")
-            val project=TeamCatalogSync.projectBindings(api).singleOrNull { TeamProjectKeys.matches(selected,it) }
+            val project=currentBindings.singleOrNull { TeamProjectKeys.matches(selected,it) }
                 ?: error("Bu proje Ekip portalıyla eşleşmemiş. Bağlantılar → Senkronizasyon bölümünden katalog eşitlemesini kontrol edin.")
             request.put("action","edit").put("reason","").put("note",row.getString("note"))
                 .put("workDate",before.date.toString()).put("projectId",project.projectId)
                 .put("start",hm(replacement.start)).put("end",hm(replacement.end)).put("breakMinutes",replacement.pause)
         }
-        prepare(ctx,session,row,request,before,saved)
-        return finish(ctx,session)
+        prepare(ctx,transport,row,request,before,saved,currentBindings)
+        return finish(ctx,transport)
     }
     suspend fun change(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject,expected:Located?=null)=mutex.withLock{
         withContext(Dispatchers.IO){
@@ -292,39 +441,44 @@ internal object TeamCorrectionSync {
             requireClear(ctx)
             beginCorrection()
             try {
-                prepare(ctx,session,row,request,expected,null)
-                finish(ctx,session)
+                val transport=live(ctx,session)
+                prepare(ctx,transport,row,request,expected,null,bindings(transport))
+                finish(ctx,transport)
             } finally { endCorrection() }
         }
     }
 
-    private suspend fun prepare(ctx:Context,session:TeamConnection,row:JSONObject,request:JSONObject,expected:Located?,queued:Journal?){
-        val api=TeamApi(session);val id=TeamApi.id(row.getString("id"))
+    private suspend fun prepare(ctx:Context,transport:Transport,row:JSONObject,request:JSONObject,expected:Located?,queued:Journal?,
+        bindings:List<TeamProjectKeys.Binding>){
+        val session=transport.session
+        val id=TeamApi.id(row.getString("id"))
         require(row.getString("status") in setOf("approved","imported")&&request.getInt("revision")==row.getInt("revision"))
-        val bindings=TeamCatalogSync.projectBindings(api)
         DataFiles.withLock{
+            transport.requireCurrent()
             val (before,after)=locations(ctx,session,row,request,bindings)
-            check(expected==null||expected==before){"Telefondaki kayıt ve portalın güncel saatleri farklı; değişiklik uygulanmadı."}
-            validateLocal(ctx,before,after,false)
+            check(expected==null||expected==before){"Telefondaki eski kayıt ve portalın güncel saatleri farklı; portal değiştirilmedi."}
+            validateLocal(ctx,before,after,queued?.localFirst==true)
             if(queued!=null) {
                 check(queued.before==before&&queued.after==after) { "Bekleyen düzeltme, güncel çalışan veya proje bağlantısıyla eşleşmiyor." }
                 val record=read(ctx).put("revision",request.getInt("revision"))
                 journal(record)
-                DataFiles.writeText(ctx,FILE,record.toString())
+                write(ctx,record)
             }
         }
-        val op=api.json("/api/admin/entries/$id/prepare-correction","POST",request).getJSONObject("correction")
+        val op=transport.json("/api/admin/entries/$id/prepare-correction","POST",request).getJSONObject("correction")
         val original=op.getJSONObject("original");val change=op.getJSONObject("change")
         require(op.getString("state")=="prepared"&&original.getString("id")==id&&original.getInt("revision")==row.getInt("revision"))
         for(k in listOf("workerId","projectId","workDate","start","end","breakMinutes","revision"))check(original.getString(k)==row.getString(k))
         for(k in request.keys().asSequence())check(request.getString(k)==change.getString(k))
         DataFiles.withLock{
+            transport.requireCurrent()
             val (before,after)=locations(ctx,session,original,change,bindings)
-            validateLocal(ctx,before,after,false)
+            validateLocal(ctx,before,after,queued?.localFirst==true)
             val saved=JSONObject().put("version",1).put("url",session.url).put("operation",op).put("before",encode(before))
                 .put("after",after?.let(::encode)?:JSONObject.NULL)
+            if(queued?.localFirst==true)saved.put("localFirst",true).put("deferredReason",queued.deferredReason)
             journal(saved)
-            DataFiles.writeText(ctx,FILE,saved.toString())
+            write(ctx,saved)
         }
     }
 }

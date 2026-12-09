@@ -236,6 +236,37 @@ class WorkUiRegressionTest {
         assertEquals(listOf(manual),WeekStore.load(context).getValue("2026-W48"))
     }
 
+    @Test fun missingPortalRouteStillSavesEditedBreakInRealWerkbonSheet(){
+        val imported=original.copy(sourceId="team:"+"a".repeat(32))
+        WeekStore.save(context,mapOf("2026-W48" to listOf(imported)))
+        val portal=object:TeamCorrectionSync.Transport{
+            override val session=TeamConnection("https://portal.example.invalid","synthetic","Synthetic")
+            override fun requireCurrent(){}
+            override suspend fun json(path:String,method:String,body:org.json.JSONObject?):org.json.JSONObject{
+                check(method=="GET"&&path.endsWith("/werkbon"))
+                throw TeamApi.HttpFailure(404,"Sayfa bulunamadı.","Sayfa bulunamadı.")
+            }
+        }
+        compose.setContent{WerkbonTheme(getPrimaryColor("orange")){
+            WerkbonScreen(fixture,"Werkbon",correctImported={ctx,before,replacement->
+                TeamCorrectionSync.changeUsing(ctx,portal,before,replacement)
+            })
+        }}
+        compose.onNodeWithText("Pazartesi").performClick()
+        compose.onNodeWithText("Adem").performClick()
+        compose.onNodeWithText("Mola").performClick()
+        chooseClock("01","45")
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("Çalışmayı düzenle").fetchSemanticsNodes().isEmpty()}
+        compose.onNodeWithText("Değişiklik telefona kaydedildi.",substring=true).assertExists()
+        compose.onNodeWithText("Portal eşitlemesini tekrar dene").assertExists()
+        assertEquals(listOf(imported.copy(pause=105)),WeekStore.load(context).getValue("2026-W48"))
+        assertTrue(TeamCorrectionSync.pendingLocalSaved(context))
+        assertTrue(TeamCorrectionSync.pending(context))
+        TeamCorrectionSync.discardQueued(context)
+        assertEquals(listOf(imported),WeekStore.load(context).getValue("2026-W48"))
+    }
+
     @Test fun changingPauseOnlyPersistsAfterSavingTheWorkSheet() {
         showMonday()
         compose.onNodeWithText("Adem").performClick()

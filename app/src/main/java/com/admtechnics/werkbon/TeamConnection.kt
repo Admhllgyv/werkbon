@@ -58,6 +58,9 @@ internal object TeamCredentials {
 }
 
 internal class TeamApi(private val connection: TeamConnection) {
+    /** Preserve status and the server detail; callers may distinguish a missing
+     * route from a missing record or rejected write without parsing UI text. */
+    class HttpFailure(val status:Int,val detail:String?,message:String):IllegalStateException(message)
     companion object {
         fun normalizeUrl(value: String): String {
             val uri = runCatching { URI(value.trim()) }.getOrNull()
@@ -107,7 +110,7 @@ internal class TeamApi(private val connection: TeamConnection) {
             }
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(out.toString("UTF-8")).opt("detail") as? String }.getOrNull()
-                throw IllegalStateException(detail ?: when (status) {
+                throw HttpFailure(status,detail,detail ?: when (status) {
                     401 -> "Ekip oturumu sona erdi. Yeniden giriş yapın."
                     403 -> "Bu işlem için yönetici yetkisi gerekiyor."
                     409 -> "Kayıt değişmiş; listeyi yenileyin."

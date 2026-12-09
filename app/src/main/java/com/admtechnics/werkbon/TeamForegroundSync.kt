@@ -37,6 +37,11 @@ internal object TeamForegroundSync {
             try {
                 if(TeamCorrectionSync.pending(ctx)) {
                     if(TeamCorrectionSync.resume(ctx,session))dirtyCatalog=true
+                    if(TeamCorrectionSync.pending(ctx)){
+                        mutableStatus.value=Status(true,mutableStatus.value.checkedAt,message=TeamCorrectionSync.pendingMessage(ctx))
+                        dirtyCatalog=true
+                        return@withContext
+                    }
                 }
                 if(TeamReceiptCorrection.pending(ctx)){
                     if(TeamReceiptCorrection.resume(ctx,session))mutableUpdates.value=mutableUpdates.value+1

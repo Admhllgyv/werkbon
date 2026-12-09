@@ -80,7 +80,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 return@LaunchedEffect
             }
             if(TeamRestoreGate.paused(ctx))notice=TeamRestoreGate.MESSAGE
-            else if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
+            else {
+                if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
+                if(TeamCorrectionSync.pending(ctx)){notice=TeamCorrectionSync.pendingMessage(ctx);return@LaunchedEffect}
+            }
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if(!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
