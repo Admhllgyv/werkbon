@@ -37,17 +37,20 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 data class Expense(
     val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String,
     val receiptDate: String = "", val ocrText: String = ""
 )
 
-private fun expenseJson(entry: Expense): JSONObject = JSONObject().put("id", entry.id).put("day", entry.day)
+internal fun expenseJson(entry: Expense): JSONObject = JSONObject().put("id", entry.id).put("day", entry.day)
     .put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image)
     .put("receiptDate", entry.receiptDate).put("ocrText", entry.ocrText)
 
-private fun expenseFromJson(item: JSONObject): Expense = Expense(
+internal fun expenseFromJson(item: JSONObject): Expense = Expense(
     item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"),
     item.optDouble("amount", 0.0), item.optString("image", ""), item.optString("receiptDate", ""), item.optString("ocrText", "")
 )
@@ -61,6 +64,8 @@ internal fun expenseWithReceiptProposal(expense: Expense, fields: ReceiptFields)
 
 object ExpenseStore {
     private const val FILE_NAME = "werkbon_expenses.json"
+    private val mutableChanges=MutableStateFlow(0L)
+    val changes:StateFlow<Long> = mutableChanges
     fun load(ctx: Context): Map<String, List<Expense>> {
         val raw = DataFiles.readText(ctx, FILE_NAME) ?: return emptyMap()
         val json = JSONObject(raw)
@@ -85,6 +90,7 @@ object ExpenseStore {
             val touched=ProjectActivity.changedLabels(load(ctx),weeks){it.project}
             DataFiles.writeText(ctx, FILE_NAME, json.toString())
             ProjectActivity.record(ctx,touched)
+            mutableChanges.value=mutableChanges.value+1
         }
     }
 }
@@ -123,7 +129,7 @@ fun Thumb(file: File) {
 
 @Composable
 fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange: (Expense) -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit,
-    workDate: LocalDate? = null, scanState: ReceiptScanState = ReceiptScanState.Idle, onReadAgain: () -> Unit = {}, imageBusy: Boolean = false) {
+    workDate: LocalDate? = null, scanState: ReceiptScanState = ReceiptScanState.Idle, onReadAgain: () -> Unit = {}, imageBusy: Boolean = false, photoLocked:Boolean = false) {
     val ctx = LocalContext.current
     var amountText by rememberSaveable(e.id) { mutableStateOf(if (e.amount == 0.0) "" else fmt(e.amount)) }
     var lastEmittedAmount by rememberSaveable(e.id) { mutableStateOf(e.amount) }
@@ -154,7 +160,8 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AdmSection("Fiş fotoğrafı", Icons.Default.AddPhotoAlternate)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if(photoLocked) Text("Portalın orijinal fiş fotoğrafı korunur.",style=MaterialTheme.typography.bodySmall)
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AdmAction("Çek", onCamera, Modifier.weight(1f), Icons.Default.PhotoCamera, primary = false, enabled = !imageBusy)
             AdmAction("Galeri", onGallery, Modifier.weight(1f), Icons.Default.PhotoLibrary, primary = false, enabled = !imageBusy)
             AdmAction("Dosya", onFiles, Modifier.weight(1f), Icons.Default.FolderOpen, primary = false, enabled = !imageBusy)
@@ -221,8 +228,16 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
 @Composable
 fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=false,onQuickOpened:()->Unit={},onUpdated: () -> Unit = {}) {
     val ctx = LocalContext.current
+    val scope=rememberCoroutineScope()
+    val ledgerRevision by ExpenseStore.changes.collectAsState()
+    var correctionBusy by remember { mutableStateOf(false) }
+    var correctionError by remember { mutableStateOf("") }
     var items by remember(key, day) { mutableStateOf(ExpenseStore.load(ctx)[key].orEmpty().filter { it.day == day }) }
     var draft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
+    var originalDraft by rememberSaveable(key, day, stateSaver = ExpenseDraftSaver) { mutableStateOf<Expense?>(null) }
+    LaunchedEffect(ledgerRevision,key,day){
+        if(draft==null&&!correctionBusy)items=ExpenseStore.load(ctx)[key].orEmpty().filter{it.day==day}
+    }
     var confirmDelete by remember { mutableStateOf<Expense?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf("") }
     var pendingId by rememberSaveable { mutableStateOf("") }
@@ -296,6 +311,8 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     confirmDelete=null
                     "Fişler değişti. Güncel fişi yeniden açın."
                 }
+                val changed=items.filterNot{it in list}+list.filterNot{it in items}
+                check(changed.none{it.id.startsWith("team_")}){"Portal fişi yönetici düzeltmesi üzerinden işlenmeli."}
                 TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
                 val date=requireNotNull(workDate){"Gider günü okunamadı."}
                 val currentState=Store.load(ctx)
@@ -308,6 +325,25 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
             onUpdated(); true
         } catch (e: Exception) {
             Toast.makeText(ctx, "Gider kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show(); false
+        }
+    }
+    fun changeImported(previous:Expense,replacement:Expense?) {
+        if(correctionBusy)return
+        correctionBusy=true;correctionError=""
+        scope.launch {
+            try {
+                val date=requireNotNull(workDate){"Gider günü okunamadı."}
+                TeamReceiptCorrection.changeFromWerkbon(ctx,TeamReceiptCorrection.Located(date,previous),replacement)
+                draft=null;originalDraft=null;confirmDelete=null
+                Toast.makeText(ctx,"Fiş Werkbon ve portalda güncellendi.",Toast.LENGTH_SHORT).show()
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(e:Exception){correctionError=e.message?:"Fiş düzeltmesi tamamlanamadı."}
+            finally{
+                correctionBusy=false
+                if(TeamReceiptCorrection.pending(ctx)){draft=null;originalDraft=null;confirmDelete=null}
+                items=ExpenseStore.load(ctx)[key].orEmpty().filter{it.day==day}
+                onUpdated()
+            }
         }
     }
     fun finishImage(name: String, pending: File, sourceUri: android.net.Uri? = null) {
@@ -346,31 +382,40 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(money(expense.amount), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         Icon(Icons.Default.ChevronRight, "Fişi düzenle", Modifier.size(20.dp))
-                    } }, onClick = { draft = expense })
+                    } }, onClick = { if(!correctionBusy){originalDraft=expense;correctionError="";draft=expense} })
             }
         }
         if (items.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Günlük gider", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(money(items.sumOf { it.amount }), fontWeight = FontWeight.Bold)
         }
-        AdmAction("Fiş ekle", { draft = Expense(UUID.randomUUID().toString(), day, projects.first(), cats.first(), 0.0, "") },
-            icon = Icons.Default.Add, primary = false, enabled = projects.isNotEmpty() && cats.isNotEmpty())
+        if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
+        AdmAction("Fiş ekle", { originalDraft=null;correctionError="";draft = Expense(UUID.randomUUID().toString(), day, projects.first(), cats.first(), 0.0, "") },
+            icon = Icons.Default.Add, primary = false, enabled = !correctionBusy && projects.isNotEmpty() && cats.isNotEmpty())
         if (cats.isEmpty()) Text("Ayarlar’dan bir gider kategorisi ekleyin.", style = MaterialTheme.typography.bodySmall)
     }
     draft?.let { expense ->
+        val imported=expense.id.startsWith("team_")
         val exists = items.any { it.id == expense.id }
-        AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { draft = null }, dayTr.getOrElse(day) { "Gider" }) {
+        AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { if(!correctionBusy){draft=null;originalDraft=null} }, dayTr.getOrElse(day) { "Gider" }) {
             ExpenseCard(expense, (projects+expense.project).distinct(), cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
-                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy)
+                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy,photoLocked=imported)
+            if(imported)Text("Fiş tarihi değişirse kayıt ilgili güne ve haftaya taşınır. Orijinal fotoğraf saklanır.",style=MaterialTheme.typography.bodySmall)
+            if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
             val parsedReceiptDate = ReceiptFieldsParser.parseDateInput(expense.receiptDate)
-            AdmAction("Kaydet", {
+            AdmAction(if(correctionBusy)"İşleniyor…" else "Kaydet", {
                 val saved = expense.copy(receiptDate = parsedReceiptDate?.toString().orEmpty())
-                if (update(if (exists) items.map { if (it.id == expense.id) saved else it } else items + saved)) draft = null
-            }, icon = Icons.Default.Check, enabled = !imageBusy && expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite() &&
-                (expense.receiptDate.isBlank() || parsedReceiptDate != null))
-            if (exists) TextButton(onClick = { confirmDelete = expense }, modifier = Modifier.fillMaxWidth()) {
+                if(imported){
+                    val original=originalDraft
+                    if(original==null||original.id!=saved.id)correctionError="Fişi kapatıp güncel kaydı yeniden açın."
+                    else if(original==saved){draft=null;originalDraft=null}
+                    else changeImported(original,saved)
+                }else if (update(if (exists) items.map { if (it.id == expense.id) saved else it } else items + saved)) {draft=null;originalDraft=null}
+            }, icon = Icons.Default.Check, enabled = !correctionBusy && !imageBusy && expense.project.isNotBlank() && expense.category.isNotBlank() && expense.amount >= 0.0 && expense.amount.isFinite() &&
+                (if(imported)exists&&expense.amount>0&&parsedReceiptDate!=null else expense.receiptDate.isBlank()||parsedReceiptDate!=null))
+            if (exists) TextButton(onClick = { confirmDelete = if(imported)originalDraft else expense }, enabled=!correctionBusy, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp)); Text("Fişi sil", color = MaterialTheme.colorScheme.error)
             }
@@ -378,7 +423,8 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     }
     confirmDelete?.let { expense ->
         AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri Werkbon’dan kaldırılacak.", "Sil", {
-            DataFiles.withLock {
+            if(expense.id.startsWith("team_")){confirmDelete=null;changeImported(expense,null)}
+            else DataFiles.withLock {
                 if (update(items.filterNot { it.id == expense.id })) {
                     if (!expense.id.startsWith("team_")&&expense.image.isNotBlank()&&
                         ExpenseStore.load(ctx).values.flatten().none{it.image==expense.image}) File(receiptsDir(ctx), expense.image).delete()

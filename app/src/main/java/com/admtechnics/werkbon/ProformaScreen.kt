@@ -64,7 +64,9 @@ internal fun ProformaScreen(
     val documentLabel = if (needsApproval) "Proforma" else "Çalışma dökümü"
     val rate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
     val hours = r2(weekData.filter { it.project == selectedProject }.sumOf { it.hours() })
-    val expenses = r2(ExpenseStore.load(ctx)[weekKey].orEmpty().filter { it.project == selectedProject }.sumOf { it.amount })
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val expenseSnapshot=remember(expenseRevision,weekKey){ExpenseStore.load(ctx)[weekKey].orEmpty()}
+    val expenses = r2(expenseSnapshot.filter { it.project == selectedProject }.sumOf { it.amount })
     val labor = r2(hours * rate)
     val subtotal = r2(labor + expenses)
     val vat = r2(subtotal * btwRate / 100.0)
@@ -84,7 +86,7 @@ internal fun ProformaScreen(
         try {
             DataFiles.withLock {
             TeamCorrectionSync.requireFinancialStable(ctx)
-            check(WeekStore.load(ctx)[weekKey].orEmpty()==weekData) { "Saatler güncellendi; tutarı yeniden kontrol edin." }
+            check(WeekStore.load(ctx)[weekKey].orEmpty()==weekData&&ExpenseStore.load(ctx)[weekKey].orEmpty()==expenseSnapshot) { "Saatler veya fişler güncellendi; tutarı yeniden kontrol edin." }
             val cached = existing?.let { originalProformaPdf(ctx, it) }.takeIf { editing.isBlank() }
             if (cached != null) {
                 pdfOwner = existing?.id.orEmpty()

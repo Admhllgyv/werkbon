@@ -227,9 +227,15 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     var discardCorrection by remember { mutableStateOf(false) }
     var showSunday by rememberSaveable(year, week) { mutableStateOf(false) }
     var expenseRevision by remember { mutableStateOf(0) }
+    val expenseLedgerRevision by ExpenseStore.changes.collectAsState()
+    val receiptCorrectionRevision by TeamReceiptCorrection.changes.collectAsState()
+    val receiptPending=remember(receiptCorrectionRevision){TeamReceiptCorrection.pending(ctx)}
+    var receiptRecoveryBusy by remember{mutableStateOf(false)}
+    var receiptRecoveryError by remember{mutableStateOf("")}
+    var discardReceipt by remember{mutableStateOf(false)}
     val weekKey = "$year-W$week"
     val entries = weeks[weekKey].orEmpty()
-    val expenses = remember(weekKey, expenseRevision) { ExpenseStore.load(ctx)[weekKey].orEmpty() }
+    val expenses = remember(weekKey, expenseRevision, expenseLedgerRevision) { ExpenseStore.load(ctx)[weekKey].orEmpty() }
     val projects = orderedProjectLabels(state, state.projects.filterNot{it.archived}.map { "${it.code} - ${it.name}" })
     fun workersOn(day:Int)=state.workers.filter{it.isField(mondayOf(year,week).plusDays(day.toLong()))}.map{it.name}
     val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -303,6 +309,27 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
+        if(receiptPending){
+            FinanceNotice("Fiş düzeltmesi bekliyor. Tamamlanana kadar ilgili belge ve fatura işlemleri korunur.")
+            AdmAction("Yarım kalan fiş düzeltmesini tamamla",{
+                receiptRecoveryBusy=true;receiptRecoveryError=""
+                syncScope.launch{
+                    try{
+                        val session=TeamCredentials.load(ctx)?:error("Kayıtlı Ekip portalına bağlanın.")
+                        TeamReceiptCorrection.resume(ctx,session)
+                        Toast.makeText(ctx,"Fiş düzeltmesi tamamlandı.",Toast.LENGTH_SHORT).show()
+                    }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                    catch(e:Exception){receiptRecoveryError=e.message.orEmpty()}
+                    finally{receiptRecoveryBusy=false}
+                }
+            },icon=Icons.Default.Sync,enabled=!receiptRecoveryBusy)
+            if(TeamReceiptCorrection.canDiscardQueued(ctx))AdmAction("Bekleyen fiş düzeltmesini iptal et",{discardReceipt=true},primary=false,enabled=!receiptRecoveryBusy)
+        }
+        if(discardReceipt)AdmConfirm("Bekleyen fiş düzeltmesi iptal edilsin mi?","Mevcut fiş ve fotoğrafı korunacak.","İptal et",onDismiss={discardReceipt=false},onConfirm={
+            runCatching{TeamReceiptCorrection.discardQueued(ctx)}.onFailure{receiptRecoveryError=it.message.orEmpty()}
+            discardReceipt=false
+        })
+        if(receiptRecoveryError.isNotBlank())Text(receiptRecoveryError,color=MaterialTheme.colorScheme.error)
         if(recoveryPending) {
             FinanceNotice("Portal düzeltmesi bekliyor. Bağlantı sağlandığında tekrar deneyin.")
             AdmAction("Yarım kalan düzeltmeyi tamamla", {

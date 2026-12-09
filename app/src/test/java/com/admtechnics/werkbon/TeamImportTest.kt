@@ -274,6 +274,49 @@ class TeamImportTest {
         assertTrue(TeamImport.receipt(ctx, receipt("r1"), project, "Parking", photo()).added)
     }
 
+    @Test fun receiptCorrectionQueueSurvivesDiskAndProtectsLedgerWithoutDeletingOriginal() {
+        val id="a".repeat(32)
+        val bytes=photo()
+        val key=TeamImport.receipt(ctx,receipt(id),project,"Parking",bytes).weekKey
+        val row=ExpenseStore.load(ctx).getValue(key).single()
+        val located=TeamReceiptCorrection.Located(TeamImport.date(row.receiptDate),row)
+        val after=row.copy(amount=45.12,receiptDate="2026-12-07")
+        TeamReceiptCorrection.stage(ctx,"https://team.example.test",located,after)
+        TeamReceiptCorrection.validate(ctx)
+        assertTrue(TeamReceiptCorrection.pending(ctx))
+        assertTrue(TeamReceiptCorrection.affects(ctx,key,row.project))
+        assertTrue(TeamReceiptCorrection.affects(ctx,TeamImport.weekKey(TeamImport.date(after.receiptDate)),row.project))
+        assertTrue(TeamReceiptCorrection.canDiscardQueued(ctx))
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.beginInvoice(ctx)}
+        assertThrows(IllegalStateException::class.java){TeamCorrectionSync.requireInvoiceRestoreSafe(ctx)}
+        assertThrows(IllegalStateException::class.java){TeamImport.receipt(ctx,receipt(id),project,"Parking",bytes)}
+        assertEquals(listOf(row),ExpenseStore.load(ctx).getValue(key))
+        assertArrayEquals(bytes,File(receiptsDir(ctx),row.image).readBytes())
+        val zip=File(ctx.cacheDir,"receipt-queued.zip")
+        BackupArchive.create(ctx,zip,"test",1)
+        ZipFile(zip).use{archive->assertTrue(archive.entries().asSequence().any{it.name.endsWith(TeamReceiptCorrection.FILE)})}
+        TeamReceiptCorrection.discardQueued(ctx)
+        assertFalse(TeamReceiptCorrection.pending(ctx))
+        assertFalse(TeamImport.receipt(ctx,receipt(id),project,"Parking",bytes).added)
+        assertArrayEquals(bytes,File(receiptsDir(ctx),row.image).readBytes())
+    }
+
+    @Test fun receiptCorrectionRejectsChangedSourceAndReplacementPhoto() {
+        val id="b".repeat(32)
+        val key=TeamImport.receipt(ctx,receipt(id),project,"Parking",photo()).weekKey
+        val row=ExpenseStore.load(ctx).getValue(key).single()
+        val loc=TeamReceiptCorrection.Located(TeamImport.date(row.receiptDate),row)
+        assertThrows(IllegalArgumentException::class.java){
+            TeamReceiptCorrection.stage(ctx,"https://team.example.test",loc,row.copy(image="different.jpg"))
+        }
+        ExpenseStore.save(ctx,mapOf(key to listOf(row.copy(amount=51.0))))
+        assertThrows(IllegalStateException::class.java){
+            TeamReceiptCorrection.stage(ctx,"https://team.example.test",loc,null)
+        }
+        assertFalse(TeamReceiptCorrection.pending(ctx))
+        assertEquals(51.0,ExpenseStore.load(ctx).getValue(key).single().amount,0.0)
+    }
+
     @Test fun unconfirmedReceiptOrBadImageNeverBecomesAnExpense() {
         assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r1").put("confirmed", false), project, "Parking", photo()) }
         assertThrows(IllegalArgumentException::class.java) { TeamImport.receipt(ctx, receipt("r2"), project, "Parking", "not an image".toByteArray()) }

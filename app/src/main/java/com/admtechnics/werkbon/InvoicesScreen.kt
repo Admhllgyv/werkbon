@@ -137,7 +137,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     val customer = customerForProject(state, selectedProject)
     val customerRate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
     val weekEntries = weekData.filter { it.project == selectedProject }
-    val expenseSnapshot=ExpenseStore.load(ctx)[weekKey].orEmpty()
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val expenseSnapshot=remember(expenseRevision,weekKey){ExpenseStore.load(ctx)[weekKey].orEmpty()}
     val weekExpenses = expenseSnapshot.filter { it.project == selectedProject }
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })

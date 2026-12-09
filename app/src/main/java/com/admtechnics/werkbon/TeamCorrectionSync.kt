@@ -17,7 +17,7 @@ internal object TeamCorrectionSync {
     private var transferInFlight=false
     private var correctionInFlight=false
     fun tryBeginTransfer(ctx:Context):Boolean=DataFiles.withLock {
-        if(invoiceInFlight||transferInFlight||correctionInFlight||pending(ctx)||TeamRestoreGate.paused(ctx))return@withLock false
+        if(invoiceInFlight||transferInFlight||correctionInFlight||pending(ctx)||TeamReceiptCorrection.pending(ctx)||TeamRestoreGate.paused(ctx))return@withLock false
         transferInFlight=true
         true
     }
@@ -51,6 +51,7 @@ internal object TeamCorrectionSync {
     }
     fun requireWerkbonReadable(ctx:Context,key:String,project:String)=DataFiles.withLock {
         requireIdleLedger()
+        check(!TeamReceiptCorrection.affects(ctx,key,project)) { "Bu Werkbon için yarım kalan fiş düzeltmesini tamamlayın." }
         val staged=journal(read(ctx))
         check(staged==null||listOfNotNull(staged.before,staged.after).none{it.key==key&&it.row.project==project}) {
             "Bu Werkbon için yarım kalan düzeltmeyi tamamlayın."
@@ -66,12 +67,20 @@ internal object TeamCorrectionSync {
         correctionInFlight=true
     }
     private fun endCorrection()=DataFiles.withLock{correctionInFlight=false}
+    internal fun beginReceiptCorrection(ctx:Context)=DataFiles.withLock {
+        check(!pending(ctx)) { "Önce yarım kalan saat düzeltmesini tamamlayın." }
+        beginCorrection()
+    }
+    internal fun endReceiptCorrection()=endCorrection()
     data class Located(val date:LocalDate,val row:WorkEntry) {
         val key get()=TeamImport.weekKey(date)
     }
     private fun read(ctx:Context):JSONObject=JSONObject(DataFiles.readText(ctx,FILE)?:"{}")
     fun pending(ctx:Context):Boolean=DataFiles.withLock { read(ctx).length()>0 }
-    fun requireClear(ctx:Context) { check(!pending(ctx)) { "Ekip bölümündeki yarım kalan saat düzeltmesini tamamlayın." } }
+    fun requireClear(ctx:Context) {
+        check(!pending(ctx)) { "Ekip bölümündeki yarım kalan saat düzeltmesini tamamlayın." }
+        check(!TeamReceiptCorrection.pending(ctx)) { "Werkbon’daki yarım kalan fiş düzeltmesini tamamlayın." }
+    }
     fun beginInvoice(ctx:Context,expectedWorkRevision:Long?=null) = DataFiles.withLock {
         requireFinancialStable(ctx)
         BillitInvoiceJournal.requireClear(ctx)
@@ -85,6 +94,7 @@ internal object TeamCorrectionSync {
     }
     fun requireInvoiceRestoreSafe(ctx:Context)=DataFiles.withLock{
         check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight){"Fatura, saat aktarımı veya düzeltme devam ediyor; yedek geri yükleme yapılamaz."}
+        check(!TeamReceiptCorrection.pending(ctx)) { "Yarım kalan fiş düzeltmesini tamamlamadan yedek geri yüklenemez." }
         TeamRestoreGate.requireIdle()
         BillitInvoiceJournal.requireClear(ctx)
     }
@@ -238,6 +248,7 @@ internal object TeamCorrectionSync {
     }
 
     internal fun stageFromWerkbon(ctx:Context,url:String,before:Located,after:Located?)=DataFiles.withLock {
+        check(!TeamReceiptCorrection.pending(ctx)) { "Önce yarım kalan fiş düzeltmesini tamamlayın." }
         val current=journal(read(ctx))
         if(current!=null) {
             check(current.before==before&&current.after==after){"Önce Werkbon’daki yarım kalan düzeltmeyi tamamlayın."}

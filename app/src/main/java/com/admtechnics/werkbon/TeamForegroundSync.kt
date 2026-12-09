@@ -38,6 +38,9 @@ internal object TeamForegroundSync {
                 if(TeamCorrectionSync.pending(ctx)) {
                     if(TeamCorrectionSync.resume(ctx,session))dirtyCatalog=true
                 }
+                if(TeamReceiptCorrection.pending(ctx)){
+                    if(TeamReceiptCorrection.resume(ctx,session))mutableUpdates.value=mutableUpdates.value+1
+                }
                 val api=TeamApi(session)
                 val pending=api.json("/api/admin/pending")
                 val exported=api.json("/api/admin/export")

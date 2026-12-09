@@ -113,6 +113,7 @@ internal object TeamImport {
         TeamCorrectionSync.requireWorkWriteAllowed(ctx)
         require(raw.getString("status") in setOf("approved", "imported") && raw.optBoolean("confirmed")) { "Fişin tutar ve tarihi önce doğrulanmalı ve onaylanmalı." }
         val id = "team_${TeamApi.id(raw.getString("id"))}"
+        TeamReceiptCorrection.requireImportAllowed(ctx,id)
         val weeks = ExpenseStore.load(ctx).toMutableMap()
         val state = Store.load(ctx)
         val date = date(raw.getString("receiptDate")); val key = weekKey(date)
