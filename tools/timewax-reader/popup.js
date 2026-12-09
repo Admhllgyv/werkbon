@@ -5,14 +5,25 @@ const autoRefresh=document.getElementById('autoRefresh'),refresh=document.getEle
 const status=document.getElementById('status'),summary=document.getElementById('summary'),result=document.getElementById('result');
 const views=document.getElementById('views'),transfer=document.getElementById('transfer'),transferSource=document.getElementById('transferSource');
 const transferKey=document.getElementById('transferKey'),transferStatus=document.getElementById('transferStatus');
+const record=document.getElementById('record'),observationInfo=document.getElementById('observationInfo');
+const observationKey=document.getElementById('observationKey'),observationStatus=document.getElementById('observationStatus');
 let current=null,busy=false,transferring=false;
+const enteredSources=()=>[first.value.trim(),second.value.trim()];
 function buttons(){
-  first.disabled=second.disabled=!!current?.running||busy;
-  autoRefresh.disabled=!!current?.running||busy;
-  refresh.hidden=!current?.running;refresh.disabled=busy||!!current?.pending;
-  read.disabled=busy;start.disabled=busy||!!current?.running;
-  stop.hidden=!current?.running;stop.disabled=busy;
-  transfer.disabled=busy||transferring||!current?.views?.[transferSource.value]?.rows?.length;
+  const locked=busy||transferring;
+  first.disabled=second.disabled=!!current?.running||locked;
+  autoRefresh.disabled=!!current?.running||locked;
+  refresh.hidden=!current?.running;refresh.disabled=locked||!!current?.pending;
+  read.disabled=locked;start.disabled=locked||!!current?.running;
+  stop.hidden=!current?.running;stop.disabled=locked;
+  transfer.disabled=locked||!current?.views?.[transferSource.value]?.rows?.length;
+  transferSource.disabled=transferKey.disabled=observationKey.disabled=locked;
+  record.disabled=true;
+  try{
+    const p=buildObservation(current,enteredSources()),o=p.observation;
+    observationInfo.textContent=`${p.source} · ${o.start} – ${o.end} · ${o.rows.length} kodlu / ${o.uncoded.length} kodsuz · Kısmi gözlem`;
+    record.disabled=locked;
+  }catch{observationInfo.textContent='Önce otomatik okumayı durdurun ve seçili çalışanı Şimdi oku ile yeniden okuyun.';}
 }
 function render(state){
   current=state;if(state?.running)autoRefresh.checked=state.autoRefresh===true;buttons();
@@ -30,7 +41,8 @@ function render(state){
   transferSource.options[0].textContent=state.sources[0];transferSource.options[1].textContent=state.sources[1];
 }
 async function command(action){
-  if(busy)return;
+  if(busy||transferring)return;
+  observationKey.value='';
   busy=true;buttons();status.textContent='Kontrol ediliyor…';
   try{
     const payload={action,autoRefresh:autoRefresh.checked};
@@ -58,7 +70,7 @@ transfer.addEventListener('click',async()=>{
   // transmit a selected, fresh observation. The secret never enters storage.
   let payload,key;
   try{payload=buildPreview(current,Number(transferSource.value));key=transferKey.value.trim();validatePreviewKey(key);}
-  catch(e){transferStatus.textContent=e.message;return;}
+  catch(e){transferKey.value='';transferStatus.textContent=e.message;return;}
   transferring=true;buttons();transferStatus.textContent='Test bağlantısı kontrol ediliyor…';
   try{
     const granted=await chrome.permissions.request({origins:[PREVIEW_ORIGIN+'/*']});
@@ -67,6 +79,40 @@ transfer.addEventListener('click',async()=>{
     transferStatus.textContent=`Doğrulandı: ${receipt.plans} plan / ${receipt.personDays} kişi-gün. Sunucuda kayıt oluşturulmadı.`;
   }catch(e){transferStatus.textContent=e.message||'Test aktarımı başarısız.';}
   finally{transferKey.value='';key='';transferring=false;buttons();}
+});
+for(const field of [first,second])field.addEventListener('input',()=>{observationKey.value='';buttons();});
+record.addEventListener('click',async()=>{
+  if(record.disabled||busy||transferring)return;
+  let key=observationKey.value.trim(),expected,selected,tabId,sources;
+  observationKey.value='';
+  try{
+    sources=enteredSources();selected=current?.sourceIndex;tabId=current?.tabId;
+    expected=buildObservation(current,sources);validateObservationKey(key);
+  }catch(e){observationStatus.textContent=e.message;key='';return;}
+  transferring=true;buttons();observationStatus.textContent='Seçili görünüm yeniden doğrulanıyor…';
+  try{
+    // Permission request must run directly from the user's click.
+    const allowed=await chrome.permissions.request({origins:[OBSERVATION_ORIGIN+'/*']});
+    if(!allowed)throw Error('Test sunucusu izni verilmedi.');
+    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+    if(!tab||tab.id!==tabId||tab.discarded||tab.frozen||tab.status!=='complete'||
+        !/^https:\/\/apps\.timewax\.com\/calendar\/?(?:[?#].*)?$/.test(tab.url||''))
+      throw Error('Açık Timewax görünümü değişti; kayıt gönderilmedi.');
+    if(current?.running||current?.sourceIndex!==selected||current?.tabId!==tabId||
+      JSON.stringify(buildObservation(current,sources))!==JSON.stringify(expected))
+      throw Error('Okunan görünüm değişti; yeniden okuyun.');
+    let live;
+    try{
+      const [run]=await chrome.scripting.executeScript({target:{tabId},func:readVisiblePlans,args:[sources,true,true]});
+      live=run?.result;
+    }catch{throw Error('Açık Timewax görünümü doğrulanamadı; kayıt gönderilmedi.');}
+    const payload=confirmLiveObservation(expected,sources,selected,live);
+    const receipt=await sendObservation(payload,key);
+    observationStatus.textContent=receipt.duplicate?
+      'Doğrulandı: aynı gözlem zaten kayıtlı. Yeni kayıt eklenmedi.':
+      'Kaydedildi: '+receipt.coded+' kodlu / '+receipt.uncoded+' kodsuz plan. SHA256 doğrulandı. Yalnız test.';
+  }catch(e){observationStatus.textContent=e.message||'Kayıt sonucu doğrulanamadı.';}
+  finally{key='';observationKey.value='';transferring=false;buttons();}
 });
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&changes[KEY])render(changes[KEY].newValue||null);});
 Promise.all([chrome.storage.local.get('sources'),chrome.storage.session.get(KEY)]).then(([{sources},stored])=>{

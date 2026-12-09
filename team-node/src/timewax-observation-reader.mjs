@@ -65,8 +65,12 @@ export async function ingestReaderObservation(db,authorization,input,now=Date.no
     fail(422,'Gözlem seçili kaynakla birebir eşleşmeli.');
   // The server can validate a declared date range and row shapes, but cannot
   // independently prove completeness of the browser DOM. Always partial.
-  try{normalizeObservation(mappedObservationScope(mapping),input.observation,now);}
+  let normalized;
+  try{normalized=normalizeObservation(mappedObservationScope(mapping),input.observation,now).observation;}
   catch{fail(422,'Gözlem dönemi, satırları veya güncelliği geçersiz.');}
-  const result=await saveMappedObservation(db,mapping,testDbName,input.observation,now);
-  return {ok:true,mode:'staging-observation',complete:false,...result};
+  const result=await saveMappedObservation(db,mapping,testDbName,normalized,now);
+  // Separate client-checkable digest. The internal scoped row hash remains
+  // independent, with no account identifier exposed by this receipt.
+  const observationSha256=createHash('sha256').update(JSON.stringify({source:mapping.source,observation:normalized})).digest('hex');
+  return {ok:true,mode:'staging-observation',complete:false,...result,observationSha256,coded:normalized.rows.length,uncoded:normalized.uncoded.length};
 }

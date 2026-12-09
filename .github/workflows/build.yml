@@ -40,11 +40,25 @@ jobs:
         run: npm test
       - name: Check shared portal formatting
         run: node --test ../team-service/static/tests/format.test.mjs
+      - name: Timewax reader unit and mock transfer checks
+        run: node --test ../tools/timewax-reader/test_observation.cjs ../tools/timewax-reader/test_monitor.cjs ../tools/timewax-reader/test_transfer.cjs
       - name: Package Hostinger 2.5.1 release candidate
         run: |
           mkdir -p ../release
           zip -q -r ../release/ADM_Ekip_Hostinger_2_5_1_RC6.zip package.json package-lock.json server.mjs cron.mjs manage.mjs .env.example README_TR.md public scripts src tests
           unzip -t ../release/ADM_Ekip_Hostinger_2_5_1_RC6.zip
+      - name: Package exact Timewax reader runtime files
+        working-directory: tools/timewax-reader
+        run: |
+          mkdir -p ../../release
+          zip -q ../../release/ADM_Timewax_0_6_0.zip manifest.json reader.js monitor.js popup.html popup.js transfer.js observation-transfer.js
+          unzip -t ../../release/ADM_Timewax_0_6_0.zip
+          test "$(node -p 'require(\"./manifest.json\").version')" = 0.6.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adm-timewax-reader-0.6.0
+          path: release/ADM_Timewax_0_6_0.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: adm-ekip-hostinger-2.5.1-rc6

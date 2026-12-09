@@ -68,8 +68,10 @@ test('staging endpoint accepts only a separate key and its exact active source, 
   assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM timewax_observations')).n),0);
   const first=await send();assert.equal(first.status,200,JSON.stringify(first.data));
   assert.equal(first.data.stored,true);assert.equal(first.data.complete,false);
+  assert.equal(first.data.observationSha256,hash(JSON.stringify({source:sourceA,observation:obs})));
+  assert.equal(first.data.coded,1);assert.equal(first.data.uncoded,1);
   assert.equal(first.headers.get('access-control-allow-origin'),origin);
-  assert.equal((await send()).data.duplicate,true);
+  const repeated=await send();assert.equal(repeated.data.duplicate,true);assert.equal(repeated.data.observationSha256,first.data.observationSha256);
   assert.equal((await send(keyA,{...payload,observation:{...obs,rows:[{...obs.rows[0],title:'Different'}]}})).status,409);
   assert.equal((await send(keyB,{source:sourceB,observation:obs})).status,200);
   assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM timewax_observations')).n),2);
