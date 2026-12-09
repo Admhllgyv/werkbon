@@ -1031,6 +1031,39 @@ integration('receipt recovery lookup is read-only, exact and never returns stale
   assert.equal(closed.data.receipt.amount,19.45);
 });
 
+integration('receipt reconciliation includes cancelled, unexported and pending sources without writing or exposing images',async t=>{
+  const f=await fixture(t),first=await f.upload(),second=await f.upload(),draft=await f.upload();
+  const root=id=>'/api/admin/receipts/'+id;
+  const photoSha256=createHash('sha256').update(JPEG).digest('hex');
+  for(const item of [first,second]){
+    assert.equal((await f.request('PUT','/api/receipts/'+item.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+    assert.equal((await f.request('POST',root(item.id)+'/approve',{revision:2},f.admin)).status,200);
+  }
+  const action={revision:2,action:'cancel',photoSha256,reason:'Synthetic review test'};
+  const a=await f.request('POST',root(first.id)+'/prepare-correction',action,f.admin);
+  assert.equal(a.status,200,JSON.stringify(a.data));
+  assert.equal((await f.request('POST','/api/admin/receipt-corrections/'+a.data.correction.id+'/complete',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('POST',root(second.id)+'/prepare-correction',action,f.admin)).status,200);
+  const route='/api/admin/receipts/reconciliation';
+  assert.equal((await f.request('GET',route,undefined,f.employee)).status,403);
+  const before=await f.db.query('SELECT * FROM receipts ORDER BY id');
+  const log=await f.db.query('SELECT * FROM receipt_corrections ORDER BY id');
+  const result=await f.request('GET',route,undefined,f.admin);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(result.data.version,1);assert.equal(result.data.complete,true);
+  const byId=new Map(result.data.receipts.map(row=>[row.id,row]));
+  assert.equal(byId.get(first.id).status,'cancelled');assert.equal(byId.get(first.id).revision,3);
+  assert.equal(byId.get(second.id).correctionPending,true);
+  assert.equal(byId.get(draft.id).status,'draft');
+  assert.equal(byId.get(first.id).photoSha256,photoSha256);
+  assert.equal(byId.get(first.id).originalAvailable,true);
+  assert.equal(byId.get(first.id).amountCents,1210);
+  assert.equal(byId.get(first.id).projectId,f.pid);
+  for(const row of byId.values())for(const key of ['ocrText','imageBase64','data','workerName','workerId','token'])assert.ok(!Object.hasOwn(row,key));
+  assert.deepEqual(await f.db.query('SELECT * FROM receipts ORDER BY id'),before);
+  assert.deepEqual(await f.db.query('SELECT * FROM receipt_corrections ORDER BY id'),log);
+});
+
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
   const f = await fixture(t), r = await f.upload();
   const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };

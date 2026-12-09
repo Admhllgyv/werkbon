@@ -26,6 +26,7 @@ import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
 import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection,abandonReceiptCorrection,readReceiptCorrection} from './receipt-corrections.mjs';
+import {receiptReconciliation} from './receipt-reconciliation.mjs';
 import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -856,6 +857,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await enqueueWorkflowNotification(c,config,updated,'returned');
     return {entry:await entryJson(c,updated)};
   });
+  // Read-only, coherent receipt inventory, including cancelled and unexported rows.
+  read('get','/api/admin/receipts/reconciliation',true,req=>mutate(req,true,c=>receiptReconciliation(c)));
   // Manager APK only: resolve the exact source before preparing a local correction.
   read('get','/api/admin/receipts/:id/werkbon',true,async(req,admin)=>{
     if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Fiş bulunamadı.');

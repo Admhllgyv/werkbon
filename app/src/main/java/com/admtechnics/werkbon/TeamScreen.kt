@@ -221,7 +221,10 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     finally { busy = false }
                 }
             }
-            if(paused)FinanceNotice(TeamRestoreGate.MESSAGE,true)
+            if(paused){
+                FinanceNotice(TeamRestoreGate.MESSAGE,true)
+                connection?.let{TeamReceiptReviewPanel(it,enabled=!busy)}
+            }
             AdmAction(if(busy)"Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle",{
                 if(paused)restoreReview=true else synchronize(false)
             },icon=Icons.Default.Sync,enabled=!busy&&siteUsers.isNotEmpty())
@@ -239,6 +242,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             if (!accountMode) {
                 if(TeamRestoreGate.paused(ctx)){
                     FinanceNotice(TeamRestoreGate.MESSAGE,true)
+                    connection?.let{TeamReceiptReviewPanel(it,enabled=!busy)}
                     if(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false))AdmAction("Yarım kalan düzeltmeyi kontrol et",{
                         val active=connection
                         if(active!=null)scope.launch{
