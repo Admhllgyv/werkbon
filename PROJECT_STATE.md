@@ -503,3 +503,9 @@ The confirmed receipt editor keeps the form compact and opens the stored photo o
 
 - Source a9cf8a5ebae8f887187d51c6ef4bbb9c1ac31d71: exact staging URL and actual isolated DB guard, default-off config, per-source independent recording token, preview mapping and active reviewed-pilot grant recheck, append-only partial observations. No preview token write privilege, no work/finance writes, no deployment. Existing schema 31 CI 48396910680 all five jobs passed. New endpoint CI: https://github.com/Admhllgyv/werkbon/actions/runs/48397727664 (in_progress)
 - Next: verify current CI, manual Chrome client and verified source/date observation extraction, then authenticated read/display integration. No automatic ingestion before safe retention/compaction and staging acceptance. See evening handoff. No real credentials or personnel names committed.
+
+
+### 2026-12-09 — Timewax reader 0.6.0 manual staging recording
+
+- Source 7fb003c35068645f0c6e517a465ac97c09d2f898: exact selected visible source/Agenda period, manual live-read equality confirmation, separate ephemeral key, coded/uncoded date-only data, no production fallback, verified payload digest and counts. Previous endpoint CI 48397727664 all five jobs passed. Reader CI 48398595804: portal-layout=in_progress, team-service=success, build=in_progress, hostinger-node=in_progress. New native tests and seven-file extension packaging in CI; actual Chrome and real staging persistence not yet accepted. No deployment, no real personnel/credential data committed.
+- Next: verify current CI and artifact; staged encrypted pre-upgrade backup and restore, explicit synthetic and permitted real-source manual acceptance. Then authenticated read-only display endpoint and matched clients. Continuous ingestion requires compaction/retention solution. See evening handoff.
