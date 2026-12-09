@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.admtechnics.werkbon.ui.theme.WerkbonTheme
+import com.admtechnics.werkbon.ui.theme.getPrimaryColor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
