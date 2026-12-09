@@ -91,8 +91,26 @@ internal object TeamReceiptCorrection {
         }
         return result
     }
+    /** Exact before/after snapshots of an explicitly reviewed restore-only edit.
+     * Multiple revisions of a source may be retained, never overwritten. */
+    private fun restoredEdits(root:JSONObject):Map<Pair<String,Int>,JSONObject>{
+        val ids=retired(root)
+        if(!root.has("restoredEdits"))return emptyMap()
+        val rows=root.getJSONArray("restoredEdits")
+        val result=linkedMapOf<Pair<String,Int>,JSONObject>()
+        for(i in 0 until rows.length()){
+            val item=rows.getJSONObject(i)
+            val before=decode(item.getJSONObject("before"));val after=decode(item.getJSONObject("after"))
+            val revision=item.getInt("revision")
+            require(before.row.id in ids&&before.row.id==after.row.id&&before.row.image==after.row.image&&before!=after&&revision>=2)
+            require(item.getString("operationId").matches(Regex("[a-f0-9]{32}"))&&hash(item.getString("photoSha256")))
+            require(result.put(before.row.id to revision,item)==null){"Geri yükleme düzeltme geçmişi tekrarlı."}
+        }
+        return result
+    }
     private fun journal(root:JSONObject):Journal? {
         restoredCancellations(root)
+        restoredEdits(root)
         val raw=root.optJSONObject("pending")?:return null
         val before=decode(raw.getJSONObject("before"))
         val after=raw.optJSONObject("after")?.let(::decode)
@@ -156,6 +174,29 @@ internal object TeamReceiptCorrection {
         root.put("version",1).put("corrected",JSONArray(corrected.sorted()))
         val history=root.optJSONArray("restoredCancellations")?:JSONArray()
         history.put(entry);root.put("restoredCancellations",history)
+        write(ctx,root)
+    }
+    internal fun rememberRestoredEdit(ctx:Context,before:Located,after:Located,revision:Int,operationId:String,photoSha256:String)=DataFiles.withLock {
+        check(TeamRestoreGate.paused(ctx)){"Bu işlem yalnız geri yükleme sonrası kullanılabilir."}
+        validateLocation(before);validateLocation(after)
+        require(before.row.id==after.row.id&&before.row.image==after.row.image&&before!=after)
+        require(revision>=2&&operationId.matches(Regex("[a-f0-9]{32}"))&&hash(photoSha256))
+        val root=read(ctx)
+        check(journal(root)==null){"Önce bekleyen fiş düzeltmesini tamamlayın."}
+        val prior=restoredEdits(root)[before.row.id to revision]
+        if(prior!=null){
+            check(decode(prior.getJSONObject("before"))==before&&decode(prior.getJSONObject("after"))==after&&
+                prior.getString("operationId")==operationId&&prior.getString("photoSha256")==photoSha256){
+                "Önceki kurtarma kaydı farklı. Fiş değiştirilmedi."
+            }
+            return@withLock
+        }
+        val corrected=retired(root)+before.row.id
+        root.put("version",1).put("corrected",JSONArray(corrected.sorted()))
+        val history=root.optJSONArray("restoredEdits")?:JSONArray()
+        history.put(JSONObject().put("before",encode(before)).put("after",encode(after))
+            .put("revision",revision).put("operationId",operationId).put("photoSha256",photoSha256))
+        root.put("restoredEdits",history)
         write(ctx,root)
     }
     private fun write(ctx:Context,root:JSONObject) {

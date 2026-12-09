@@ -203,6 +203,61 @@ class TeamReceiptReconciliationTest {
         assertTrue(ExpenseStore.load(ctx).getValue(week).isEmpty())
         assertArrayEquals(photo,DataFiles.resolve(ctx,"receipts/test.png").readBytes())
     }
+    private fun editedRow()=remote('a').put("revision",3).put("amountCents",2450)
+        .put("receiptDate","2026-12-07").put("latestCompletedEdit",true)
+    private fun editOperation():JSONObject{
+        val result=cancellationOperation()
+        result.getJSONObject("correction").getJSONObject("change")
+            .put("action","edit").put("projectId",projectId).put("amount",24.5)
+            .put("receiptDate","2026-12-07").put("category","Parking")
+        result.put("receipt",editedRow().put("workerId",id('b')).put("amount",24.5))
+        return result
+    }
+    private fun editCandidate()=requireNotNull(TeamReceiptReconciliation.compare(ctx,payload(editedRow())).issues.single().edit)
+    private fun applyEdit(candidate:TeamReceiptReconciliation.EditCandidate,
+        op:suspend ()->JSONObject={editOperation()},
+        read:suspend ()->JSONObject={payload(editedRow())}):String=runBlocking{
+        val binding=TeamReceiptReconciliation.candidate(editedRow()).binding
+        TeamReceiptReconciliation.applyCompletedEditUsing(ctx,candidate,{},read,op,{listOf(binding)})
+    }
+    @Test fun completedEditMovesWeekOnceAndPreservesBothSnapshots(){
+        val original=local('a').copy(ocrText="Keep local OCR")
+        ExpenseStore.save(ctx,mapOf(week to listOf(original)))
+        val candidate=editCandidate()
+        assertThrows(IllegalStateException::class.java){applyEdit(candidate)}
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        assertEquals("2026-W50",applyEdit(candidate))
+        val after=original.copy(day=0,amount=24.5,receiptDate="2026-12-07")
+        assertTrue(ExpenseStore.load(ctx).getValue(week).isEmpty())
+        assertEquals(listOf(after),ExpenseStore.load(ctx).getValue("2026-W50"))
+        val journal=JSONObject(DataFiles.readText(ctx,TeamReceiptCorrection.FILE)!!)
+        val history=journal.getJSONArray("restoredEdits").getJSONObject(0)
+        assertEquals(original,expenseFromJson(history.getJSONObject("before").getJSONObject("row")))
+        assertEquals(after,expenseFromJson(history.getJSONObject("after").getJSONObject("row")))
+        TeamReceiptCorrection.validate(ctx)
+        assertArrayEquals(photo,DataFiles.resolve(ctx,"receipts/test.png").readBytes())
+        assertTrue(TeamRestoreGate.paused(ctx))
+        assertThrows(IllegalStateException::class.java){applyEdit(candidate)}
+    }
+    @Test fun completedEditRejectsWrongPredecessorOrProtectedDestination(){
+        val original=local('a')
+        ExpenseStore.save(ctx,mapOf(week to listOf(original)))
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        val candidate=editCandidate()
+        assertThrows(IllegalStateException::class.java){applyEdit(candidate,op={
+            editOperation().also{it.getJSONObject("correction").getJSONObject("original").put("amountCents",999)}
+        })}
+        val initial=Store.load(ctx)
+        Store.save(ctx,initial.copy(proformas=listOf(Proforma("existing",label,date,emptyList(),year=2026,week=50))))
+        assertThrows(IllegalStateException::class.java){applyEdit(candidate)}
+        Store.save(ctx,initial)
+        assertThrows(IllegalStateException::class.java){applyEdit(candidate,op={
+            editOperation().also{it.getJSONObject("correction").put("state","abandoned")}
+        })}
+        assertEquals(listOf(original),ExpenseStore.load(ctx).getValue(week))
+        assertNull(DataFiles.readText(ctx,TeamReceiptCorrection.FILE))
+        assertNull(TeamReceiptReconciliation.compare(ctx,payload(editedRow().put("latestCompletedEdit",false))).issues.single().edit)
+    }
     @Test fun duplicateAndIncompleteSnapshotsAreNeverReportedAsClean(){
         ExpenseStore.save(ctx,mapOf(week to listOf(local('a'),local('a'))))
         val report=TeamReceiptReconciliation.compare(ctx,payload(remote('a')))

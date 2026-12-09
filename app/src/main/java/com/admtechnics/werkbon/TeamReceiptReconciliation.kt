@@ -33,8 +33,11 @@ internal object TeamReceiptReconciliation {
     data class CancellationCandidate(val remote:RecoveryCandidate,val before:TeamReceiptCorrection.Located) {
         val summary get()=remote.summary
     }
+    data class EditCandidate(val remote:RecoveryCandidate,val before:TeamReceiptCorrection.Located){
+        val summary get()=remote.summary
+    }
     data class Finding(val id:String,val kind:Kind,val local:String?,val remote:String?,val detail:String,
-        val recovery:RecoveryCandidate?=null,val cancellation:CancellationCandidate?=null)
+        val recovery:RecoveryCandidate?=null,val cancellation:CancellationCandidate?=null,val edit:EditCandidate?=null)
     data class Report(val findings:List<Finding>,val manualCount:Int,val pendingLocal:Boolean) {
         val issues get()=findings.filter{it.kind.issue}
         val matched get()=findings.count{it.kind==Kind.MATCH}
@@ -233,6 +236,98 @@ internal object TeamReceiptReconciliation {
             key
         }
     }
+    private fun editCandidate(ctx:Context,c:RecoveryCandidate,local:Local):EditCandidate {
+        val row=local.row
+        val date=TeamImport.date(row.receiptDate)
+        require(c.revision>=2&&row.id=="team_${c.id}"&&TeamImport.weekKey(date)==local.week&&row.day==date.dayOfWeek.value-1)
+        check(cents(row.amount)!=null&&row.category.isNotBlank()&&hash(ctx,row.image)==c.photoSha256){"Eski fiş veya fotoğrafı farklı."}
+        val state=Store.load(ctx)
+        check(state.projects.count{TeamProjectKeys.label(it)==row.project}==1){"Eski proje belirsiz."}
+        val target=state.projects.singleOrNull{TeamProjectKeys.matches(it,c.binding)}?:error("Yeni proje belirsiz.")
+        check(c.category in state.categories)
+        check(row.project!=TeamProjectKeys.label(target)||date!=c.date||cents(row.amount)!=c.cents||row.category!=c.category){
+            "Fişin mali bilgileri zaten aynı."
+        }
+        return EditCandidate(c,TeamReceiptCorrection.Located(date,row))
+    }
+    private fun checkEditLocal(ctx:Context,expected:EditCandidate):TeamReceiptCorrection.Located {
+        check(TeamRestoreGate.paused(ctx)){"Bu işlem yalnız geri yükleme sonrası kullanılabilir."}
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        TeamRestoreGate.requireIdle()
+        BillitInvoiceJournal.requireClear(ctx)
+        val c=expected.remote
+        val locals=ExpenseStore.load(ctx).flatMap{(key,rows)->rows.filter{it.id==expected.before.row.id}.map{Local(key,it)}}
+        val local=locals.singleOrNull()?:error("Eski fiş yok veya çift kayıtlı.")
+        check(editCandidate(ctx,c,local)==expected){"Telefondaki eski fiş değişti."}
+        val state=Store.load(ctx)
+        val from=state.projects.single{TeamProjectKeys.label(it)==expected.before.row.project}
+        val target=state.projects.single{TeamProjectKeys.matches(it,c.binding)}
+        val targetLabel=TeamImport.projectLabel(state,target)
+        protectPeriod(ctx,state,from,expected.before.date)
+        protectPeriod(ctx,state,target,c.date)
+        return TeamReceiptCorrection.Located(c.date,expected.before.row.copy(
+            day=c.date.dayOfWeek.value-1,project=targetLabel,category=c.category,amount=c.cents/100.0,receiptDate=c.date.toString()))
+    }
+    private fun verifyEdit(ctx:Context,result:JSONObject,expected:EditCandidate,bindings:List<TeamProjectKeys.Binding>):String {
+        val c=expected.remote;val before=expected.before
+        val op=result.getJSONObject("correction")
+        val opId=op.getString("id");require(opId.matches(Regex("[a-f0-9]{32}")))
+        val old=op.getJSONObject("original");val change=op.getJSONObject("change");val row=result.getJSONObject("receipt")
+        val from=Store.load(ctx).projects.singleOrNull{TeamProjectKeys.label(it)==before.row.project}
+            ?:error("Eski proje bulunamadı.")
+        val oldBinding=bindings.singleOrNull{TeamProjectKeys.matches(from,it)}
+            ?:error("Eski proje portalda kesin eşleşmedi.")
+        require(oldBinding.key.matches(Regex("[a-f0-9]{64}"))&&oldBinding.projectId.matches(Regex("[a-f0-9]{32}")))
+        check(bindings.count{it.key==oldBinding.key}==1&&bindings.count{it.projectId==oldBinding.projectId}==1)
+        check(bindings.singleOrNull{it.projectId==c.binding.projectId}?.copy(active=c.binding.active)==c.binding){
+            "Yeni proje bağlantısı değişti."
+        }
+        check(op.getString("state")=="completed"&&change.getString("action")=="edit"&&
+            old.getString("id")==c.id&&old.getInt("revision")==c.revision-1&&change.getInt("revision")==c.revision-1&&
+            old.getString("status") in setOf("approved","imported")&&old.getString("projectId")==oldBinding.projectId&&
+            old.getString("receiptDate")==before.date.toString()&&old.getLong("amountCents")==cents(before.row.amount)&&
+            old.getString("category")==before.row.category&&old.getString("photoSha256")==c.photoSha256&&
+            change.getString("photoSha256")==c.photoSha256&&result.getString("photoSha256")==c.photoSha256&&
+            change.getString("projectId")==c.binding.projectId&&change.getString("receiptDate")==c.date.toString()&&
+            cents(change.getDouble("amount"))==c.cents&&change.getString("category")==c.category&&
+            row.getString("id")==c.id&&row.getString("status")=="imported"&&row.getBoolean("confirmed")&&
+            row.getInt("revision")==c.revision&&row.getString("workerId")==old.getString("workerId")&&
+            row.getString("projectId")==c.binding.projectId&&row.getString("receiptDate")==c.date.toString()&&
+            cents(row.getDouble("amount"))==c.cents&&row.getString("category")==c.category){
+            "Telefon fişi tamamlanmış düzeltmenin önceki haliyle uyuşmuyor."
+        }
+        return opId
+    }
+    suspend fun applyCompletedEdit(ctx:Context,session:TeamConnection,expected:EditCandidate):String {
+        val api=TeamApi(session);val c=expected.remote
+        return applyCompletedEditUsing(ctx,expected,
+            requireCurrent={check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}},
+            read={api.json("/api/admin/receipts/${c.id}/reconciliation")},
+            operation={api.json("/api/admin/receipts/${c.id}/corrections/${c.revision-1}")},
+            links={TeamProjectKeys.parse(api.json("/api/admin/apk-project-links").getJSONArray("links"))})
+    }
+    internal suspend fun applyCompletedEditUsing(ctx:Context,expected:EditCandidate,requireCurrent:()->Unit,
+        read:suspend ()->JSONObject,operation:suspend ()->JSONObject,links:suspend ()->List<TeamProjectKeys.Binding>):String=withContext(Dispatchers.IO){
+        val c=expected.remote
+        DataFiles.withLock{requireCurrent();checkEditLocal(ctx,expected)}
+        check(exact(read(),c.id)==c){"Portal fişi değişti. Listeyi yenileyin."}
+        val op=operation()
+        val bindings=links()
+        check(exact(read(),c.id)==c){"Portal fişi doğrulama sırasında değişti."}
+        DataFiles.withLock {
+            requireCurrent()
+            val after=checkEditLocal(ctx,expected)
+            val opId=verifyEdit(ctx,op,expected,bindings)
+            // Preserve the full authorized transition before the one atomic ledger write.
+            TeamReceiptCorrection.rememberRestoredEdit(ctx,expected.before,after,c.revision,opId,c.photoSha256)
+            val weeks=ExpenseStore.load(ctx).toMutableMap()
+            val oldKey=expected.before.key
+            weeks[oldKey]=weeks.getValue(oldKey).filterNot{it.id==expected.before.row.id}
+            weeks[after.key]=(weeks[after.key].orEmpty()+after.row).sortedBy{it.day}
+            ExpenseStore.save(ctx,weeks)
+            after.key
+        }
+    }
     internal fun compare(ctx:Context,payload:JSONObject):Report=DataFiles.withLock{
         check(payload.getInt("version")==1&&payload.getBoolean("complete")){"Tam fiş listesi alınamadı."}
         val array=payload.getJSONArray("receipts")
@@ -260,8 +355,8 @@ internal object TeamReceiptReconciliation {
             val l=candidates.singleOrNull()
             val status=r.getString("status")
             val remoteSummary=remoteText(r)
-            fun add(kind:Kind,detail:String,recovery:RecoveryCandidate?=null,cancellation:CancellationCandidate?=null){
-                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail,recovery,cancellation))
+            fun add(kind:Kind,detail:String,recovery:RecoveryCandidate?=null,cancellation:CancellationCandidate?=null,edit:EditCandidate?=null){
+                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail,recovery,cancellation,edit))
             }
             when {
                 candidates.size>1 -> add(Kind.DUPLICATE,"${candidates.size} yerel satır aynı kaynak kimliğine sahip.")
@@ -302,7 +397,11 @@ internal object TeamReceiptReconciliation {
                     if(expectedHash==null||!r.getBoolean("originalAvailable")||hash(ctx,row.image)!=expectedHash)
                         problems.add("Fotoğraf / orijinal")
                     if(problems.isEmpty())add(Kind.MATCH,"Kaynak, proje, tutar, tarih, kategori ve fotoğraf özeti aynı.")
-                    else add(Kind.DIFFERENT,problems.joinToString(", "))
+                    else {
+                        val edit=if(status=="imported"&&r.optBoolean("latestCompletedEdit"))
+                            runCatching{editCandidate(ctx,candidate(r),l)}.getOrNull() else null
+                        add(Kind.DIFFERENT,problems.joinToString(", "),edit=edit)
+                    }
                 }
             }
         }

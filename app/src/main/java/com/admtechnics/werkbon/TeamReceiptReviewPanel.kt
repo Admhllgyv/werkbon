@@ -25,6 +25,7 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
     var recover by remember(session){mutableStateOf<TeamReceiptReconciliation.RecoveryCandidate?>(null)}
     var recoveredNotice by remember(session){mutableStateOf("")}
     var remove by remember(session){mutableStateOf<TeamReceiptReconciliation.CancellationCandidate?>(null)}
+    var edit by remember(session){mutableStateOf<TeamReceiptReconciliation.EditCandidate?>(null)}
     val revision by ExpenseStore.changes.collectAsState()
     val correctionRevision by TeamReceiptCorrection.changes.collectAsState()
     var reviewedRevision by remember(session){mutableStateOf<Pair<Long,Long>?>(null)}
@@ -84,6 +85,10 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
                             if(TeamRestoreGate.paused(ctx))AdmAction("İptal edilmiş fişi kaldır",{remove=candidate},
                                 icon=Icons.Default.DeleteOutline,primary=false,enabled=!stale&&!loading&&!data.pendingLocal)
                         }
+                        finding.edit?.let{candidate->
+                            if(TeamRestoreGate.paused(ctx))AdmAction("Portal düzeltmesini doğrula ve uygula",{edit=candidate},
+                                icon=Icons.Default.Sync,primary=false,enabled=!stale&&!loading&&!data.pendingLocal)
+                        }
                     }
                 }
                 if(last>0)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -93,6 +98,29 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
             }
         }
         AdmAction("Yeniden karşılaştır",{compare()},icon=Icons.Default.Sync,primary=false,enabled=!loading)
+    }
+    edit?.let{candidate->
+        AlertDialog(onDismissRequest={edit=null},title={Text("Portal düzeltmesini uygula")},
+            text={Text("Eski: ${candidate.before.date} · ${candidate.before.row.project} · ${candidate.before.row.category} · ${money(candidate.before.row.amount)}\nYeni: ${candidate.summary}\n\nYalnız tamamlanmış portal düzeltmesinin eski hali birebir uyuşursa uygulanır. Eski kayıt ve fotoğraf saklanır. Önceki yedekte bulunmayan faturaları ve belgeleri de kontrol ettiğinizi onaylıyor musunuz? Genel eşitleme kapalı kalır.")},
+            confirmButton={TextButton(onClick={
+                edit=null;loading=true;error="";recoveredNotice=""
+                scope.launch{
+                    try{
+                        check(reviewedRevision==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){
+                            "Fiş listesi değişti. Önce tekrar karşılaştırın."
+                        }
+                        val key=TeamReceiptReconciliation.applyCompletedEdit(ctx,session,candidate)
+                        recoveredNotice="$key: Portal düzeltmesi doğrulandı ve telefona uygulandı. Eski fiş geçmişi korundu."
+                        val before=ExpenseStore.changes.value to TeamReceiptCorrection.changes.value
+                        val fresh=TeamReceiptReconciliation.load(ctx,session)
+                        check(before==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){"Fişler değişti; listeyi yenileyin."}
+                        reviewedRevision=before;report=fresh;page=0
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(e:Exception){error=e.message?:"Portal düzeltmesi uygulanamadı."}
+                    finally{loading=false}
+                }
+            },enabled=!loading){Text("Doğrula ve uygula")}},
+            dismissButton={TextButton(onClick={edit=null}){Text("Vazgeç")}})
     }
     remove?.let{candidate->
         AlertDialog(onDismissRequest={remove=null},title={Text("İptal edilmiş fişi kaldır")},

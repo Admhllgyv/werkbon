@@ -1089,6 +1089,23 @@ integration('exact receipt reconciliation reads only the selected source and det
   assert.notEqual(latest.id,other.id);
 });
 
+integration('receipt inventory offers only the latest completed edit for restore review',async t=>{
+  const f=await fixture(t),first=await f.upload(),root='/api/admin/receipts/'+first.id;
+  assert.equal((await f.request('PUT','/api/receipts/'+first.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  const read=async()=> (await f.request('GET',root+'/reconciliation',undefined,f.admin)).data.receipts[0];
+  const p={revision:2,action:'edit',photoSha256:createHash('sha256').update(JPEG).digest('hex'),amount:24.5,receiptDate:'2026-12-07',projectId:f.pid,category:'Malzeme'};
+  assert.equal((await read()).latestCompletedEdit,false);
+  const prepared=await f.request('POST',root+'/prepare-correction',p,f.admin);
+  assert.equal(prepared.status,200,JSON.stringify(prepared.data));
+  assert.equal((await read()).latestCompletedEdit,false);
+  assert.equal((await f.request('POST','/api/admin/receipt-corrections/'+prepared.data.correction.id+'/complete',{revision:2},f.admin)).status,200);
+  const edited=await read();assert.equal(edited.latestCompletedEdit,true);assert.equal(edited.revision,3);assert.equal(edited.amountCents,2450);
+  const abandoned=await f.request('POST',root+'/abandon-correction',{...p,revision:3,amount:25},f.admin);
+  assert.equal(abandoned.status,200,JSON.stringify(abandoned.data));
+  assert.equal((await read()).latestCompletedEdit,false);
+});
+
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
   const f = await fixture(t), r = await f.upload();
   const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };
