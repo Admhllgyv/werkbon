@@ -16,6 +16,7 @@ with sync_playwright() as pw:
     assert r['ok'],r
     assert (r['plans'],r['personDays'],r['skipped'],r['ambiguous'],r['complete'])==(6,12,1,0,False),r
     assert all(x['code']!='E999999' for x in r['rows'])
+    assert r['uncoded']==[{'date':'2026-12-18','title':'Afwezig','people':[1]}],r
     assert not run(['ADM Synthetic A','ADM Synthetic A'])['ok']
     assert not run(path='/planningboard/')['ok']
     print('Chromium: 6 plans / 12 person-days; duplicate, unrelated resource, nonproject, invalid date, wrong page and invalid source checks passed.')
@@ -35,6 +36,8 @@ with sync_playwright() as pw:
     assert first['ok'] and first['plans']==6 and first['scope']['safe'],first
     page.evaluate("document.querySelector('h2').textContent='Agenda - ADM Synthetic A'")
     second=scoped_read();assert second['scope']['key']!=first['scope']['key'],second
+    assert first['scope']['sourceIndex']==1 and second['scope']['sourceIndex']==0
+    assert first['scope']['period']==second['scope']['period']
     page.evaluate("document.querySelector('h2').textContent='Agenda - Other resource'")
     assert scoped_read()['scope'] is None
     page.evaluate("document.querySelector('h2').textContent='Agenda - ADM Synthetic B'")

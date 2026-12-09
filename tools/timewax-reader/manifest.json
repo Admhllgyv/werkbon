@@ -1,9 +1,21 @@
 {
   "manifest_version": 3,
   "name": "ADM Timewax - Okuma Testi",
-  "version": "0.4.0",
-  "description": "Read-only local preview and monitoring of selected resources in the open Timewax agenda.",
-  "permissions": ["activeTab", "scripting", "storage", "alarms"],
-  "background": {"service_worker": "monitor.js"},
-  "action": {"default_popup": "popup.html"}
+  "version": "0.5.0",
+  "description": "Local Timewax observations and optional no-write ADM staging transfer test.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "monitor.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "optional_host_permissions": [
+    "https://timewax-test.admtechnics.be/*"
+  ]
 }

@@ -29,7 +29,8 @@ function readVisiblePlans(sources, requireVisible=false, needScope=false) {
     const editing=[...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],textarea,[contenteditable="true"]')].some(visible);
     const focused=document.activeElement;
     const safe=!editing&&!(focused&&focused.matches('input,textarea,select,[contenteditable="true"]'));
-    return {key:JSON.stringify([[...headings][0],[...periods][0]]),epoch:performance.timeOrigin,safe};
+    const heading=[...headings][0],period=[...periods][0];
+    return {key:JSON.stringify([heading,period]),sourceIndex:wanted.indexOf(heading),period,epoch:performance.timeOrigin,safe};
   }
 
   const fail = message => ({ok:false,message});
@@ -64,7 +65,7 @@ function readVisiblePlans(sources, requireVisible=false, needScope=false) {
   for(const a of headers[0]) for(const d of headers[1]) for(const p of headers[2]) for(const t of headers[3])
     if(a.x<d.x && d.x<p.x && p.x<t.x && same(a,d) && same(a,p) && same(a,t)) layouts.push({a,d,p,t});
   if(layouts.length!==1) return fail('Resources / Datum / Project / Tijd van/tot sutunlari bulunamadi. Liste gorunumunu ve yatay kaydirmayi kontrol edin.');
-  const {a,d,p,t}=layouts[0], matches=[], dates=[], projects=[];
+  const {a,d,p,t}=layouts[0], matches=[], dates=[], projects=[], uncodedLabels=[];
   for(const n of nodes){
     const s=n.nodeValue;
     for(let k=0;k<sources.length;k++){
@@ -78,6 +79,13 @@ function readVisiblePlans(sources, requireVisible=false, needScope=false) {
     for(const m of s.matchAll(/\b(\d{2})-(\d{2})-(\d{4})\b/g)){
       const b=rect(n,m.index,m[0].length),iso=m[3]+'-'+m[2]+'-'+m[1],v=Date.parse(iso+'T00:00:00Z');
       if(b&&b.y>a.y+8&&b.x>=d.x-8&&b.right<=p.x+4&&Number.isFinite(v)&&new Date(v).toISOString().slice(0,10)===iso) dates.push({...b,date:iso});
+    }
+    // A code-free Project cell can be a real service/absence planning row.
+    // Capture only visible text in this column, never other resource details.
+    const label=clean(s),first=s.search(/\S/);
+    if(first>=0&&label.length<=160&&/[\p{L}\p{N}]/u.test(label)&&!/\b[A-Z]\d{6}\b/i.test(label)){
+      const b=rect(n,first,s.trimEnd().length-first);
+      if(b&&b.y>a.y+8&&b.x>=p.x-8&&b.right<=t.x+4)uncodedLabels.push({...b,title:label});
     }
     for(const m of s.matchAll(/\b[A-Z]\d{6}\b/gi)){
       const b=rect(n,m.index,m[0].length);
@@ -94,12 +102,19 @@ function readVisiblePlans(sources, requireVisible=false, needScope=false) {
       projects.push({...b,code:m[0].toUpperCase(),title});
     }
   }
-  const out=new Map();let skipped=0,ambiguous=0;
+  const out=new Map(),uncodedOut=new Map();let skipped=0,ambiguous=0;
   for(const date of dates){
     const people=[...new Set(matches.filter(m=>same(m,date)).map(m=>m.source))];
     if(!people.length)continue;
     const hits=projects.filter(m=>same(m,date)),codes=[...new Set(hits.map(m=>m.code))];
-    if(!codes.length){skipped++;continue;}
+    if(!codes.length){
+      skipped++;
+      const labels=[...new Set(uncodedLabels.filter(m=>same(m,date)).map(m=>m.title))];
+      if(labels.length!==1){ambiguous++;continue;}
+      const title=labels[0],key=JSON.stringify([date.date,title]),old=uncodedOut.get(key);
+      uncodedOut.set(key,{date:date.date,title,people:[...new Set([...(old?.people||[]),...people])].sort()});
+      continue;
+    }
     if(codes.length!==1){ambiguous++;continue;}
     const titles=[...new Set(hits.map(m=>m.title).filter(Boolean))];
     if(titles.length!==1){ambiguous++;continue;}
@@ -108,5 +123,6 @@ function readVisiblePlans(sources, requireVisible=false, needScope=false) {
     out.set(key,{date:date.date,code:codes[0],title:titles[0],people:[...new Set([...(old?.people||[]),...people])].sort()});
   }
   const rows=[...out.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code));
-  return {ok:true,rows,plans:rows.length,personDays:rows.reduce((sum,r)=>sum+r.people.length,0),skipped,ambiguous,complete:false,scope:needScope?inspectAgendaScope(sources):null};
+  const uncoded=[...uncodedOut.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title));
+  return {ok:true,rows,uncoded,plans:rows.length,personDays:rows.reduce((sum,r)=>sum+r.people.length,0),skipped,ambiguous,complete:false,scope:needScope?inspectAgendaScope(sources):null};
 }

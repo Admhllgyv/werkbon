@@ -22,27 +22,32 @@ async function sample(state,manualRefresh=false){
   const background=!tab.active;
   let r,scope=null;
   try{
-    const [run]=await chrome.scripting.executeScript({target:{tabId:state.tabId},func:readVisiblePlans,args:[state.sources,false,!!(state.autoRefresh||state.pending||manualRefresh)]});
+    const [run]=await chrome.scripting.executeScript({target:{tabId:state.tabId},func:readVisiblePlans,args:[state.sources,false,true]});
     r=run?.result;
     const v=r?.scope;
-    if(v&&typeof v.key==='string'&&Number.isFinite(v.epoch))scope=v;
+    if(v&&typeof v.key==='string'&&Number.isFinite(v.epoch)&&[0,1].includes(v.sourceIndex)&&typeof v.period==='string'&&v.period.length<=160)scope=v;
   }catch{return stop(state,'Sayfa okuma izni sona erdi. Agenda ekraninda yeniden baslatin.');}
   if(state.pending){
     if(scope&&scope.key!==state.pending.key)return stop(state,'Yenileme sonrasi calisan veya tarih gorunumu degisti. Eski sonuc korundu.');
     if(!scope||scope.epoch===state.pending.epoch)return waitPending('Yeni belge ve ayni gorunum bekleniyor.');
-  }else if((state.autoRefresh||manualRefresh)&&state.scopeKey&&scope&&scope.key!==state.scopeKey){
+  }else if(state.running&&state.scopeKey&&scope&&scope.key!==state.scopeKey){
     return stop(state,'Secili calisan veya tarih degisti. Yeni gorunumu onaylayip yeniden baslatin.');
   }
-  if(!r?.ok||!Array.isArray(r.rows)||!r.rows.length||r.ambiguous!==0){
+  if(!r?.ok||!Array.isArray(r.rows)||!Array.isArray(r.uncoded)||(!r.rows.length&&!r.uncoded.length)||r.ambiguous!==0||r.complete!==false){
     const message=r?.ok?`${r.plans||0} plan / ${r.ambiguous||0} belirsiz. Iptal cikarimi yapilmadi.`:(r?.message||'Okuma tamamlanamadi.');
     return state.pending?waitPending(message):waiting(message);
   }
-  // When auto-refresh is enabled, never replace a scoped result with an
-  // unverified view. A normal reader without auto-refresh is unchanged.
-  if((state.autoRefresh||manualRefresh)&&(!scope||!scope.safe))return state.pending?waitPending('Guvenli Agenda gorunumu bekleniyor.'):waiting('Yenileme icin tarih/kaynak gorunumu veya ekran durumu dogrulanamadi.');
-  const same=JSON.stringify(state.result?.rows)===JSON.stringify(r.rows);
-  let next={...state,checkedAt,readAt:checkedAt,reads:state.reads+1,
-    backgroundReads:(state.backgroundReads||0)+(background?1:0),result:Object.fromEntries(Object.entries(r).filter(([key])=>key!=='scope')),
+  // Each observation belongs to an exact selected resource and period.
+  // Keep the other source's last observation; do not merge completeness or
+  // treat missing rows as cancellations. Bound the cache to two observations.
+  if(!scope||!scope.safe)return state.pending?waitPending('Guvenli Agenda gorunumu bekleniyor.'):waiting('Tarih/kaynak gorunumu veya ekran durumu dogrulanamadi.');
+  const result=Object.fromEntries(Object.entries(r).filter(([key])=>key!=='scope'));
+  const selected=scope.sourceIndex,ownRows=r.rows.filter(row=>row.people.includes(selected)),ownUncoded=r.uncoded.filter(row=>row.people.includes(selected));
+  if(!ownRows.length&&!ownUncoded.length)return state.pending?waitPending('Secili calisanin gorunen plani yok.'):waiting('Secili calisanin gorunen plani yok; iptal cikarimi yapilmadi.');
+  const same=JSON.stringify(state.result?.rows)===JSON.stringify(r.rows)&&JSON.stringify(state.result?.uncoded)===JSON.stringify(r.uncoded);
+  const observation={sourceIndex:selected,period:scope.period,observedAt:checkedAt,complete:false,rows:ownRows,uncoded:ownUncoded,skipped:r.skipped,ambiguous:r.ambiguous};
+  let next={...state,checkedAt,readAt:checkedAt,reads:state.reads+1,sourceIndex:selected,period:scope.period,scopeKey:scope.key,
+    backgroundReads:(state.backgroundReads||0)+(background?1:0),result,views:{...state.views,[selected]:observation},
     message:state.result?(same?'Gorunen planlar ayni.':'Gorunen planlar degisti; tam liste dogrulanmadi.'):'Ilk gorunen liste okundu.'};
   if(state.pending){
     next={...next,pending:null,refreshes:(state.refreshes||0)+1,refreshAt:checkedAt,scopeKey:scope.key,
@@ -70,7 +75,9 @@ async function run(msg){
   if(!Number.isInteger(msg.tabId)||!validSources(msg.sources))throw new Error('Iki farkli ADM kaynak adini girin.');
   const same=old?.tabId===msg.tabId&&JSON.stringify(old.sources)===JSON.stringify(msg.sources);
   if(old?.running&&!same)throw new Error('Once mevcut otomatik okumayi durdurun.');
-  let state=same?{...old}:{tabId:msg.tabId,sources:msg.sources,reads:0,backgroundReads:0,result:null,readAt:null,running:false,attempts:0,refreshes:0};
+  const sameSources=JSON.stringify(old?.sources)===JSON.stringify(msg.sources);
+  let state=same?{...old}:{tabId:msg.tabId,sources:msg.sources,reads:0,backgroundReads:0,result:null,readAt:null,running:false,attempts:0,refreshes:0,views:sameSources?old.views||{}:{}};
+  if(!state.running)state={...state,scopeKey:null,pending:null,autoRefresh:false};
   if(msg.action==='start'&&!state.running){
     state={...state,running:true,autoRefresh:msg.autoRefresh===true,scopeKey:null,pending:null,lastAttempt:Date.now()};
   }

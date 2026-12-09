@@ -4,8 +4,8 @@ const vm=require('node:vm');
 const path=require('node:path');
 let stored={},alarm=null,messageListener,alarmListener,updatedListener,reads=0,reloads=0,clock=1000000,tab={id:1,active:true,url:'https://apps.timewax.com/calendar/',status:'complete'};
 const sources=['ADM Synthetic A','ADM Synthetic B'];
-const scope={key:'same-period-and-resource',epoch:100,safe:true};
-const good={ok:true,complete:false,plans:1,personDays:2,ambiguous:0,skipped:0,rows:[{date:'2026-12-07',code:'E123456',title:'Synthetic site',people:[0,1]}]};
+const scope={key:'same-period-and-resource',sourceIndex:0,period:'7 dec. - 3 jan. 2027',epoch:100,safe:true};
+const good={ok:true,complete:false,plans:1,personDays:2,ambiguous:0,skipped:0,uncoded:[],rows:[{date:'2026-12-07',code:'E123456',title:'Synthetic site',people:[0,1]}]};
 let output=good,view=scope,failInjection=false,failReload=false;
 const chrome={
   storage:{session:{get:async k=>structuredClone({[k]:stored[k]}),set:async o=>Object.assign(stored,structuredClone(o))}},
@@ -50,5 +50,15 @@ const rows=()=>state().result.rows;
   view={...scope,epoch:104};assert.equal((await send('start')).ok,true);failReload=true;await send('refresh');assert.equal(state().running,false);assert.deepEqual(rows(),good.rows);failReload=false;
   assert.equal((await send('start')).ok,true);tab.url='https://apps.timewax.com/login/';await tick();assert.equal(state().running,false);assert.equal(alarm,null);
   tab.url='https://apps.timewax.com/calendar/';assert.equal((await send('start')).ok,true);failInjection=true;await tick();assert.equal(state().running,false);
+  // Two selected views are retained independently even when refresh is off.
+  failInjection=false;view={...scope,epoch:105};output={...good,uncoded:[{date:'2026-12-14',title:'Synthetic service',people:[0]}],skipped:1};
+  assert.equal((await send('start')).ok,true);assert.equal(state().views[0].uncoded.length,1);
+  view={...scope,sourceIndex:1,key:'second-resource',epoch:105};output=good;
+  await tick();assert.equal(state().running,false);assert.equal(state().views[0].uncoded.length,1);
+  assert.equal((await send('start')).ok,true);assert.equal(state().sourceIndex,1);assert.equal(state().views[1].uncoded.length,0);assert.equal(state().views[0].uncoded.length,1);
+  const prior=structuredClone(state().views);view=null;await tick();assert.deepEqual(state().views,prior);
+  view={...scope,sourceIndex:1,key:'second-resource',epoch:105};output={...good,rows:[],plans:0,personDays:0,uncoded:[{date:'2026-12-15',title:'Synthetic service',people:[1]}],skipped:1};
+  await tick();assert.equal(state().views[1].uncoded.length,1);assert.equal(state().views[1].rows.length,0);assert.equal(state().views[0].uncoded.length,1);
+  console.log('Monitor: independent source observations, uncoded-only observations and scope guards passed.');
   console.log('Monitor: foreground/background, opt-in reload, new document and exact scope, editing/sleep guards, empty/ambiguous preservation, timeout, provider navigation and permission failure passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
