@@ -30,8 +30,11 @@ internal object TeamReceiptReconciliation {
         val label get()="${binding.code} - ${binding.name}"
         val summary get()="${date} · ${label} · ${category} · ${money(cents/100.0)}"
     }
+    data class CancellationCandidate(val remote:RecoveryCandidate,val before:TeamReceiptCorrection.Located) {
+        val summary get()=remote.summary
+    }
     data class Finding(val id:String,val kind:Kind,val local:String?,val remote:String?,val detail:String,
-        val recovery:RecoveryCandidate?=null)
+        val recovery:RecoveryCandidate?=null,val cancellation:CancellationCandidate?=null)
     data class Report(val findings:List<Finding>,val manualCount:Int,val pendingLocal:Boolean) {
         val issues get()=findings.filter{it.kind.issue}
         val matched get()=findings.count{it.kind==Kind.MATCH}
@@ -69,10 +72,11 @@ internal object TeamReceiptReconciliation {
             compare(ctx,remote)
         }
     }
-    internal fun candidate(row:JSONObject):RecoveryCandidate {
+    internal fun candidate(row:JSONObject,status:String="imported"):RecoveryCandidate {
         val id=row.getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))
-        check(row.getString("status")=="imported"&&row.getBoolean("confirmed")&&!row.getBoolean("correctionPending")){
+        require(status in setOf("imported","cancelled"))
+        check(row.getString("status")==status&&row.getBoolean("confirmed")&&!row.getBoolean("correctionPending")){
             "Fiş artık kesinleşmiş aktarılmış kayıt değil."
         }
         val revision=row.getInt("revision");require(revision>=1)
@@ -85,11 +89,11 @@ internal object TeamReceiptReconciliation {
         require(photo.matches(Regex("[a-f0-9]{64}"))&&row.getBoolean("originalAvailable")){"Portalın doğrulanabilir fiş görseli eksik."}
         return RecoveryCandidate(id,revision,date,cents,category,binding,photo)
     }
-    private fun exact(payload:JSONObject,id:String):RecoveryCandidate {
+    private fun exact(payload:JSONObject,id:String,status:String="imported"):RecoveryCandidate {
         check(payload.getInt("version")==1&&payload.getBoolean("complete")){"Kesin fiş bilgisi alınamadı."}
         val rows=payload.getJSONArray("receipts")
         check(rows.length()==1)
-        return candidate(rows.getJSONObject(0)).also{check(it.id==id){"Sunucu farklı fiş döndürdü."}}
+        return candidate(rows.getJSONObject(0),status).also{check(it.id==id){"Sunucu farklı fiş döndürdü."}}
     }
     /** Recovery is a local insert only, authorized for exactly the previewed missing
      * source. A second metadata read after downloading rejects intervening portal
@@ -139,8 +143,13 @@ internal object TeamReceiptReconciliation {
         check(ExpenseStore.load(ctx).values.flatten().none{it.id=="team_${c.id}"}){
             "Fiş artık telefonda var. Mevcut satır değiştirilmedi."
         }
-        TeamCorrectionSync.checkLedgerInvoice(ctx,state,label,c.date)
-        val year=c.date.get(IsoFields.WEEK_BASED_YEAR);val week=c.date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        protectPeriod(ctx,state,project,c.date)
+        return project
+    }
+    private fun protectPeriod(ctx:Context,state:AppState,project:Project,date:LocalDate) {
+        val label=TeamProjectKeys.label(project)
+        TeamCorrectionSync.checkLedgerInvoice(ctx,state,label,date)
+        val year=date.get(IsoFields.WEEK_BASED_YEAR);val week=date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         // The recovered ledger must not silently change a period with existing
         // generated or financial evidence. A reviewed revision is a separate workflow.
         check(state.proformas.none{it.year==year&&it.week==week&&
@@ -149,7 +158,80 @@ internal object TeamReceiptReconciliation {
                 (it.projectCode.equals(project.code,true)||it.projectLabel.equals(label,true))}){
             "Bu proje ve hafta için belge geçmişi var. Önce belge düzeltmesini değerlendirin."
         }
-        return project
+    }
+    private fun exactCancelledLocal(ctx:Context,c:RecoveryCandidate,local:Local):CancellationCandidate {
+        require(c.revision>=2)
+        val row=local.row
+        val project=Store.load(ctx).projects.singleOrNull{TeamProjectKeys.label(it)==row.project&&TeamProjectKeys.matches(it,c.binding)}
+            ?:error("Fişin eski proje bağlantısı farklı.")
+        TeamImport.projectLabel(Store.load(ctx),project)
+        check(row.id=="team_${c.id}"&&row.receiptDate==c.date.toString()&&
+            local.week==TeamImport.weekKey(c.date)&&row.day==c.date.dayOfWeek.value-1&&
+            cents(row.amount)==c.cents&&row.category==c.category&&hash(ctx,row.image)==c.photoSha256){
+            "Eski fişin tutarı, tarihi, kategorisi veya fotoğrafı farklı."
+        }
+        return CancellationCandidate(c,TeamReceiptCorrection.Located(c.date,row))
+    }
+    private fun checkCancelledLocal(ctx:Context,expected:CancellationCandidate) {
+        check(TeamRestoreGate.paused(ctx)){"Bu işlem yalnız geri yükleme sonrası kullanılabilir."}
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        TeamRestoreGate.requireIdle()
+        BillitInvoiceJournal.requireClear(ctx)
+        val c=expected.remote
+        val candidates=ExpenseStore.load(ctx).flatMap{(key,rows)->rows.filter{it.id==expected.before.row.id}.map{Local(key,it)}}
+        val local=candidates.singleOrNull()?:error("Fiş artık yok veya tekrarlı. Önce listeyi yenileyin.")
+        check(exactCancelledLocal(ctx,c,local)==expected){"Telefondaki eski fiş değişti."}
+        val state=Store.load(ctx)
+        val project=state.projects.single{TeamProjectKeys.label(it)==local.row.project}
+        protectPeriod(ctx,state,project,c.date)
+    }
+    private fun verifyCancellation(result:JSONObject,c:RecoveryCandidate):String {
+        val op=result.getJSONObject("correction")
+        val operationId=op.getString("id")
+        require(operationId.matches(Regex("[a-f0-9]{32}")))
+        val old=op.getJSONObject("original");val change=op.getJSONObject("change")
+        val row=result.getJSONObject("receipt")
+        check(op.getString("state")=="completed"&&change.getString("action")=="cancel"&&
+            change.getInt("revision")==c.revision-1&&old.getInt("revision")==c.revision-1&&
+            old.getString("id")==c.id&&old.getString("status") in setOf("approved","imported")&&
+            old.getString("projectId")==c.binding.projectId&&old.getString("receiptDate")==c.date.toString()&&
+            old.getLong("amountCents")==c.cents&&old.getString("category")==c.category&&
+            old.getString("photoSha256")==c.photoSha256&&change.getString("photoSha256")==c.photoSha256&&
+            result.getString("photoSha256")==c.photoSha256&&row.getString("id")==c.id&&
+            row.getString("status")=="cancelled"&&row.getInt("revision")==c.revision&&row.getBoolean("confirmed")&&
+            row.getString("projectId")==c.binding.projectId&&row.getString("receiptDate")==c.date.toString()&&
+            cents(row.getDouble("amount"))==c.cents&&row.getString("category")==c.category&&
+            row.getString("workerId")==old.getString("workerId")){
+            "Tamamlanmış portal iptali eski fişle uyuşmuyor."
+        }
+        return operationId
+    }
+    suspend fun removeCancelled(ctx:Context,session:TeamConnection,expected:CancellationCandidate):String {
+        val api=TeamApi(session);val c=expected.remote
+        return removeCancelledUsing(ctx,expected,
+            requireCurrent={check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}},
+            read={api.json("/api/admin/receipts/${c.id}/reconciliation")},
+            operation={api.json("/api/admin/receipts/${c.id}/corrections/${c.revision-1}")})
+    }
+    internal suspend fun removeCancelledUsing(ctx:Context,expected:CancellationCandidate,requireCurrent:()->Unit,
+        read:suspend ()->JSONObject,operation:suspend ()->JSONObject):String=withContext(Dispatchers.IO){
+        val c=expected.remote
+        DataFiles.withLock{requireCurrent();checkCancelledLocal(ctx,expected)}
+        check(exact(read(),c.id,"cancelled")==c){"Portal fişi değişti. Listeyi yenileyin."}
+        val opId=verifyCancellation(operation(),c)
+        check(exact(read(),c.id,"cancelled")==c){"Portal fişi doğrulama sırasında değişti."}
+        DataFiles.withLock{
+            requireCurrent();checkCancelledLocal(ctx,expected)
+            // Store the exact old row and anti-reimport marker before deleting.
+            // If interrupted here the untouched local row can be reviewed again.
+            TeamReceiptCorrection.rememberRestoredCancellation(ctx,expected.before,c.revision,opId,c.photoSha256)
+            val key=expected.before.key
+            val weeks=ExpenseStore.load(ctx).toMutableMap()
+            weeks[key]=weeks.getValue(key).filterNot{it.id==expected.before.row.id}
+            ExpenseStore.save(ctx,weeks)
+            // The original local image and portal evidence remain in place.
+            key
+        }
     }
     internal fun compare(ctx:Context,payload:JSONObject):Report=DataFiles.withLock{
         check(payload.getInt("version")==1&&payload.getBoolean("complete")){"Tam fiş listesi alınamadı."}
@@ -178,14 +260,20 @@ internal object TeamReceiptReconciliation {
             val l=candidates.singleOrNull()
             val status=r.getString("status")
             val remoteSummary=remoteText(r)
-            fun add(kind:Kind,detail:String,recovery:RecoveryCandidate?=null){
-                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail,recovery))
+            fun add(kind:Kind,detail:String,recovery:RecoveryCandidate?=null,cancellation:CancellationCandidate?=null){
+                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail,recovery,cancellation))
             }
             when {
                 candidates.size>1 -> add(Kind.DUPLICATE,"${candidates.size} yerel satır aynı kaynak kimliğine sahip.")
                 r.getBoolean("correctionPending") -> add(Kind.PENDING,"İşlem tamamlanmadan karşılaştırma sonucu kesin kabul edilemez.")
                 status=="cancelled" -> {
-                    if(l!=null)add(Kind.CANCELLED_LOCAL,"Portal iptali eski yedekteki gideri otomatik silmez.")
+                    if(l!=null){
+                        val cancellation=runCatching{exactCancelledLocal(ctx,candidate(r,"cancelled"),l)}.getOrNull()
+                        add(Kind.CANCELLED_LOCAL,if(cancellation==null)
+                            "Portal iptali var ancak eski yerel fiş birebir doğrulanamadı. Otomatik kaldırılmadı."
+                            else "Tamamlanmış iptal doğrulandıktan sonra yalnız eski yerel satır yönetici onayıyla kaldırılabilir.",
+                            cancellation=cancellation)
+                    }
                     else add(Kind.CANCELLED,"Aktif gider beklenmiyor.")
                 }
                 l==null&&status=="imported" -> {

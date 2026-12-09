@@ -24,6 +24,7 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
     var onlyIssues by remember(session){mutableStateOf(true)}
     var recover by remember(session){mutableStateOf<TeamReceiptReconciliation.RecoveryCandidate?>(null)}
     var recoveredNotice by remember(session){mutableStateOf("")}
+    var remove by remember(session){mutableStateOf<TeamReceiptReconciliation.CancellationCandidate?>(null)}
     val revision by ExpenseStore.changes.collectAsState()
     val correctionRevision by TeamReceiptCorrection.changes.collectAsState()
     var reviewedRevision by remember(session){mutableStateOf<Pair<Long,Long>?>(null)}
@@ -79,6 +80,10 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
                             if(TeamRestoreGate.paused(ctx))AdmAction("Eksik fişi kurtar",{recover=candidate},
                                 icon=Icons.Default.Restore,primary=false,enabled=!stale&&!loading&&!data.pendingLocal)
                         }
+                        finding.cancellation?.let{candidate->
+                            if(TeamRestoreGate.paused(ctx))AdmAction("İptal edilmiş fişi kaldır",{remove=candidate},
+                                icon=Icons.Default.DeleteOutline,primary=false,enabled=!stale&&!loading&&!data.pendingLocal)
+                        }
                     }
                 }
                 if(last>0)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -88,6 +93,29 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
             }
         }
         AdmAction("Yeniden karşılaştır",{compare()},icon=Icons.Default.Sync,primary=false,enabled=!loading)
+    }
+    remove?.let{candidate->
+        AlertDialog(onDismissRequest={remove=null},title={Text("İptal edilmiş fişi kaldır")},
+            text={Text(candidate.summary+"\n\nPortalda tamamlanmış iptal tekrar doğrulanacak. Yalnız eski telefon gideri kaldırılır. Fişin fotoğrafı ve eski kayıt bilgileri saklanır. Eski yedekte olmayan faturaları ve belgeleri de kontrol ettiğinizi onaylıyor musunuz? Genel eşitleme açılmaz.")},
+            confirmButton={TextButton(onClick={
+                remove=null;loading=true;error="";recoveredNotice=""
+                scope.launch{
+                    try{
+                        check(reviewedRevision==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){
+                            "Fiş listesi değişti. Önce tekrar karşılaştırın."
+                        }
+                        val key=TeamReceiptReconciliation.removeCancelled(ctx,session,candidate)
+                        recoveredNotice="$key: İptal edilmiş eski gider kaldırıldı. Fiş geçmişi ve fotoğrafı korundu."
+                        val before=ExpenseStore.changes.value to TeamReceiptCorrection.changes.value
+                        val fresh=TeamReceiptReconciliation.load(ctx,session)
+                        check(before==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){"Fişler değişti; listeyi yenileyin."}
+                        reviewedRevision=before;report=fresh;page=0
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(e:Exception){error=e.message?:"İptal edilmiş fiş kaldırılamadı."}
+                    finally{loading=false}
+                }
+            },enabled=!loading){Text("Eski gideri kaldır")}},
+            dismissButton={TextButton(onClick={remove=null}){Text("Vazgeç")}})
     }
     recover?.let{candidate->
         AlertDialog(onDismissRequest={recover=null},title={Text("Eksik fişi kurtar")},

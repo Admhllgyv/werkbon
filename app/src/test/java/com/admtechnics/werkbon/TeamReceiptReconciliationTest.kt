@@ -127,6 +127,82 @@ class TeamReceiptReconciliationTest {
         assertTrue(ExpenseStore.load(ctx).isEmpty())
         assertTrue(TeamRestoreGate.paused(ctx))
     }
+    private fun cancellationRow()=remote('a',"cancelled").put("revision",3)
+    private fun cancellationOperation():JSONObject {
+        val worker=id('b')
+        val old=JSONObject().put("id",id('a')).put("workerId",worker).put("projectId",projectId)
+            .put("receiptDate",date).put("amountCents",1210).put("category","Parking")
+            .put("revision",2).put("status","imported").put("photoSha256",sha)
+        val change=JSONObject().put("action","cancel").put("revision",2).put("photoSha256",sha)
+            .put("reason","Synthetic cancellation")
+        val op=JSONObject().put("id",id('d')).put("state","completed").put("original",old).put("change",change)
+        val row=cancellationRow().put("workerId",worker).put("amount",12.1)
+        return JSONObject().put("correction",op).put("receipt",row).put("photoSha256",sha)
+    }
+    private fun removalCandidate()=requireNotNull(TeamReceiptReconciliation.compare(ctx,payload(cancellationRow())).issues.single().cancellation)
+    private fun remove(candidate:TeamReceiptReconciliation.CancellationCandidate,
+        read:suspend ()->JSONObject={payload(cancellationRow())},
+        op:suspend ()->JSONObject={cancellationOperation()}):String=runBlocking{
+        TeamReceiptReconciliation.removeCancelledUsing(ctx,candidate,{},read,op)
+    }
+    @Test fun verifiedCancelledReceiptRemovalArchivesExactPriorRowAndNeverDeletesPhoto(){
+        val original=local('a')
+        ExpenseStore.save(ctx,mapOf(week to listOf(original)))
+        val candidate=removalCandidate()
+        assertThrows(IllegalStateException::class.java){remove(candidate)}
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        assertEquals(week,remove(candidate))
+        assertTrue(ExpenseStore.load(ctx).values.flatten().isEmpty())
+        assertArrayEquals(photo,DataFiles.resolve(ctx,"receipts/test.png").readBytes())
+        val journal=JSONObject(DataFiles.readText(ctx,TeamReceiptCorrection.FILE)!!)
+        val record=journal.getJSONArray("restoredCancellations").getJSONObject(0)
+        assertEquals(original,expenseFromJson(record.getJSONObject("before").getJSONObject("row")))
+        assertEquals(3,record.getInt("revision"))
+        TeamReceiptCorrection.validate(ctx)
+        assertTrue(TeamRestoreGate.paused(ctx))
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.requireImportAllowed(ctx,original.id)}
+        assertThrows(IllegalStateException::class.java){remove(candidate)}
+    }
+    @Test fun cancelledRemovalRejectsChangedRowAndUnverifiedOperationAndFinancialHistory(){
+        val original=local('a')
+        ExpenseStore.save(ctx,mapOf(week to listOf(original)))
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        val candidate=removalCandidate()
+        assertThrows(IllegalStateException::class.java){
+            remove(candidate,op={
+                val result=cancellationOperation()
+                result.getJSONObject("correction").put("state","prepared")
+                result
+            })
+        }
+        var reads=0
+        assertThrows(IllegalStateException::class.java){
+            remove(candidate,read={reads++;payload(cancellationRow().put("revision",if(reads==1)3 else 4))})
+        }
+        val initial=Store.load(ctx)
+        Store.save(ctx,initial.copy(proformas=listOf(Proforma("old",label,date,emptyList(),year=2026,week=49))))
+        assertThrows(IllegalStateException::class.java){remove(candidate)}
+        Store.save(ctx,initial)
+        ExpenseStore.save(ctx,mapOf(week to listOf(original.copy(amount=19.0))))
+        assertThrows(IllegalStateException::class.java){remove(candidate)}
+        assertNull(TeamReceiptReconciliation.compare(ctx,payload(cancellationRow())).issues.single().cancellation)
+        assertEquals(19.0,ExpenseStore.load(ctx).getValue(week).single().amount,0.0)
+        assertArrayEquals(photo,DataFiles.resolve(ctx,"receipts/test.png").readBytes())
+        assertNull(DataFiles.readText(ctx,TeamReceiptCorrection.FILE))
+    }
+    @Test fun interruptedRemovalAfterAuthorizationCanRetryWithoutDuplicateHistory(){
+        val original=local('a')
+        ExpenseStore.save(ctx,mapOf(week to listOf(original)))
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        val candidate=removalCandidate()
+        TeamReceiptCorrection.rememberRestoredCancellation(ctx,candidate.before,3,id('d'),sha)
+        assertEquals(listOf(original),ExpenseStore.load(ctx).getValue(week))
+        assertEquals(week,remove(candidate))
+        val journal=JSONObject(DataFiles.readText(ctx,TeamReceiptCorrection.FILE)!!)
+        assertEquals(1,journal.getJSONArray("restoredCancellations").length())
+        assertTrue(ExpenseStore.load(ctx).getValue(week).isEmpty())
+        assertArrayEquals(photo,DataFiles.resolve(ctx,"receipts/test.png").readBytes())
+    }
     @Test fun duplicateAndIncompleteSnapshotsAreNeverReportedAsClean(){
         ExpenseStore.save(ctx,mapOf(week to listOf(local('a'),local('a'))))
         val report=TeamReceiptReconciliation.compare(ctx,payload(remote('a')))

@@ -74,8 +74,25 @@ internal object TeamReceiptCorrection {
         require(ids.size==ids.toSet().size)
         return ids.toSet()
     }
+    /** Restore-only cancellation authorizations are written before removing a
+     * row. They preserve its exact prior value and fence late imports. The
+     * ledger itself decides whether the authorized removal has been applied. */
+    private fun restoredCancellations(root:JSONObject):Map<String,JSONObject> {
+        val ids=retired(root)
+        if(!root.has("restoredCancellations"))return emptyMap()
+        val rows=root.getJSONArray("restoredCancellations")
+        val result=linkedMapOf<String,JSONObject>()
+        for(i in 0 until rows.length()){
+            val item=rows.getJSONObject(i)
+            val loc=decode(item.getJSONObject("before"))
+            require(loc.row.id in ids&&item.getInt("revision")>=2)
+            require(item.getString("operationId").matches(Regex("[a-f0-9]{32}"))&&hash(item.getString("photoSha256")))
+            require(result.put(loc.row.id,item)==null){"Geri yükleme iptal geçmişi tekrarlı."}
+        }
+        return result
+    }
     private fun journal(root:JSONObject):Journal? {
-        retired(root)
+        restoredCancellations(root)
         val raw=root.optJSONObject("pending")?:return null
         val before=decode(raw.getJSONObject("before"))
         val after=raw.optJSONObject("after")?.let(::decode)
@@ -117,6 +134,29 @@ internal object TeamReceiptCorrection {
         check(journal(root)==null&&id !in retired(root)){
             "Fiş düzeltme geçmişi var. Eksik satır otomatik kurtarılamaz."
         }
+    }
+    internal fun rememberRestoredCancellation(ctx:Context,before:Located,revision:Int,operationId:String,photoSha256:String)=DataFiles.withLock {
+        check(TeamRestoreGate.paused(ctx)){"Bu işlem yalnız geri yükleme sonrası kullanılabilir."}
+        validateLocation(before)
+        require(revision>=2&&operationId.matches(Regex("[a-f0-9]{32}"))&&hash(photoSha256))
+        val root=read(ctx)
+        check(journal(root)==null){"Önce bekleyen fiş düzeltmesini tamamlayın."}
+        val recorded=restoredCancellations(root)
+        val entry=JSONObject().put("before",encode(before)).put("revision",revision)
+            .put("operationId",operationId).put("photoSha256",photoSha256)
+        val prior=recorded[before.row.id]
+        if(prior!=null){
+            check(decode(prior.getJSONObject("before"))==before&&prior.getInt("revision")==revision&&
+                prior.getString("operationId")==operationId&&prior.getString("photoSha256")==photoSha256){
+                "Önceki kurtarma kaydı farklı. Fiş kaldırılmadı."
+            }
+            return@withLock
+        }
+        val corrected=retired(root)+before.row.id
+        root.put("version",1).put("corrected",JSONArray(corrected.sorted()))
+        val history=root.optJSONArray("restoredCancellations")?:JSONArray()
+        history.put(entry);root.put("restoredCancellations",history)
+        write(ctx,root)
     }
     private fun write(ctx:Context,root:JSONObject) {
         journal(root)
