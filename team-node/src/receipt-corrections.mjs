@@ -127,7 +127,7 @@ export async function completeReceiptCorrection(c,db,admin,correctionId,revision
   const row=await c.one('SELECT * FROM receipts WHERE id=?',[original.id]),photo=await photoHash(c,original.id);
   if(correction.state==='completed'){
     if(!matchesCompleted(row,correction,photo))fail(409,'Daha yeni fiş düzeltmesi var. Güncel fişi açın.');
-    return {correction,receipt:await receiptJson(c,row)};
+    return {correction,receipt:await receiptJson(c,row),photoSha256:photo};
   }
   if(!row||!Number(row.confirmed)||JSON.stringify(originalFromRow(row,photo))!==JSON.stringify(original))
     fail(409,'Eski fiş değişti. Hazırlanmış düzeltme korunuyor.');
@@ -143,7 +143,7 @@ export async function completeReceiptCorrection(c,db,admin,correctionId,revision
   await c.execute("UPDATE receipt_corrections SET state='completed',updated_at=? WHERE id=?",[stamp,correctionId]);
   await db.audit(c,admin.id,'receipt_correction_completed',row.id,{correctionId,original,change});
   const updated=await c.one('SELECT * FROM receipts WHERE id=?',[row.id]);
-  return {correction:{...correction,state:'completed',updatedAt:stamp},receipt:await receiptJson(c,updated)};
+  return {correction:{...correction,state:'completed',updatedAt:stamp},receipt:await receiptJson(c,updated),photoSha256:photo};
 }
 
 function matchesAbandoned(row,o,photo){
@@ -197,4 +197,19 @@ export async function abandonReceiptCorrection(c,db,admin,row,payload){
   const updated=await c.one('SELECT * FROM receipts WHERE id=?',[row.id]);
   if(!matchesAbandoned(updated,original,photo))fail(409,'İptal sonrası eski fiş doğrulanamadı.');
   return {correction:decodeReceiptCorrection(saved),receipt:await receiptJson(c,updated),photoSha256:photo};
+}
+
+/** Exact, read-only status for recovery after restoring a local archive.
+ * The caller takes the domain transaction lock to read a coherent snapshot.
+ * An older operation is never presented as the current result. */
+export async function readReceiptCorrection(c,row,revision){
+  if(!id(row.id)||!validRevision(revision))fail(422,'Fiş düzeltme sürümü geçersiz.');
+  const saved=await c.one('SELECT * FROM receipt_corrections WHERE receipt_id=? AND receipt_revision=?',[row.id,revision]);
+  if(!saved)fail(404,'Bu fiş sürümü için doğrulanmış düzeltme yok.');
+  const correction=decodeReceiptCorrection(saved),photo=await photoHash(c,row.id);
+  const agrees=correction.state==='completed'?matchesCompleted(row,correction,photo):
+    correction.state==='abandoned'?matchesAbandoned(row,correction.original,photo):
+    Number(row.confirmed)&&JSON.stringify(originalFromRow(row,photo))===JSON.stringify(correction.original);
+  if(!agrees)fail(409,'Fiş için daha yeni veya farklı bir kayıt var. Eski düzeltme güncel sonuç olarak kullanılamaz.');
+  return {correction,receipt:await receiptJson(c,row),photoSha256:photo};
 }

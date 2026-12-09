@@ -20,6 +20,24 @@ import java.time.LocalDate
 internal object TeamReceiptCorrection {
     const val FILE = "werkbon_receipt_correction.json"
     private val mutex = Mutex()
+    /** The recovery state machine can be exercised without device credentials or a real portal.
+     * Production always uses the private HTTPS adapter; no configurable test URL/token is stored. */
+    internal interface Transport {
+        val url:String
+        fun requireCurrent()
+        suspend fun json(path:String,method:String="GET",body:JSONObject?=null):JSONObject
+    }
+    private fun live(ctx:Context,session:TeamConnection):Transport=object:Transport {
+        override val url=session.url
+        private val api=TeamApi(session)
+        override fun requireCurrent() {
+            check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+        }
+        override suspend fun json(path:String,method:String,body:JSONObject?):JSONObject {
+            requireCurrent()
+            return api.json(path,method,body)
+        }
+    }
     private val mutableChanges = MutableStateFlow(0L)
     val changes: StateFlow<Long> = mutableChanges
     data class Located(val date: LocalDate, val row: Expense) {
@@ -211,13 +229,8 @@ internal object TeamReceiptCorrection {
         check(receipt.getString("receiptDate")==expected.date.toString()&&cents(receipt.getDouble("amount"))==cents(expected.row.amount)&&
             receipt.getString("category")==expected.row.category){"Fişin tamamlanan bilgileri uyuşmuyor."}
     }
-    private suspend fun finishAbandon(ctx:Context,session:TeamConnection,j:Journal):Boolean {
-        check(j.abandoning&&j.url==session.url)
-        val request=requireNotNull(j.request)
-        DataFiles.withLock{requireOriginalPresent(ctx,j)}
+    private fun checkAbandonedResult(j:Journal,result:JSONObject,request:JSONObject){
         val id=source(j.before.row.id)
-        check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
-        val result=TeamApi(session).json("/api/admin/receipts/$id/abandon-correction","POST",request)
         val op=result.getJSONObject("correction")
         checkOperation(j,op,request,setOf("abandoned"))
         val old=op.getJSONObject("original")
@@ -230,8 +243,17 @@ internal object TeamReceiptCorrection {
             row.optBoolean("confirmed")&&row.getInt("revision")==request.getInt("revision")+1&&
             (status==oldStatus||oldStatus=="approved"&&status=="imported")&&
             result.getString("photoSha256")==j.photoHash){"İptal sonucu eski fişle uyuşmuyor."}
+    }
+    private suspend fun finishAbandon(ctx:Context,api:Transport,j:Journal):Boolean {
+        check(j.abandoning&&j.url==api.url)
+        val request=requireNotNull(j.request)
+        DataFiles.withLock{requireOriginalPresent(ctx,j)}
+        val id=source(j.before.row.id)
+        api.requireCurrent()
+        val result=api.json("/api/admin/receipts/$id/abandon-correction","POST",request)
+        checkAbandonedResult(j,result,request)
         DataFiles.withLock {
-            check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+            api.requireCurrent()
             requireOriginalPresent(ctx,j)
             val root=read(ctx)
             check(journal(root)?.abandoning==true)
@@ -245,22 +267,24 @@ internal object TeamReceiptCorrection {
             val j=DataFiles.withLock{journal(read(ctx))}?:return@withContext
             TeamCorrectionSync.beginReceiptCorrection(ctx)
             try{
+                check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
                 if(j.request==null){stageAbandon(ctx);return@withContext}
                 val session=TeamCredentials.load(ctx)?:error("İptali doğrulamak için kayıtlı Ekip portalına bağlanın.")
                 check(session.url==j.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
                 check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
                 stageAbandon(ctx)
-                finishAbandon(ctx,session,requireNotNull(journal(read(ctx))))
+                finishAbandon(ctx,live(ctx,session),requireNotNull(journal(read(ctx))))
             }finally{TeamCorrectionSync.endReceiptCorrection()}
         }
     }
-    private suspend fun finish(ctx:Context,session:TeamConnection):Boolean {
+    private suspend fun finish(ctx:Context,api:Transport):Boolean {
         var j=DataFiles.withLock{journal(read(ctx))}?:return false
-        check(j.url==session.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
+        check(j.url==api.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
         check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
-        if(j.abandoning)return finishAbandon(ctx,session,j)
-        val api=TeamApi(session);val id=source(j.before.row.id)
-        val bindings=TeamCatalogSync.projectBindings(api)
+        api.requireCurrent()
+        if(j.abandoning)return finishAbandon(ctx,api,j)
+        val id=source(j.before.row.id)
+        val bindings=TeamProjectKeys.parse(api.json("/api/admin/apk-project-links").getJSONArray("links"))
         val state=Store.load(ctx)
         val oldProject=remoteProject(state,j.before,bindings)
         val targetProject=j.after?.let{remoteProject(state,it,bindings)}
@@ -281,7 +305,7 @@ internal object TeamReceiptCorrection {
             else request.put("action","edit").put("reason","").put("projectId",requireNotNull(targetProject))
                 .put("amount",after.row.amount).put("receiptDate",after.date.toString()).put("category",after.row.category)
             DataFiles.withLock{
-                check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+                api.requireCurrent()
                 validateLocal(ctx,j,false)
                 val root=read(ctx)
                 root.getJSONObject("pending").put("request",request).put("workerId",worker).put("oldProjectId",oldProject)
@@ -291,14 +315,14 @@ internal object TeamReceiptCorrection {
         }
         val request=requireNotNull(j.request)
         check(j.oldProjectId==oldProject&& (j.after==null||request.getString("projectId")==targetProject)){"Proje bağlantısı değişti."}
-        check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+        api.requireCurrent()
         DataFiles.withLock{validateLocal(ctx,j,true)}
         // Replaying the same prepare is the authoritative status check, including
         // a lost completion response. No new revision is accepted on retry.
         val op=api.json("/api/admin/receipts/$id/prepare-correction","POST",request).getJSONObject("correction")
         checkOperation(j,op,request)
         DataFiles.withLock{
-            check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+            api.requireCurrent()
             if(op.getString("state")=="prepared")applyLocal(ctx,j)
             else check(applied(ctx,j)){"Sunucu işlemi tamamlamış ancak telefon kaydı farklı. Otomatik üzerine yazılmadı."}
         }
@@ -307,7 +331,10 @@ internal object TeamReceiptCorrection {
         checkOperation(j,completed,request)
         check(completed.getString("id")==op.getString("id")&&completed.getString("state")=="completed")
         checkResult(j,result.getJSONObject("receipt"),request)
+        check(result.getString("photoSha256")==j.photoHash){"Sunucudaki fiş görseli uyuşmuyor."}
         DataFiles.withLock{
+            api.requireCurrent()
+            validateLocal(ctx,j,true)
             check(applied(ctx,j)){"Telefon fişi değişti; işlem günlüğü korundu."}
             val root=read(ctx)
             root.put("corrected",JSONArray((retired(root)+j.before.row.id).sorted()))
@@ -316,11 +343,58 @@ internal object TeamReceiptCorrection {
         }
         return true
     }
-    suspend fun resume(ctx:Context,session:TeamConnection):Boolean=mutex.withLock{
+    suspend fun resume(ctx:Context,session:TeamConnection):Boolean=resumeUsing(ctx,live(ctx,session))
+    internal suspend fun resumeUsing(ctx:Context,api:Transport):Boolean=mutex.withLock{
         withContext(Dispatchers.IO){
             if(!pending(ctx))return@withContext false
             TeamCorrectionSync.beginReceiptCorrection(ctx)
-            try{finish(ctx,session)}finally{TeamCorrectionSync.endReceiptCorrection()}
+            try{finish(ctx,api)}finally{TeamCorrectionSync.endReceiptCorrection()}
+        }
+    }
+    /** A restored snapshot must never create/replay a remote mutation automatically.
+     * Close only an already terminal exact operation whose saved local outcome agrees.
+     * Keep the overall restore gate paused for the remaining catalog/work/receipt review. */
+    suspend fun verifyRestored(ctx:Context,session:TeamConnection):Boolean=verifyRestoredUsing(ctx,live(ctx,session))
+    internal suspend fun verifyRestoredUsing(ctx:Context,api:Transport):Boolean=mutex.withLock{
+        withContext(Dispatchers.IO){
+            check(TeamRestoreGate.paused(ctx)){"Bu kontrol yalnız geri yüklenen yedek içindir."}
+            val j=DataFiles.withLock{journal(read(ctx))}?:return@withContext false
+            check(j.url==api.url){"Yedekteki fiş başka bir portal bağlantısına ait."}
+            val request=j.request?:error("Yedekte gönderim sürümü yok. Güncel fişi portal ile karşılaştırmadan işlem kapatılamaz.")
+            TeamCorrectionSync.beginReceiptCorrection(ctx)
+            try {
+                api.requireCurrent()
+                val id=source(j.before.row.id)
+                val revision=request.getInt("revision")
+                val result=api.json("/api/admin/receipts/$id/corrections/$revision")
+                val op=result.getJSONObject("correction")
+                checkOperation(j,op,request,setOf("prepared","completed","abandoned"))
+                val status=op.getString("state")
+                check(status!="prepared"){"Portal düzeltmesi hâlâ bekliyor. Yedekten otomatik gönderim yapılmadı."}
+                check(result.getString("photoSha256")==j.photoHash){"Sunucudaki fiş görseli uyuşmuyor."}
+                if(status=="abandoned")checkAbandonedResult(j,result,request)
+                else {
+                    check(!j.abandoning){"Portal tamamlamış ancak yedekte iptal isteği var. Elle karşılaştırma gerekli."}
+                    checkResult(j,result.getJSONObject("receipt"),request)
+                }
+                // Validate project identity without any publication or catalog modification.
+                val bindings=TeamProjectKeys.parse(api.json("/api/admin/apk-project-links").getJSONArray("links"))
+                DataFiles.withLock{
+                    api.requireCurrent()
+                    check(TeamRestoreGate.paused(ctx))
+                    val state=Store.load(ctx)
+                    check(remoteProject(state,j.before,bindings)==j.oldProjectId)
+                    if(j.after!=null)check(remoteProject(state,j.after,bindings)==request.getString("projectId"))
+                    check(photo(ctx,j.before)==j.photoHash){"Yedekteki orijinal fotoğraf farklı."}
+                    if(status=="abandoned")requireOriginalPresent(ctx,j)
+                    else check(applied(ctx,j)){"Portal işlemi tamamlamış ama yedekteki fiş sonucu farklı. Eski kayıt otomatik değiştirilmedi."}
+                    val root=read(ctx)
+                    if(status=="completed")root.put("corrected",JSONArray((retired(root)+j.before.row.id).sorted()))
+                    root.remove("pending")
+                    write(ctx,root)
+                }
+                true
+            }finally{TeamCorrectionSync.endReceiptCorrection()}
         }
     }
     suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:Expense?):Unit=mutex.withLock{
@@ -328,7 +402,7 @@ internal object TeamReceiptCorrection {
             val session=TeamCredentials.load(ctx)?:error("Fiş portalda da kayıtlı. Kayıtlı Ekip portalına bağlanın.")
             check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
             TeamCorrectionSync.beginReceiptCorrection(ctx)
-            try{stage(ctx,session.url,before,replacement);finish(ctx,session)}
+            try{stage(ctx,session.url,before,replacement);finish(ctx,live(ctx,session))}
             finally{TeamCorrectionSync.endReceiptCorrection()}
         }
     }

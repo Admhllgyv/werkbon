@@ -311,19 +311,21 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
         if(receiptPending){
             FinanceNotice("Fiş düzeltmesi bekliyor. Tamamlanana kadar ilgili belge ve fatura işlemleri korunur.")
-            AdmAction("Yarım kalan fiş düzeltmesini tamamla",{
+            val restoredReceipt=TeamRestoreGate.paused(ctx)
+            if(restoredReceipt)FinanceNotice("Yedek geri yüklendi. Yalnız sunucuda kesinleşmiş ve telefondaki sonucu aynı olan işlem doğrulanabilir; otomatik eşitleme kapalı kalır.")
+            AdmAction(if(restoredReceipt)"Yedekteki fiş sonucunu doğrula" else "Yarım kalan fiş düzeltmesini tamamla",{
                 receiptRecoveryBusy=true;receiptRecoveryError=""
                 syncScope.launch{
                     try{
                         val session=TeamCredentials.load(ctx)?:error("Kayıtlı Ekip portalına bağlanın.")
-                        TeamReceiptCorrection.resume(ctx,session)
-                        Toast.makeText(ctx,"Fiş düzeltmesi tamamlandı.",Toast.LENGTH_SHORT).show()
+                        val done=if(restoredReceipt)TeamReceiptCorrection.verifyRestored(ctx,session) else TeamReceiptCorrection.resume(ctx,session)
+                        if(done)Toast.makeText(ctx,if(restoredReceipt)"Fiş sonucu doğrulandı. Genel eşitleme duraklatılmıştır." else "Fiş düzeltmesi tamamlandı.",Toast.LENGTH_SHORT).show()
                     }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
                     catch(e:Exception){receiptRecoveryError=e.message.orEmpty()}
                     finally{receiptRecoveryBusy=false}
                 }
             },icon=Icons.Default.Sync,enabled=!receiptRecoveryBusy)
-            if(TeamReceiptCorrection.canAbandon(ctx))AdmAction("Bekleyen fiş düzeltmesini iptal et",{discardReceipt=true},primary=false,enabled=!receiptRecoveryBusy)
+            if(!restoredReceipt&&TeamReceiptCorrection.canAbandon(ctx))AdmAction("Bekleyen fiş düzeltmesini iptal et",{discardReceipt=true},primary=false,enabled=!receiptRecoveryBusy)
         }
         if(discardReceipt)AdmConfirm("Bekleyen fiş düzeltmesi iptal edilsin mi?","Mevcut fiş ve fotoğrafı korunacak.","İptal et",onDismiss={discardReceipt=false},onConfirm={
             discardReceipt=false

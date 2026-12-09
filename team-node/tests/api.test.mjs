@@ -996,6 +996,41 @@ integration('abandon fences a request that was rejected or never delivered, pres
   assert.equal((await f.db.query('SELECT * FROM receipt_corrections WHERE receipt_id=?',[r.id])).length,1);
 });
 
+integration('receipt recovery lookup is read-only, exact and never returns stale terminal results',async t=>{
+  const f=await fixture(t),r=await f.upload(),root='/api/admin/receipts/'+r.id;
+  const photoSha256=createHash('sha256').update(JPEG).digest('hex');
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  const lookup=(revision,token=f.admin)=>f.request('GET',root+'/corrections/'+revision,undefined,token);
+  const prepare=p=>f.request('POST',root+'/prepare-correction',p,f.admin);
+  const complete=(id,revision)=>f.request('POST','/api/admin/receipt-corrections/'+id+'/complete',{revision},f.admin);
+  const p={revision:2,action:'edit',photoSha256,amount:19.45,receiptDate:'2026-12-05',projectId:f.pid,category:'Parking'};
+  assert.equal((await lookup(2,f.employee)).status,403);
+  assert.equal((await lookup('invalid')).status,422);
+  assert.equal((await lookup(2)).status,404);
+  const first=await prepare(p);assert.equal(first.status,200,JSON.stringify(first.data));
+  const before=await f.db.query('SELECT * FROM receipts WHERE id=?',[r.id]);
+  const journalBefore=await f.db.query('SELECT * FROM receipt_corrections WHERE receipt_id=?',[r.id]);
+  const auditBefore=await f.db.query('SELECT * FROM audit WHERE entity_id=?',[r.id]);
+  const pending=await lookup(2);assert.equal(pending.status,200);
+  assert.equal(pending.data.correction.state,'prepared');
+  assert.equal(pending.data.receipt.amount,12.1);
+  assert.deepEqual(await f.db.query('SELECT * FROM receipts WHERE id=?',[r.id]),before);
+  assert.deepEqual(await f.db.query('SELECT * FROM receipt_corrections WHERE receipt_id=?',[r.id]),journalBefore);
+  assert.deepEqual(await f.db.query('SELECT * FROM audit WHERE entity_id=?',[r.id]),auditBefore);
+  const done=await complete(first.data.correction.id,2);
+  assert.equal(done.status,200);assert.equal(done.data.photoSha256,photoSha256);
+  const verified=await lookup(2);assert.equal(verified.status,200);
+  assert.equal(verified.data.correction.state,'completed');assert.equal(verified.data.receipt.amount,19.45);
+  assert.equal(verified.data.photoSha256,photoSha256);
+  const abandon=await f.request('POST',root+'/abandon-correction',{...p,revision:3,amount:20},f.admin);
+  assert.equal(abandon.status,200,JSON.stringify(abandon.data));
+  assert.equal((await lookup(2)).status,409);
+  const closed=await lookup(3);assert.equal(closed.status,200);
+  assert.equal(closed.data.correction.state,'abandoned');assert.equal(closed.data.receipt.revision,4);
+  assert.equal(closed.data.receipt.amount,19.45);
+});
+
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
   const f = await fixture(t), r = await f.upload();
   const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };

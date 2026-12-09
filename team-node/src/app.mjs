@@ -25,7 +25,7 @@ import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
-import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection,abandonReceiptCorrection} from './receipt-corrections.mjs';
+import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection,abandonReceiptCorrection,readReceiptCorrection} from './receipt-corrections.mjs';
 import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -860,6 +860,13 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   read('get','/api/admin/receipts/:id/werkbon',true,async(req,admin)=>{
     if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Fiş bulunamadı.');
     return receiptCorrectionLookup(db,await owned(db,'receipts',req.params.id,admin));
+  });
+  read('get','/api/admin/receipts/:id/corrections/:revision',true,async(req)=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Fiş bulunamadı.');
+    if(!/^[1-9][0-9]{0,9}$/.test(req.params.revision))fail(422,'Fiş düzeltme sürümü geçersiz.');
+    // Reuse the domain transaction lock, with only SELECTs in this handler.
+    return mutate(req,true,async(c,admin)=>
+      readReceiptCorrection(c,await owned(c,'receipts',req.params.id,admin),Number(req.params.revision)));
   });
   write('post','/api/admin/receipts/:id/prepare-correction',receiptCorrectionSchema,true,async(req,p,c,admin)=>{
     const row=await owned(c,'receipts',req.params.id,admin);
