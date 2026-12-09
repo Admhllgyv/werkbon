@@ -509,3 +509,10 @@ The confirmed receipt editor keeps the form compact and opens the stored photo o
 
 - Source 7fb003c35068645f0c6e517a465ac97c09d2f898: exact selected visible source/Agenda period, manual live-read equality confirmation, separate ephemeral key, coded/uncoded date-only data, no production fallback, verified payload digest and counts. Previous endpoint CI 48397727664 all five jobs passed. Reader CI 48398595804: portal-layout=in_progress, team-service=success, build=in_progress, hostinger-node=in_progress. New native tests and seven-file extension packaging in CI; actual Chrome and real staging persistence not yet accepted. No deployment, no real personnel/credential data committed.
 - Next: verify current CI and artifact; staged encrypted pre-upgrade backup and restore, explicit synthetic and permitted real-source manual acceptance. Then authenticated read-only display endpoint and matched clients. Continuous ingestion requires compaction/retention solution. See evening handoff.
+
+
+### 2026-12-09 — Timewax packaging repair and read-only observation API
+
+- 0.6.0 CI 48398595804: Node/MySQL and reader tests passed; ZIP integrity passed; packaging version shell quoting failed before artifact upload. Fix 751b927fd503fdc857860320cf7e34d81e312f9e; CI 48399080660: team-service=success, portal-layout=success, hostinger-node=in_progress, build=in_progress.
+- Source 76e1a84c6c8d8cfbddf7618953b3f4dddeac6b1b: explicit session-only staging observation read routes, exact current mapping, active grant/role/actual DB recheck in domain transaction, partial/stale/unknown and retained rows, no ledger or observation writes. New integration test and README. Limited JS syntax check passed, native CI not yet verified: https://github.com/Admhllgyv/werkbon/actions/runs/48399480559 (in_progress)
+- Next: CI and artifact check, staged backup/restore and manual synthetic/authorized-source acceptance, then explicit matched APK/portal observation mode. Live deployment unchanged; continuous ingestion still gated by retention/compaction and device acceptance.
