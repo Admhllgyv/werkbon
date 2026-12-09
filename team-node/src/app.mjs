@@ -859,6 +859,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   // Read-only, coherent receipt inventory, including cancelled and unexported rows.
   read('get','/api/admin/receipts/reconciliation',true,req=>mutate(req,true,c=>receiptReconciliation(c)));
+  read('get','/api/admin/receipts/:id/reconciliation',true,req=>mutate(req,true,c=>receiptReconciliation(c,req.params.id)));
   // Manager APK only: resolve the exact source before preparing a local correction.
   read('get','/api/admin/receipts/:id/werkbon',true,async(req,admin)=>{
     if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Fiş bulunamadı.');

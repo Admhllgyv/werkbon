@@ -109,6 +109,15 @@ internal object TeamReceiptCorrection {
         }
         check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
     }
+    /** Separate, explicit restore-only action; never bypass the ordinary import barrier. */
+    internal fun requireMissingRestoreAllowed(ctx:Context,id:String)=DataFiles.withLock {
+        source(id)
+        check(TeamRestoreGate.paused(ctx)){"Bu kurtarma işlemi yalnız geri yükleme sonrası kullanılabilir."}
+        val root=read(ctx)
+        check(journal(root)==null&&id !in retired(root)){
+            "Fiş düzeltme geçmişi var. Eksik satır otomatik kurtarılamaz."
+        }
+    }
     private fun write(ctx:Context,root:JSONObject) {
         journal(root)
         DataFiles.writeText(ctx,FILE,root.toString())

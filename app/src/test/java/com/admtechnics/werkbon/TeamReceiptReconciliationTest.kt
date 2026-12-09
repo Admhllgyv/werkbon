@@ -1,6 +1,10 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
+import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
+import org.robolectric.annotation.GraphicsMode
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +18,7 @@ import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TeamReceiptReconciliationTest {
     private val ctx:Context get()=ApplicationProvider.getApplicationContext()
     private val project=Project("TEST-1","Synthetic site","Test customer")
@@ -34,7 +39,8 @@ class TeamReceiptReconciliationTest {
     private fun payload(vararg rows:JSONObject)=JSONObject().put("version",1).put("complete",true).put("receipts",JSONArray(rows.toList()))
     @Before fun seed(){
         ctx.filesDir.listFiles().orEmpty().forEach{it.deleteRecursively()}
-        Store.save(ctx,Store.defaults().copy(projects=listOf(project),categories=listOf("Parking")))
+        ctx.getSharedPreferences(TeamRestoreGate.PREFS,Context.MODE_PRIVATE).edit().clear().commit()
+        Store.save(ctx,Store.defaults().copy(projects=listOf(project),categories=listOf("Parking"),sentInvoices=emptyList(),proformas=emptyList()))
         DataFiles.write(ctx,"receipts/test.png"){it.write(photo)}
     }
     @Test fun comparisonSeparatesMissingCancelledWaitingAndDifferentWithoutMutating(){
@@ -68,6 +74,58 @@ class TeamReceiptReconciliationTest {
         assertTrue(issue.detail.contains("Tarih"));assertTrue(issue.detail.contains("Fotoğraf"))
         assertTrue(issue.detail.contains("Proje"))
         assertEquals(ledger,ExpenseStore.load(ctx))
+    }
+    private fun actualPhoto()=ByteArrayOutputStream().use{out->
+        Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,out)
+        out.toByteArray()
+    }
+    private fun photoRow(bytes:ByteArray)=remote('a').put("photoSha256",
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 0xff)})
+    private fun restore(row:JSONObject,bytes:ByteArray,read:suspend ()->JSONObject={payload(row)}):String=runBlocking{
+        TeamReceiptReconciliation.restoreMissingUsing(ctx,TeamReceiptReconciliation.candidate(row),{},read,{bytes})
+    }
+    @Test fun explicitMissingRestoreInsertsOnceWithoutChangingPortalOrReleasingRestoreGate(){
+        val bytes=actualPhoto();val remote=photoRow(bytes)
+        assertThrows(IllegalStateException::class.java){restore(remote,bytes)}
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        val finding=TeamReceiptReconciliation.compare(ctx,payload(remote)).issues.single()
+        assertNotNull(finding.recovery)
+        assertEquals(week,restore(remote,bytes))
+        val row=ExpenseStore.load(ctx).getValue(week).single()
+        assertEquals("team_"+id('a'),row.id);assertEquals(12.1,row.amount,0.0)
+        assertArrayEquals(bytes,DataFiles.resolve(ctx,"receipts/"+row.image).readBytes())
+        assertTrue(TeamRestoreGate.paused(ctx))
+        assertEquals(TeamReceiptReconciliation.Kind.MATCH,TeamReceiptReconciliation.compare(ctx,payload(remote)).findings.single().kind)
+        assertThrows(IllegalStateException::class.java){restore(remote,bytes)}
+        assertEquals(1,ExpenseStore.load(ctx).values.flatten().size)
+    }
+    @Test fun recoveryRefusesChangedServerRowBadPhotoAndDifferentOrphanPhoto(){
+        val bytes=actualPhoto();val row=photoRow(bytes)
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        var reads=0
+        assertThrows(IllegalStateException::class.java){
+            restore(row,bytes){reads++;payload(if(reads==1)row else JSONObject(row.toString()).put("revision",3))}
+        }
+        assertEquals(2,reads)
+        assertThrows(IllegalStateException::class.java){restore(row,byteArrayOf(1,2,3))}
+        val file="receipts/team_"+id('a')+".png"
+        val existing=byteArrayOf(9,8,7)
+        DataFiles.write(ctx,file){it.write(existing)}
+        assertThrows(IllegalStateException::class.java){restore(row,bytes)}
+        assertArrayEquals(existing,DataFiles.resolve(ctx,file).readBytes())
+        assertTrue(ExpenseStore.load(ctx).isEmpty())
+    }
+    @Test fun recoveryRefusesIssuedInvoiceAndPriorDocumentForSamePeriod(){
+        val bytes=actualPhoto();val row=photoRow(bytes)
+        val initial=Store.load(ctx)
+        TeamRestoreGate.pauseBeforeRestore(ctx)
+        Store.save(ctx,initial.copy(sentInvoices=listOf(SentInvoice("TEST","04/12/2026","Test customer",label,100.0,
+            workYear=2026,workWeek=49,workProjectCode=project.code))))
+        assertThrows(IllegalStateException::class.java){restore(row,bytes)}
+        Store.save(ctx,initial.copy(proformas=listOf(Proforma("old",label,"04/12/2026",emptyList(),year=2026,week=49))))
+        assertThrows(IllegalStateException::class.java){restore(row,bytes)}
+        assertTrue(ExpenseStore.load(ctx).isEmpty())
+        assertTrue(TeamRestoreGate.paused(ctx))
     }
     @Test fun duplicateAndIncompleteSnapshotsAreNeverReportedAsClean(){
         ExpenseStore.save(ctx,mapOf(week to listOf(local('a'),local('a'))))

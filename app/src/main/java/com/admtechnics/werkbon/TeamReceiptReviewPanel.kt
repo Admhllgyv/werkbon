@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Explicit read-only review; never releases the restore gate or modifies an expense. */
+/** Comparison is read-only. Missing-only local recovery requires a separate explicit confirmation. */
 @Composable
 internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true){
     val ctx=LocalContext.current
@@ -22,6 +22,8 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
     var error by remember(session){mutableStateOf("")}
     var page by remember(session){mutableIntStateOf(0)}
     var onlyIssues by remember(session){mutableStateOf(true)}
+    var recover by remember(session){mutableStateOf<TeamReceiptReconciliation.RecoveryCandidate?>(null)}
+    var recoveredNotice by remember(session){mutableStateOf("")}
     val revision by ExpenseStore.changes.collectAsState()
     val correctionRevision by TeamReceiptCorrection.changes.collectAsState()
     var reviewedRevision by remember(session){mutableStateOf<Pair<Long,Long>?>(null)}
@@ -43,9 +45,10 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
         }
     }
     AdmAction("Telefon ve portal fişlerini karşılaştır",{compare()},icon=Icons.Default.ReceiptLong,primary=false,enabled=enabled&&!loading)
-    if(show)AdmSheet("Fiş karşılaştırması",{show=false},"Salt okunur · kayıtlar değiştirilmez"){
+    if(show)AdmSheet("Fiş karşılaştırması",{if(!loading)show=false},"Karşılaştırma salt okunur · kurtarma ayrı onaylı"){
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(error.isNotBlank())FinanceNotice(error,true)
+        if(recoveredNotice.isNotBlank())FinanceNotice(recoveredNotice)
         report?.let{data->
             val stale=reviewedRevision!=(revision to correctionRevision)
             if(stale)FinanceNotice("Yerel kayıtlar değişti. Güncel sonucu görmek için yeniden karşılaştırın.",true)
@@ -72,6 +75,10 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
                         finding.local?.let{Text("Telefon: $it",style=MaterialTheme.typography.bodySmall)}
                         finding.remote?.let{Text("Portal: $it",style=MaterialTheme.typography.bodySmall)}
                         Text(finding.detail,style=MaterialTheme.typography.bodySmall)
+                        finding.recovery?.let{candidate->
+                            if(TeamRestoreGate.paused(ctx))AdmAction("Eksik fişi kurtar",{recover=candidate},
+                                icon=Icons.Default.Restore,primary=false,enabled=!stale&&!loading&&!data.pendingLocal)
+                        }
                     }
                 }
                 if(last>0)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -81,5 +88,29 @@ internal fun TeamReceiptReviewPanel(session:TeamConnection,enabled:Boolean=true)
             }
         }
         AdmAction("Yeniden karşılaştır",{compare()},icon=Icons.Default.Sync,primary=false,enabled=!loading)
+    }
+    recover?.let{candidate->
+        AlertDialog(onDismissRequest={recover=null},title={Text("Eksik fişi kurtar")},
+            text={Text(candidate.summary+"\n\nYalnız bu eksik fiş telefona eklenir. Mevcut kayıt ve belgeler değiştirilmez. Eski yedekte olmayan faturaları ve belgeleri de kontrol ettiğinizi onaylıyor musunuz? Portal eşitlemesi kapalı kalır.")},
+            confirmButton={TextButton(onClick={
+                recover=null
+                loading=true;error="";recoveredNotice=""
+                scope.launch{
+                    try{
+                        check(reviewedRevision==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){
+                            "Fiş listesi değişti. Önce tekrar karşılaştırın."
+                        }
+                        val key=TeamReceiptReconciliation.restoreMissing(ctx,session,candidate)
+                        recoveredNotice="$key: Eksik fiş kurtarıldı. Genel eşitleme duraklatılmıştır."
+                        val before=ExpenseStore.changes.value to TeamReceiptCorrection.changes.value
+                        val fresh=TeamReceiptReconciliation.load(ctx,session)
+                        check(before==(ExpenseStore.changes.value to TeamReceiptCorrection.changes.value)){"Fişler değişti; listeyi yenileyin."}
+                        reviewedRevision=before;report=fresh;page=0
+                    }catch(cancelled:CancellationException){throw cancelled}
+                    catch(e:Exception){error=e.message?:"Eksik fiş kurtarılamadı."}
+                    finally{loading=false}
+                }
+            },enabled=!loading){Text("Fişi kurtar")}},
+            dismissButton={TextButton(onClick={recover=null}){Text("Vazgeç")}})
     }
 }

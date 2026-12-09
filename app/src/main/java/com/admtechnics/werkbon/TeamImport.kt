@@ -109,6 +109,28 @@ internal object TeamImport {
         WeekStore.save(ctx, weeks)
         Result(true, key)
     }
+    internal fun preserveReceiptPhoto(ctx:Context,filename:String,photo:ByteArray)=DataFiles.withLock {
+        val target=DataFiles.resolve(ctx,"receipts/$filename")
+        check(ExpenseStore.load(ctx).values.flatten().none{it.image==filename}){
+            "Fiş fotoğrafı başka bir yerel gider kaydına bağlı."
+        }
+        // Recover an interrupted atomic image write before comparing it.
+        val backup=java.io.File(target.path+".bak")
+        if(target.exists()||backup.exists()){
+            val existing=android.util.AtomicFile(target).openRead().use{input->
+                check(target.length()==photo.size.toLong()){"Aynı adlı farklı fiş fotoğrafı korunuyor."}
+                input.readBytes()
+            }
+            check(existing.contentEquals(photo)){"Aynı adlı farklı fiş fotoğrafı korunuyor."}
+        }else DataFiles.write(ctx,"receipts/$filename"){it.write(photo)}
+    }
+    internal fun receiptPhotoExtension(photo:ByteArray):String {
+        require(photo.isNotEmpty() && photo.size <= 8 * 1024 * 1024) { "Fiş görselinin boyutu geçersiz." }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(photo, 0, photo.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 30_000_000) { "Fiş görseli açılamadı veya çok büyük." }
+        return when (bounds.outMimeType) { "image/png" -> "png"; "image/webp" -> "webp"; "image/jpeg" -> "jpg"; else -> error("Desteklenmeyen fiş görseli.") }
+    }
     fun receipt(ctx: Context, raw: JSONObject, project: Project, category: String, photo: ByteArray): Result = DataFiles.withLock {
         TeamCorrectionSync.requireWorkWriteAllowed(ctx)
         require(raw.getString("status") in setOf("approved", "imported") && raw.optBoolean("confirmed")) { "Fişin tutar ve tarihi önce doğrulanmalı ve onaylanmalı." }
@@ -121,11 +143,7 @@ internal object TeamImport {
         require(amount.isFinite() && amount > 0 && amount <= 1_000_000) { "Fiş tutarı geçersiz." }
         require(category in state.categories) { "Geçerli bir yerel gider kategorisi seçin." }
         val label = projectLabel(state, project)
-        require(photo.isNotEmpty() && photo.size <= 8 * 1024 * 1024) { "Fiş görselinin boyutu geçersiz." }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(photo, 0, photo.size, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0 && bounds.outWidth.toLong() * bounds.outHeight <= 30_000_000) { "Fiş görseli açılamadı veya çok büyük." }
-        val extension = when (bounds.outMimeType) { "image/png" -> "png"; "image/webp" -> "webp"; "image/jpeg" -> "jpg"; else -> error("Desteklenmeyen fiş görseli.") }
+        val extension = receiptPhotoExtension(photo)
         val filename = "$id.$extension"
         val wanted = Expense(id, date.dayOfWeek.value - 1, label, category, amount, filename,
             receiptDate = date.toString(), ocrText = raw.optString("ocrText"))
@@ -147,7 +165,8 @@ internal object TeamImport {
         // Protect both issued invoices and a persisted, unresolved Billit send.
         TeamCorrectionSync.checkLedgerInvoice(ctx, state, label, date)
         // A crash can leave an orphan image, never a financial row pointing to a partial image.
-        DataFiles.write(ctx, "receipts/$filename") { it.write(photo) }
+        // Never overwrite another image even when an older archive omitted its expense row.
+        preserveReceiptPhoto(ctx,filename,photo)
         weeks[key] = weeks[key].orEmpty() + wanted
         ExpenseStore.save(ctx, weeks)
         Result(true, key)

@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.temporal.IsoFields
 
 /** Read-only comparison: the APK remains authoritative. Never repair, ACK or
  * import by matching an amount, date, label, OCR text, or approximate identity. */
@@ -23,7 +25,13 @@ internal object TeamReceiptReconciliation {
         LEGACY("Eski kaynak kimliği · doğrulanamadı");
         val issue get()=this !in setOf(MATCH,WAITING,CANCELLED)
     }
-    data class Finding(val id:String,val kind:Kind,val local:String?,val remote:String?,val detail:String)
+    data class RecoveryCandidate(val id:String,val revision:Int,val date:LocalDate,val cents:Long,val category:String,
+        val binding:TeamProjectKeys.Binding,val photoSha256:String) {
+        val label get()="${binding.code} - ${binding.name}"
+        val summary get()="${date} · ${label} · ${category} · ${money(cents/100.0)}"
+    }
+    data class Finding(val id:String,val kind:Kind,val local:String?,val remote:String?,val detail:String,
+        val recovery:RecoveryCandidate?=null)
     data class Report(val findings:List<Finding>,val manualCount:Int,val pendingLocal:Boolean) {
         val issues get()=findings.filter{it.kind.issue}
         val matched get()=findings.count{it.kind==Kind.MATCH}
@@ -61,6 +69,88 @@ internal object TeamReceiptReconciliation {
             compare(ctx,remote)
         }
     }
+    internal fun candidate(row:JSONObject):RecoveryCandidate {
+        val id=row.getString("id")
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        check(row.getString("status")=="imported"&&row.getBoolean("confirmed")&&!row.getBoolean("correctionPending")){
+            "Fiş artık kesinleşmiş aktarılmış kayıt değil."
+        }
+        val revision=row.getInt("revision");require(revision>=1)
+        val date=TeamImport.date(row.getString("receiptDate"))
+        val cents=row.getLong("amountCents");require(cents in 1L..100_000_000L)
+        val category=row.getString("category");require(category.isNotBlank()&&category.length<=100)
+        val binding=TeamProjectKeys.parse(org.json.JSONArray().put(row.getJSONObject("binding"))).single()
+        require(binding.key.matches(Regex("[a-f0-9]{64}"))&&binding.projectId.matches(Regex("[a-f0-9]{32}"))&&binding.projectId==row.getString("projectId"))
+        val photo=row.getString("photoSha256")
+        require(photo.matches(Regex("[a-f0-9]{64}"))&&row.getBoolean("originalAvailable")){"Portalın doğrulanabilir fiş görseli eksik."}
+        return RecoveryCandidate(id,revision,date,cents,category,binding,photo)
+    }
+    private fun exact(payload:JSONObject,id:String):RecoveryCandidate {
+        check(payload.getInt("version")==1&&payload.getBoolean("complete")){"Kesin fiş bilgisi alınamadı."}
+        val rows=payload.getJSONArray("receipts")
+        check(rows.length()==1)
+        return candidate(rows.getJSONObject(0)).also{check(it.id==id){"Sunucu farklı fiş döndürdü."}}
+    }
+    /** Recovery is a local insert only, authorized for exactly the previewed missing
+     * source. A second metadata read after downloading rejects intervening portal
+     * edits. Nothing is posted to the portal and the restore gate stays paused. */
+    suspend fun restoreMissing(ctx:Context,session:TeamConnection,expected:RecoveryCandidate):String {
+        val api=TeamApi(session)
+        return restoreMissingUsing(ctx,expected,
+            requireCurrent={check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}},
+            read={api.json("/api/admin/receipts/${expected.id}/reconciliation")},
+            image={api.image(expected.id)})
+    }
+    internal suspend fun restoreMissingUsing(ctx:Context,expected:RecoveryCandidate,requireCurrent:()->Unit,
+        read:suspend ()->JSONObject,image:suspend ()->ByteArray):String=withContext(Dispatchers.IO){
+        DataFiles.withLock{requireCurrent();checkMissing(ctx,expected)}
+        val first=exact(read(),expected.id)
+        check(first==expected){"Fiş bilgisi değişti. Önce karşılaştırmayı yenileyin."}
+        val bytes=image()
+        val actual=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 0xff)}
+        check(actual==expected.photoSha256){"Fiş fotoğrafı sunucu özetiyle uyuşmuyor."}
+        val extension=TeamImport.receiptPhotoExtension(bytes)
+        check(exact(read(),expected.id)==expected){"Fotoğraf alınırken fiş değişti. Kayıt eklenmedi."}
+        DataFiles.withLock {
+            requireCurrent()
+            val project=checkMissing(ctx,expected)
+            val id="team_${expected.id}"
+            val file="$id.$extension"
+            val key=TeamImport.weekKey(expected.date)
+            val wanted=Expense(id,expected.date.dayOfWeek.value-1,TeamProjectKeys.label(project),expected.category,
+                expected.cents/100.0,file,expected.date.toString())
+            TeamImport.preserveReceiptPhoto(ctx,file,bytes)
+            val weeks=ExpenseStore.load(ctx).toMutableMap()
+            weeks[key]=(weeks[key].orEmpty()+wanted).sortedBy{it.day}
+            ExpenseStore.save(ctx,weeks)
+            key
+        }
+    }
+    private fun checkMissing(ctx:Context,c:RecoveryCandidate):Project {
+        TeamReceiptCorrection.requireMissingRestoreAllowed(ctx,"team_${c.id}")
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        TeamRestoreGate.requireIdle()
+        BillitInvoiceJournal.requireClear(ctx)
+        val state=Store.load(ctx)
+        val project=state.projects.singleOrNull{TeamProjectKeys.matches(it,c.binding)}
+            ?:error("Kesin yerel proje eşleşmesi yok. Fiş eklenmedi.")
+        val label=TeamImport.projectLabel(state,project)
+        check(c.category in state.categories){"Portal kategorisi telefonda bulunamadı."}
+        check(ExpenseStore.load(ctx).values.flatten().none{it.id=="team_${c.id}"}){
+            "Fiş artık telefonda var. Mevcut satır değiştirilmedi."
+        }
+        TeamCorrectionSync.checkLedgerInvoice(ctx,state,label,c.date)
+        val year=c.date.get(IsoFields.WEEK_BASED_YEAR);val week=c.date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        // The recovered ledger must not silently change a period with existing
+        // generated or financial evidence. A reviewed revision is a separate workflow.
+        check(state.proformas.none{it.year==year&&it.week==week&&
+            (it.projectName.equals(label,true)||it.projectName.equals(project.code,true)||it.projectName.equals(project.name,true))}&&
+            DocumentStore.load(ctx).none{it.year==year&&it.week==week&&
+                (it.projectCode.equals(project.code,true)||it.projectLabel.equals(label,true))}){
+            "Bu proje ve hafta için belge geçmişi var. Önce belge düzeltmesini değerlendirin."
+        }
+        return project
+    }
     internal fun compare(ctx:Context,payload:JSONObject):Report=DataFiles.withLock{
         check(payload.getInt("version")==1&&payload.getBoolean("complete")){"Tam fiş listesi alınamadı."}
         val array=payload.getJSONArray("receipts")
@@ -88,8 +178,8 @@ internal object TeamReceiptReconciliation {
             val l=candidates.singleOrNull()
             val status=r.getString("status")
             val remoteSummary=remoteText(r)
-            fun add(kind:Kind,detail:String){
-                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail))
+            fun add(kind:Kind,detail:String,recovery:RecoveryCandidate?=null){
+                findings.add(Finding(id,kind,l?.let(::localText),remoteSummary,detail,recovery))
             }
             when {
                 candidates.size>1 -> add(Kind.DUPLICATE,"${candidates.size} yerel satır aynı kaynak kimliğine sahip.")
@@ -98,7 +188,11 @@ internal object TeamReceiptReconciliation {
                     if(l!=null)add(Kind.CANCELLED_LOCAL,"Portal iptali eski yedekteki gideri otomatik silmez.")
                     else add(Kind.CANCELLED,"Aktif gider beklenmiyor.")
                 }
-                l==null&&status=="imported" -> add(Kind.MISSING_LOCAL,"Portal daha önce aktarılmış gösteriyor; yedekte fiş yok.")
+                l==null&&status=="imported" -> {
+                    val recovery=runCatching{candidate(r)}.getOrNull()
+                    add(Kind.MISSING_LOCAL,if(recovery==null)"Portal daha önce aktarılmış gösteriyor; kesin kurtarma bilgisi eksik."
+                        else "Portal daha önce aktarılmış gösteriyor; yönetici tek fişi doğrulayarak kurtarabilir.",recovery)
+                }
                 l==null -> add(Kind.WAITING,"Henüz telefon gideri beklenmeyebilir.")
                 status !in setOf("approved","imported")||!r.getBoolean("confirmed") ->
                     add(Kind.DIFFERENT,"Portal fişinin onayı veya aktarım durumu uyuşmuyor.")

@@ -1064,6 +1064,31 @@ integration('receipt reconciliation includes cancelled, unexported and pending s
   assert.deepEqual(await f.db.query('SELECT * FROM receipt_corrections ORDER BY id'),log);
 });
 
+integration('exact receipt reconciliation reads only the selected source and detects current changes',async t=>{
+  const f=await fixture(t),first=await f.upload(),other=await f.upload();
+  const root='/api/admin/receipts/'+first.id;
+  assert.equal((await f.request('PUT','/api/receipts/'+first.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('POST','/api/admin/import-ack',{receiptIds:[first.id]},f.admin)).status,200);
+  const route=root+'/reconciliation';
+  assert.equal((await f.request('GET',route,undefined,f.employee)).status,403);
+  const before=await f.db.query('SELECT * FROM receipts ORDER BY id');
+  const found=await f.request('GET',route,undefined,f.admin);
+  assert.equal(found.status,200,JSON.stringify(found.data));
+  assert.equal(found.data.complete,true);assert.equal(found.data.receipts.length,1);
+  assert.equal(found.data.receipts[0].id,first.id);assert.equal(found.data.receipts[0].status,'imported');
+  assert.equal(found.data.receipts[0].amountCents,1210);
+  assert.deepEqual(await f.db.query('SELECT * FROM receipts ORDER BY id'),before);
+  assert.equal((await f.request('GET','/api/admin/receipts/'+ '0'.repeat(32)+'/reconciliation',undefined,f.admin)).status,404);
+  const prepared=await f.request('POST',root+'/prepare-correction',{revision:2,action:'cancel',photoSha256:createHash('sha256').update(JPEG).digest('hex'),reason:'Synthetic recovery race'},f.admin);
+  assert.equal(prepared.status,200,JSON.stringify(prepared.data));
+  assert.equal((await f.request('GET',route,undefined,f.admin)).data.receipts[0].correctionPending,true);
+  assert.equal((await f.request('POST','/api/admin/receipt-corrections/'+prepared.data.correction.id+'/complete',{revision:2},f.admin)).status,200);
+  const latest=(await f.request('GET',route,undefined,f.admin)).data.receipts[0];
+  assert.equal(latest.status,'cancelled');assert.equal(latest.revision,3);
+  assert.notEqual(latest.id,other.id);
+});
+
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
   const f = await fixture(t), r = await f.upload();
   const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };
