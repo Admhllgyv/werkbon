@@ -53,7 +53,7 @@ jobs:
           mkdir -p ../../release
           zip -q ../../release/ADM_Timewax_0_6_0.zip manifest.json reader.js monitor.js popup.html popup.js transfer.js observation-transfer.js
           unzip -t ../../release/ADM_Timewax_0_6_0.zip
-          test "$(node -p 'require(\"./manifest.json\").version')" = 0.6.0
+          test "$(node -p 'require("./manifest.json").version')" = 0.6.0
       - uses: actions/upload-artifact@v4
         with:
           name: adm-timewax-reader-0.6.0
