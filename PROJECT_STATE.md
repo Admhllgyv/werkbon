@@ -523,3 +523,9 @@ The confirmed receipt editor keeps the form compact and opens the stored photo o
 - Portal 2a1d844ee3918b66c72f95dc9c3597d2aee7734c: explicit per-account capability and seven-language partial observation display, existing calendar independent, no fallback on failure. CI 48400446692 all five jobs passed. Earlier packaging/read-only API CI 48399080660 and 48399480559 all five passed.
 - APK 09eaa6cf640fc167698d2b554af4856c4e897c4e: explicit scoped GET route, strict partial coverage parser, weekly/monthly/day-sheet observation display and model/Compose tests; source readback verified. CI 48400863612 pending Android and other new jobs as of checkpoint. No physical device acceptance.
 - This commit adds exact same-source reader ZIP to tested-bundle, manifest and seven runtime byte comparisons, all-three-file checksums, schema 31 checklist and isolated staging acceptance guide. No live/staging deployment or real secrets committed. Next: verify current CI, pre-upgrade encrypted backup and separate restore, same-commit packages, synthetic then authorized real manual acceptance, device gate issue #4. Continuous ingestion gated by retention and authorization.
+
+
+### 2026-12-09 — Isolated encrypted restore accepted; APK test selector fix
+
+- Actual staging schema 30 encrypted backup verified and restored to separate empty tw_restore DB, screenshot `RESTORE BASARILI 6 kayit`, all archived table counts matched. Archive remains outside web root, off-host copy pending. No schema 31 migration or production changes.
+- CI 48401432430: server/portal/service jobs passed; Android compile passed, 290/291 tests passed, one Compose assertion matched both calendar list and detail. New commit tags detail titles and verifies both sheet records and close lifecycle. New native CI pending, no matched bundle until all five jobs pass. See evening handoff.

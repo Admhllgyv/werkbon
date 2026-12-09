@@ -1,5 +1,11 @@
 # ADM Technics — 9 Aralık 2026 akşam devri
 
+## Güncel durum — gerçek staging yedek/restore kabulü ve APK test düzeltmesi
+
+- 9 Aralık 22:20: kullanıcı SSH ekranında son deneme `RESTORE BASARILI 6 kayit` doğrulandı. Önceki deneme `RESTORE KONTROL HATALI` gösterdi; sebep doğrulanmadı, son denemede boş hedef kontrolü, eski şema 30 db.init, arşiv doğrulaması ve tüm whitelist tablolarının sayı eşitliği tamamlandı. 3 kullanıcı, 2 Timewax izin kaydı, 1 audit; iş/fiş/proje/plan 0. Ayrı tw_restore DB, mevcut timewax_test ve canlı DB'den bağımsız; bağlantı/parolalar yalnız kullanıcıda. Şifreli arşiv doğrulandı, sunucu dışı kopya henüz yok. Eski kaynak şema 30 halen çalışıyor. HPanel config değişmedi. Yeni dağıtım yok.
+- [CI 48401432430](https://github.com/Admhllgyv/werkbon/actions/runs/48401432430): portal-layout, team-service ve hostinger-node success; Android compile başarılı fakat 291 testte 1 UI testi hatası (job 148651906419). Log: aynı kodsuz plan adı liste ve detayda bulununca `assertExists` iki eşleşme buldu. Bu commit, yalnız sheet başlığına test tag ekler, iki detay kaydını ve tam kodsuz başlığı ayrı doğrular; kapanışta sheet semantiğinin kaldırılmasını bekler. Mevcut UI ve güvenlik davranışı değiştirilmedi. Yeni CI henüz sonuçlanmadı; tested-bundle kapısı açılmadan dağıtım yapılmayacak.
+- Sıradaki kullanıcı işlemi: yeni yerel Windows PowerShell penceresinde SCP ile yalnız şifreli pre31 arşivinin ayrı özel yerel klasöre kopyalanması. SSH parolası yalnız terminalde girilir. Yerel/sunucu SHA256 karşılaştırılır. Sonra en yeni kaynak CI ve tested-bundle artifact doğrula, mevcut RC6 şema 30 geri dönüş paketini koru, yeni şema 31 yalnız ayrı test site. Şimdilik gerçek Chrome/telefon/kalıcı kayıt kabulü açık. Otomatik aktarım kapalı. Sırlar ve gerçek personel adları repoya eklenmedi.
+
 ## Güncel geliştirme — portal/APK plan ekranları ve aynı kaynak kabul paketi
 
 - Paketleme düzeltmesi 751b927 ve salt okunur API 76e1a84: [CI 48399080660](https://github.com/Admhllgyv/werkbon/actions/runs/48399080660) ve [CI 48399480559](https://github.com/Admhllgyv/werkbon/actions/runs/48399480559) beş işin tamamında success doğrulandı.

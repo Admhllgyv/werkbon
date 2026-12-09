@@ -410,7 +410,7 @@ internal fun TeamTimewaxCalendar(session:TeamConnection,accounts:List<TimewaxAcc
                     coverage.lastObservedAt?.let{Text("Son okuma: "+timewaxStampLabel(it),style=MaterialTheme.typography.bodySmall)}
                     items.forEach{r->
                         AdmCard{
-                            Text(r.title,style=MaterialTheme.typography.titleSmall)
+                            Text(r.title,style=MaterialTheme.typography.titleSmall,modifier=Modifier.testTag("timewax-observation-title"))
                             Text(r.period,style=MaterialTheme.typography.bodySmall)
                             r.observation?.let{meta->
                                 Text(meta.seenLabel,style=MaterialTheme.typography.bodySmall)

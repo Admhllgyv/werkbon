@@ -39,9 +39,12 @@ class TeamTimewaxObservationUiTest{
         compose.waitUntil(5_000){compose.onAllNodesWithTag("timewax-observation-warning").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("timewax-coverage").assertTextEquals("Kısmi okuma")
         compose.onNodeWithTag("timewax-observation-warning").assertTextContains("Son okumada görülmedi",substring=true)
-        compose.onNodeWithText("Kodsuz plan · Synthetic service").assertExists()
+        // The same title is intentionally visible in the period list and in the sheet.
+        compose.onAllNodesWithTag("timewax-observation-title").assertCountEquals(2)
+        compose.onNode(hasTestTag("timewax-observation-title") and hasText("Kodsuz plan · Synthetic service")).assertExists()
         compose.onNodeWithText("Saat ekle").assertDoesNotExist()
         compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithTag("timewax-coverage").fetchSemanticsNodes().isEmpty()}
         compose.onNodeWithTag("timewax-day-"+last).performScrollTo().performClick()
         compose.waitUntil(5_000){compose.onAllNodesWithTag("timewax-coverage").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("timewax-coverage").assertTextEquals("Henüz doğrulanmadı")
