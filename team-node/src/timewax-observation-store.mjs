@@ -60,12 +60,15 @@ async function lockAndAuthorize(c,scope,authorization={}){
   if(authorization.testDbName){
     const actual=await c.one('SELECT DATABASE() AS name');
     if(!/^u[0-9]+_timewax_test$/.test(authorization.testDbName)||actual?.name!==authorization.testDbName)
-      denial('Gözlem kaydı yalnız ayrı test veritabanına yapılabilir.');
+      denial('Timewax gözlem erişimi yalnız ayrı test veritabanında kullanılabilir.');
   }
   const user=await c.one('SELECT active,role FROM users WHERE id=? FOR UPDATE',[id]);
   const grant=await c.one('SELECT source_hash FROM timewax_access WHERE user_id=? FOR UPDATE',[id]);
   if(!user||Number(user.active)!==1||!['admin','employee'].includes(user.role)||grant?.source_hash!==(authorization.grantHash||hash))
     denial('Timewax gözlem erişimi doğrulanamadı.');
+  if(authorization.viewer&&authorization.viewer.id!==id&&
+    !(authorization.viewer.role==='admin'&&user.role==='employee'))
+    denial('Bu hesabın Timewax planını görüntüleme izni yok.');
 }
 export async function saveObservation(db,scope,input,now=Date.now()){
   return saveWithGrant(db,scope,input,now,{});
@@ -100,16 +103,32 @@ async function saveWithGrant(db,scope,input,now,authorization){
     return {stored:true,duplicate:false,observedAt:row.observed_at,sha256:row.content_sha256};
   });
 }
+async function projectStoredObservations(c,scope,start,end,now){
+  // A bounded pilot refuses oversized history, not silent truncation.
+  const rows=await c.query('SELECT * FROM timewax_observations WHERE user_id=? AND source_hash=? AND start_date<=? AND end_date>=? ORDER BY observed_at LIMIT 501',
+    [...scopeArgs(scope),end,start]);
+  if(rows.length>MAX_OBSERVATION_HISTORY)
+    throw Error('Timewax gözlem geçmişi sınırda; eksik plan gösterilmedi.');
+  return projectObservations(scope,rows.map(decodeObservationRow),start,end,now);
+}
 export async function readObservations(db,scope,start,end,now=Date.now()){
-  // Validate request range before issuing SQL. Unknown is never a confirmed
-  // empty plan. A bounded pilot refuses oversized history, not silent truncation.
   projectObservations(scope,[],start,end,now);
   return db.transaction(async c=>{
     await lockAndAuthorize(c,scope);
-    const rows=await c.query('SELECT * FROM timewax_observations WHERE user_id=? AND source_hash=? AND start_date<=? AND end_date>=? ORDER BY observed_at LIMIT 501',
-      [...scopeArgs(scope),end,start]);
-    if(rows.length>MAX_OBSERVATION_HISTORY)
-      throw Error('Timewax gözlem geçmişi sınırda; eksik plan gösterilmedi.');
-    return projectObservations(scope,rows.map(decodeObservationRow),start,end,now);
+    return projectStoredObservations(c,scope,start,end,now);
   });
+}
+// Caller supplies its existing domain transaction and freshly authenticated
+// viewer. No nested transaction, no external I/O, no writes. Recheck actual
+// staging DB, active target, legacy pilot grant, and target role inside it.
+export async function readMappedObservations(c,mapping,testDbName,viewer,start,end,now=Date.now()){
+  const scope=mappedObservationScope(mapping);
+  if(typeof testDbName!=='string'||!/^u[0-9]+_timewax_test$/.test(testDbName))
+    denial('Test veritabanı doğrulanamadı.');
+  if(!viewer||typeof viewer.id!=='string'||!ID.test(viewer.id)||!['admin','employee'].includes(viewer.role))
+    denial('Timewax görüntüleme oturumu doğrulanamadı.');
+  try{projectObservations(scope,[],start,end,now);}
+  catch{denial('Timewax için en fazla 35 günlük geçerli dönem seçin.',422);}
+  await lockAndAuthorize(c,scope,{grantHash:pilotSourceHash(scope.userId),testDbName,viewer});
+  return projectStoredObservations(c,scope,start,end,now);
 }

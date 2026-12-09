@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createHash} from 'node:crypto';
 import {parseObservationReaderConfig,OBSERVATION_READER_PATH,OBSERVATION_STAGING_URL} from '../src/timewax-observation-reader.mjs';
-import {mappedObservationScope} from '../src/timewax-observation-store.mjs';
+import {mappedObservationScope,saveMappedObservation} from '../src/timewax-observation-store.mjs';
+import {tokenHash} from '../src/auth.mjs';
 import {pilotSourceHash} from '../src/timewax-pilot.mjs';
 import {createApp} from '../src/app.mjs';
 import {hasTestDb,testDatabase} from './helpers.mjs';
@@ -86,6 +87,90 @@ test('staging endpoint accepts only a separate key and its exact active source, 
   config.dbName='u999_timewax_test';original.testDbName=config.dbName;
   assert.equal((await send(keyB,{source:sourceB,observation:obs})).status,403);
   config.dbName=actual;original.testDbName=actual;
+  for(const table of ['timewax_pilot_snapshots','entries','apk_work','projects','receipts'])
+    assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM '+table)).n),0,table);
+});
+
+test('session-only staging planning read is scoped, partial, non-destructive and revocable',{skip:!hasTestDb},async t=>{
+  const {db,config}=await testDatabase(t,{}, {observationStaging:true});
+  const a=await db.createAdmin('owner','Synthetic owner','Synthetic-password-123!');
+  const b='b'.repeat(32);
+  await db.execute("INSERT INTO users(id,username,name,password_hash,role,created_at) VALUES(?,?,?,?,'employee',?)",
+    [b,'synthetic-employee','Synthetic employee','synthetic-unused',new Date().toISOString()]);
+  setup(config,a,b);
+  const admin='synthetic-admin-session',employee='synthetic-employee-session';
+  for(const [id,session] of [[a,admin],[b,employee]]){
+    await db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[id,pilotSourceHash(id),new Date().toISOString()]);
+    await db.execute('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)',[tokenHash(session),id,new Date(Date.now()+3600000).toISOString()]);
+  }
+  const server=createApp({db,config}).listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+  const base='http://127.0.0.1:'+server.address().port,range='start=2026-01-05&end=2026-01-11';
+  const self='/api/timewax-observation?'+range,manager=id=>'/api/admin/timewax-observation?'+range+'&workerId='+id;
+  async function get(path,token,headers={}){
+    const res=await fetch(base+path,{headers:{...(token?{Authorization:'Bearer '+token}:{}),...headers}});
+    return {status:res.status,data:await res.json(),headers:res.headers};
+  }
+  for(const token of [null,keyA,previewKey])assert.equal((await get(self,token)).status,401);
+  assert.equal((await get(manager(a),employee)).status,403);
+  assert.equal((await get(manager(b),null,{Cookie:'adm_session='+admin})).status,403);
+  assert.equal((await get(self+'&workerId='+a,employee)).status,422);
+  assert.equal((await get(self+'&source=ADM',employee)).status,422);
+  assert.equal((await get('/api/timewax-observation?start=2026-02-31&end=2026-03-01',employee)).status,422);
+  assert.equal((await get('/api/timewax-observation?start=2026-01-01&end=2026-03-01',employee)).status,422);
+  const unknown=await get(self,employee);
+  assert.equal(unknown.status,200);assert.equal(unknown.data.complete,false);
+  assert.equal(unknown.data.fetchedAt,null);assert.deepEqual(unknown.data.events,[]);
+  assert.ok(unknown.data.days.every(d=>d.status==='unknown'&&d.lastObservedAt===null));
+  const now=Date.now(),old=now-20*60000;
+  const sample=(at,title)=>({version:1,complete:false,observedAt:new Date(at).toISOString(),start:'2026-01-05',end:'2026-01-10',
+    ambiguous:0,skipped:1,rows:[{date:'2026-01-05',code:'E000001',title}],
+    uncoded:[{date:'2026-01-06',title:'Synthetic service'}]});
+  const mappingA={userId:a,source:sourceA},mappingB={userId:b,source:sourceB};
+  await saveMappedObservation(db,mappingA,config.dbName,sample(old,'Owner old'),old);
+  await saveMappedObservation(db,mappingA,config.dbName,{...sample(now,'Owner current'),uncoded:[],skipped:0},now);
+  await saveMappedObservation(db,mappingB,config.dbName,sample(now,'Employee current'),now);
+  const before=await db.query('SELECT * FROM timewax_observations ORDER BY user_id,source_hash,observed_at');
+  const own=await get(self,null,{Cookie:'adm_session='+employee});
+  assert.equal(own.status,200);assert.equal(own.data.mode,'browser-observation');assert.equal(own.data.complete,false);
+  assert.deepEqual(own.data.events.map(e=>e.title),['Employee current','Synthetic service']);
+  assert.equal(own.data.events[1].code,null);assert.equal(own.data.days[6].status,'unknown');
+  assert.match(own.headers.get('cache-control'),/no-store/);
+  const adminOwn=await get(manager(a),admin);
+  assert.equal(adminOwn.status,200);
+  assert.deepEqual(adminOwn.data.events.map(e=>e.title),['Owner current','Synthetic service']);
+  assert.equal(adminOwn.data.events[0].stale,false);
+  assert.equal(adminOwn.data.events[1].stale,true);
+  assert.equal(adminOwn.data.events[1].notSeenInLatest,true);
+  assert.equal(adminOwn.data.days[0].status,'partial');
+  assert.deepEqual((await get(manager(b),admin)).data,own.data);
+  const serialized=JSON.stringify(own.data);
+  for(const hidden of [a,b,sourceA,sourceB,hash(keyB),keyB,'Owner current','sourceHash','userId','hours'])
+    assert.ok(!serialized.includes(hidden),'Unexpected scope or other account data');
+  assert.deepEqual(await db.query('SELECT * FROM timewax_observations ORDER BY user_id,source_hash,observed_at'),before);
+  // Config remap isolates prior observations even though the reviewed-pilot
+  // grant hash remains unchanged; no old-source rows returned.
+  config.timewaxReaderPreview.mappings[1].source='ADM Synthetic Remapped';
+  config.timewaxObservationReader.mappings[1].source='ADM Synthetic Remapped';
+  const remapped=await get(self,employee);
+  assert.equal(remapped.status,200);assert.deepEqual(remapped.data.events,[]);
+  assert.ok(remapped.data.days.every(d=>d.status==='unknown'));
+  config.timewaxReaderPreview.mappings[1].source=sourceB;
+  config.timewaxObservationReader.mappings[1].source=sourceB;
+  await db.execute('DELETE FROM timewax_access WHERE user_id=?',[b]);
+  assert.equal((await get(self,employee)).status,403);assert.equal((await get(manager(b),admin)).status,403);
+  await db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[b,pilotSourceHash(b),new Date().toISOString()]);
+  await db.execute('UPDATE users SET active=0 WHERE id=?',[b]);
+  assert.equal((await get(self,employee)).status,401);assert.equal((await get(manager(b),admin)).status,403);
+  await db.execute('UPDATE users SET active=1 WHERE id=?',[b]);
+  await db.execute('UPDATE sessions SET expires_at=? WHERE hash=?',['2000-01-01T00:00:00.000Z',tokenHash(employee)]);
+  assert.equal((await get(self,employee)).status,401);
+  const actual=config.dbName,settings=config.timewaxObservationReader;
+  config.dbName='u999_timewax_test';settings.testDbName=config.dbName;
+  assert.equal((await get(manager(a),admin)).status,403);
+  config.dbName=actual;settings.testDbName=actual;config.timewaxObservationReader={enabled:false};
+  assert.equal((await get(manager(a),admin)).status,404);
+  assert.deepEqual(await db.query('SELECT * FROM timewax_observations ORDER BY user_id,source_hash,observed_at'),before);
   for(const table of ['timewax_pilot_snapshots','entries','apk_work','projects','receipts'])
     assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM '+table)).n),0,table);
 });

@@ -24,7 +24,7 @@ import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
 import {timewaxPilotActive,pilotSnapshot,savePilotSnapshot,pilotSaveSchema,readPilotPlanning} from './timewax-pilot.mjs';
 import {READER_PREVIEW_PATH,previewOrigin,authorizePreview,inspectReaderPreview} from './timewax-reader-preview.mjs';
-import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ingestReaderObservation} from './timewax-observation-reader.mjs';
+import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ingestReaderObservation,readReaderObservation} from './timewax-observation-reader.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -251,6 +251,17 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   }
   read('get','/api/timewax',false,req=>timewaxView(req,false));
   read('get','/api/admin/timewax',true,req=>timewaxView(req,true));
+  // New partial observation contract is explicit. Old reviewed/Google
+  // planning routes are not silently replaced or interpreted as complete.
+  async function observationView(req,adminOnly){
+    const keys=Object.keys(req.query).sort().join(',');
+    if(keys!==(adminOnly?'end,start,workerId':'end,start'))
+      fail(422,'Timewax gözlem sorgusu geçersiz.');
+    return mutate(req,adminOnly,(c,viewer)=>readReaderObservation(c,config,viewer,
+      adminOnly?req.query.workerId:viewer.id,req.query.start,req.query.end));
+  }
+  read('get','/api/timewax-observation',false,req=>observationView(req,false));
+  read('get','/api/admin/timewax-observation',true,req=>observationView(req,true));
   read('get','/api/admin/timewax-pilot/:id',true,req=>mutate(req,true,(c,admin)=>pilotSnapshot(c,config,admin,req.params.id,req.query.weekStart)));
   write('put','/api/admin/timewax-pilot/:id',pilotSaveSchema,true,(req,p,c,admin)=>savePilotSnapshot(c,db,config,admin,req.params.id,p));
   read('get','/api/admin/timewax-access',true,(_req,user)=>timewaxAccounts(db,config,user.id));

@@ -4,7 +4,7 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {fail} from './api-support.mjs';
 import {timewaxPilotActive} from './timewax-pilot.mjs';
 import {normalizeObservation} from './timewax-observation.mjs';
-import {mappedObservationScope,saveMappedObservation} from './timewax-observation-store.mjs';
+import {mappedObservationScope,saveMappedObservation,readMappedObservations} from './timewax-observation-store.mjs';
 
 export const OBSERVATION_READER_PATH='/api/timewax-reader/observation';
 export const OBSERVATION_STAGING_URL='https://timewax-test.admtechnics.be';
@@ -73,4 +73,15 @@ export async function ingestReaderObservation(db,authorization,input,now=Date.no
   // independent, with no account identifier exposed by this receipt.
   const observationSha256=createHash('sha256').update(JSON.stringify({source:mapping.source,observation:normalized})).digest('hex');
   return {ok:true,mode:'staging-observation',complete:false,...result,observationSha256,coded:normalized.rows.length,uncoded:normalized.uncoded.length};
+}
+
+// Session-authenticated read access is independent of the recording token.
+// Do not expose source labels, account hashes or key configuration in replies.
+export async function readReaderObservation(c,config,viewer,id,start,end,now=Date.now()){
+  const s=config.timewaxObservationReader;
+  if(!validSettings(s,config))fail(404,'Timewax gözlem gösterimi kapalı.');
+  if(typeof id!=='string'||!ID.test(id))fail(422,'Timewax hesabı geçersiz.');
+  const selected=s.mappings.find(m=>m.userId===id);
+  if(!selected)fail(403,'Bu hesap için Timewax gözlem erişimi açık değil.');
+  return readMappedObservations(c,{userId:selected.userId,source:selected.source},s.testDbName,viewer,start,end,now);
 }
