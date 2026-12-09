@@ -1,6 +1,8 @@
 name: Build APK
 on:
   push:
+    branches-ignore:
+      - 'maintenance/mysql2-security-2026-12-09'
   workflow_dispatch:
 jobs:
   hostinger-node:

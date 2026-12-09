@@ -1,0 +1,42 @@
+name: Verify mysql2 security update (NOT a release)
+on:
+  push:
+    branches:
+      - 'maintenance/mysql2-security-2026-12-09'
+permissions:
+  contents: read
+jobs:
+  verify-security-lock:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: team-node
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve patched mysql2 patch release from npm
+        run: |
+          npm install --package-lock-only --ignore-scripts --save-exact 'mysql2@~3.26.3' --no-fund --no-audit
+          node --input-type=module -e 'import fs from "node:fs"; const p=JSON.parse(fs.readFileSync("package.json")), l=JSON.parse(fs.readFileSync("package-lock.json")), m=l.packages["node_modules/mysql2"]; const v=p.dependencies.mysql2; if(!/^3\\.26\\.\\d+$/.test(v)||Number(v.split(".")[2])<3||m.version!==v||l.packages[""].dependencies.mysql2!==v||!m.integrity?.startsWith("sha512-")||m.resolved!=="https://registry.npmjs.org/mysql2/-/mysql2-"+v+".tgz") throw Error("Unexpected lock"); console.log("Exact verified candidate:",v);'
+      - name: Verify install integrity without lifecycle scripts
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=moderate --json > security-audit.json
+      - name: Record source and lock checksums
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > security-source.txt
+          sha256sum package.json package-lock.json security-audit.json > security-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mysql2-security-lock-candidate
+          path: |
+            team-node/package.json
+            team-node/package-lock.json
+            team-node/security-audit.json
+            team-node/security-source.txt
+            team-node/security-sha256.txt
+          if-no-files-found: error
