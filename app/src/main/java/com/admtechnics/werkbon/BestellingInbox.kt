@@ -118,7 +118,76 @@ internal object BestellingInbox {
                     m.copy(proforma=null,reason="Tam posta taraması doğrulanmadı. Manuel PDF kontrolü gerekli.")
                 m.candidate.pdfSha256?.matches(Regex("[a-f0-9]{64}"))!=true->
                     m.copy(proforma=null,reason="PDF içeriği doğrulanamadı. Postayı yenileyin.")
+                current.candidates.any{other->other.order==null&&
+                    other.source.customerNames.any{it in m.candidate.source.customerNames}}->
+                    m.copy(proforma=null,reason="Aynı müşteri kapsamında okunamayan sipariş PDF'si var. Önce eki kontrol edin.")
                 else->m
+            }
+        }
+    }
+    /** One reader for ordinary foreground scan and the uncached final review.
+     * Provider boundaries are injectable for regression tests, not in production UI. */
+    internal suspend fun readScan(ctx:Context,names:List<String>,result:JSONObject,
+        previous:Snapshot=Snapshot(),alerts:Boolean=false,
+        download:suspend (BestellingMailSource)->ByteArray):Snapshot {
+        if(!result.getBoolean("configured"))return Snapshot(message="Bestelling posta bağlantısı henüz etkin değil.")
+        val rows=result.getJSONArray("candidates")
+        require(rows.length()<=MAX_CANDIDATES){"Posta aday sınırı aşıldı."}
+        val sources=(0 until rows.length()).map{BestellingMailSource.parse(rows.getJSONObject(it))}
+        require(sources.map{it.key}.distinct().size==sources.size)
+        require(sources.all{source->source.customerNames.all{it in names}})
+        require(sources.sumOf{it.size.toLong()}<=MAX_TOTAL_PDF){"Posta eklerinin toplam boyutu sınırı aştı."}
+        val prior=previous.candidates.associateBy{it.source}
+        val candidates=sources.map{source->
+            prior[source]?.takeIf{it.order!=null&&it.pdfSha256!=null}?:try{
+                val bytes=download(source)
+                check(bytes.size==source.size){"Posta eki değişti."}
+                BestellingMailCandidate(source,BestellingReader.readMailPdf(ctx,bytes),pdfSha256=digest(bytes))
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){BestellingMailCandidate(source,null,"PDF okunamadı; eki manuel kontrol edin.")}
+        }
+        return Snapshot(configured=true,candidates=candidates,checkedAt=System.currentTimeMillis(),
+            truncated=result.getBoolean("truncated"),alertsConfigured=alerts)
+    }
+    internal fun requireMatchingReview(state:AppState,current:Snapshot,expected:BestellingMailMatch):BestellingMailMatch =
+        reviewMatches(state,current).singleOrNull{
+            it.ready&&it.candidate==expected.candidate&&it.proforma==expected.proforma
+        }?:error("Bestelling eki veya proforma değişti; posta ve faturayı yeniden kontrol edin.")
+    internal suspend fun verifyFreshUsing(expected:BestellingMailMatch,state:()->AppState,
+        current:Snapshot,loadFresh:suspend ()->Snapshot):Snapshot {
+        requireMatchingReview(state(),current,expected)
+        val fresh=loadFresh()
+        requireMatchingReview(state(),fresh,expected)
+        return fresh
+    }
+    /** Last read-only gate before Billit reserves the durable financial intent.
+     * Re-read the bounded mailbox and ALL its relevant PDF bytes without cache.
+     * A new conflicting order, revoked scope, unreadable attachment, changed
+     * source or proforma aborts before any Billit invoice POST or journal entry. */
+    suspend fun verifyBeforeIssue(ctx:Context,expected:BestellingMailMatch)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            try{
+                val session=TeamCredentials.load(ctx)?:error("Ekip bağlantısı yok.")
+                val names=BestellingMailMatching.tracked(Store.load(ctx))
+                check(lastSession==session&&lastNames==names){"Posta bağlantısı veya takip kapsamı değişti."}
+                val current=mutable.value
+                val api=TeamApi(session)
+                val namesJson=JSONArray(names)
+                val fresh=verifyFreshUsing(expected,{Store.load(ctx)},current){
+                    val result=api.json("/api/admin/bestelling-mail/scan","POST",JSONObject().put("customerNames",namesJson))
+                    readScan(ctx,names,result,alerts=current.alertsConfigured){source->
+                        api.bestellingPdf(namesJson,source.messageId,source.partId)
+                    }
+                }
+                check(TeamCredentials.load(ctx)==session&&BestellingMailMatching.tracked(Store.load(ctx))==names&&mutable.value==current){
+                    "Posta bağlantısı değişti. Yeniden kontrol edin."
+                }
+                requireMatchingReview(Store.load(ctx),fresh,expected)
+                mutable.value=fresh
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                mutable.value=Snapshot(message="Fatura öncesi Bestelling kontrolü başarısız. Postayı yenileyin.")
+                throw e
             }
         }
     }
@@ -130,15 +199,14 @@ internal object BestellingInbox {
                 val names=BestellingMailMatching.tracked(Store.load(ctx))
                 check(lastSession==session&&lastNames==names){"Posta bağlantısı veya takip kapsamı değişti."}
                 val current=mutable.value
-                fun same(m:BestellingMailMatch)=m.ready&&m.candidate==expected.candidate&&m.proforma==expected.proforma
-                check(reviewMatches(Store.load(ctx),current).count(::same)==1){"Posta adayı artık eşleşmiyor."}
+                requireMatchingReview(Store.load(ctx),current,expected)
                 val source=expected.candidate.source
                 val bytes=TeamApi(session).bestellingPdf(JSONArray(names),source.messageId,source.partId)
                 requireSamePdf(expected.candidate,bytes)
                 check(TeamCredentials.load(ctx)==session&&BestellingMailMatching.tracked(Store.load(ctx))==names&&mutable.value==current){
                     "Posta bağlantısı değişti. Yeniden kontrol edin."
                 }
-                reviewMatches(Store.load(ctx),current).singleOrNull(::same)?:error("Proforma değişti. Yeniden kontrol edin.")
+                requireMatchingReview(Store.load(ctx),current,expected)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 mutable.value=Snapshot(message="Seçilen Bestelling eki doğrulanamadı. Postayı yeniden kontrol edin.")
@@ -163,27 +231,11 @@ internal object BestellingInbox {
                 val alerts=policy.optBoolean("alertsConfigured")
                 if(names.isEmpty()){clear();return@withContext}
                 val result=api.json("/api/admin/bestelling-mail/scan","POST",JSONObject().put("customerNames",namesJson))
-                if(!result.getBoolean("configured")){
-                    mutable.value=Snapshot(message="Bestelling posta bağlantısı henüz etkin değil.")
-                    return@withContext
-                }
-                val rows=result.getJSONArray("candidates")
-                require(rows.length()<=MAX_CANDIDATES){"Posta aday sınırı aşıldı."}
-                val sources=(0 until rows.length()).map{BestellingMailSource.parse(rows.getJSONObject(it))}
-                require(sources.map{it.key}.distinct().size==sources.size)
-                require(sources.all{source->source.customerNames.all{it in names}})
-                require(sources.sumOf{it.size.toLong()}<=MAX_TOTAL_PDF){"Posta eklerinin toplam boyutu sınırı aştı."}
-                val prior=old.candidates.associateBy{it.source}
-                val candidates=sources.map{source->
-                    prior[source]?.takeIf{it.order!=null&&it.pdfSha256!=null}?:try{
-                        val bytes=api.bestellingPdf(namesJson,source.messageId,source.partId)
-                        check(bytes.size==source.size){"Posta eki değişti."}
-                        BestellingMailCandidate(source,BestellingReader.readMailPdf(ctx,bytes),pdfSha256=digest(bytes))
-                    }catch(e:CancellationException){throw e}
-                    catch(e:Exception){BestellingMailCandidate(source,null,"PDF okunamadı; eki manuel kontrol edin.")}
+                val scanned=readScan(ctx,names,result,old,alerts){source->
+                    api.bestellingPdf(namesJson,source.messageId,source.partId)
                 }
                 if(TeamCredentials.load(ctx)!=session||BestellingMailMatching.tracked(Store.load(ctx))!=names){clear();return@withContext}
-                mutable.value=Snapshot(configured=true,candidates=candidates,checkedAt=System.currentTimeMillis(),truncated=result.getBoolean("truncated"),alertsConfigured=alerts)
+                mutable.value=scanned
             }catch(e:CancellationException){clear();throw e}
             catch(e:Exception){mutable.value=Snapshot(message="Bestelling posta kontrolü tamamlanamadı. Bağlantıyı kontrol edin.")}
         }

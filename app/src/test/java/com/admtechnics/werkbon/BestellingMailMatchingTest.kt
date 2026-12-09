@@ -42,6 +42,14 @@ class BestellingMailMatchingTest {
         assertThrows(IllegalStateException::class.java){BestellingInbox.requireSamePdf(c,ByteArray(source.size){2})}
         assertThrows(IllegalStateException::class.java){BestellingInbox.requireSamePdf(c,ByteArray(source.size-1))}
     }
+    @Test fun unreadableAttachmentBlocksOnlyItsPossibleCustomerScope(){
+        val valid=candidate().copy(pdfSha256="a".repeat(64))
+        val bad=BestellingMailCandidate(source.copy(messageId="broken"),null,"Broken PDF")
+        val unrelated=bad.copy(source=bad.source.copy(customerNames=listOf("Other synthetic customer")))
+        val snapshot=BestellingInbox.Snapshot(configured=true,candidates=listOf(valid,bad))
+        assertTrue(BestellingInbox.reviewMatches(state(),snapshot).none{it.ready})
+        assertEquals(1,BestellingInbox.reviewMatches(state(),snapshot.copy(candidates=listOf(valid,unrelated))).count{it.ready})
+    }
     @Test fun distinctFileContentsWithIdenticalParsedOrderAreNotSilentDuplicates(){
         val first=candidate().copy(pdfSha256="a".repeat(64))
         val second=first.copy(source=source.copy(messageId="second"),pdfSha256="b".repeat(64))

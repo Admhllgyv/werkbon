@@ -217,6 +217,10 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
             confirm=false;message="Saatler güncellendi. Yeni tutarı kontrol edip tekrar onaylayın.";messageError=true
             return
         }
+        val mailPreflight:(suspend ()->Unit)?=if(mailSourceKey.isBlank())null else {
+            val expected=mailMatch?:return
+            suspend { BestellingInbox.verifyBeforeIssue(ctx,expected) }
+        }
         confirm = false
         busy = true
         val sequenceNumber = String.format(Locale.ROOT, "%02d", availableProjects.indexOf(selectedProject) + 1)
@@ -227,7 +231,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
             reference.trim(), finalDescription, reverseCharge, { busy = false }, expectedWorkRevision=workRevision,
             environment=if(production)InvoiceEnvironment.PRODUCTION else InvoiceEnvironment.SANDBOX,
             approvedProduction=production&&productionConsent,approvedPartyId=if(production)livePartyId else "",
-            selectedWorkYear=selectedYear,selectedWorkWeek=selectedWeek,expectedExpenses=expenseSnapshot) { responseState ->
+            selectedWorkYear=selectedYear,selectedWorkWeek=selectedWeek,expectedExpenses=expenseSnapshot,
+            beforeReserve=mailPreflight) { responseState ->
             // The journal already persisted and verified the merged ledger and proforma.
             val issuedDraftId = draftId
             latestOnChange(responseState.copy(invoiceDrafts = responseState.invoiceDrafts.filterNot { it.id == issuedDraftId }))

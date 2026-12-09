@@ -38,6 +38,7 @@ internal fun BestellingInboxPanel(state:AppState,enabled:Boolean,onLocalPdf:(()-
         FinanceNotice(if(snapshot.alertsConfigured)"Sunucu bildirim ayarları mevcut; teslimat ayrıca doğrulanmalıdır." else "Kapalı APK bildirimi henüz yapılandırılmadı.")
         if(snapshot.message.isNotBlank())FinanceNotice(snapshot.message,true)
         if(snapshot.truncated)FinanceNotice("Son 45 günlük posta taraması sınırına ulaştı. Liste eksik olabilir; otomatik eşleşme seçimi kapalı. Manuel PDF ile kontrol edin.",true)
+        if(snapshot.candidates.any{it.order==null})FinanceNotice("Bazı sipariş ekleri okunamadı. İlgili müşteri için otomatik eşleşme kapalı; PDF'yi manuel kontrol edin.",true)
         if(verifyError.isNotBlank())FinanceNotice(verifyError,true)
         if(verifying)LinearProgressIndicator(Modifier.fillMaxWidth())
         AdmAction(if(snapshot.busy)"Kontrol ediliyor…" else "Postayı yenile",{scope.launch{BestellingInbox.refresh(ctx)}},

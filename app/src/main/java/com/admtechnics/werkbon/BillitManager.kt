@@ -46,6 +46,7 @@ object BillitManager {
         selectedWorkYear: Int? = null,
         selectedWorkWeek: Int? = null,
         expectedExpenses: List<Expense>? = null,
+        beforeReserve: (suspend () -> Unit)? = null,
         onSuccess: (AppState) -> Unit
     ) {
         if (environment==InvoiceEnvironment.SANDBOX&&(state.billitApiKey.isBlank()||state.billitPartyId.isBlank())) {
@@ -149,6 +150,9 @@ object BillitManager {
                 }
                 // A failed read-only preflight must not leave a fake pending POST.
                 val existing=withContext(Dispatchers.IO){BillitInvoiceTransport.find(connection,pending)}
+                // Mail-derived orders are rechecked just before the local
+                // reservation. No provider write or journal on failed preflight.
+                beforeReserve?.invoke()
                 DataFiles.withLock{
                     check(Store.load(ctx)==state){"Firma veya fatura ayarları değişti. Tekrar kontrol edin."}
                     check(expectedWorkRevision==null||WeekStore.changes.value==expectedWorkRevision){"Saatler değişti; tutarı yeniden onaylayın."}
