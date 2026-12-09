@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,6 +26,11 @@ import kotlin.math.abs
 @Composable
 fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                    requestOrderPdf: Boolean = false, onOrderPdfHandled: () -> Unit = {}) {
+    InvoicesScreenWithInbox(state,onChange,title,rememberBestellingInboxUiPort(),requestOrderPdf,onOrderPdfHandled)
+}
+@Composable
+internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,title:String,
+    inbox:BestellingInboxUiPort,requestOrderPdf:Boolean=false,onOrderPdfHandled:()->Unit={}) {
     val ctx = LocalContext.current
     var selectedProject by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -45,7 +51,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var mailProformaId by rememberSaveable { mutableStateOf("") }
     var mailReviewed by rememberSaveable { mutableStateOf(false) }
     var mailPdfHash by rememberSaveable { mutableStateOf("") }
-    val mailSnapshot by BestellingInbox.snapshot.collectAsState()
+    val mailSnapshot by inbox.snapshot.collectAsState()
     val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount,orderYear.takeIf{it>0})
     var draftId by rememberSaveable { mutableStateOf("") }
     var deletingDraft by remember { mutableStateOf<InvoiceDraft?>(null) }
@@ -249,7 +255,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         AdmCard {
             AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
             AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", ::openOrderPdf, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
-            BestellingInboxPanel(state,enabled=!busy&&!reading,onLocalPdf=::openOrderPdf){match->
+            BestellingInboxPanel(state,enabled=!busy&&!reading,port=inbox,onLocalPdf=::openOrderPdf){match->
                 val p=match.proforma
                 val imported=match.candidate.order
                 if(p!=null&&imported!=null){
@@ -386,7 +392,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
             mailMatch?.let{Text("E-posta: "+it.candidate.source.sender,style=MaterialTheme.typography.bodySmall)}
             FinanceNotice(if(mailValid)"PDF içeriği seçimde doğrulandı; proforma ve güncel tutar eşleşiyor." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
             Row(verticalAlignment=Alignment.CenterVertically){
-                Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy)
+                Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy,modifier=Modifier.testTag("bestelling-review-confirm"))
                 Text("Orijinal e-posta kaynağını, PDF'yi ve çalışma yılını doğruladım.",style=MaterialTheme.typography.bodySmall)
             }
         }
