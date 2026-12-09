@@ -30,6 +30,25 @@ class BestellingMailMatchingTest {
         assertFalse(BestellingMailMatching.match(state(),candidate().copy(source=source.copy(customerNames=listOf("Synthetic NL")))).ready)
         assertFalse(BestellingMailMatching.match(state().copy(projects=listOf(project,project.copy(name="Other",customerName="Synthetic NL"))),candidate()).ready)
     }
+    @Test fun incompleteAndBusyScansCannotOfferAutomaticReview(){
+        val bytes=ByteArray(source.size){1}
+        val c=candidate().copy(pdfSha256=BestellingInbox.digest(bytes))
+        val full=BestellingInbox.Snapshot(configured=true,candidates=listOf(c))
+        assertTrue(BestellingInbox.reviewMatches(state(),full).single().ready)
+        assertFalse(BestellingInbox.reviewMatches(state(),full.copy(truncated=true)).single().ready)
+        assertFalse(BestellingInbox.reviewMatches(state(),full.copy(busy=true)).single().ready)
+        assertFalse(BestellingInbox.reviewMatches(state(),full.copy(candidates=listOf(candidate()))).single().ready)
+        BestellingInbox.requireSamePdf(c,bytes)
+        assertThrows(IllegalStateException::class.java){BestellingInbox.requireSamePdf(c,ByteArray(source.size){2})}
+        assertThrows(IllegalStateException::class.java){BestellingInbox.requireSamePdf(c,ByteArray(source.size-1))}
+    }
+    @Test fun distinctFileContentsWithIdenticalParsedOrderAreNotSilentDuplicates(){
+        val first=candidate().copy(pdfSha256="a".repeat(64))
+        val second=first.copy(source=source.copy(messageId="second"),pdfSha256="b".repeat(64))
+        assertTrue(BestellingMailMatching.matches(state(),listOf(first,second)).none{it.ready})
+        val identical=second.copy(pdfSha256=first.pdfSha256)
+        assertEquals(1,BestellingMailMatching.matches(state(),listOf(first,identical)).count{it.ready})
+    }
     @Test fun conflictingDocumentsAndUsedOrdersCannotBeSelected(){
         val other=candidate(order.copy(order="BE261826")).copy(source=source.copy(messageId="second"))
         assertTrue(BestellingMailMatching.matches(state(),listOf(candidate(),other)).none{it.ready})

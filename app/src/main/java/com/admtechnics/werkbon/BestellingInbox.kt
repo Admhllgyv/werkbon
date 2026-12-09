@@ -14,6 +14,7 @@ import java.time.LocalDate
 import java.time.Instant
 import java.time.temporal.IsoFields
 import java.util.Locale
+import java.security.MessageDigest
 import kotlin.math.abs
 
 internal data class BestellingMailSource(
@@ -34,7 +35,7 @@ internal data class BestellingMailSource(
         }
     }
 }
-internal data class BestellingMailCandidate(val source:BestellingMailSource,val order:Bestelling?,val failure:String="")
+internal data class BestellingMailCandidate(val source:BestellingMailSource,val order:Bestelling?,val failure:String="",val pdfSha256:String?=null)
 internal data class BestellingMailMatch(val candidate:BestellingMailCandidate,val proforma:Proforma?,val reason:String) {
     val ready get()=proforma!=null
 }
@@ -83,7 +84,9 @@ internal object BestellingMailMatching {
             val order=m.candidate.order
             val otherOrder=raw.any{n->n!==m&&n.proforma?.id==p?.id&&n.candidate.order!=order}
             val reusedNumber=raw.any{n->n!==m&&order!=null&&n.candidate.order?.order==order.order&&n.candidate.order!=order}
-            if(p!=null&&(otherOrder||reusedNumber))m.copy(proforma=null,reason="Aynı sipariş/proforma için çelişen PDF'ler var; manuel kontrol gerekli.") else m
+            val differentFile=raw.any{n->n!==m&&order!=null&&n.candidate.order==order&&
+                n.candidate.pdfSha256!=null&&m.candidate.pdfSha256!=null&&n.candidate.pdfSha256!=m.candidate.pdfSha256}
+            if(p!=null&&(otherOrder||reusedNumber||differentFile))m.copy(proforma=null,reason="Aynı sipariş/proforma için çelişen PDF'ler var; manuel kontrol gerekli.") else m
         }.distinctBy { m -> if(m.ready) listOf(m.proforma?.id,m.candidate.order) else listOf(m.candidate.source.key) }
     }
 }
@@ -91,6 +94,8 @@ internal object BestellingMailMatching {
 /** Foreground-only private inbox: parsed metadata in memory, no mail credentials or PDFs in backup. */
 internal object BestellingInbox {
     const val INTERVAL_MS=300_000L
+    private const val MAX_CANDIDATES=48
+    private const val MAX_TOTAL_PDF=32*1024*1024
     data class Snapshot(val configured:Boolean=false,val busy:Boolean=false,val candidates:List<BestellingMailCandidate> = emptyList(),
         val checkedAt:Long=0,val truncated:Boolean=false,val message:String="",val alertsConfigured:Boolean=false)
     private val mutable=MutableStateFlow(Snapshot())
@@ -99,6 +104,48 @@ internal object BestellingInbox {
     private var lastSession:TeamConnection?=null
     private var lastNames:List<String> = emptyList()
     fun clear(){mutable.value=Snapshot()}
+    internal fun digest(bytes:ByteArray):String=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 0xff)}
+    internal fun requireSamePdf(candidate:BestellingMailCandidate,bytes:ByteArray){
+        check(candidate.pdfSha256?.matches(Regex("[a-f0-9]{64}"))==true&&bytes.size==candidate.source.size&&digest(bytes)==candidate.pdfSha256){
+            "Bestelling PDF eki değişti. Postayı yeniden kontrol edin."
+        }
+    }
+    fun reviewMatches(state:AppState,current:Snapshot):List<BestellingMailMatch>{
+        return BestellingMailMatching.matches(state,current.candidates).map{m->
+            when{
+                !m.ready->m
+                !current.configured||current.busy||current.truncated||current.message.isNotBlank()->
+                    m.copy(proforma=null,reason="Tam posta taraması doğrulanmadı. Manuel PDF kontrolü gerekli.")
+                m.candidate.pdfSha256?.matches(Regex("[a-f0-9]{64}"))!=true->
+                    m.copy(proforma=null,reason="PDF içeriği doğrulanamadı. Postayı yenileyin.")
+                else->m
+            }
+        }
+    }
+    /** Verify exact bytes from the allowed source before opening invoice review. */
+    suspend fun verifySelection(ctx:Context,expected:BestellingMailMatch):BestellingMailMatch=mutex.withLock{
+        withContext(Dispatchers.IO){
+            try{
+                val session=TeamCredentials.load(ctx)?:error("Ekip bağlantısı yok.")
+                val names=BestellingMailMatching.tracked(Store.load(ctx))
+                check(lastSession==session&&lastNames==names){"Posta bağlantısı veya takip kapsamı değişti."}
+                val current=mutable.value
+                fun same(m:BestellingMailMatch)=m.ready&&m.candidate==expected.candidate&&m.proforma==expected.proforma
+                check(reviewMatches(Store.load(ctx),current).count(::same)==1){"Posta adayı artık eşleşmiyor."}
+                val source=expected.candidate.source
+                val bytes=TeamApi(session).bestellingPdf(JSONArray(names),source.messageId,source.partId)
+                requireSamePdf(expected.candidate,bytes)
+                check(TeamCredentials.load(ctx)==session&&BestellingMailMatching.tracked(Store.load(ctx))==names&&mutable.value==current){
+                    "Posta bağlantısı değişti. Yeniden kontrol edin."
+                }
+                reviewMatches(Store.load(ctx),current).singleOrNull(::same)?:error("Proforma değişti. Yeniden kontrol edin.")
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                mutable.value=Snapshot(message="Seçilen Bestelling eki doğrulanamadı. Postayı yeniden kontrol edin.")
+                throw e
+            }
+        }
+    }
     suspend fun refresh(ctx:Context)=mutex.withLock{
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
@@ -121,16 +168,17 @@ internal object BestellingInbox {
                     return@withContext
                 }
                 val rows=result.getJSONArray("candidates")
-                require(rows.length()<=12){"Posta aday sınırı aşıldı."}
+                require(rows.length()<=MAX_CANDIDATES){"Posta aday sınırı aşıldı."}
                 val sources=(0 until rows.length()).map{BestellingMailSource.parse(rows.getJSONObject(it))}
                 require(sources.map{it.key}.distinct().size==sources.size)
                 require(sources.all{source->source.customerNames.all{it in names}})
+                require(sources.sumOf{it.size.toLong()}<=MAX_TOTAL_PDF){"Posta eklerinin toplam boyutu sınırı aştı."}
                 val prior=old.candidates.associateBy{it.source}
                 val candidates=sources.map{source->
-                    prior[source]?.takeIf{it.order!=null}?:try{
+                    prior[source]?.takeIf{it.order!=null&&it.pdfSha256!=null}?:try{
                         val bytes=api.bestellingPdf(namesJson,source.messageId,source.partId)
                         check(bytes.size==source.size){"Posta eki değişti."}
-                        BestellingMailCandidate(source,BestellingReader.readMailPdf(ctx,bytes))
+                        BestellingMailCandidate(source,BestellingReader.readMailPdf(ctx,bytes),pdfSha256=digest(bytes))
                     }catch(e:CancellationException){throw e}
                     catch(e:Exception){BestellingMailCandidate(source,null,"PDF okunamadı; eki manuel kontrol edin.")}
                 }

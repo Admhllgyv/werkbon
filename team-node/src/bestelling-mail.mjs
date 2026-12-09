@@ -3,7 +3,7 @@ import {fail} from './api-support.mjs';
 
 export const GMAIL_READONLY='https://www.googleapis.com/auth/gmail.readonly';
 const API='https://gmail.googleapis.com/gmail/v1/users/me/';
-const MAX_PDF=3*1024*1024,MAX_MESSAGES=20,MAX_CANDIDATES=12;
+const MAX_PDF=3*1024*1024,MAX_MESSAGES=60,MAX_CANDIDATES=48,MAX_TOTAL_PDF=32*1024*1024,PAGE_SIZE=20;
 const EMAIL=/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,63}$/;
 const MESSAGE_ID=/^[A-Za-z0-9_-]{1,120}$/;
 const PART_ID=/^(?:\d{1,4}(?:\.\d{1,4}){0,7})?$/;
@@ -142,22 +142,41 @@ export async function scanBestellingMail(config,names,{fetchImpl=globalThis.fetc
   const senders=[...new Set(rules.flatMap(r=>r.senders))];
   // Gmail query contains only validated literal addresses. Fetch exact From again; the query alone is not trusted.
   const q='{'+senders.map(sender=>'from:'+sender).join(' ')+'} newer_than:'+recentDays+'d has:attachment filename:pdf';
-  const page=await get(fetchImpl,token,'messages?'+new URLSearchParams({q,maxResults:String(MAX_MESSAGES),fields:'messages(id),nextPageToken'}),256*1024);
-  const ids=Array.isArray(page.messages)?page.messages.map(m=>m.id).filter(id=>typeof id==='string'&&MESSAGE_ID.test(id)):[];
-  let truncated=!!page.nextPageToken||ids.length>MAX_MESSAGES;
-  const found=[];
-  // Bounded parallel batches. Fail a scan rather than misrepresent a partial provider response as complete.
-  const unique=[...new Set(ids)].slice(0,MAX_MESSAGES);
+  // Three bounded pages; do not silently stop at the first batch of orders.
+  const ids=new Set(),tokens=new Set();let pageToken=null,truncated=false;
+  for(let pageIndex=0;pageIndex<MAX_MESSAGES/PAGE_SIZE;pageIndex++){
+    const params=new URLSearchParams({q,maxResults:String(PAGE_SIZE),fields:'messages(id),nextPageToken'});
+    if(pageToken!==null)params.set('pageToken',pageToken);
+    const page=await get(fetchImpl,token,'messages?'+params,256*1024);
+    if(!page||typeof page!=='object'||Array.isArray(page)||
+      (Object.hasOwn(page,'messages')&&!Array.isArray(page.messages)))mailboxError();
+    const messages=page.messages||[];
+    if(messages.length>PAGE_SIZE)mailboxError();
+    for(const entry of messages){
+      if(!entry||typeof entry.id!=='string'||!MESSAGE_ID.test(entry.id))mailboxError();
+      if(ids.has(entry.id))truncated=true;
+      ids.add(entry.id);
+    }
+    if(!page.nextPageToken){pageToken=null;break;}
+    if(typeof page.nextPageToken!=='string'||page.nextPageToken.length>4096||tokens.has(page.nextPageToken))mailboxError();
+    pageToken=page.nextPageToken;tokens.add(pageToken);
+  }
+  if(pageToken!==null)truncated=true;
+  const found=[],unique=[...ids];
   for(let i=0;i<unique.length;i+=4){
     const messages=await Promise.all(unique.slice(i,i+4).map(id=>message(fetchImpl,token,id)));
     for(let j=0;j<messages.length;j++){
       if(messages[j].id!==unique[i+j])mailboxError();
       found.push(...candidateParts(messages[j],rules));
     }
-    if(found.length>MAX_CANDIDATES){truncated=true;break;}
   }
   found.sort((a,b)=>b.receivedAt.localeCompare(a.receivedAt)||a.messageId.localeCompare(b.messageId)||a.partId.localeCompare(b.partId));
-  return {enabled:true,configured:true,candidates:found.slice(0,MAX_CANDIDATES).map(publicCandidate),truncated};
+  const candidates=[];let total=0;
+  for(const item of found){
+    if(candidates.length>=MAX_CANDIDATES||total+item.size>MAX_TOTAL_PDF){truncated=true;break;}
+    total+=item.size;candidates.push(publicCandidate(item));
+  }
+  return {enabled:true,configured:true,candidates,truncated};
 }
 export async function downloadBestellingPdf(config,names,messageId,partId,{fetchImpl=globalThis.fetch}={}){
   const rules=mailboxScope(config,names);

@@ -44,6 +44,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var mailSourceKey by rememberSaveable { mutableStateOf("") }
     var mailProformaId by rememberSaveable { mutableStateOf("") }
     var mailReviewed by rememberSaveable { mutableStateOf(false) }
+    var mailPdfHash by rememberSaveable { mutableStateOf("") }
     val mailSnapshot by BestellingInbox.snapshot.collectAsState()
     val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount,orderYear.takeIf{it>0})
     var draftId by rememberSaveable { mutableStateOf("") }
@@ -102,7 +103,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     orderWeek = imported.week
                     orderAmount = imported.amount
                     orderYear=imported.year?:0
-                    mailSourceKey="";mailProformaId="";mailReviewed=false
+                    mailSourceKey="";mailProformaId="";mailReviewed=false;mailPdfHash=""
                     reference = imported.reference
                     description = ""
                     manual = false
@@ -145,8 +146,8 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     val totalLabor = r2(totalHours * customerRate)
     val calculatedSubtotal = r2(totalLabor + totalExpenses)
     val subtotal = if (manual) r2(financeNumber(manualAmount) ?: 0.0) else calculatedSubtotal
-    val mailMatch = if(mailSourceKey.isBlank())null else BestellingMailMatching.matches(state,mailSnapshot.candidates).singleOrNull{
-        it.candidate.source.key==mailSourceKey&&it.proforma?.id==mailProformaId&&it.candidate.order==order
+    val mailMatch = if(mailSourceKey.isBlank())null else BestellingInbox.reviewMatches(state,mailSnapshot).singleOrNull{
+        it.candidate.source.key==mailSourceKey&&it.proforma?.id==mailProformaId&&it.candidate.order==order&&it.candidate.pdfSha256==mailPdfHash
     }
     val mailValid = mailSourceKey.isBlank() || (mailMatch?.proforma?.let{
         it.year==selectedYear&&it.week==selectedWeek&&resolveProject(state,it.projectName)==selectedProjectInfo&&
@@ -172,7 +173,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     val productionException=bestellingUnverified||(customer?.proformaRequired==true&&matchedProforma?.reference.isNullOrBlank()&&(order==null||!matchesOrder))
     val productionSignature=customer?.workflow?.signatureRequired==true
     val currentReview=listOf(state,selectedProject,selectedYear,selectedWeek,workRevision,weekEntries,expenseSnapshot,
-        subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,
+        subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,mailSourceKey,mailProformaId,mailPdfHash,mailMatch,
         liveMode,liveNumber.trim(),livePartyId)
     val reviewValid=reviewed==currentReview
     val productionConsent=liveApproved&&(!productionException||liveExceptionApproved)&&(!productionSignature||liveSignatureChecked)
@@ -192,7 +193,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         btwRate = draft.vatRate
         reverseCharge = draft.reverseCharge
         orderNumber = ""; orderProject = ""; orderWeek = 0; orderAmount = 0.0; orderYear = 0
-        mailSourceKey = ""; mailProformaId = ""; mailReviewed = false
+        mailSourceKey = ""; mailProformaId = ""; mailReviewed = false; mailPdfHash = ""
         liveMode = false; liveNumber = ""; liveApproved = false
         confirm = false; reviewed = null
     }
@@ -253,7 +254,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         .singleOrNull{resolveProject(state,it)==project}?:p.projectName
                     orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week;orderAmount=imported.amount
                     orderYear=imported.year?:0
-                    mailSourceKey=match.candidate.source.key;mailProformaId=p.id;mailReviewed=false
+                    mailSourceKey=match.candidate.source.key;mailProformaId=p.id;mailReviewed=false;mailPdfHash=match.candidate.pdfSha256.orEmpty()
                     reference=imported.reference;description="";manual=false
                     message="E-posta adayı seçildi. Kaynağı, yılı ve güncel tutarı doğrulayın.";messageError=false;orderSheet=true
                 }
@@ -378,7 +379,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         FinanceNotice(if(order.year!=null)"PDF çalışma yılı: "+order.year else "PDF'de çalışma yılı yok; çalışma yılını doğrulayın.")
         if(mailSourceKey.isNotBlank()){
             mailMatch?.let{Text("E-posta: "+it.candidate.source.sender,style=MaterialTheme.typography.bodySmall)}
-            FinanceNotice(if(mailValid)"Posta adayı mevcut proforma ve güncel tutarla eşleşiyor." else "Posta adayı artık eşleşmiyor veya mevcut değil. Yeniden kontrol edin.",!mailValid)
+            FinanceNotice(if(mailValid)"PDF içeriği seçimde doğrulandı; proforma ve güncel tutar eşleşiyor." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy)
                 Text("Orijinal e-posta kaynağını, PDF'yi ve çalışma yılını doğruladım.",style=MaterialTheme.typography.bodySmall)
@@ -393,7 +394,7 @@ fun InvoicesScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
         } else Text("Tek bir proforma eşleşmedi. Doğrudan fatura oluşturabilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AdmAction("Bestelling tutarını kullan", { manual = true; manualAmount = order.amount.toString() }, Modifier.fillMaxWidth(), Icons.Default.Euro, primary = false, enabled = !busy && mailSourceKey.isBlank())
         AdmAction("Kontrolü tamamla", { orderSheet = false }, Modifier.fillMaxWidth(), Icons.Default.Check)
-        TextButton(onClick = { orderNumber = ""; orderYear=0;mailSourceKey="";mailProformaId="";mailReviewed=false;reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
+        TextButton(onClick = { orderNumber = ""; orderYear=0;mailSourceKey="";mailProformaId="";mailReviewed=false;mailPdfHash="";reference = ""; message = ""; orderSheet = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("PDF seçimini kaldır") }
     }
 
     if (confirm) AdmSheet("Faturayı kontrol edin", { confirm = false }, if(liveMode)"CANLI · gerçek fatura oluşturulacak" else "Billit sandbox'a aktarılacak") {

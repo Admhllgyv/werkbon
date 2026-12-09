@@ -67,3 +67,40 @@ test('mixed forwarded order mail filters individual attachments before the candi
   await assert.rejects(downloadBestellingPdf(config,names,'message1','1',m),{status:404});
   assert.deepEqual(await downloadBestellingPdf(config,names,'message1','18',m),pdf);
 });
+
+test('multiple provider pages and batches of order attachments are scanned without the former twelve-document cutoff',async()=>{
+  const requests=[];
+  const fetchImpl=async(url)=>{
+    requests.push(url);
+    if(url.includes('oauth2.googleapis.com'))return Response.json({access_token:'synthetic',token_type:'Bearer',scope:GMAIL_READONLY});
+    if(url.includes('messages?')){
+      const page=new URL(url).searchParams.get('pageToken');
+      return Response.json(page?{messages:[{id:'mail2'}]}:{messages:[{id:'mail1'}],nextPageToken:'page-two'});
+    }
+    const id=url.includes('/mail1?')?'mail1':'mail2';
+    const parts=Array.from({length:10},(_,i)=>({partId:String(i+1),mimeType:'application/pdf',
+      filename:'Bestelling-BE0000'+String(i).padStart(2,'0')+'.pdf',body:{size:pdf.length,attachmentId:'attachment'+i}}));
+    return Response.json({...msg,id,payload:{...msg.payload,parts}});
+  };
+  const scanned=await scanBestellingMail(config,names,{fetchImpl});
+  assert.equal(scanned.candidates.length,20);
+  assert.equal(scanned.truncated,false);
+  assert.equal(new Set(scanned.candidates.map(c=>c.messageId+':'+c.partId)).size,20);
+  assert.ok(requests.some(u=>u.includes('pageToken=page-two')));
+});
+test('bounded scan marks unfinished provider pages or candidate overflow and refuses repeated cursor',async()=>{
+  const mockPages=repeat=>async url=>{
+    if(url.includes('oauth2.googleapis.com'))return Response.json({access_token:'synthetic',token_type:'Bearer',scope:GMAIL_READONLY});
+    if(url.includes('messages?')){
+      const token=new URL(url).searchParams.get('pageToken');
+      const n=token?Number(token)+1:1;
+      return Response.json({messages:[{id:'mail'+n}],nextPageToken:repeat?'1':String(n)});
+    }
+    const id=/\/messages\/(mail\d+)\?/.exec(url)[1];
+    const parts=Array.from({length:20},(_,i)=>({partId:String(i+1),mimeType:'application/pdf',filename:'Bestelling-'+i+'.pdf',body:{size:pdf.length,attachmentId:'a'+i}}));
+    return Response.json({...msg,id,payload:{...msg.payload,parts}});
+  };
+  const result=await scanBestellingMail(config,names,{fetchImpl:mockPages(false)});
+  assert.equal(result.candidates.length,48);assert.equal(result.truncated,true);
+  await assert.rejects(scanBestellingMail(config,names,{fetchImpl:mockPages(true)}),{status:503});
+});
