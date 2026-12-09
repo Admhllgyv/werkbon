@@ -1,5 +1,15 @@
 # ADM Technics — 9 Aralık 2026 akşam devri
 
+## Güncel geliştirme — kısmi gözlem modülü
+
+Önceki bağlantı kabulü tamamlandı; tekrar Hostinger kurulum adımı yok. İlk kalıcı gözlem hazırlığı için gerçek kod eklendi:
+- [Gözlem modülü](team-node/src/timewax-observation.mjs) — 6ef90a48d3f5915676d408d70195fc5b4addef65.
+- [15 regresyon testi](team-node/tests/timewax-observation.test.mjs) — 16f331f3be40b097ac0e64f6145ceea92ece7753.
+- Her test gövdesi izole JavaScript test/assert adaptörüyle çalıştırıldı: 15/15 başarılı. İki GitHub dosyası kaynakla birebir doğrulandı. Native Node test komutu ve MariaDB çalıştırılmadı; [CI 48396111216](https://github.com/Admhllgyv/werkbon/actions/runs/48396111216) son kontrolde in_progress. Önce bu CI sonucuna bak, başarıyı varsayma.
+- Modül I/O yapmaz, endpoint ve DB tablosuna henüz bağlı değildir. Tek yetkili kaynak kapsamı (userId + güncel sourceHash), kesin dönem, 10 dakika taze giriş, 1 dakika ileri saat toleransı, canonical içerik, boş/belirsiz/tamlık iddiası reddi, tekrar/eski/çelişkili gözlem kararı, eski satırı koruyan projeksiyon, kodsuz tarih/etiket, unknown/partial/stale günleri ve son görülen satır durumunu üretir. 15 dk stale eşiği geliştirme varsayımıdır, gerçek kaynak davranışıyla kabul edilecek. Sadece görünen satırlardan dönem uydurma; gerçek Agenda kapsamı doğrulanarak tarih aralığı alınmalı.
+- **Sıradaki kodlama:** ayrı additive DB tablosu ve transactional insert adapter (aynı scope ve timestamp benzersizliği, canonical SHA256, exact retry, latest kontrolü, eşzamanlılık); backup/restore, migration, retention ve DB testleri. Sonra ayrı varsayılan kapalı kayıt yetkisi/endpoint, exact kaynak hash ve aktif grant recheck, istemci kapsamı ve UI. Preview-only anahtarı yazma yetkisi almaz. Okuma projeksiyonunda eksik veya başarısız gözlem silme/iptal değildir. UI henüz bağlanmadı.
+- APK/portal dağıtım yapılmadı; şema 30 ve RC6 staging aynen duruyor. Issue #4 açık fiziksel cihaz kabul kapısıdır; Timewax çalışması bu kapıyı kapatmaz. Kullanıcıdan yeni işlem istenmiyor. Geliştirme dalında ilerle, sabit test dalına ve canlıya dokunma.
+
 ## Güncel kontrol noktası — bağlantı kabulü tamamlandı
 
 **Bu bölüm, aşağıdaki eski kurulum talimatlarının önündedir.** Ayrı Hostinger test uygulaması çalışıyor; Chrome 0.5.0, sentetik aktarım ve iki gerçek kaynak için ayrı no-write aktarımı doğrulandı. İlk gerçek aktarım kullanıcı beyanıyla, ikinci gerçek aktarım ekranıyla doğrulandı. Kullanıcı son SQL kontrolünde `timewax_pilot_snapshots`, `entries`, `apk_work`, `projects`, `receipts` sayaçlarının beşinin de 0 olduğunu bildirdi. Bu son kontrol kullanıcı beyanıdır; tüm veritabanı tablolarının bağımsız karşılaştırması değildir. Önceki bağlantı kabulü tekrar edilmeyecek.
