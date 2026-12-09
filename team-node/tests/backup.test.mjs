@@ -56,7 +56,7 @@ function readSyntheticRecords(bytes) {
 function encryptSyntheticRecords(records) {
   const content = records.filter(r => r.type !== 'manifest');
   const version=content[0]?.schemaVersion;
-  const archiveTables=TABLES.filter(t=>(version>=27||t!=='whatsapp_manager_summaries')&&(version>=22||t!=='whatsapp_weekly_missing')&&(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
+  const archiveTables=TABLES.filter(t=>(version>=28||t!=='receipt_corrections')&&(version>=27||t!=='whatsapp_manager_summaries')&&(version>=22||t!=='whatsapp_weekly_missing')&&(version>=18||t!=='whatsapp_event_settings')&&(version>=16||t!=='whatsapp_delivery_window')&&(version>=15||t!=='whatsapp_template_drafts')&&(version>=14||t!=='staff_correction_requests')&&(version>=13||t!=='apk_worker_defaults')&&(version>=12||t!=='timewax_access')&&(version>=11||!['bestelling_mail_policies','bestelling_mail_alerts'].includes(t))&&(version>=10||t!=='signature_reminders')&&(version>=9||t!=='work_corrections')&&(version>=8||t!=='period_signatures')&&(version>=7||!['customer_workflows','workflow_notifications'].includes(t))&&(version>=6||t!=='whatsapp_work_requests')&&(version>=4||t!=='reminder_schedules'));
   const counts = Object.fromEntries(archiveTables.map(t => [t, 0]));
   const digest = createHash('sha256');
   for (const r of content) { digest.update(JSON.stringify(r) + '\n'); if (r.type === 'row' && Object.hasOwn(counts, r.table)) counts[r.table]++; }
@@ -606,7 +606,7 @@ integration('manager summary schedules restore without replay and schema 26 back
   }
   const report=await backupDatabase(f.db);
   const restored=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(restored.db,report.path)).schemaVersion,27);
+  assert.equal((await restoreBackup(restored.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.deepEqual(await restored.db.one('SELECT enabled,weekday,clock FROM whatsapp_manager_summaries'),{enabled:1,weekday:5,clock:'19:00'});
   assert.equal((await restored.db.one("SELECT status FROM workflow_notifications WHERE event='manager_weekly'")).status,'uncertain');
   const previous=path.join(f.dir,'v26.admbak');
@@ -618,4 +618,24 @@ integration('manager summary schedules restore without replay and schema 26 back
   assert.equal((await restoreBackup(upgraded.db,previous)).schemaVersion,26);
   assert.equal(await upgraded.db.one('SELECT id FROM whatsapp_manager_summaries'),null);
   assert.equal((await upgraded.db.one("SELECT status FROM workflow_notifications WHERE event='missing_work'")).status,'delivered');
+});
+
+
+integration('receipt correction journal and cancelled evidence survive encrypted restore',async t=>{
+  const f=await seed(t);
+  const {prepareReceiptCorrection,completeReceiptCorrection}=await import('../src/receipt-corrections.mjs');
+  const admin={id:f.uid};
+  const op=await f.db.transaction(async c=>{
+    await c.execute('DELETE FROM entry_receipts WHERE receipt_id=?',[f.rid]);
+    const row=await c.one('SELECT * FROM receipts WHERE id=?',[f.rid]);
+    return prepareReceiptCorrection(c,f.db,admin,row,{revision:1,action:'cancel',photoSha256:HASH(NORMALIZED),reason:'Synthetic test'});
+  });
+  const prepared=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  assert.equal((await restoreBackup(target.db,prepared.path)).schemaVersion,SCHEMA_VERSION);
+  const result=await target.db.transaction(c=>completeReceiptCorrection(c,target.db,admin,op.id,1));
+  assert.equal(result.receipt.status,'cancelled');
+  const completed=await target.db.one('SELECT state FROM receipt_corrections WHERE id=?',[op.id]);
+  assert.equal(completed.state,'completed');
+  assert.deepEqual((await target.db.one("SELECT data FROM receipt_files WHERE receipt_id=? AND kind='original'",[f.rid])).data,PHOTO);
 });

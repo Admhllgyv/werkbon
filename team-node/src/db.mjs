@@ -75,6 +75,10 @@ export class Database {
         for (const statement of SCHEMA) await conn.query(statement);
         await migrateEntryStatus(conn);
         await extendCheck(conn,{
+          table:'receipts',column:/\bstatus\b/i,legacy:['draft','submitted','approved','imported'],added:['cancelled'],
+          name:'receipts_status_allowed',check:"CHECK(status IN ('draft','submitted','approved','imported','cancelled'))",label:'Fiş durumu',
+        });
+        await extendCheck(conn,{
           table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,
           added:[...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION,
             CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION,

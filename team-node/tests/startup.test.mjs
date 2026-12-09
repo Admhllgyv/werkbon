@@ -130,3 +130,22 @@ test(`named v${versionNumber} workflow CHECK adds ${nextEvent} and keeps ${exist
   await assert.rejects(insert('c','unknown_event'));
 });
 }
+
+
+test('schema 27 receipt status check migrates without removing existing rows',{skip:!hasTestDb},async t=>{
+  const {db}=await testDatabase(t);
+  const [[version]]=await db.pool.query('SELECT VERSION() AS version');
+  const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
+  await db.pool.query('ALTER TABLE receipts '+drop+" receipts_status_allowed, ADD CONSTRAINT receipts_old_status CHECK(status IN ('draft','submitted','approved','imported'))");
+  await db.execute('DELETE FROM schema_versions WHERE version>=28');
+  await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(27,'2026-12-08T00:00:00.000Z')");
+  const owner=await db.createAdmin('receipt-migration-owner','Synthetic owner','Migration-test-password-2026');
+  const rid='a'.repeat(32),stamp='2026-12-08T00:00:00.000Z';
+  await db.execute("INSERT INTO receipts(id,user_id,ocr_text,status,filename,mime_type,created_at,updated_at) VALUES(?,?,'','draft','synthetic.jpg','image/jpeg',?,?)",[rid,owner,stamp,stamp]);
+  await assert.rejects(db.execute("UPDATE receipts SET status='cancelled' WHERE id=?",[rid]));
+  await db.init();await db.init();
+  assert.equal((await db.one('SELECT status FROM receipts WHERE id=?',[rid])).status,'draft');
+  await db.execute("UPDATE receipts SET status='cancelled' WHERE id=?",[rid]);
+  assert.equal((await db.one('SELECT status FROM receipts WHERE id=?',[rid])).status,'cancelled');
+  await assert.rejects(db.execute("UPDATE receipts SET status='unknown' WHERE id=?",[rid]));
+});

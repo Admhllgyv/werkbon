@@ -584,7 +584,7 @@ function receiptTile(r,admin=false,day=null) {
     admin?el('p',{},r.workerName||state.users.find(u=>u.id===r.workerId)?.name||'Çalışan'):null,
     el('p',{},staffProjectTitle(p||r)),
     badge(r.status || (r.confirmed?'submitted':'draft')),
-    button(['approved','imported'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin,day),'small', 'receipt')));
+    button(['approved','imported','cancelled'].includes(r.status)?st('view'):st('checkReceipt'),()=>receiptDialog(r,admin,day),'small', 'receipt')));
   return card;
 }
 function chooseReceipt(camera=false,day=null) {
@@ -604,7 +604,7 @@ function chooseReceipt(camera=false,day=null) {
   input.addEventListener('cancel',()=>input.remove(),{once:true});input.click();
 }
 function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
-  const locked=['approved','imported'].includes(receipt.status);
+  const locked=['approved','imported','cancelled'].includes(receipt.status);
   const dayEditor=Boolean(day&&!admin);
   const title=st(locked?'receiptDetail':dayEditor?(newlyUploaded?'addReceipt':'editReceipt'):'checkReceipt');
   showModal(title,body=>{

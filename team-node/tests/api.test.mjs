@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createHmac } from 'node:crypto';
+import { createHmac, createHash } from 'node:crypto';
 import { createApp } from '../src/app.mjs';
 import { parseReceipt } from '../src/ocr.mjs';
 import { todayAmsterdam } from '../src/api-support.mjs';
@@ -888,6 +888,63 @@ integration('receipt proposal, confirmation, immutable images, revisions and exp
   assert.equal((await f.request('POST', `/api/admin/receipts/${r.id}/approve`, { revision: 2 }, f.admin)).status, 200);
   assert.equal((await f.request('GET', '/api/admin/export', undefined, f.admin)).data.receipts[0].amount, 12.1);
   assert.equal((await f.request('PUT', `/api/receipts/${r.id}`, { revision: 2, amount: 15, receiptDate: '2026-12-04', projectId: f.pid, category: 'Diğer' }, f.employee)).status, 409);
+});
+
+integration('manager receipt corrections reserve exact revisions, keep both photos and reject stale edits', async t=>{
+  const f=await fixture(t),r=await f.upload(),root='/api/admin/receipts/'+r.id;
+  const photoSha256=createHash('sha256').update(JPEG).digest('hex');
+  const confirm={revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'};
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,confirm,f.employee)).status,200);
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('POST','/api/admin/import-ack',{receiptIds:[r.id]},f.admin)).status,200);
+  const lookup=()=>f.request('GET',root+'/werkbon',undefined,f.admin);
+  const prepare=(payload,token=f.admin)=>f.request('POST',root+'/prepare-correction',payload,token);
+  const complete=(id,revision,token=f.admin)=>f.request('POST','/api/admin/receipt-corrections/'+id+'/complete',{revision},token);
+  const p={revision:2,action:'edit',photoSha256,amount:13.45,receiptDate:'2026-12-05',projectId:f.pid,category:'Parking'};
+  assert.equal((await f.request('GET',root+'/werkbon',undefined,f.employee)).status,403);
+  assert.equal((await lookup()).data.photoSha256,photoSha256);
+  assert.equal((await prepare(p,f.employee)).status,403);
+  assert.equal((await prepare({...p,revision:1})).status,409);
+  assert.equal((await prepare({...p,photoSha256:'0'.repeat(64)})).status,409);
+  assert.equal((await prepare({...p,amount:13.451})).status,422);
+  const prepared=await prepare(p);assert.equal(prepared.status,200,JSON.stringify(prepared.data));
+  const op=prepared.data.correction;
+  assert.equal(op.state,'prepared');
+  assert.equal((await prepare(p)).data.correction.id,op.id);
+  assert.equal((await prepare({...p,amount:99})).status,409);
+  assert.equal((await lookup()).data.receipt.amount,12.1);
+  assert.equal((await f.request('GET','/api/admin/export?includeImported=true',undefined,f.admin)).data.receipts.length,0);
+  assert.equal((await f.request('POST','/api/admin/import-ack',{receiptIds:[r.id]},f.admin)).status,409);
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({receiptIds:[r.id]}),f.employee)).status,409);
+  assert.equal((await complete(op.id,2,f.employee)).status,403);
+  assert.equal((await complete(op.id,1)).status,409);
+  const done=await complete(op.id,2);assert.equal(done.status,200,JSON.stringify(done.data));
+  assert.equal(done.data.receipt.amount,13.45);assert.equal(done.data.receipt.revision,3);
+  assert.equal(done.data.receipt.workerId,f.uid);assert.equal(done.data.receipt.status,'imported');
+  assert.equal((await complete(op.id,2)).data.receipt.revision,3);
+  assert.equal((await f.request('GET','/api/receipts',undefined,f.employee)).data.receipts.find(x=>x.id===r.id).receiptDate,'2026-12-05');
+  const cancel=await prepare({revision:3,action:'cancel',photoSha256,reason:'Synthetic manager cancellation'});
+  assert.equal(cancel.status,200,JSON.stringify(cancel.data));
+  const removed=await complete(cancel.data.correction.id,3);
+  assert.equal(removed.status,200);assert.equal(removed.data.receipt.status,'cancelled');
+  assert.equal(removed.data.receipt.revision,4);
+  assert.equal((await complete(cancel.data.correction.id,3)).status,200);
+  assert.equal((await complete(op.id,2)).status,409);
+  assert.equal((await f.request('GET','/api/admin/export?includeImported=true',undefined,f.admin)).data.receipts.length,0);
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{...confirm,revision:4},f.employee)).status,409);
+  assert.equal((await f.request('POST','/api/entries',f.entryBody({receiptIds:[r.id]}),f.employee)).status,422);
+  assert.deepEqual((await f.request('GET','/api/receipts/'+r.id+'/image?original=true',undefined,f.employee)).bytes,PNG);
+  assert.deepEqual((await f.request('GET','/api/receipts/'+r.id+'/image',undefined,f.admin)).bytes,JPEG);
+  assert.equal((await f.db.query('SELECT * FROM receipt_corrections WHERE receipt_id=?',[r.id])).length,2);
+});
+integration('manager receipt correction preserves existing linked work evidence',async t=>{
+  const f=await fixture(t),r=await f.upload(),root='/api/admin/receipts/'+r.id;
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  const e=await f.entry({receiptIds:[r.id]});
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  assert.equal((await f.request('POST',root+'/prepare-correction',{revision:2,action:'cancel',photoSha256:createHash('sha256').update(JPEG).digest('hex'),reason:'Synthetic cancellation'},f.admin)).status,409);
+  assert.ok(await f.db.one('SELECT 1 FROM entry_receipts WHERE entry_id=? AND receipt_id=?',[e.id,r.id]));
+  assert.equal((await f.db.one('SELECT status FROM receipts WHERE id=?',[r.id])).status,'approved');
 });
 
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {

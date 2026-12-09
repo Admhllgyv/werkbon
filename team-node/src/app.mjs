@@ -25,6 +25,7 @@ import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
+import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection} from './receipt-corrections.mjs';
 import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -263,7 +264,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const receiptIds = [...new Set(payload.receiptIds)];
     for (const rid of receiptIds) {
       const receipt = await c.one('SELECT * FROM receipts WHERE id=? AND user_id=?', [rid, workerId]);
-      if (!receipt) fail(422, 'Fiş bu çalışana ait değil.');
+      if (!receipt || receipt.status==='cancelled') fail(422, 'Fiş bu çalışana ait değil veya iptal edilmiş.');
+      if(await pendingReceiptCorrection(c,rid))fail(409,'Fiş için yönetici düzeltmesi sürüyor.');
       if (payload.status === 'submitted' && !receipt.confirmed) fail(422, 'Göndermeden önce fiş tutarı ve tarihi doğrulanmalı.');
       const linked = await c.one('SELECT entry_id FROM entry_receipts WHERE receipt_id=?', [rid]);
       if (linked && linked.entry_id !== req.params.id) fail(409, 'Fiş başka bir kayda bağlı.');
@@ -369,7 +371,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   write('put', '/api/receipts/:id', schemas.receipt, false, async (req, p, c, user) => {
     validDate(p.receiptDate); const cents = amountCents(p.amount), category = nonBlank(p.category);
     const old = await owned(c, 'receipts', req.params.id, user);
-    if (['approved', 'imported'].includes(old.status)) fail(409, 'Onaylanmış fiş değiştirilemez.');
+    if (['approved', 'imported', 'cancelled'].includes(old.status)) fail(409, 'Onaylanmış veya iptal edilmiş fiş değiştirilemez.');
     if (old.revision !== p.revision) fail(409, 'Fiş değişti. Güncel fişi yeniden açın.');
     if(old.project_id!==p.projectId)await allowedProject(c, user, p.projectId, old.user_id);
     await c.execute("UPDATE receipts SET amount_cents=?,receipt_date=?,project_id=?,category=?,confirmed=1,needs_review=0,status='submitted',revision=revision+1,updated_at=? WHERE id=?", [cents, p.receiptDate, p.projectId, category, nowIso(), old.id]);
@@ -854,6 +856,17 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await enqueueWorkflowNotification(c,config,updated,'returned');
     return {entry:await entryJson(c,updated)};
   });
+  // Manager APK only: resolve the exact source before preparing a local correction.
+  read('get','/api/admin/receipts/:id/werkbon',true,async(req,admin)=>{
+    if(!/^[a-f0-9]{32}$/.test(req.params.id))fail(404,'Fiş bulunamadı.');
+    return receiptCorrectionLookup(db,await owned(db,'receipts',req.params.id,admin));
+  });
+  write('post','/api/admin/receipts/:id/prepare-correction',receiptCorrectionSchema,true,async(req,p,c,admin)=>{
+    const row=await owned(c,'receipts',req.params.id,admin);
+    return {correction:await prepareReceiptCorrection(c,db,admin,row,p)};
+  });
+  write('post','/api/admin/receipt-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>
+    completeReceiptCorrection(c,db,admin,req.params.id,p.revision));
   write('post', '/api/admin/receipts/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
     const row = await owned(c, 'receipts', req.params.id, admin);
     if (row.revision !== p.revision) fail(409, 'Fiş değişti. Yeniden kontrol edin.');
@@ -865,13 +878,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   read('get', '/api/admin/export', true, async req => {
     const statuses = boolQuery(req.query.includeImported) ? "('approved','imported')" : "('approved')";
-    return { entries: await mapRows(db, 'SELECT * FROM entries WHERE status IN ' + statuses + ' ORDER BY work_date,`start`', [], entryJson), receipts: await mapRows(db, 'SELECT * FROM receipts WHERE status IN ' + statuses + ' ORDER BY receipt_date', [], receiptJson) };
+    return { entries: await mapRows(db, 'SELECT * FROM entries WHERE status IN ' + statuses + ' ORDER BY work_date,`start`', [], entryJson), receipts: await mapRows(db, 'SELECT * FROM receipts WHERE status IN ' + statuses + " AND NOT EXISTS (SELECT 1 FROM receipt_corrections c WHERE c.receipt_id=receipts.id AND c.state='prepared') ORDER BY receipt_date", [], receiptJson) };
   });
   write('post', '/api/admin/import-ack', schemas.ack, true, async (_req, p, c, admin) => {
     for (const [table, ids] of [['entries', p.entryIds], ['receipts', p.receiptIds]]) for (const id of new Set(ids)) {
       const row = await owned(c, table, id, admin);
       if (!['approved', 'imported'].includes(row.status)) fail(409, 'Onaylanmamış kayıt aktarılmış işaretlenemez.');
       if(table==='entries'&&automaticImport(row))fail(409,'Otomatik aktarım için güncel APK sürümü ve kayıt sürümü gerekli.');
+      if(table==='receipts'&&await c.one('SELECT 1 FROM receipt_corrections WHERE receipt_id=? LIMIT 1',[id]))fail(409,'Düzeltilen fiş için eski aktarım onayı kullanılamaz.');
       await c.execute(`UPDATE ${table} SET status='imported',imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?`, [nowIso(), nowIso(), id]);
       await db.audit(c, admin.id, 'import_ack', id);
     }

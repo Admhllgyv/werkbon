@@ -828,7 +828,7 @@ function staffDayReceipts(day){
   showModal(st('receipts'),body=>{
     const list=el('div',{class:'stack staff-receipt-list'});
     for(const receipt of receipts){
-      const editable=!['approved','imported'].includes(receipt.status);
+      const editable=!['approved','imported','cancelled'].includes(receipt.status);
       const canDelete=receipt.status==='draft'&&!receipt.confirmed&&!state.entries.some(entry=>entry.receiptIds?.includes(receipt.id));
       const actions=el('div',{class:'staff-receipt-actions'},
         button(st('view'),()=>staffDayReceiptPreview(receipt,day),'small','photo'),

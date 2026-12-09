@@ -45,3 +45,10 @@ Bu gece yazılan kodlar tamamlandı diye sunulmayacak. Önce RC3 gerçek derleme
 - Kullanıcı isteği: her tutarlı kod değişikliği ve kontrol noktasını doğru GitHub dalına kaydet; commit ve test durumunu doğrula. Canlı veri/dağıtım yok, force push yok.
 
 - İlk fiş güvenlik kodu commit: `fe8c33a70c375dbc16507c5a16a53c031fc8e9ff`. [CI 48233008950](https://github.com/Admhllgyv/werkbon/actions/runs/48233008950) başlatıldı; kontrol sırasında in_progress. Sonuç ve aynı commit paketleri doğrulanmadan yeni APK teslim edilmez. Son başarılı test paketi RC3 / 48188557518. Bu kontrol noktası yalnız dokümantasyondur; yeni derleme tetikleme.
+
+
+## 9 Aralık — fiş düzeltmesi, sunucu işlem günlüğü
+- Önceki fiş aktarım güvenliği CI 48233008950 son kontrolde devam ediyordu; tamamlanmış kabul edilmedi.
+- Sunucu şeması 28 adayı: eski fiş CHECK kuralına iptal durumu güvenli eklenir; ayrı receipt_corrections tablosunda kesin kaynak, sürüm, görsel SHA-256, önceki bilgiler ve işlem adımı tutulur. Şifreli yedek eski şemaları okuyacak ve yeni günlüğü doğrulayacak şekilde genişletildi.
+- Yönetici Bearer API: kesin fiş sorgusu, düzeltme hazırlama ve bitirme, tekrar deneme, çakışan revizyon ve hazırlanan fişe eski ACK/bağlama engeli. İptal edilen fiş ve iki görseli saklanır, tekrar aktarılamaz ve çalışan değiştiremez. Bağlı çalışma belgesi olan fiş için güvenli belge düzeltme yolu henüz açık; bu aday bağları sessizce sökmez. Portal iptal edilmiş fişi salt okunur gösterir. API, şema ve şifreli restore regresyonları eklendi.
+- APK'nın kalıcı fiş düzeltme günlüğü, fatura/imza koruması ve aynı Werkbon formuna bağlantı hâlâ açık. Şema 28 canlıya dağıtılmadı; bu ara kaynak bir teslim sürümü değil. Son doğrulanmış kullanıcı paketi RC3 / 48188557518, şema 27.
