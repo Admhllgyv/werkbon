@@ -1,6 +1,6 @@
 # ADM Technics — 2.5.1-rc6 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 35, portal şeması 30 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
+Bu test paketidir. APK versionCode 35, portal şeması 31, Timewax okuyucu 0.6.0 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
 ## İlk telefon denemesi
 
@@ -41,7 +41,7 @@ Bu test paketidir. APK versionCode 35, portal şeması 30 ve uygulama kimliği c
 - [ ] Kapalı APK bildirimi yalnızca yeni PDF adayı; kesin proforma eşleştirmesi APK'da. Varsayılan bildirim aralığı 06:00–21:00. APK’da şirket aralığı değişirse ertesi gün uygulanır.
 - [ ] Başka çalışanlara açmadan önce pilot kabulü. Gerçek fatura gönderimi manuel. Tüm gerçek bağlantılar ve dağıtım ayrı doğrulama gerektirir.
 
-- [ ] Timewax: ayrı salt okunur Google Calendar OAuth, her kaynak için doğrulanmış çalışma takvimi/işaret, kullanıcı ID eşleştirmesi ve açık izin. ADM_TIMEWAX_ENABLED=0 varsayılan. Testte yalnızca sentetik plan; saat, maaş, fatura veya Timewax kayıtlarına yazma yok.
+- [ ] Timewax: Google Calendar gerçek kaynak denemesi veri vermedi; mevcut izinli normal tarayıcı görünümünün ayrı manuel test kaydı kullanılacak. `TIMEWAX_STAGING_KABUL.md` adımlarını tamamla. Preview anahtarı salt önizleme; ayrı kayıt anahtarları, test DB, aktif izinler, doğrulanmış kaynak/dönem, kodlu/kodsuz plan ve salt okunur APK/portal. Otomatik aktarım kapalı; gerçek saat, proje, maaş, fatura veya sağlayıcıya yazma yok.
 
 - [ ] Timewax portalında yalnız yetkili hesaplarda ilk sekme, 4 eşit sekme; diğer hesaplarda eski 3 sekme. Ayrı ay/gün görüntüsü, plan değişikliği ve yetki iptali testi. APK çalışan erişim kutucuğu ve yönetici takviminde ayrı Timewax görünümü; gerçek saatleri değiştirme yok.
 
