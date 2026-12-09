@@ -1,6 +1,6 @@
-# ADM Technics — 2.5.1-rc5 pilot kontrol listesi
+# ADM Technics — 2.5.1-rc6 pilot kontrol listesi
 
-Bu test paketidir. APK versionCode 34, portal şeması 30 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
+Bu test paketidir. APK versionCode 35, portal şeması 30 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
 ## İlk telefon denemesi
 

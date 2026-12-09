@@ -32,6 +32,7 @@ class TeamWorkRecoveryTest {
     @Before fun seed(){
         ctx.filesDir.listFiles().orEmpty().forEach{it.deleteRecursively()}
         ctx.getSharedPreferences(TeamRestoreGate.PREFS,Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences("team_apk_worker_links",Context.MODE_PRIVATE).edit().clear().commit()
         Store.save(ctx,Store.defaults().copy(customers=listOf(Customer(project.customerName,btw="BE0000000000")),
             workers=listOf(worker),projects=listOf(project),sentInvoices=emptyList()))
         TeamWorkerLinks.confirm(ctx,session.url,mapOf(worker.name to workerId))
@@ -45,6 +46,9 @@ class TeamWorkRecoveryTest {
         var loseComplete=false
         var state="none"
         var prepares=0;var completes=0
+        var sourceWorker=worker.name
+        var projectLinked=true
+        var usersRead=0
         private var request:JSONObject?=null
         val original=JSONObject().put("id",id).put("workerId",workerId).put("projectId",projectId)
             .put("workDate",date.toString()).put("start","07:00").put("end","17:45").put("breakMinutes",45)
@@ -60,9 +64,14 @@ class TeamWorkRecoveryTest {
                     readFailure?.let{throw it}
                     copy(JSONObject().put("entry",JSONObject(original.toString()).put("status","imported")))
                 }
-                "GET" to "/api/admin/apk-project-links"->JSONObject().put("links",JSONArray().put(
-                    JSONObject().put("sourceKey",TeamProjectKeys.legacy(project)).put("projectId",projectId)
-                        .put("code",project.code).put("name",project.name).put("customerName",project.customerName)))
+                "GET" to "/api/admin/apk-project-links"->JSONObject().put("links",JSONArray().apply{
+                    if(projectLinked)put(JSONObject().put("sourceKey",TeamProjectKeys.legacy(project)).put("projectId",projectId)
+                        .put("code",project.code).put("name",project.name).put("customerName",project.customerName))
+                })
+                "GET" to "/api/admin/users"->{
+                    usersRead++
+                    JSONObject().put("users",JSONArray().put(JSONObject().put("id",workerId).put("apkSourceWorker",sourceWorker)))
+                }
                 "POST" to "$root/prepare-correction"->{
                     prepares++
                     postFailure?.let{throw it}
@@ -153,6 +162,55 @@ class TeamWorkRecoveryTest {
         assertEquals(listOf(changed),rows());assertEquals(0,portal.prepares)
         TeamCorrectionSync.discardQueued(ctx)
         assertEquals(listOf(old),rows())
+    }
+    @Test fun exactServerWorkerLinkRecoversMissingLocalPreferencesAndEditsEndTime(){
+        ctx.getSharedPreferences("team_apk_worker_links",Context.MODE_PRIVATE).edit().clear().commit()
+        val portal=Portal().apply{readFailure=null}
+        val shortened=old.copy(end=17*60+15)
+        edit(portal,shortened)
+        assertEquals(listOf(shortened),rows())
+        assertFalse(TeamCorrectionSync.pending(ctx))
+        assertEquals(1,portal.prepares);assertEquals(1,portal.completes)
+        assertTrue(portal.usersRead>=2)
+    }
+    @Test fun unrelatedAccountDraftDoesNotBlockExactImportedCorrection(){
+        val other=Worker("Other synthetic worker",20.0)
+        Store.save(ctx,Store.load(ctx).copy(workers=listOf(worker,other)))
+        TeamWorkerLinks.saveDraft(ctx,session.url,mapOf(other.name to "e".repeat(32)))
+        val portal=Portal().apply{readFailure=null}
+        edit(portal)
+        assertEquals(listOf(changed),rows())
+        assertFalse(TeamCorrectionSync.pending(ctx))
+        assertTrue(TeamWorkerLinks.hasDraft(ctx,session.url))
+        assertEquals(1,portal.prepares)
+    }
+    @Test fun missingWorkerOrProjectLinkSavesLocallyThenReconcilesWhenExactLinkReturns(){
+        val portal=Portal().apply{readFailure=null;sourceWorker=""}
+        edit(portal)
+        assertEquals(listOf(changed),rows())
+        assertTrue(TeamCorrectionSync.pendingLocalSaved(ctx))
+        assertTrue(TeamCorrectionSync.pendingMessage(ctx).contains("çalışan bağlantısı eksik"))
+        assertEquals(0,portal.prepares)
+        portal.sourceWorker=worker.name;portal.projectLinked=false
+        assertFalse(resume(portal))
+        assertTrue(TeamCorrectionSync.pendingMessage(ctx).contains("proje bağlantısı eksik"))
+        assertEquals(listOf(changed),rows());assertEquals(0,portal.prepares)
+        portal.projectLinked=true
+        assertTrue(resume(portal))
+        assertEquals(listOf(changed),rows());assertFalse(TeamCorrectionSync.pending(ctx))
+        assertEquals(1,portal.prepares);assertEquals(1,portal.completes)
+    }
+    @Test fun conflictingWorkerLinkOrChangedOriginalNeverPostsOrReplacesLocalRecord(){
+        val portal=Portal().apply{readFailure=null}
+        TeamWorkerLinks.saveDraft(ctx,session.url,mapOf(worker.name to "e".repeat(32)))
+        assertThrows(IllegalStateException::class.java){edit(portal)}
+        assertEquals(listOf(old),rows());assertFalse(TeamCorrectionSync.pendingLocalSaved(ctx))
+        assertEquals(0,portal.prepares)
+        TeamCorrectionSync.discardQueued(ctx)
+        ctx.getSharedPreferences("team_apk_worker_links",Context.MODE_PRIVATE).edit().clear().commit()
+        portal.sourceWorker="";portal.original.put("end","17:00")
+        assertThrows(IllegalStateException::class.java){edit(portal)}
+        assertEquals(listOf(old),rows());assertFalse(TeamCorrectionSync.pendingLocalSaved(ctx));assertEquals(0,portal.prepares)
     }
     @Test fun olderUnsentIntentCanBeReplacedAndInterruptedRollbackNeverPosts(){
         val portal=Portal()

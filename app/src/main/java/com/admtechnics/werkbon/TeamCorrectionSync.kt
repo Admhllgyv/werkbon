@@ -144,7 +144,7 @@ internal object TeamCorrectionSync {
         val localFirst=flag("localFirst")
         val discarding=flag("discarding")
         val reason=if(raw.has("deferredReason"))raw.getString("deferredReason") else ""
-        require(if(localFirst)reason in setOf("missing-route","offline") else reason.isEmpty())
+        require(if(localFirst)reason in setOf("missing-route","offline","worker-link","project-link") else reason.isEmpty())
         if(op==null){
             require(flag("queued"))
             require(after==null||after.date==before.date&&after.row.sourceId==before.row.sourceId&&after.row.worker==before.row.worker)
@@ -180,8 +180,12 @@ internal object TeamCorrectionSync {
         when{
             j.discarding->"Bekleyen değişiklik geri alınıyor. Eski saatler korunuyor."
             (j.localFirst||j.op!=null)&&applied(ctx,j)->{
-                val detail=if(j.deferredReason=="missing-route")"Portalın saat düzeltme adresi bulunamadı. APK ile uyumlu portal sürümünü kontrol edin."
-                    else "Portal eşitlemesi bekliyor."
+                val detail=when(j.deferredReason){
+                    "missing-route"->"Portalın saat düzeltme adresi bulunamadı. APK ile uyumlu portal sürümünü kontrol edin."
+                    "worker-link"->"Portal çalışan bağlantısı eksik. Yalnız bu kişinin doğrulanmış hesabını kontrol edin."
+                    "project-link"->"Portal proje bağlantısı eksik. İlgili proje bağlantısını kontrol edin."
+                    else->"Portal eşitlemesi bekliyor."
+                }
                 "Değişiklik telefona kaydedildi. $detail Eşitleme tamamlanana kadar ilgili belge ve fatura işlemleri korunur."
             }
             else->"Portal düzeltmesi bekliyor. Mevcut saatler henüz değiştirilmedi. Bağlantıyı kontrol edin."
@@ -214,15 +218,49 @@ internal object TeamCorrectionSync {
         if(after!=null)weeks[after.key]=weeks[after.key].orEmpty()+after.row
         WeekStore.save(ctx,weeks)
     }
-    private fun locations(ctx:Context,session:TeamConnection,original:JSONObject,change:JSONObject,bindings:List<TeamProjectKeys.Binding>):Pair<Located,Located?> {
+    private data class CorrectionBindings(val projects:List<TeamProjectKeys.Binding>,val users:List<JSONObject>)
+    private class MissingLink(val reason:String,message:String):IllegalStateException(message)
+    /**
+     * Manager correction is not approval-free import. Use the actual explicit
+     * server account binding, not a username or another employee's draft.
+     * Missing local preferences can be resolved by that exact server binding.
+     * Never infer or change a conflicting identity.
+     */
+    private fun correctionWorker(ctx:Context,session:TeamConnection,state:AppState,id:String,users:List<JSONObject>):Worker {
+        TeamApi.id(id)
+        val matching=users.filter{it.getString("id")==id}
+        check(matching.size<=1){"Portal çalışan kimliği tekrarlı."}
+        val account=matching.singleOrNull()
+            ?:throw MissingLink("worker-link","Kaynağın portal hesabı doğrulanamadı.")
+        val name=account.optString("apkSourceWorker")
+        if(name.isBlank())throw MissingLink("worker-link","Kaynağın doğrulanmış çalışan bağlantısı eksik.")
+        val worker=state.workers.singleOrNull{it.name==name}
+            ?:throw MissingLink("worker-link","Portal çalışan bağlantısı telefonda bulunamadı.")
+        val names=state.workers.map{it.name}
+        val confirmed=TeamWorkerLinks.confirmed(ctx,session.url,names)
+        val selected=TeamWorkerLinks.selection(ctx,session.url,names)
+        check(WorkerAccountResolution.bound(name,confirmed[name].orEmpty(),selected[name].orEmpty(),users)?.getString("id")==id&&
+            confirmed.none{(other,value)->other!=name&&value==id}&&selected.none{(other,value)->other!=name&&value==id}){
+            "Bu kaydın çalışan hesabı başka bir bağlantıyla çelişiyor. Portal değiştirilmedi."
+        }
+        return worker
+    }
+    private fun locations(ctx:Context,session:TeamConnection,original:JSONObject,change:JSONObject,bindings:CorrectionBindings):Pair<Located,Located?> {
         val state=Store.load(ctx)
         val source="team:"+TeamApi.id(original.getString("id"))
+        val worker=correctionWorker(ctx,session,state,original.getString("workerId"),bindings.users)
         fun loc(raw:JSONObject):Located{
             val row=JSONObject(original.toString())
             for(k in listOf("projectId","workDate","start","end","breakMinutes"))row.put(k,raw.get(k))
-            val binding=TeamAutomaticWork.resolve(ctx,session,row,state,bindings,allowPaused=true)?:error("Kesin çalışan ve proje bağlantısı gerekli.")
+            val matches=bindings.projects.filter{it.projectId==row.getString("projectId")}
+            check(matches.size<=1){"Portal proje kimliği tekrarlı."}
+            val remote=matches.singleOrNull()
+                ?:throw MissingLink("project-link","Kaynağın doğrulanmış proje bağlantısı eksik.")
+            check(remote.key.matches(Regex("[a-f0-9]{64}"))&&bindings.projects.count{it.key==remote.key}==1){"Portal proje bağlantısı geçersiz veya tekrarlı."}
+            val project=state.projects.singleOrNull{TeamProjectKeys.matches(it,remote)}
+                ?:throw MissingLink("project-link","Portal projesi telefonda kesin eşleşmedi.")
             val date=TeamImport.date(row.getString("workDate"))
-            val entry=WorkEntry(date.dayOfWeek.value-1,TeamImport.projectLabel(state,binding.project),binding.worker.name,
+            val entry=WorkEntry(date.dayOfWeek.value-1,TeamImport.projectLabel(state,project),worker.name,
                 TeamImport.minutes(row.getString("start")),row.getInt("breakMinutes"),TeamImport.minutes(row.getString("end")),source)
             require(entry.end-entry.start>entry.pause&&entry.pause in 0..720)
             return Located(date,entry)
@@ -252,8 +290,11 @@ internal object TeamCorrectionSync {
             return api.json(path,method,body).also{requireCurrent()}
         }
     }
-    private suspend fun bindings(transport:Transport):List<TeamProjectKeys.Binding> =
-        TeamProjectKeys.parse(transport.json("/api/admin/apk-project-links").getJSONArray("links"))
+    private suspend fun bindings(transport:Transport):CorrectionBindings {
+        val projects=TeamProjectKeys.parse(transport.json("/api/admin/apk-project-links").getJSONArray("links"))
+        val users=transport.json("/api/admin/users").getJSONArray("users")
+        return CorrectionBindings(projects,(0 until users.length()).map{users.getJSONObject(it)})
+    }
 
     private class ReadUnavailable(val reason:String,val original:Exception):Exception(original)
     // Only read-only preflight failures can qualify for deferred local save.
@@ -416,18 +457,36 @@ internal object TeamCorrectionSync {
         val id=TeamApi.id(before.row.sourceId.removePrefix("team:"))
         val row=queuedRead{transport.json("/api/admin/entries/$id/werkbon")}.getJSONObject("entry")
         check(row.getString("id")==id){"Sunucudaki kaynak kayıt uyuşmuyor."}
-        val revision=row.getInt("revision")
+        // An actual changed remote source is a conflict, not a missing link.
+        check(row.getString("status") in setOf("approved","imported")&&
+            row.getString("workDate")==before.date.toString()&&
+            TeamImport.minutes(row.getString("start"))==before.row.start&&
+            TeamImport.minutes(row.getString("end"))==before.row.end&&row.getInt("breakMinutes")==before.row.pause){
+            "Portalın eski çalışma saatleri farklı; kayıt değiştirilmedi."
+        }
+        val revision=row.getInt("revision");require(revision>=1)
         check(saved.revision==0||saved.revision==revision){"Portal kaydının sürümü değişti. Bekleyen işlem uygulanmadı."}
         val request=JSONObject().put("revision",revision)
         val currentBindings=queuedRead{bindings(transport)}
+        // Validate the old row before looking for a new target project.
+        try{
+            DataFiles.withLock {
+                transport.requireCurrent()
+                check(locations(ctx,transport.session,row,JSONObject().put("action","cancel"),currentBindings).first==before){
+                    "Telefondaki eski kayıt ve portalın güncel saatleri farklı; portal değiştirilmedi."
+                }
+            }
+        }catch(e:MissingLink){throw ReadUnavailable(e.reason,e)}
         if(replacement==null) request.put("action","cancel").put("reason","Yönetici kaydı Werkbon’dan iptal etti.")
         else {
             check(replacement.worker==before.row.worker&&replacement.day==before.row.day&&replacement.sourceId==before.row.sourceId)
             val state=Store.load(ctx)
             val selected=state.projects.singleOrNull { TeamProjectKeys.label(it)==replacement.project }
                 ?: error("Yerel proje eşleşmesi belirsiz.")
-            val project=currentBindings.singleOrNull { TeamProjectKeys.matches(selected,it) }
-                ?: error("Bu proje Ekip portalıyla eşleşmemiş. Bağlantılar → Senkronizasyon bölümünden katalog eşitlemesini kontrol edin.")
+            val matching=currentBindings.projects.filter{TeamProjectKeys.matches(selected,it)}
+            check(matching.size<=1){"Yeni proje bağlantısı tekrarlı."}
+            val project=matching.singleOrNull()
+                ?:throw ReadUnavailable("project-link",MissingLink("project-link","Yeni proje Ekip portalıyla eşleşmemiş."))
             request.put("action","edit").put("reason","").put("note",row.getString("note"))
                 .put("workDate",before.date.toString()).put("projectId",project.projectId)
                 .put("start",hm(replacement.start)).put("end",hm(replacement.end)).put("breakMinutes",replacement.pause)
@@ -449,13 +508,14 @@ internal object TeamCorrectionSync {
     }
 
     private suspend fun prepare(ctx:Context,transport:Transport,row:JSONObject,request:JSONObject,expected:Located?,queued:Journal?,
-        bindings:List<TeamProjectKeys.Binding>){
+        bindings:CorrectionBindings){
         val session=transport.session
         val id=TeamApi.id(row.getString("id"))
         require(row.getString("status") in setOf("approved","imported")&&request.getInt("revision")==row.getInt("revision"))
         DataFiles.withLock{
             transport.requireCurrent()
-            val (before,after)=locations(ctx,session,row,request,bindings)
+            val (before,after)=try{locations(ctx,session,row,request,bindings)}
+            catch(e:MissingLink){if(queued!=null)throw ReadUnavailable(e.reason,e) else throw e}
             check(expected==null||expected==before){"Telefondaki eski kayıt ve portalın güncel saatleri farklı; portal değiştirilmedi."}
             validateLocal(ctx,before,after,queued?.localFirst==true)
             if(queued!=null) {
