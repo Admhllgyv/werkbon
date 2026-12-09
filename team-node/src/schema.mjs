@@ -1,5 +1,5 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 export const WORK_NOTIFICATION_EVENTS = Object.freeze(['returned','approved','cancelled']);
 export const WORK_RECEIVED_NOTIFICATION = 'received';
 export const WEEKLY_MISSING_NOTIFICATION = 'weekly_missing';
@@ -233,7 +233,7 @@ export const SCHEMA = [
     created_at VARCHAR(32) NOT NULL, updated_at VARCHAR(32) NOT NULL,
     UNIQUE(receipt_id,receipt_revision), INDEX receipt_correction_pending(receipt_id,state),
     FOREIGN KEY(receipt_id) REFERENCES receipts(id), FOREIGN KEY(actor_id) REFERENCES users(id),
-    CHECK(action IN ('edit','cancel')), CHECK(state IN ('prepared','completed')), CHECK(receipt_revision>=1))`,
+    CHECK(action IN ('edit','cancel')), CONSTRAINT receipt_correction_state_allowed CHECK(state IN ('prepared','completed','abandoned')), CHECK(receipt_revision>=1))`,
   `CREATE TABLE IF NOT EXISTS webhook_events (event_id VARCHAR(512) PRIMARY KEY, received_at VARCHAR(32) NOT NULL,
     message_id VARCHAR(255) NOT NULL, state VARCHAR(16) NOT NULL, provider_timestamp VARCHAR(20) NOT NULL DEFAULT '', INDEX(message_id))`
 ].map(sql => sql + engine);

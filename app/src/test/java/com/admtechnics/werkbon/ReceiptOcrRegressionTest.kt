@@ -96,6 +96,18 @@ class ReceiptOcrRegressionTest {
         assertArrayEquals(photoBytes, photo.readBytes())
     }
 
+    @Test fun canonicalPortalReceiptCannotBeEditedLocallyWithoutPortalSession() {
+        val original=Expense("team_"+"a".repeat(32),0,label,"Parking",7.25,"receipt.jpg","2026-11-23",ocrText)
+        ExpenseStore.save(context,mapOf("2026-W48" to listOf(original)))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ExpensesSection(fixture,"2026-W48",0) } }
+        compose.onNodeWithText("Parking").performClick()
+        amountField.performScrollTo().performTextReplacement("98,76")
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("Fiş portalda da kayıtlı",substring=true).fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(listOf(original),ExpenseStore.load(context).getValue("2026-W48"))
+        assertFalse(TeamReceiptCorrection.pending(context))
+    }
+
     @Test fun ambiguousFieldsDoNotEraseVerifiedAmountOrReceiptDateOnApply() {
         val original = Expense("team_123", 0, label, "Parking", 8.50, "receipt.jpg", "2026-11-23")
         val proposal = ReceiptFieldsParser.parse("TOTAAL 12,34\nTOTAAL 25,00\nDATUM 04.12.2026\nDATUM 05.12.2026")

@@ -25,7 +25,7 @@ import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
-import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection} from './receipt-corrections.mjs';
+import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection,abandonReceiptCorrection} from './receipt-corrections.mjs';
 import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
 import { checkWorkOverlap, validateReviewWork } from './entry-review.mjs';
 import { activeRequest, listRequests, mapRequest, cancelRequest } from './whatsapp-work.mjs';
@@ -865,6 +865,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const row=await owned(c,'receipts',req.params.id,admin);
     return {correction:await prepareReceiptCorrection(c,db,admin,row,p)};
   });
+  write('post','/api/admin/receipts/:id/abandon-correction',receiptCorrectionSchema,true,async(req,p,c,admin)=>
+    abandonReceiptCorrection(c,db,admin,await owned(c,'receipts',req.params.id,admin),p));
   write('post','/api/admin/receipt-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>
     completeReceiptCorrection(c,db,admin,req.params.id,p.revision));
   write('post', '/api/admin/receipts/:id/approve', schemas.revision, true, async (req, p, c, admin) => {
@@ -885,7 +887,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       const row = await owned(c, table, id, admin);
       if (!['approved', 'imported'].includes(row.status)) fail(409, 'Onaylanmamış kayıt aktarılmış işaretlenemez.');
       if(table==='entries'&&automaticImport(row))fail(409,'Otomatik aktarım için güncel APK sürümü ve kayıt sürümü gerekli.');
-      if(table==='receipts'&&await c.one('SELECT 1 FROM receipt_corrections WHERE receipt_id=? LIMIT 1',[id]))fail(409,'Düzeltilen fiş için eski aktarım onayı kullanılamaz.');
+      if(table==='receipts'&&await c.one("SELECT 1 FROM receipt_corrections WHERE receipt_id=? AND state IN ('prepared','completed') LIMIT 1",[id]))fail(409,'Düzeltilen fiş için eski aktarım onayı kullanılamaz.');
       await c.execute(`UPDATE ${table} SET status='imported',imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?`, [nowIso(), nowIso(), id]);
       await db.audit(c, admin.id, 'import_ack', id);
     }

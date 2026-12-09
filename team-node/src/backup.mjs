@@ -183,6 +183,7 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
       !['pending','waiting_setup','dispatching','accepted','sent','delivered','read','failed','uncertain','cancelled','expired'].includes(row.status))bad('Yedekte imza hatırlatması geçersiz.');
   }
   if(record.table==='receipt_corrections'){
+    if(row.state==='abandoned'&&archiveVersion<29)bad('Yedek sürümü iptal edilmiş fiş düzeltmesini desteklemiyor.');
     try{decodeReceiptCorrection(row);}catch{bad('Yedekte fiş düzeltmesi geçersiz.');}
   }
   if(record.table==='receipts'&&row.status==='cancelled'&&archiveVersion<28)bad('Yedek sürümü iptal edilmiş fişi desteklemiyor.');

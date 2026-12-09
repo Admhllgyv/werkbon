@@ -947,6 +947,55 @@ integration('manager receipt correction preserves existing linked work evidence'
   assert.equal((await f.db.one('SELECT status FROM receipts WHERE id=?',[r.id])).status,'approved');
 });
 
+integration('abandoning a prepared receipt correction fences late writes and permits a fresh revision',async t=>{
+  const f=await fixture(t),r=await f.upload(),root='/api/admin/receipts/'+r.id;
+  const photoSha256=createHash('sha256').update(JPEG).digest('hex');
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  const p={revision:2,action:'edit',photoSha256,amount:22.45,receiptDate:'2026-12-05',projectId:f.pid,category:'Parking'};
+  const prepare=body=>f.request('POST',root+'/prepare-correction',body,f.admin);
+  const abandon=(body,token=f.admin)=>f.request('POST',root+'/abandon-correction',body,token);
+  const complete=(id,revision)=>f.request('POST','/api/admin/receipt-corrections/'+id+'/complete',{revision},f.admin);
+  const first=await prepare(p);assert.equal(first.status,200,JSON.stringify(first.data));
+  const id=first.data.correction.id;
+  assert.equal((await abandon(p,f.employee)).status,403);
+  assert.equal((await abandon({...p,amount:99})).status,409);
+  const result=await abandon(p);assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(result.data.correction.id,id);assert.equal(result.data.correction.state,'abandoned');
+  assert.equal(result.data.receipt.revision,3);assert.equal(result.data.receipt.status,'approved');
+  assert.equal(result.data.receipt.amount,12.1);assert.equal(result.data.receipt.receiptDate,'2026-12-04');
+  assert.equal(result.data.photoSha256,photoSha256);
+  assert.equal((await abandon(p)).data.receipt.revision,3);
+  assert.equal((await prepare(p)).status,409);
+  assert.equal((await complete(id,2)).status,409);
+  // A legacy ACK after an abandonment may only change approved to imported.
+  assert.equal((await f.request('POST','/api/admin/import-ack',{receiptIds:[r.id]},f.admin)).status,200);
+  assert.equal((await abandon(p)).data.receipt.status,'imported');
+  const next=await prepare({...p,revision:3});assert.equal(next.status,200,JSON.stringify(next.data));
+  assert.equal((await complete(next.data.correction.id,3)).status,200);
+  assert.equal((await abandon({...p,revision:3})).status,409);
+  assert.equal((await abandon(p)).status,409);
+  assert.deepEqual((await f.request('GET','/api/receipts/'+r.id+'/image?original=true',undefined,f.employee)).bytes,PNG);
+});
+integration('abandon fences a request that was rejected or never delivered, preserving linked work',async t=>{
+  const f=await fixture(t),r=await f.upload(),root='/api/admin/receipts/'+r.id;
+  assert.equal((await f.request('PUT','/api/receipts/'+r.id,{revision:1,amount:12.1,receiptDate:'2026-12-04',projectId:f.pid,category:'Malzeme'},f.employee)).status,200);
+  const e=await f.entry({receiptIds:[r.id]});
+  assert.equal((await f.request('POST',root+'/approve',{revision:2},f.admin)).status,200);
+  const p={revision:2,action:'cancel',photoSha256:createHash('sha256').update(JPEG).digest('hex'),reason:'Synthetic cancellation'};
+  const lookup=await f.request('GET',root+'/werkbon',undefined,f.admin);
+  assert.equal(lookup.status,200);assert.match(lookup.data.blockedReason,/bağlı/);
+  assert.equal((await f.request('POST',root+'/prepare-correction',p,f.admin)).status,409);
+  const abandoned=await f.request('POST',root+'/abandon-correction',p,f.admin);
+  assert.equal(abandoned.status,200,JSON.stringify(abandoned.data));
+  assert.equal(abandoned.data.receipt.status,'approved');assert.equal(abandoned.data.receipt.revision,3);
+  assert.equal(abandoned.data.receipt.amount,12.1);
+  assert.equal((await f.request('POST',root+'/prepare-correction',p,f.admin)).status,409);
+  assert.equal((await f.request('POST','/api/admin/receipt-corrections/'+abandoned.data.correction.id+'/complete',{revision:2},f.admin)).status,409);
+  assert.ok(await f.db.one('SELECT 1 FROM entry_receipts WHERE entry_id=? AND receipt_id=?',[e.id,r.id]));
+  assert.equal((await f.db.query('SELECT * FROM receipt_corrections WHERE receipt_id=?',[r.id])).length,1);
+});
+
 integration('receipt decimal amount/date/category validation never rounds money silently', async t => {
   const f = await fixture(t), r = await f.upload();
   const payload = { revision: 1, amount: 12.1, receiptDate: '2026-12-04', projectId: f.pid, category: 'Malzeme' };

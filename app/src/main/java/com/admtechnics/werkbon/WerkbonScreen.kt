@@ -323,11 +323,19 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
                     finally{receiptRecoveryBusy=false}
                 }
             },icon=Icons.Default.Sync,enabled=!receiptRecoveryBusy)
-            if(TeamReceiptCorrection.canDiscardQueued(ctx))AdmAction("Bekleyen fiş düzeltmesini iptal et",{discardReceipt=true},primary=false,enabled=!receiptRecoveryBusy)
+            if(TeamReceiptCorrection.canAbandon(ctx))AdmAction("Bekleyen fiş düzeltmesini iptal et",{discardReceipt=true},primary=false,enabled=!receiptRecoveryBusy)
         }
         if(discardReceipt)AdmConfirm("Bekleyen fiş düzeltmesi iptal edilsin mi?","Mevcut fiş ve fotoğrafı korunacak.","İptal et",onDismiss={discardReceipt=false},onConfirm={
-            runCatching{TeamReceiptCorrection.discardQueued(ctx)}.onFailure{receiptRecoveryError=it.message.orEmpty()}
             discardReceipt=false
+            receiptRecoveryBusy=true;receiptRecoveryError=""
+            syncScope.launch{
+                try{
+                    TeamReceiptCorrection.abandonFromWerkbon(ctx)
+                    Toast.makeText(ctx,"Bekleyen değişiklik iptal edildi. Mevcut fiş korundu.",Toast.LENGTH_SHORT).show()
+                }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
+                catch(e:Exception){receiptRecoveryError=e.message.orEmpty()}
+                finally{receiptRecoveryBusy=false}
+            }
         })
         if(receiptRecoveryError.isNotBlank())Text(receiptRecoveryError,color=MaterialTheme.colorScheme.error)
         if(recoveryPending) {

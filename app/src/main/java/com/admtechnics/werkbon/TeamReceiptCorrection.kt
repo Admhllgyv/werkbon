@@ -26,10 +26,11 @@ internal object TeamReceiptCorrection {
         val key get() = TeamImport.weekKey(date)
     }
     private data class Journal(val url:String,val before:Located,val after:Located?,
-        val photoHash:String,val request:JSONObject?,val workerId:String?,val oldProjectId:String?)
+        val photoHash:String,val request:JSONObject?,val workerId:String?,val oldProjectId:String?,val abandoning:Boolean=false)
+    fun isPortalSource(id:String):Boolean=id.matches(Regex("team_[a-f0-9]{32}"))
     private fun source(id:String):String {
-        require(id.startsWith("team_"))
-        return id.removePrefix("team_").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
+        require(isPortalSource(id)) { "Fişin portal kaynak kimliği doğrulanamadı." }
+        return id.removePrefix("team_")
     }
     private fun hash(value:String) = value.matches(Regex("[a-f0-9]{64}"))
     private fun cents(value:Double):Long {
@@ -73,7 +74,9 @@ internal object TeamReceiptCorrection {
                 cents(request.getDouble("amount"))==cents(after.row.amount)&&request.getString("category")==after.row.category&&
                 request.getString("projectId").matches(Regex("[a-f0-9]{32}")))
         }else require(worker==null&&project==null)
-        return Journal(TeamApi.normalizeUrl(raw.getString("url")),before,after,sha,request,worker,project)
+        val abandoning=raw.optBoolean("abandoning",false)
+        require(!abandoning||request!=null)
+        return Journal(TeamApi.normalizeUrl(raw.getString("url")),before,after,sha,request,worker,project,abandoning)
     }
     fun validate(ctx:Context) { journal(read(ctx)) }
     fun pending(ctx:Context):Boolean=DataFiles.withLock{journal(read(ctx))!=null}
@@ -159,6 +162,23 @@ internal object TeamReceiptCorrection {
             root.remove("pending");write(ctx,root)
         }finally{TeamCorrectionSync.endReceiptCorrection()}
     }
+    private fun requireOriginalPresent(ctx:Context,j:Journal) {
+        check(current(ctx,j.before.row.id)==listOf(j.before.key to j.before.row)&&photo(ctx,j.before)==j.photoHash){
+            "Yerel fiş değişmiş veya uygulanmış. Bekleyen işlem otomatik iptal edilemez."
+        }
+    }
+    fun canAbandon(ctx:Context):Boolean=DataFiles.withLock {
+        val j=journal(read(ctx))?:return@withLock false
+        j.request==null||runCatching{requireOriginalPresent(ctx,j)}.isSuccess
+    }
+    internal fun stageAbandon(ctx:Context)=DataFiles.withLock {
+        val root=read(ctx)
+        val j=requireNotNull(journal(root)){"Bekleyen fiş düzeltmesi yok."}
+        if(j.request==null){root.remove("pending");write(ctx,root);return@withLock}
+        requireOriginalPresent(ctx,j)
+        root.getJSONObject("pending").put("abandoning",true)
+        write(ctx,root)
+    }
     private fun remoteProject(state:AppState,loc:Located,bindings:List<TeamProjectKeys.Binding>):String {
         val project=state.projects.singleOrNull{TeamProjectKeys.label(it)==loc.row.project}
             ?:error("Yerel proje bağlantısı belirsiz.")
@@ -172,8 +192,8 @@ internal object TeamReceiptCorrection {
             original.getInt("revision")==revision&&original.getString("photoSha256")==j.photoHash&&
             original.getString("status") in setOf("approved","imported")){"Sunucudaki eski fiş telefondaki kayıtla uyuşmuyor."}
     }
-    private fun checkOperation(j:Journal,op:JSONObject,request:JSONObject){
-        require(op.getString("id").matches(Regex("[a-f0-9]{32}"))&&op.getString("state") in setOf("prepared","completed"))
+    private fun checkOperation(j:Journal,op:JSONObject,request:JSONObject,allowedStates:Set<String> = setOf("prepared","completed")){
+        require(op.getString("id").matches(Regex("[a-f0-9]{32}"))&&op.getString("state") in allowedStates)
         checkOriginal(j,op.getJSONObject("original"),requireNotNull(j.workerId),requireNotNull(j.oldProjectId),request.getInt("revision"))
         val change=op.getJSONObject("change")
         check(request.keys().asSequence().toSet()==change.keys().asSequence().toSet()&&request.keys().asSequence().all{k->
@@ -191,10 +211,54 @@ internal object TeamReceiptCorrection {
         check(receipt.getString("receiptDate")==expected.date.toString()&&cents(receipt.getDouble("amount"))==cents(expected.row.amount)&&
             receipt.getString("category")==expected.row.category){"Fişin tamamlanan bilgileri uyuşmuyor."}
     }
+    private suspend fun finishAbandon(ctx:Context,session:TeamConnection,j:Journal):Boolean {
+        check(j.abandoning&&j.url==session.url)
+        val request=requireNotNull(j.request)
+        DataFiles.withLock{requireOriginalPresent(ctx,j)}
+        val id=source(j.before.row.id)
+        check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+        val result=TeamApi(session).json("/api/admin/receipts/$id/abandon-correction","POST",request)
+        val op=result.getJSONObject("correction")
+        checkOperation(j,op,request,setOf("abandoned"))
+        val old=op.getJSONObject("original")
+        val row=result.getJSONObject("receipt")
+        val oldStatus=old.getString("status")
+        val status=row.getString("status")
+        check(row.getString("id")==id&&row.getString("workerId")==j.workerId&&
+            row.getString("projectId")==j.oldProjectId&&row.getString("receiptDate")==j.before.date.toString()&&
+            cents(row.getDouble("amount"))==cents(j.before.row.amount)&&row.getString("category")==j.before.row.category&&
+            row.optBoolean("confirmed")&&row.getInt("revision")==request.getInt("revision")+1&&
+            (status==oldStatus||oldStatus=="approved"&&status=="imported")&&
+            result.getString("photoSha256")==j.photoHash){"İptal sonucu eski fişle uyuşmuyor."}
+        DataFiles.withLock {
+            check(TeamCredentials.load(ctx)==session){"Portal bağlantısı değişti."}
+            requireOriginalPresent(ctx,j)
+            val root=read(ctx)
+            check(journal(root)?.abandoning==true)
+            root.remove("pending")
+            write(ctx,root)
+        }
+        return true
+    }
+    suspend fun abandonFromWerkbon(ctx:Context):Unit=mutex.withLock {
+        withContext(Dispatchers.IO){
+            val j=DataFiles.withLock{journal(read(ctx))}?:return@withContext
+            TeamCorrectionSync.beginReceiptCorrection(ctx)
+            try{
+                if(j.request==null){stageAbandon(ctx);return@withContext}
+                val session=TeamCredentials.load(ctx)?:error("İptali doğrulamak için kayıtlı Ekip portalına bağlanın.")
+                check(session.url==j.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
+                check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+                stageAbandon(ctx)
+                finishAbandon(ctx,session,requireNotNull(journal(read(ctx))))
+            }finally{TeamCorrectionSync.endReceiptCorrection()}
+        }
+    }
     private suspend fun finish(ctx:Context,session:TeamConnection):Boolean {
         var j=DataFiles.withLock{journal(read(ctx))}?:return false
         check(j.url==session.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
         check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+        if(j.abandoning)return finishAbandon(ctx,session,j)
         val api=TeamApi(session);val id=source(j.before.row.id)
         val bindings=TeamCatalogSync.projectBindings(api)
         val state=Store.load(ctx)
@@ -210,6 +274,7 @@ internal object TeamReceiptCorrection {
                 cents(row.getDouble("amount"))==cents(j.before.row.amount)&&row.getString("category")==j.before.row.category&&
                 lookup.getString("photoSha256")==j.photoHash){"Portal ve telefondaki fiş farklı. Eski bilgi üzerine yazılmadı."}
             check(lookup.isNull("correction")){"Bu fiş için sunucuda başka bir bekleyen düzeltme var."}
+            check(lookup.isNull("blockedReason")){lookup.getString("blockedReason")}
             val request=JSONObject().put("revision",revision).put("photoSha256",j.photoHash)
             val after=j.after
             if(after==null)request.put("action","cancel").put("reason","Yönetici fişi Werkbon’dan iptal etti.")

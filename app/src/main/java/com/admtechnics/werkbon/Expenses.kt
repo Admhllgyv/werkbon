@@ -312,7 +312,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     "Fişler değişti. Güncel fişi yeniden açın."
                 }
                 val changed=items.filterNot{it in list}+list.filterNot{it in items}
-                check(changed.none{it.id.startsWith("team_")}){"Portal fişi yönetici düzeltmesi üzerinden işlenmeli."}
+                check(changed.none{TeamReceiptCorrection.isPortalSource(it.id)}){"Portal fişi yönetici düzeltmesi üzerinden işlenmeli."}
                 TeamCorrectionSync.requireManualWorkAllowed(ctx,null)
                 val date=requireNotNull(workDate){"Gider günü okunamadı."}
                 val currentState=Store.load(ctx)
@@ -395,14 +395,15 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         if (cats.isEmpty()) Text("Ayarlar’dan bir gider kategorisi ekleyin.", style = MaterialTheme.typography.bodySmall)
     }
     draft?.let { expense ->
-        val imported=expense.id.startsWith("team_")
+        val imported=TeamReceiptCorrection.isPortalSource(expense.id)
         val exists = items.any { it.id == expense.id }
         AdmSheet(if (exists) "Fişi düzenle" else "Fiş ekle", { if(!correctionBusy){draft=null;originalDraft=null} }, dayTr.getOrElse(day) { "Gider" }) {
             ExpenseCard(expense, (projects+expense.project).distinct(), cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
-                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy,photoLocked=imported)
+                workDate, scanState, { draft = draft?.copy(ocrText = ""); scanAttempt++ }, imageBusy,photoLocked=expense.id.startsWith("team_"))
             if(imported)Text("Fiş tarihi değişirse kayıt ilgili güne ve haftaya taşınır. Orijinal fotoğraf saklanır.",style=MaterialTheme.typography.bodySmall)
+            else if(expense.id.startsWith("team_"))Text("Eski kaynak biçimi · değişiklik yalnız telefona kaydedilir.",style=MaterialTheme.typography.bodySmall)
             if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
             val parsedReceiptDate = ReceiptFieldsParser.parseDateInput(expense.receiptDate)
             AdmAction(if(correctionBusy)"İşleniyor…" else "Kaydet", {
@@ -423,7 +424,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     }
     confirmDelete?.let { expense ->
         AdmConfirm("Fiş silinsin mi?", "${expense.category} · ${money(expense.amount)} gideri Werkbon’dan kaldırılacak.", "Sil", {
-            if(expense.id.startsWith("team_")){confirmDelete=null;changeImported(expense,null)}
+            if(TeamReceiptCorrection.isPortalSource(expense.id)){confirmDelete=null;changeImported(expense,null)}
             else DataFiles.withLock {
                 if (update(items.filterNot { it.id == expense.id })) {
                     if (!expense.id.startsWith("team_")&&expense.image.isNotBlank()&&

@@ -49,7 +49,7 @@ function validateOriginal(o){
 }
 export function decodeReceiptCorrection(row){
   if(!row||!id(row.id)||!id(row.receipt_id)||!id(row.actor_id)||!validRevision(row.receipt_revision)||
-    !['prepared','completed'].includes(row.state))fail(422,'Fiş düzeltme kaydı geçersiz.');
+    !['prepared','completed','abandoned'].includes(row.state))fail(422,'Fiş düzeltme kaydı geçersiz.');
   let original,change;
   try {
     original=JSON.parse(row.original_json);
@@ -68,13 +68,16 @@ export async function pendingReceiptCorrection(c,receiptId){
 export async function receiptCorrectionLookup(c,row){
   if(!['approved','imported'].includes(row.status)||!Number(row.confirmed))fail(409,'Fiş onaylı veya aktarılmış değil.');
   return {receipt:await receiptJson(c,row),photoSha256:await photoHash(c,row.id),
-    correction:await pendingReceiptCorrection(c,row.id)};
+    correction:await pendingReceiptCorrection(c,row.id),blockedReason:await linkedReceiptReason(c,row.id)};
+}
+async function linkedReceiptReason(c,id){
+  return await c.one('SELECT 1 FROM entry_receipts WHERE receipt_id=?',[id])
+    ? 'Fiş bir çalışma kaydına bağlı. Önce bağlı belge ve çalışma düzeltmesini değerlendirin.' : null;
 }
 async function guardChange(c,receipt,change){
-  // Until a signed-document/attachment correction is explicitly supported, leave
-  // linked evidence alone. Never detach an existing work record silently.
-  if(await c.one('SELECT 1 FROM entry_receipts WHERE receipt_id=?',[receipt.id]))
-    fail(409,'Fiş bir çalışma kaydına bağlı. Önce bağlı belge ve çalışma düzeltmesini değerlendirin.');
+  // Never detach previously linked evidence silently.
+  const reason=await linkedReceiptReason(c,receipt.id);
+  if(reason)fail(409,reason);
   if(change.action==='edit'&&!await c.one('SELECT id FROM projects WHERE id=? AND (active=1 OR id=?)',[change.projectId,receipt.project_id]))
     fail(422,'Etkin bir proje seçin.');
 }
@@ -92,6 +95,7 @@ export async function prepareReceiptCorrection(c,db,admin,row,payload){
   if(old){
     const correction=decodeReceiptCorrection(old);
     if(JSON.stringify(correction.change)!==JSON.stringify(change))fail(409,'Bu fiş sürümü için başka düzeltme var.');
+    if(correction.state==='abandoned')fail(409,'Bu düzeltme iptal edildi. Fişin güncel sürümünü açın.');
     if(correction.state==='completed'&&!matchesCompleted(row,correction,await photoHash(c,row.id)))
       fail(409,'Daha yeni fiş düzeltmesi var. Güncel fişi açın.');
     if(correction.state==='prepared'&&(!Number(row.confirmed)||JSON.stringify(originalFromRow(row,await photoHash(c,row.id)))!==JSON.stringify(correction.original)))
@@ -119,6 +123,7 @@ export async function completeReceiptCorrection(c,db,admin,correctionId,revision
   if(!saved)fail(404,'Fiş düzeltmesi bulunamadı.');
   const correction=decodeReceiptCorrection(saved),{original,change}=correction;
   if(original.revision!==revision)fail(409,'Düzeltme sürümü uyuşmuyor.');
+  if(correction.state==='abandoned')fail(409,'İptal edilen düzeltme uygulanamaz.');
   const row=await c.one('SELECT * FROM receipts WHERE id=?',[original.id]),photo=await photoHash(c,original.id);
   if(correction.state==='completed'){
     if(!matchesCompleted(row,correction,photo))fail(409,'Daha yeni fiş düzeltmesi var. Güncel fişi açın.');
@@ -139,4 +144,57 @@ export async function completeReceiptCorrection(c,db,admin,correctionId,revision
   await db.audit(c,admin.id,'receipt_correction_completed',row.id,{correctionId,original,change});
   const updated=await c.one('SELECT * FROM receipts WHERE id=?',[row.id]);
   return {correction:{...correction,state:'completed',updatedAt:stamp},receipt:await receiptJson(c,updated)};
+}
+
+function matchesAbandoned(row,o,photo){
+  return row&&row.id===o.id&&row.user_id===o.workerId&&row.revision===o.revision+1&&Number(row.confirmed)&&
+    (row.status===o.status||o.status==='approved'&&row.status==='imported')&&row.project_id===o.projectId&&
+    row.receipt_date===o.receiptDate&&Number(row.amount_cents)===o.amountCents&&row.category===o.category&&photo===o.photoSha256;
+}
+/** Close an uncertain prepare only while the original ledger is still intact.
+ * The APK verifies that its exact original row remains unchanged before calling.
+ * A new revision plus a durable abandoned record fences a delayed prepare, even
+ * when the original request never reached the server. No financial field or
+ * attachment changes, and completed corrections can never be abandoned. */
+export async function abandonReceiptCorrection(c,db,admin,row,payload){
+  const change=changeFromPayload(payload),photo=await photoHash(c,row.id);
+  const old=await c.one('SELECT * FROM receipt_corrections WHERE receipt_id=? AND receipt_revision=?',[row.id,change.revision]);
+  let original;
+  if(old){
+    const op=decodeReceiptCorrection(old);
+    if(JSON.stringify(op.change)!==JSON.stringify(change))fail(409,'Bu fiş sürümü başka bir düzeltmeye ait.');
+    if(op.state==='completed')fail(409,'Tamamlanan düzeltme iptal edilemez.');
+    original=op.original;
+    if(op.state==='abandoned'){
+      if(!matchesAbandoned(row,original,photo))fail(409,'İptal sonrası fiş değişti. Güncel fişi kontrol edin.');
+      return {correction:op,receipt:await receiptJson(c,row),photoSha256:photo};
+    }
+    if(!Number(row.confirmed)||JSON.stringify(originalFromRow(row,photo))!==JSON.stringify(original))
+      fail(409,'Eski fiş değişti. Düzeltme günlüğü korundu.');
+  }else{
+    if(!['approved','imported'].includes(row.status)||!Number(row.confirmed)||row.revision!==change.revision)
+      fail(409,'Fişin sürümü değişti. Bekleyen düzeltme otomatik iptal edilemez.');
+    if(await pendingReceiptCorrection(c,row.id))fail(409,'Başka bir fiş düzeltmesi bekliyor.');
+    original=originalFromRow(row,photo);
+    validateOriginal(original);
+    if(photo!==change.photoSha256)fail(409,'Fiş görseli uyuşmuyor.');
+  }
+  const stamp=nowIso();
+  let saved;
+  if(old){
+    await c.execute("UPDATE receipt_corrections SET state='abandoned',updated_at=? WHERE id=?",[stamp,old.id]);
+    saved={...old,state:'abandoned',updated_at:stamp};
+  }else{
+    // Do not run guardChange: a linked document or inactive target project is
+    // precisely why a previously sent but rejected edit may need abandonment.
+    saved={id:newId(),receipt_id:row.id,receipt_revision:change.revision,action:change.action,
+      original_json:JSON.stringify(original),change_json:JSON.stringify(change),state:'abandoned',
+      actor_id:admin.id,created_at:stamp,updated_at:stamp};
+    await c.execute('INSERT INTO receipt_corrections(id,receipt_id,receipt_revision,action,original_json,change_json,state,actor_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',Object.values(saved));
+  }
+  await c.execute('UPDATE receipts SET revision=revision+1,updated_at=? WHERE id=?',[stamp,row.id]);
+  await db.audit(c,admin.id,'receipt_correction_abandoned',row.id,{correctionId:saved.id,revision:change.revision});
+  const updated=await c.one('SELECT * FROM receipts WHERE id=?',[row.id]);
+  if(!matchesAbandoned(updated,original,photo))fail(409,'İptal sonrası eski fiş doğrulanamadı.');
+  return {correction:decodeReceiptCorrection(saved),receipt:await receiptJson(c,updated),photoSha256:photo};
 }

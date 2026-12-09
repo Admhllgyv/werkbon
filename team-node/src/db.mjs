@@ -79,6 +79,10 @@ export class Database {
           name:'receipts_status_allowed',check:"CHECK(status IN ('draft','submitted','approved','imported','cancelled'))",label:'Fiş durumu',
         });
         await extendCheck(conn,{
+          table:'receipt_corrections',column:/\bstate\b/i,legacy:['prepared','completed'],added:['abandoned'],
+          name:'receipt_correction_state_allowed',check:"CHECK(state IN ('prepared','completed','abandoned'))",label:'Fiş düzeltme durumu',
+        });
+        await extendCheck(conn,{
           table:'workflow_notifications',column:/\bevent\b/i,legacy:WORK_NOTIFICATION_EVENTS,
           added:[...LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION,
             CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION,

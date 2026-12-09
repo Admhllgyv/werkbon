@@ -639,3 +639,27 @@ integration('receipt correction journal and cancelled evidence survive encrypted
   assert.equal(completed.state,'completed');
   assert.deepEqual((await target.db.one("SELECT data FROM receipt_files WHERE receipt_id=? AND kind='original'",[f.rid])).data,PHOTO);
 });
+
+integration('abandoned receipt correction stays fenced after encrypted backup restore',async t=>{
+  const f=await seed(t);
+  const {abandonReceiptCorrection,prepareReceiptCorrection}=await import('../src/receipt-corrections.mjs');
+  const admin={id:f.uid},payload={revision:1,action:'cancel',photoSha256:HASH(NORMALIZED),reason:'Synthetic rejected request'};
+  const saved=await f.db.transaction(async c=>{
+    const row=await c.one('SELECT * FROM receipts WHERE id=?',[f.rid]);
+    return abandonReceiptCorrection(c,f.db,admin,row,payload);
+  });
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  const closed=await target.db.one('SELECT state FROM receipt_corrections WHERE id=?',[saved.correction.id]);
+  assert.equal(closed.state,'abandoned');
+  const row=await target.db.one('SELECT * FROM receipts WHERE id=?',[f.rid]);
+  assert.equal(row.revision,2);assert.equal(row.amount_cents,1617);assert.equal(row.status,'imported');
+  await assert.rejects(target.db.transaction(c=>prepareReceiptCorrection(c,target.db,admin,row,payload)));
+  assert.deepEqual((await target.db.one("SELECT data FROM receipt_files WHERE receipt_id=? AND kind='original'",[f.rid])).data,PHOTO);
+  assert.ok(await target.db.one('SELECT 1 FROM entry_receipts WHERE receipt_id=?',[f.rid]));
+  const older=path.join(f.dir,'v28-abandoned.admbak'),records=readSyntheticRecords(await fs.readFile(report.path));
+  records[0].schemaVersion=28;
+  await fs.writeFile(older,encryptSyntheticRecords(records));
+  await assert.rejects(verifyBackup(older,SECRET),/fiş düzeltmesini desteklemiyor/);
+});

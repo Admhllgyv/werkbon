@@ -149,3 +149,22 @@ test('schema 27 receipt status check migrates without removing existing rows',{s
   assert.equal((await db.one('SELECT status FROM receipts WHERE id=?',[rid])).status,'cancelled');
   await assert.rejects(db.execute("UPDATE receipts SET status='unknown' WHERE id=?",[rid]));
 });
+
+test('schema 28 receipt correction state migrates idempotently and keeps journal entries',{skip:!hasTestDb},async t=>{
+  const {db}=await testDatabase(t);
+  const [[version]]=await db.pool.query('SELECT VERSION() AS version');
+  const drop=/mariadb/i.test(version.version)?'DROP CONSTRAINT':'DROP CHECK';
+  await db.pool.query('ALTER TABLE receipt_corrections '+drop+" receipt_correction_state_allowed, ADD CONSTRAINT receipt_correction_old_state CHECK(state IN ('prepared','completed'))");
+  await db.execute('DELETE FROM schema_versions WHERE version>=29');
+  await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(28,'2026-12-09T00:00:00.000Z')");
+  const owner=await db.createAdmin('receipt-journal-owner','Synthetic owner','Migration-test-password-2026');
+  const rid='b'.repeat(32),op='c'.repeat(32),stamp='2026-12-09T00:00:00.000Z';
+  await db.execute("INSERT INTO receipts(id,user_id,ocr_text,status,filename,mime_type,created_at,updated_at) VALUES(?,?,'','draft','synthetic.jpg','image/jpeg',?,?)",[rid,owner,stamp,stamp]);
+  await db.execute("INSERT INTO receipt_corrections VALUES(?,?,1,'edit','{}','{}','prepared',?,?,?)",[op,rid,owner,stamp,stamp]);
+  await assert.rejects(db.execute("UPDATE receipt_corrections SET state='abandoned' WHERE id=?",[op]));
+  await db.init();await db.init();
+  assert.equal((await db.one('SELECT state FROM receipt_corrections WHERE id=?',[op])).state,'prepared');
+  await db.execute("UPDATE receipt_corrections SET state='abandoned' WHERE id=?",[op]);
+  assert.equal((await db.one('SELECT state FROM receipt_corrections WHERE id=?',[op])).state,'abandoned');
+  await assert.rejects(db.execute("UPDATE receipt_corrections SET state='unknown' WHERE id=?",[op]));
+});

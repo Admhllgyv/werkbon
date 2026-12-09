@@ -301,6 +301,40 @@ class TeamImportTest {
         assertArrayEquals(bytes,File(receiptsDir(ctx),row.image).readBytes())
     }
 
+    @Test fun legacyReceiptIdsRemainLocalAndCanonicalIdsUsePortalProtocol() {
+        assertTrue(TeamReceiptCorrection.isPortalSource("team_"+"a".repeat(32)))
+        for(id in listOf("team_approved_123","team_old/submission","team_123","manual-id","team_"+"A".repeat(32)))
+            assertFalse(TeamReceiptCorrection.isPortalSource(id))
+    }
+
+    @Test fun sentReceiptAbandonmentIsPersistedAndCannotBeDiscardedAfterLocalChange() {
+        val id="c".repeat(32)
+        val key=TeamImport.receipt(ctx,receipt(id),project,"Parking",photo()).weekKey
+        val row=ExpenseStore.load(ctx).getValue(key).single()
+        val loc=TeamReceiptCorrection.Located(TeamImport.date(row.receiptDate),row)
+        TeamReceiptCorrection.stage(ctx,"https://team.example.test",loc,row.copy(amount=41.25))
+        val root=JSONObject(DataFiles.readText(ctx,TeamReceiptCorrection.FILE)!!)
+        val pending=root.getJSONObject("pending")
+        val projectId="d".repeat(32)
+        pending.put("workerId","e".repeat(32)).put("oldProjectId",projectId)
+            .put("request",JSONObject().put("revision",2).put("photoSha256",pending.getString("photoHash"))
+                .put("action","edit").put("reason","").put("projectId",projectId)
+                .put("amount",41.25).put("receiptDate",row.receiptDate).put("category",row.category))
+        DataFiles.writeText(ctx,TeamReceiptCorrection.FILE,root.toString())
+        assertFalse(TeamReceiptCorrection.canDiscardQueued(ctx))
+        assertTrue(TeamReceiptCorrection.canAbandon(ctx))
+        TeamReceiptCorrection.stageAbandon(ctx)
+        TeamReceiptCorrection.validate(ctx)
+        val persisted=JSONObject(DataFiles.readText(ctx,TeamReceiptCorrection.FILE)!!)
+        assertTrue(persisted.getJSONObject("pending").getBoolean("abandoning"))
+        assertTrue(TeamReceiptCorrection.pending(ctx))
+        assertEquals(listOf(row),ExpenseStore.load(ctx).getValue(key))
+        ExpenseStore.save(ctx,mapOf(key to listOf(row.copy(amount=41.25))))
+        assertFalse(TeamReceiptCorrection.canAbandon(ctx))
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.stageAbandon(ctx)}
+        assertTrue(TeamReceiptCorrection.pending(ctx))
+    }
+
     @Test fun receiptCorrectionRejectsChangedSourceAndReplacementPhoto() {
         val id="b".repeat(32)
         val key=TeamImport.receipt(ctx,receipt(id),project,"Parking",photo()).weekKey
