@@ -24,7 +24,7 @@ import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
 import {timewaxPilotActive,pilotSnapshot,savePilotSnapshot,pilotSaveSchema,readPilotPlanning} from './timewax-pilot.mjs';
 import {READER_PREVIEW_PATH,previewOrigin,authorizePreview,inspectReaderPreview} from './timewax-reader-preview.mjs';
-import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ingestReaderObservation,readReaderObservation} from './timewax-observation-reader.mjs';
+import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ingestReaderObservation,readReaderObservation,observationMappedIds} from './timewax-observation-reader.mjs';
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
@@ -225,10 +225,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         const minute=clockMinutes(clock);
         return minute>=window.start&&minute<window.end;
       })??null;
+    const planningAvailable=await timewaxAvailable(db,config,user);
     return {user:await userJson(db,user),settings:{whatsappConfigured:whatsappReady(),timezone:'Europe/Amsterdam',
       workdays:typeof user.work_days==='string'?JSON.parse(user.work_days):user.work_days,
       startReminder:question('start'),endReminder:question('end'),reminderSchedule:schedule,reminderPreview:preview,retryMinutes:timing?.retryMinutes??30,
-      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:await timewaxAvailable(db,config,user),workDefaults:defaults}};
+      automaticCalling:false,ocrAvailable:await ocrAvailable(config),timewaxAvailable:planningAvailable,timewaxObservationAvailable:planningAvailable&&observationMappedIds(config).includes(user.id),workDefaults:defaults}};
   });
   // Recheck authentication and access after provider I/O.
   async function timewaxView(req,adminOnly){

@@ -1224,6 +1224,60 @@ for(const [lang,pair] of Object.entries({
   de:['Vom Administrator geprüfter Browserplan · keine Live-Synchronisierung; Zeiten unbekannt.','Ältester Planeintrag'],
   bg:['Проверен от управителя график от браузъра · не е в реално време; часовете са неизвестни.','Най-стар запис на графика']
 }))Object.assign(STAFF_COPY[lang],{twPilotNotice:pair[0],twPilotRecorded:pair[1]});
+// Partial observations must never be shown as an authoritative empty schedule.
+for(const [lang,copy] of Object.entries({
+  tr:['Kısmi Timewax okuması · canlı eşitleme değil. Eksik satırlar iptal veya boş gün anlamına gelmez; saat bilgisi yok.','Henüz doğrulanmadı','Kısmi okuma','Eski okuma','Bu okumada plan görülmedi','Son okumada görülmedi · önceki kayıt','Eski plan kaydı','Son görülme','Kodsuz plan','Plan görülen günler'],
+  nl:['Gedeeltelijke Timewax-waarneming · geen live synchronisatie. Ontbrekende regels betekenen geen annulering of vrije dag; tijden onbekend.','Nog niet gecontroleerd','Gedeeltelijke waarneming','Verouderde waarneming','Geen plan gezien bij deze waarneming','Niet gezien bij de laatste waarneming · vorige registratie','Verouderde planregistratie','Laatst gezien','Plan zonder code','Dagen met waargenomen plannen'],
+  ro:['Observație Timewax parțială · fără sincronizare live. Rândurile lipsă nu înseamnă anulare sau zi liberă; ore necunoscute.','Încă neverificat','Observație parțială','Observație veche','Niciun plan observat','Nevăzut la ultima citire · înregistrare anterioară','Plan vechi','Ultima observare','Plan fără cod','Zile cu planuri observate'],
+  en:['Partial Timewax observation · not live. Missing rows do not mean cancellation or a free day; times are unknown.','Not yet checked','Partial observation','Old observation','No plan seen in this observation','Not seen in latest observation · previous record','Old plan record','Last seen','Uncoded plan','Days with observed plans'],
+  fr:['Observation Timewax partielle · non synchronisée en direct. Les lignes manquantes ne signifient ni annulation ni jour libre ; heures inconnues.','Pas encore vérifié','Observation partielle','Observation ancienne','Aucun plan observé','Absent de la dernière observation · ancien enregistrement','Ancien plan','Dernière observation','Plan sans code','Jours avec plans observés'],
+  de:['Teilweise Timewax-Beobachtung · keine Live-Synchronisierung. Fehlende Zeilen bedeuten weder Storno noch einen freien Tag; Zeiten unbekannt.','Noch nicht geprüft','Teilweise Beobachtung','Veraltete Beobachtung','Kein Plan beobachtet','Zuletzt nicht gesehen · früherer Eintrag','Veralteter Planeintrag','Zuletzt gesehen','Plan ohne Code','Tage mit beobachteten Plänen'],
+  bg:['Частично наблюдение на Timewax · не е в реално време. Липсващите редове не означават отмяна или почивен ден; часовете са неизвестни.','Още не е проверено','Частично наблюдение','Старо наблюдение','Няма наблюдаван план','Не е видян при последното наблюдение · предишен запис','Стар запис на план','Последно видян','План без код','Дни с наблюдавани планове']
+}))Object.assign(STAFF_COPY[lang],Object.fromEntries(['twObservedNotice','twUnknown','twPartial','twStale','twNotObserved','twMissingLatest','twOldPlan','twSeenAt','twUncoded','twObservedDays'].map((k,i)=>[k,copy[i]])));
+function twIsoStamp(v){
+  return typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+}
+function twStampLabel(v){
+  return new Intl.DateTimeFormat(staffLocale(),{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'}).format(new Date(v));
+}
+function twObservationPlan(data,first,last,dates){
+  const invalid=()=>{throw Error('Invalid partial planning response');};
+  if(data.mode!=='browser-observation'||data.complete!==false||data.start!==first||data.end!==last||
+    !Array.isArray(data.days)||data.days.length!==dates.length||!Array.isArray(data.events)||data.events.length>500)invalid();
+  const coverage=new Map();
+  for(let i=0;i<dates.length;i++){
+    const d=data.days[i];
+    if(!d||d.date!==dates[i]||!['unknown','partial','stale'].includes(d.status)||
+      (d.status==='unknown'?d.lastObservedAt!==null:!twIsoStamp(d.lastObservedAt)))invalid();
+    coverage.set(d.date,d);
+  }
+  const stamps=data.days.map(d=>d.lastObservedAt).filter(Boolean).sort();
+  if(data.fetchedAt!==(stamps.at(-1)||null))invalid();
+  const seen=new Set(),rows=[];
+  for(const row of data.events){
+    const d=row&&coverage.get(row.date);
+    if(!d||d.status==='unknown'||typeof row.title!=='string'||!row.title.trim()||row.title!==row.title.trim()||
+      row.title.length>160||/[\x00-\x1f\x7f]/.test(row.title)||
+      !(row.code===null||typeof row.code==='string'&&/^[A-Z][0-9]{6}$/.test(row.code))||
+      !twIsoStamp(row.lastSeenAt)||row.lastSeenAt>d.lastObservedAt||
+      typeof row.stale!=='boolean'||typeof row.notSeenInLatest!=='boolean'||
+      row.notSeenInLatest!==(row.lastSeenAt<d.lastObservedAt)||
+      (d.status==='stale'&&!row.stale)||Object.keys(row).sort().join(',')!=='code,date,lastSeenAt,notSeenInLatest,stale,title')invalid();
+    const key=JSON.stringify([row.date,row.code,row.code===null?row.title:null]);
+    if(seen.has(key))invalid();seen.add(key);
+    rows.push({title:(row.code||st('twUncoded'))+' · '+row.title,startDate:row.date,endDate:row.date,endAtDate:row.date,
+      startTime:null,endTime:null,dateOnly:true,allDay:true,lastSeenAt:row.lastSeenAt,stale:row.stale,notSeenInLatest:row.notSeenInLatest});
+  }
+  return {coverage,rows};
+}
+function twCoverageLabel(day,empty){
+  if(day.status==='unknown')return st('twUnknown');
+  const label=st(day.status==='stale'?'twStale':'twPartial');
+  return empty?label+' · '+st('twNotObserved'):label;
+}
+function twObservedEventStatus(row){
+  return [row.notSeenInLatest?st('twMissingLatest'):null,row.stale?st('twOldPlan'):null].filter(Boolean).join(' · ');
+}
 function timewaxEventCard(event,day){
   const date=staffDate(day,{day:'numeric',month:'long',year:'numeric'});
   const period=event.allDay||event.dateOnly===true?null:event.startDate===event.endAtDate
@@ -1232,7 +1286,9 @@ function timewaxEventCard(event,day){
   const field=(label,value)=>el('div',{class:'staff-profile-detail'},el('span',{},st(label)),el('strong',{},value));
   return el('article',{class:'card card-pad timewax-event'},
     el('h3',{},el('strong',{},event.title)),
-    field('twWorker',state.user.name),field('twDate',date),period?field('twTime',period):null);
+    field('twWorker',state.user.name),field('twDate',date),period?field('twTime',period):null,
+    event.lastSeenAt?field('twSeenAt',twStampLabel(event.lastSeenAt)):null,
+    event.lastSeenAt&&twObservedEventStatus(event)?el('p',{class:'inline-meta','data-tw-event-warning':'true'},twObservedEventStatus(event)):null);
 }
 function staffTimewax(main){
   const first=mondayOf(state.timewaxDate||todayISO()),last=addDays(first,6),next=addDays(first,7),period=staffRangeLabel(first,last);
@@ -1242,19 +1298,20 @@ function staffTimewax(main){
     el('p',{class:'inline-meta'},st('twNotice')),el('p',{class:'inline-meta'},st('twLoading')));
   const content=el('div',{class:'timewax-content'});
   main.append(summary,content);
-  const userId=state.user.id;
+  const userId=state.user.id,observed=state.settings.timewaxObservationAvailable===true;
   (async()=>{
     try{
-      const data=await api('/api/timewax?start='+first+'&end='+last);
+      const data=await api((observed?'/api/timewax-observation':'/api/timewax')+'?start='+first+'&end='+last);
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
       if(data.source!=='Timewax'||!Array.isArray(data.events)||data.start!==first||data.end!==last)throw new Error('Invalid planning response');
-      const pilot=data.mode==='browser-pilot';
-      const rows=data.events,days=Array.from({length:7},(_,i)=>addDays(first,i));
+      const pilot=data.mode==='browser-pilot',days=Array.from({length:7},(_,i)=>addDays(first,i));
+      if(!observed&&data.mode==='browser-observation')throw Error('Unexpected observation mode');
+      const projection=observed?twObservationPlan(data,first,last,days):null,rows=projection?.rows||data.events;
       if(pilot&&rows.some(r=>r.dateOnly!==true||r.startTime!==null||r.endTime!==null))throw new Error('Invalid date-only pilot');
       const onDay=day=>rows.filter(r=>r.startDate<=day&&r.endDate>=day);
       summary.replaceChildren(el('strong',{},'FVDL · '+st('twReadonly')),
-        el('p',{class:'inline-meta'},st(pilot?'twPilotNotice':'twNotice')),
-        el('div',{class:'timewax-stat-row'},el('span',{},st('twPlannedDays')),el('strong',{},String(days.filter(d=>onDay(d).length>0).length))));
+        el('p',{class:'inline-meta'},st(observed?'twObservedNotice':pilot?'twPilotNotice':'twNotice')),
+        el('div',{class:'timewax-stat-row'},el('span',{},st(observed?'twObservedDays':'twPlannedDays')),el('strong',{},String(days.filter(d=>onDay(d).length>0).length))));
       const fetched=typeof data.fetchedAt==='string'?new Date(data.fetchedAt):null;
       if(fetched&&Number.isFinite(fetched.getTime())){
         const formatted=new Intl.DateTimeFormat(staffLocale(),{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Amsterdam'}).format(fetched);
@@ -1262,18 +1319,20 @@ function staffTimewax(main){
       }
       content.replaceChildren(el('div',{class:'section-label'},st('twWeekPlan')),
         el('section',{class:'card staff-period-list'},...days.map(day=>{
-          const items=onDay(day);
+          const items=onDay(day),coverage=projection?.coverage.get(day);
+          const detail=coverage?twCoverageLabel(coverage,!items.length):st('twEmpty');
+          const labels=items.map(r=>r.title+(observed&&twObservedEventStatus(r)?' · '+twObservedEventStatus(r):''));
           return staffPeriodRow({title:staffDate(day,{weekday:'long',day:'numeric',month:'short'}),
-            subtitle:items.map(r=>r.title).join(' · ')||st('twEmpty'),value:items.length?String(items.length):'',
-            attrs:{'data-tw-date':day},onClick:()=>showModal(staffSheetDate(day),body=>{
-              body.append(el('div',{class:'stack'},items.length?items.map(event=>timewaxEventCard(event,day)):
-                el('p',{class:'inline-meta'},st('twEmpty'))),el('div',{class:'modal-actions'},button(st('close'),closeModal)));
+            subtitle:coverage?[detail,...labels].join(' · '):labels.join(' · ')||detail,value:items.length?String(items.length):'',
+            attrs:{'data-tw-date':day,...(coverage?{'data-tw-coverage':coverage.status}:{})},onClick:()=>showModal(staffSheetDate(day),body=>{
+              body.append(el('div',{class:'stack'},coverage?el('p',{class:'inline-meta','data-tw-day-status':coverage.status},detail):null,
+                items.length?items.map(event=>timewaxEventCard(event,day)):coverage?null:el('p',{class:'inline-meta'},detail)),el('div',{class:'modal-actions'},button(st('close'),closeModal)));
             },false,'Timewax · '+st('twReadonly'))});
         })));
     }catch(e){
       if(!main.isConnected||state.user?.id!==userId||state.page!=='timewax')return;
-      if(e.status===403){closeModal();state.settings.timewaxAvailable=false;state.page='calendar';render();return;}
-      summary.replaceChildren(el('strong',{},st('twReadonly')),el('p',{class:'inline-meta'},st('twNotice')));
+      if(e.status===403){closeModal();state.settings.timewaxAvailable=false;state.settings.timewaxObservationAvailable=false;state.page='calendar';render();return;}
+      summary.replaceChildren(el('strong',{},st('twReadonly')),el('p',{class:'inline-meta'},st(observed?'twObservedNotice':'twNotice')));
       content.replaceChildren(notice(st('twError'),'amber'),button(st('refresh'),()=>render(),'full','refresh'));
     }
   })();

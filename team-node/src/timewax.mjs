@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {fail} from './api-support.mjs';
 import {nowIso} from './auth.mjs';
 import {timewaxPilotActive,pilotSourceHash} from './timewax-pilot.mjs';
+import {observationMappedIds} from './timewax-observation-reader.mjs';
 export const TIMEWAX_SCOPE='https://www.googleapis.com/auth/calendar.events.readonly';
 const ID=/^[a-f0-9]{32}$/;
 const DAY=86400000;
@@ -40,10 +41,12 @@ export async function timewaxAvailable(db,c,user){
 export async function timewaxAccounts(db,c,adminId){
   const rows=await db.query("SELECT u.id,u.name,u.role,u.active,t.source_hash FROM users u LEFT JOIN timewax_access t ON t.user_id=u.id WHERE u.role='employee' OR u.id=? ORDER BY u.name,u.id LIMIT 101",[adminId]);
   if(rows.length>100)fail(422,'Timewax çalışan listesi çok büyük.');
+  const observed=new Set(observationMappedIds(c));
   return {configured:timewaxConfigured(c),mode:timewaxConfigured(c)?(c.timewaxPilotEnabled===true?'browser-pilot':'google-calendar'):'unconfigured',accounts:rows.map(r=>{
     const rule=mapping(c,r.id);
     return {id:r.id,name:r.name,role:r.role,active:Number(r.active)===1,configured:!!rule,
-      enabled:!!r.source_hash,sourceChanged:!!r.source_hash&&(!rule||r.source_hash!==sourceHash(rule))};
+      enabled:!!r.source_hash,sourceChanged:!!r.source_hash&&(!rule||r.source_hash!==sourceHash(rule)),
+      observationAvailable:Number(r.active)===1&&!!rule&&r.source_hash===sourceHash(rule)&&observed.has(r.id)};
   })};
 }
 export async function updateTimewaxAccess(db,store,c,admin,changes){

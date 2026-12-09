@@ -39,6 +39,12 @@ export function parseObservationReaderConfig(env,config){
   if(!validSettings(settings,config))throw Error('Timewax gözlem kaydı yalnız ayrı HTTPS test ortamında, ayrı anahtar ve doğrulanmış kaynakla açılabilir.');
   return settings;
 }
+// Discovery does not grant access. Every read rechecks the actual staging DB,
+// exact source, session and active pilot grant inside the domain transaction.
+export function observationMappedIds(config){
+  const settings=config.timewaxObservationReader;
+  return validSettings(settings,config)?settings.mappings.map(m=>m.userId):[];
+}
 export function observationOrigin(req,res,config){
   const s=config.timewaxObservationReader;
   if(!validSettings(s,config))fail(404,'Timewax gözlem kaydı kapalı.');

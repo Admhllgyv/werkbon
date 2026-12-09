@@ -531,4 +531,62 @@ try{
    console.log('PASS Timewax isolation, read-only day, four equal tabs, revocation',viewport,lang);
    await page.close();
  }
+ // Explicit observation discovery: same approved tabs, separate endpoint,
+ // retained and unknown statuses, no fallback to authoritative legacy data.
+ for(const {viewport,lang} of [{viewport:{width:320,height:640},lang:'tr'},{viewport:{width:393,height:820},lang:'tr'},
+   {viewport:{width:1280,height:800},lang:'en'},{viewport:{width:360,height:740},lang:'nl'}]){
+   const page=await browser.newPage({viewport,extraHTTPHeaders:{'x-test-language':lang},locale:lang,timezoneId:'Europe/Brussels'});
+   let permitted=true,broken=false;const errors=[],requests=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.route('**/api/me',route=>route.fulfill({json:{user:{id:'fixture',name:'Test Worker',role:'employee',preferredLanguage:lang},settings:{timewaxAvailable:permitted,timewaxObservationAvailable:permitted}}}));
+   await page.route('**/api/timewax?*',route=>{requests.push('legacy');return route.fulfill({status:500,json:{detail:'Unexpected fallback'}});});
+   await page.route('**/api/timewax-observation?*',route=>{
+     requests.push(route.request().method());
+     const q=new URL(route.request().url()).searchParams,first=q.get('start'),last=q.get('end');
+     if(!permitted)return route.fulfill({status:403,json:{detail:'Access revoked'}});
+     const covered=first==='2026-08-10',seen='2026-08-13T11:55:00.000Z',old='2026-08-13T10:00:00.000Z';
+     const days=Array.from({length:7},(_,i)=>({date:new Date(Date.parse(first+'T00:00:00Z')+i*86400000).toISOString().slice(0,10),
+       status:covered&&i<6?(i===4?'stale':'partial'):'unknown',lastObservedAt:covered&&i<6?(i===4?old:seen):null}));
+     const events=covered?[{date:'2026-08-13',code:'E123456',title:'Synthetic observed site',lastSeenAt:seen,notSeenInLatest:false,stale:false},
+       {date:'2026-08-13',code:null,title:'Synthetic retained service',lastSeenAt:old,notSeenInLatest:true,stale:true}]:[];
+     return route.fulfill({json:{source:'Timewax',mode:'browser-observation',complete:broken,start:first,end:last,
+       fetchedAt:covered?seen:null,days,events}});
+   });
+   await page.clock.setFixedTime(new Date('2026-08-13T12:00:00Z'));
+   await page.goto('http://127.0.0.1:'+server.address().port);
+   const day=page.locator('[data-tw-date="2026-08-13"]');
+   await day.waitFor();
+   assert.deepEqual(await page.locator('.nav-item').evaluateAll(ns=>ns.map(n=>n.dataset.tab)),['timewax','calendar','weekly','monthly']);
+   assert.equal(await day.getAttribute('data-tw-coverage'),'partial');
+   assert.equal(await page.locator('[data-tw-date="2026-08-14"]').getAttribute('data-tw-coverage'),'stale');
+   assert.equal(await page.locator('[data-tw-date="2026-08-16"]').getAttribute('data-tw-coverage'),'unknown');
+   assert.match(await day.textContent(),/E123456/);
+   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-timewax-observation.png');
+   await day.click();await checkStaffSheet(page,viewport);await checkStaffFooter(page);
+   assert.equal(await page.locator('.modal .timewax-event').count(),2);
+   assert.equal(await page.locator('.modal [data-tw-event-warning]').count(),1);
+   assert.equal(await page.locator('.modal .timewax-event .staff-profile-detail').count(),6);
+   assert.equal(await page.locator('.modal input,.modal textarea,.modal select,.modal .staff-sign-trigger').count(),0);
+   if(lang==='tr'&&viewport.width===393)await capturePortal(page,'portal-timewax-observation-day.png');
+   await page.keyboard.press('Escape');
+   await page.locator('[data-tw-date="2026-08-16"]').click();
+   assert.equal(await page.locator('.modal [data-tw-day-status="unknown"]').count(),1);
+   assert.equal(await page.locator('.modal .timewax-event').count(),0);
+   await page.keyboard.press('Escape');
+   await page.locator('.staff-period-nav .icon-button').last().click();
+   await page.locator('[data-tw-date="2026-08-17"][data-tw-coverage="unknown"]').waitFor();
+   assert.equal(await page.locator('[data-tw-coverage="unknown"]').count(),7);
+   await page.locator('[data-tab="calendar"]').click();
+   assert.equal(await page.locator('[data-date="2026-08-13"]').count(),1);
+   broken=true;await page.locator('[data-tab="timewax"]').click();
+   await page.locator('.timewax-content button').waitFor();
+   assert.equal(await page.locator('[data-tw-date]').count(),0,'Invalid complete claim must fail closed');
+   broken=false;permitted=false;
+   await page.locator('.header-actions .icon-button').first().click();
+   await page.locator('[data-tab="timewax"]').waitFor({state:'detached'});
+   assert.ok(requests.length>0&&requests.every(x=>x==='GET'));
+   assert.deepEqual(errors,[]);
+   console.log('PASS partial Timewax coverage, retained service, no fallback or writes, revocation',viewport,lang);
+   await page.close();
+ }
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

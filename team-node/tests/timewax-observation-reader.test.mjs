@@ -118,6 +118,11 @@ test('session-only staging planning read is scoped, partial, non-destructive and
   assert.equal((await get(self+'&source=ADM',employee)).status,422);
   assert.equal((await get('/api/timewax-observation?start=2026-02-31&end=2026-03-01',employee)).status,422);
   assert.equal((await get('/api/timewax-observation?start=2026-01-01&end=2026-03-01',employee)).status,422);
+  const discovery=await get('/api/me',employee);
+  assert.equal(discovery.status,200);assert.equal(discovery.data.settings.timewaxObservationAvailable,true);
+  const accounts=(await get('/api/admin/timewax-access',admin)).data.accounts;
+  assert.equal(accounts.filter(x=>[a,b].includes(x.id)).length,2);
+  assert.ok(accounts.filter(x=>[a,b].includes(x.id)).every(x=>x.observationAvailable===true));
   const unknown=await get(self,employee);
   assert.equal(unknown.status,200);assert.equal(unknown.data.complete,false);
   assert.equal(unknown.data.fetchedAt,null);assert.deepEqual(unknown.data.events,[]);
@@ -159,6 +164,8 @@ test('session-only staging planning read is scoped, partial, non-destructive and
   config.timewaxObservationReader.mappings[1].source=sourceB;
   await db.execute('DELETE FROM timewax_access WHERE user_id=?',[b]);
   assert.equal((await get(self,employee)).status,403);assert.equal((await get(manager(b),admin)).status,403);
+  assert.equal((await get('/api/me',employee)).data.settings.timewaxObservationAvailable,false);
+  assert.equal((await get('/api/admin/timewax-access',admin)).data.accounts.find(x=>x.id===b).observationAvailable,false);
   await db.execute('INSERT INTO timewax_access(user_id,source_hash,updated_at) VALUES(?,?,?)',[b,pilotSourceHash(b),new Date().toISOString()]);
   await db.execute('UPDATE users SET active=0 WHERE id=?',[b]);
   assert.equal((await get(self,employee)).status,401);assert.equal((await get(manager(b),admin)).status,403);
@@ -170,6 +177,7 @@ test('session-only staging planning read is scoped, partial, non-destructive and
   assert.equal((await get(manager(a),admin)).status,403);
   config.dbName=actual;settings.testDbName=actual;config.timewaxObservationReader={enabled:false};
   assert.equal((await get(manager(a),admin)).status,404);
+  assert.equal((await get('/api/me',admin)).data.settings.timewaxObservationAvailable,false);
   assert.deepEqual(await db.query('SELECT * FROM timewax_observations ORDER BY user_id,source_hash,observed_at'),before);
   for(const table of ['timewax_pilot_snapshots','entries','apk_work','projects','receipts'])
     assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM '+table)).n),0,table);
