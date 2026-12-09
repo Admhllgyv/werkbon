@@ -1,4 +1,4 @@
-// Self-contained function injected only by an explicit click on the active tab.
+// Self-contained reader for the explicitly selected Agenda tab; no navigation or network.
 function readVisiblePlans(sources, requireVisible=false) {
   const fail = message => ({ok:false,message});
   if (location.origin !== 'https://apps.timewax.com' || !/^\/calendar\/?$/.test(location.pathname))

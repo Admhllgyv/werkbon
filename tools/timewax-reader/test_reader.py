@@ -19,4 +19,12 @@ with sync_playwright() as pw:
     assert not run(['ADM Synthetic A','ADM Synthetic A'])['ok']
     assert not run(path='/planningboard/')['ok']
     print('Chromium: 6 plans / 12 person-days; duplicate, unrelated resource, nonproject, invalid date, wrong page and invalid source checks passed.')
+    # Simulate the visibility flag only in this synthetic fixture. The real
+    # Chrome background-tab lifecycle is a separate device acceptance test.
+    page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'})")
+    result=page.evaluate('({reader,sources})=>{const location={origin:"https://apps.timewax.com",pathname:"/calendar/"};return {visibility:document.visibilityState,result:eval(reader+";readVisiblePlans(sources,false)"),strict:eval(reader+";readVisiblePlans(sources,true)")}}',{'reader':reader,'sources':['ADM Synthetic A','ADM Synthetic B']})
+    assert result['visibility']=='hidden',result
+    assert result['result']['ok'] and result['result']['plans']==6 and result['result']['personDays']==12,result
+    assert not result['strict']['ok'],result
+    print('Chromium fixture: simulated hidden flag permits 6/12 without foreground guard; actual hidden-tab lifecycle not tested.')
     browser.close()

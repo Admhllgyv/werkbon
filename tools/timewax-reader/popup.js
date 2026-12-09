@@ -14,7 +14,7 @@ function render(state){
   const r=state?.result;
   summary.hidden=result.hidden=!r;
   if(!r){summary.textContent=result.textContent='';return;}
-  summary.textContent=`${r.plans} plan / ${r.personDays} kişi-gün · ${r.ambiguous} belirsiz, ${r.skipped} kodsuz · Başarılı okuma: ${state.reads} · Son: ${new Date(state.readAt).toLocaleTimeString('tr-TR')}`;
+  summary.textContent=`${r.plans} plan / ${r.personDays} kişi-gün · ${r.ambiguous} belirsiz, ${r.skipped} kodsuz · Başarılı okuma: ${state.reads} · Arka sekme: ${state.backgroundReads||0} · Son: ${new Date(state.readAt).toLocaleTimeString('tr-TR')}`;
   result.textContent=r.rows.map(row=>`${row.date} | ${row.code} | ${row.title}\n${row.people.map(i=>state.sources[i]).join(', ')}`).join('\n\n');
 }
 async function command(action){
@@ -22,7 +22,7 @@ async function command(action){
   busy=true;buttons();status.textContent='Kontrol ediliyor…';
   try{
     const payload={action};
-    if(action!=='stop'){
+    if(action!=='stop'&&!(action==='read'&&current?.running)){
       const sources=[first.value.trim(),second.value.trim()];
       if(sources.some(s=>!/^ADM\s/i.test(s))||sources[0].toLowerCase()===sources[1].toLowerCase())throw new Error('İki farklı ADM kaynak adını girin.');
       const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
