@@ -1,5 +1,20 @@
 # ADM Technics — 9 Aralık 2026 akşam devri
 
+## Güncel kontrol noktası — bağlantı kabulü tamamlandı
+
+**Bu bölüm, aşağıdaki eski kurulum talimatlarının önündedir.** Ayrı Hostinger test uygulaması çalışıyor; Chrome 0.5.0, sentetik aktarım ve iki gerçek kaynak için ayrı no-write aktarımı doğrulandı. İlk gerçek aktarım kullanıcı beyanıyla, ikinci gerçek aktarım ekranıyla doğrulandı. Kullanıcı son SQL kontrolünde `timewax_pilot_snapshots`, `entries`, `apk_work`, `projects`, `receipts` sayaçlarının beşinin de 0 olduğunu bildirdi. Bu son kontrol kullanıcı beyanıdır; tüm veritabanı tablolarının bağımsız karşılaştırması değildir. Önceki bağlantı kabulü tekrar edilmeyecek.
+
+**Sıradaki geliştirme: ayrı, kısmi Timewax gözlem kaydı ve salt okunur plan gösterimi.** Mevcut `team-node/src/timewax-pilot.mjs` yönetici tarafından haftanın tamamı kontrol edilmiş, revision ve expectedRemoved korumalı haftalık snapshot saklıyor; `readPilotPlanning` bütün istenen haftalar yoksa 503 verir. Bu modelin onay/tamlık şartı gevşetilmeyecek ve görünür Chrome satırları tam hafta gibi mevcut snapshot tablosuna yazılmayacak. Mevcut preview-only endpoint ve anahtar yazma yetkisi kazanmayacak.
+
+Uygulama tasarımı (henüz kod değil):
+- Ayrı, varsayılan kapalı, yalnız staging'de ilk kabul edilecek gözlem saklama yolu. Ayrı dar kapsamlı yazma yetkisi ve kaynak/hesap eşleşmesi; exact origin, aktif hesap, güncel kaynak eşlemesine bağlı izin ve tekrar yetki kontrolü. Preview anahtarı hiçbir kalıcı kayıt yetkisi alamaz. Gerçek personel/plan detayları ve sırlar GitHub'a girmeyecek.
+- Ayrı additive gözlem tablosu ve güvenli migration/backup/restore kapsamı. Hesap, gözlem zamanı, dönem, kaynak kapsamı ve canonical hash ile idempotent kayıt; eski veya tekrarlı gözlem daha yeni kaydı ezmez. Önce sentetik fixture ile kayıt/okuma/tekrar/ret testi, sonra açıkça izinli gerçek kaynak.
+- Gözlem `complete:false` kalır; eksik veya başarısız okumada önceki planlar silinmez. Kaybolan satır otomatik iptal değildir. Kodsuz plan yalnız tarih/etiket olarak gösterilir; yapay kod veya actual saat üretilmez. Güncellik ve eksiklik açıkça gösterilir. Çalışma, APK ledger, proje ataması, ücret, fatura, belge ve fiş verilerine yazma yok.
+- Mevcut onaylı APK Timewax ekranı ve portalın izinli ilk Timewax sekmesi korunur. Ayrı plan okuma modu, kapsam/erişim iptali, hata/boşluk/eski gözlem, kodlu/kodsuz plan ve takvim bağımsızlığı test edilir. Önce aynı commit'ten eşleşen staging APK/Node paketi; fiziksel kabul ve yedek/rollback olmadan canlı dağıtım yok.
+- Önce tek kullanıcı tıklamasıyla kalıcı gözlem ve görüntüleme kabulü; sonra iki ayrı kaynak görünümünün normal izinli oturumda otomatik okunması, tekrar/yenileme, uzun süreli çalışma ve oturum kaybı. Tam kaynak kapsamı/iptal doğrulaması ayrı açık kapı. Otomatik çalışma kaydı kesinlikle yok.
+
+Mevcut HEAD 6e3b110414ca5aba5d86fd6f87c52e4684b4a8a1 üzerinden devir, pilot/Timewax/app kaynakları ve ilgili proje kabul belgeleri incelendi. Bu turda yalnız kabul/devir ve tasarım kaydı güncellendi; yeni sunucu/APK kodu, paket, CI veya canlı kurulum yapılmadı. Kullanıcıdan yeni Hostinger/SQL işlemi istenmiyor. Test ortamı aynen korunacak. Kod geliştirmeden önce güncel HEAD ve repo kabul kurallarını kontrol et. Geliştirme dalı dışında canlı veya test dağıtım dalı ilerletilmedi.
+
 ## Yeni konuşmada ilk yapılacak iş
 Sahip, bu konuşmanın ağırlaştığını ve yeni konuşmadan devam etmek istediğini belirtti. Sıradaki iş **Timewax için ayrı Hostinger HTTPS test bağlantısı**, ardından gerçek tarayıcıdan sunucuya no-write preview aktarımının doğrulanmasıdır. Yeniden Google Calendar, API anahtarı isteme, FVDL'ye mesaj atma, manuel Excel aktarımı veya baştan okuyucu tasarlama yok. Önce mevcut kaynakları ve gerçek erişim imkânlarını kontrol et. Hostinger canlı dağıtımı ya da ek ücretli hizmet satın alma açık onay gerektirir. Yeni test ortamı henüz kurulmuş değildir.
 
