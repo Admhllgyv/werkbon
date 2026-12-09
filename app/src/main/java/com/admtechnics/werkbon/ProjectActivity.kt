@@ -1,6 +1,11 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import org.json.JSONObject
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +55,9 @@ internal object ProjectActivity{
             }
         }.onFailure{android.util.Log.w("ADM-ProjectActivity","Project ordering metadata could not be updated; ledger preserved.",it)}
     }
+    fun activeLabels(state:AppState,activity:Map<String,Long>,work:List<ReportWork>,expenses:List<ReportExpense>):List<String> =
+        ranked(state,activity,work,expenses).filterNot{it.archived}.map(TeamProjectKeys::label)
+
     fun ranked(state:AppState,activity:Map<String,Long>,work:List<ReportWork>,expenses:List<ReportExpense>):List<Project>{
         val fallback=mutableMapOf<Project,Long>()
         fun remember(label:String,time:Long){
@@ -66,5 +74,19 @@ internal object ProjectActivity{
         return state.projects.sortedWith(compareBy<Project>{it.archived}.thenByDescending{
             maxOf(it.createdAt,recorded[it]?:fallback[it]?:0L)
         }.thenBy{alphabetical[TeamProjectKeys.label(it)]?:Int.MAX_VALUE})
+    }
+}
+
+/** Shared work/receipt picker order, based on saved activity, never on opening a form. */
+@Composable
+internal fun rememberActiveProjectLabels(state:AppState):List<String>{
+    val ctx=LocalContext.current
+    val workRevision by WeekStore.changes.collectAsState()
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val activityRevision by ProjectActivity.changes.collectAsState()
+    return remember(ctx,state.projects,workRevision,expenseRevision,activityRevision){
+        // The optional ordering index must not make manual entry unavailable.
+        val activity=runCatching{ProjectActivity.load(ctx)}.getOrDefault(emptyMap())
+        ProjectActivity.activeLabels(state,activity,reportWork(WeekStore.load(ctx)),reportExpenses(ExpenseStore.load(ctx)))
     }
 }

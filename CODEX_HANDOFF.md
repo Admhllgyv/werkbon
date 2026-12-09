@@ -1,4 +1,11 @@
-# Current checkpoint — 8 December 2026
+# Current checkpoint — 9 December 2026, telephone continuation
+
+- Read [ADM_SABAH_DEVIR_2026-12-10.md](ADM_SABAH_DEVIR_2026-12-10.md) and [OWNER_ACCEPTANCE_2026-12-08.md](OWNER_ACCEPTANCE_2026-12-08.md). Timewax feature work remains frozen. Last fully verified matched package remains RC6 / code 35 / schema 31, source 72679716d4b7eb671b4c97c25db7a3f6f05869f5, [five successful jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48408414058). No production or staging settings changed; staging flag state remains unverified.
+- Issue #4 remains open for physical acceptance. Current source already routes imported Save/Delete directly from Werkbon and has recoverable local-first handling of unavailable portal reads; ordinary local saves are independent of portal submissions. Existing regression tests exercise local Sunday CRUD and imported edit/cancel/retry. Do not duplicate those fixes or remove ledger safeguards; no installed-phone proof yet.
+- Confirmed source defect: Werkbon and receipt project options used alphabetical ordering despite persisted ProjectActivity ranking. Both now share active recent-project ordering, refreshed from saved work/receipt changes, with legacy date fallback. Receipt defaults to a project actually worked on that day when possible; its options keep the shared ranking. Archived projects excluded from new choices; existing historical selection preserved. No ledger, schema, finance, signing, or integration changes.
+- Added synthetic ranking/legacy-date and real Compose form regression tests. New source has not yet been compiled/tested in this phone session; check push CI before offering any build. The existing RC6 artifact remains distinct from this source change (version label not bumped). No device install requested. Next: verify CI, then confirm the installed APK build and safe issue #4 pilot; check first-open 17:45 clock behavior and remaining 8 December defects without reopening Timewax.
+
+## Historical checkpoint — 8 December 2026
 
 ## RC3 — focused owner fixes
 

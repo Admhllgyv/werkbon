@@ -288,6 +288,27 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("00:30").assertIsDisplayed()
     }
 
+    @Test fun workAndReceiptFormsUseRecentProjectsAndKeepTheDaysReceiptDefault(){
+        val recent=Project("ZZ-TEST","Synthetic Zulu site",fixture.customers.single().name)
+        val recentLabel=TeamProjectKeys.label(recent)
+        fixture=fixture.copy(projects=fixture.projects+recent)
+        Store.save(context,fixture)
+        ProjectActivity.record(context,setOf(recentLabel))
+        showMonday()
+        compose.onNodeWithText("Çalışma ekle").performScrollTo().performClick()
+        compose.onNodeWithText(recentLabel).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Kapat") and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button
+        )).performClick()
+        compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).assertIsDisplayed()
+        compose.onNodeWithText("Proje").performClick()
+        compose.onNodeWithText(recentLabel).performClick()
+        compose.onNodeWithText(recentLabel).assertIsDisplayed()
+        assertTrue(ExpenseStore.load(context).isEmpty())
+        assertEquals(original,WeekStore.load(context).getValue("2026-W48").single())
+    }
+
     @Test fun receiptSheetSavesCommaDecimalAmountWithoutChangingWorkRecords() {
         showMonday()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()

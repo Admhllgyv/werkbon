@@ -248,11 +248,16 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
     val workDate = remember(key, day) { runCatching {
         mondayOf(key.substringBefore("-W").toInt(), key.substringAfter("-W").toInt()).plusDays(day.toLong())
     }.getOrNull() }
-    val allProjects = orderedProjectLabels(state, state.projects.filterNot{it.archived}.map { "${it.code} - ${it.name}" })
-    val todayProjects=WeekStore.load(ctx)[key].orEmpty().filter{it.day==day}.mapNotNull{e->resolveProject(state,e.project)?.let{p->"${p.code} - ${p.name}"}}.distinct().filter{it in allProjects}
-    val projects=todayProjects+allProjects.filterNot{it in todayProjects}
+    val projects = rememberActiveProjectLabels(state)
+    val workRevision by WeekStore.changes.collectAsState()
+    val todayProjects=remember(key,day,state.projects,workRevision){
+        WeekStore.load(ctx)[key].orEmpty().filter{it.day==day}
+            .mapNotNull{e->resolveProject(state,e.project)?.let(TeamProjectKeys::label)}.toSet()
+    }
+    // Preserve the relevant day's project as the default without reordering the shared picker.
+    val defaultProject=projects.firstOrNull{it in todayProjects}?:projects.firstOrNull().orEmpty()
     val cats = state.categories
-    LaunchedEffect(openNew){if(openNew){onQuickOpened();if(projects.isNotEmpty()&&cats.isNotEmpty()&&draft==null)draft=Expense(UUID.randomUUID().toString(),day,projects.first(),cats.first(),0.0,"")}}
+    LaunchedEffect(openNew){if(openNew){onQuickOpened();if(projects.isNotEmpty()&&cats.isNotEmpty()&&draft==null)draft=Expense(UUID.randomUUID().toString(),day,defaultProject,cats.first(),0.0,"")}}
 
     fun pendingImage(name: String): File = File(File(ctx.cacheDir, "pending_receipts").apply { mkdirs() }, name)
 
@@ -390,7 +395,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
             Text(money(items.sumOf { it.amount }), fontWeight = FontWeight.Bold)
         }
         if(correctionError.isNotBlank())Text(correctionError,color=MaterialTheme.colorScheme.error)
-        AdmAction("Fiş ekle", { originalDraft=null;correctionError="";draft = Expense(UUID.randomUUID().toString(), day, projects.first(), cats.first(), 0.0, "") },
+        AdmAction("Fiş ekle", { originalDraft=null;correctionError="";draft = Expense(UUID.randomUUID().toString(), day, defaultProject, cats.first(), 0.0, "") },
             icon = Icons.Default.Add, primary = false, enabled = !correctionBusy && projects.isNotEmpty() && cats.isNotEmpty())
         if (cats.isEmpty()) Text("Ayarlar’dan bir gider kategorisi ekleyin.", style = MaterialTheme.typography.bodySmall)
     }
