@@ -81,6 +81,7 @@ object BillitManager {
             onFinished()
             return
         }
+        val invoiceReference=bestelling?.reference?:reference.trim()
         if (duplicateWork(state, projectLabel, workYear, workWeek) != null) {
             Toast.makeText(ctx, "Bu çalışma daha önce faturalanmış.", Toast.LENGTH_LONG).show()
             onFinished()
@@ -97,7 +98,7 @@ object BillitManager {
             try {
                 val invoice=SentInvoice(invoiceNumber,
                     java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),
-                    customer.name,projectLabel,totalAmount,reference.trim(),workYear,workWeek,proj?.code.orEmpty(),
+                    customer.name,projectLabel,totalAmount,invoiceReference,workYear,workWeek,proj?.code.orEmpty(),
                     customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),environment)
                 val connection=withContext(Dispatchers.IO){
                     BillitInvoiceTransport.credentials(ctx,state,environment).also{c->
@@ -117,7 +118,7 @@ object BillitManager {
                     put("OrderNumber", invoiceNumber)
                     put("ExternalProviderID", pending.key)
                     put("Currency", "EUR")
-                    if (reference.isNotBlank()) put("Reference", reference)
+                    if (invoiceReference.isNotBlank()) put("Reference", invoiceReference)
                     if (reverseCharge && btwRate == 0.0) put("VentilationCode", "21")
                     put("OrderDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()))
                     put("ExpiryDate", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)))

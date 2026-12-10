@@ -77,7 +77,9 @@ class BestellingInboxUiTest {
         show(portal)
         compose.onNodeWithContentDescription("Kapat").performClick()
         compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
-        compose.onNodeWithText(label).performClick()
+        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton
+        )).performClick()
         compose.onNodeWithText("Referans ve açıklama").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("BE26… / E26…")).performTextInput(order.reference)
         compose.onNodeWithText("Tamam").performScrollTo().performClick()
