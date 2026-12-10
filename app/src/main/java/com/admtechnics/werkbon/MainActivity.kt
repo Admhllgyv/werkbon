@@ -133,6 +133,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val current = state
+            val financeWorkRevision by WeekStore.changes.collectAsState()
+            val financeExpenseRevision by ExpenseStore.changes.collectAsState()
+            val financeMail by BestellingInbox.snapshot.collectAsState()
+            val financeJournalRevision by BillitInvoiceJournal.changes.collectAsState()
+            LaunchedEffect(current,foreground,reload,financeWorkRevision,financeExpenseRevision,financeMail,financeJournalRevision,saveError){
+                if(current==null||!foreground||saveError!=null)return@LaunchedEffect
+                runCatching{DataFiles.withLock{
+                    TeamCorrectionSync.requireFinancialStable(ctx)
+                    BillitInvoiceJournal.requireClear(ctx)
+                    if(Store.load(ctx)==current&&state==current){
+                        val next=WeeklyInvoiceDrafts.prepareForeground(ctx,current,financeMail)
+                        if(next!=current){Store.save(ctx,next);state=next}
+                    }
+                }}.onFailure{android.util.Log.w("ADM-Finance","Automatic draft preparation deferred")}
+            }
             LaunchedEffect(current!=null,foreground,reload) {
                 if(current==null||!foreground)return@LaunchedEffect
                 while(true){

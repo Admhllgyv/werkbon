@@ -54,6 +54,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val mailSnapshot by inbox.snapshot.collectAsState()
     val order = if (orderNumber.isBlank()) null else Bestelling(orderNumber, orderProject, orderWeek, orderAmount,orderYear.takeIf{it>0})
     var draftId by rememberSaveable { mutableStateOf("") }
+    var openedAutoOrigin by rememberSaveable { mutableStateOf("") }
+    var autoTaxChosen by rememberSaveable { mutableStateOf(false) }
     var deletingDraft by remember { mutableStateOf<InvoiceDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
@@ -99,6 +101,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     val imported = withContext(Dispatchers.IO) { BestellingReader.read(ctx, uri) }
                     val project = latestState.projects.singleOrNull { it.code.trim().equals(imported.project, true) }
                         ?: error("Proje bulunamadı veya birden fazla proje eşleşti.")
+                    draftId="";openedAutoOrigin="";autoTaxChosen=false;confirm=false;reviewed=null
                     imported.year?.let{selectedYear=it}
                     selectedWeek = imported.week
                     selectedProject = WeekStore.load(ctx)["$selectedYear-W${imported.week}"].orEmpty()
@@ -147,6 +150,33 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val expenseRevision by ExpenseStore.changes.collectAsState()
     val expenseSnapshot=remember(expenseRevision,weekKey){ExpenseStore.load(ctx)[weekKey].orEmpty()}
     val weekExpenses = expenseSnapshot.filter { it.project == selectedProject }
+    val weeklyPlan=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot){
+        WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot)
+    }
+    val automaticOffers=remember(state,weeklyPlan,mailSnapshot){WeeklyInvoiceDrafts.offers(state,weeklyPlan,mailSnapshot)}
+    val activeDraft=state.invoiceDrafts.singleOrNull{it.id==draftId}
+    val automaticSelection=openedAutoOrigin.isNotBlank()
+    val activeOffer=activeDraft?.let{WeeklyInvoiceDrafts.currentOffer(state,it,automaticOffers)}
+    val relatedAuto=state.invoiceDrafts.filter{it.origin!=null&&it.year==selectedYear&&it.week==selectedWeek&&
+        selectedProjectInfo!=null&&resolveProject(state,it.project)==selectedProjectInfo}
+    fun prepareDrafts(refresh:Boolean=false){
+        if(busy||reading||blockedByBillit)return
+        try{
+            DataFiles.withLock{
+                TeamCorrectionSync.requireFinancialStable(ctx)
+                BillitInvoiceJournal.requireClear(ctx)
+                val current=latestState
+                if(Store.load(ctx)==current){
+                    val freshPlan=WeeklyFinance.plan(current,selectedYear,selectedWeek,
+                        WeekStore.load(ctx)[weekKey].orEmpty(),ExpenseStore.load(ctx)[weekKey].orEmpty())
+                    val input=if(refresh)current.copy(suppressedInvoiceDrafts=current.suppressedInvoiceDrafts.filterNot{key->freshPlan.sources.any{it.key==key}}) else current
+                    val next=WeeklyInvoiceDrafts.reconcile(input,WeeklyInvoiceDrafts.offers(input,freshPlan,mailSnapshot))
+                    if(next!=current)latestOnChange(next)
+                }
+            }
+        }catch(e:Exception){if(refresh){message=e.message.orEmpty();messageError=true}}
+    }
+    LaunchedEffect(state,weeklyPlan,mailSnapshot,journalRevision,busy,reading){prepareDrafts()}
     val totalHours = r2(weekEntries.sumOf { it.hours() })
     val totalExpenses = r2(weekExpenses.sumOf { it.amount })
     val totalLabor = r2(totalHours * customerRate)
@@ -168,7 +198,13 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
-    val canSend = (!liveMode || (livePartyId.isNotBlank()&&BillitCreationGate.numberValid(liveNumber.trim())&&state.sentInvoices.none{it.invoiceNumber.equals(liveNumber.trim(),true)})) && !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
+    val automaticValid=if(!automaticSelection)relatedAuto.isEmpty() else
+        activeDraft?.origin?.let{WeeklyFinance.digest(it)==openedAutoOrigin}==true&&
+        relatedAuto.singleOrNull()?.id==draftId&&activeOffer!=null&&
+        activeOffer.source.label==selectedProject&&activeOffer.source.year==selectedYear&&
+        activeOffer.source.week==selectedWeek&&!manual&&abs(subtotal-activeOffer.origin.subtotal)<.005&&
+        (activeOffer.match==null||(activeOffer.match==mailMatch&&order!=null&&mailReviewed))
+    val canSend = automaticValid && (!automaticSelection||autoTaxChosen) && (!liveMode || (livePartyId.isNotBlank()&&BillitCreationGate.numberValid(liveNumber.trim())&&state.sentInvoices.none{it.invoiceNumber.equals(liveNumber.trim(),true)})) && !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
@@ -180,7 +216,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val productionSignature=customer?.workflow?.signatureRequired==true
     val currentReview=listOf(state,selectedProject,selectedYear,selectedWeek,workRevision,weekEntries,expenseSnapshot,
         subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,mailSourceKey,mailProformaId,mailPdfHash,mailMatch,
-        liveMode,liveNumber.trim(),livePartyId)
+        liveMode,liveNumber.trim(),livePartyId,openedAutoOrigin,activeOffer,autoTaxChosen)
     val reviewValid=reviewed==currentReview
     val productionConsent=liveApproved&&(!productionException||liveExceptionApproved)&&(!productionSignature||liveSignatureChecked)
     fun openReview(){
@@ -189,6 +225,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
 
     fun openDraft(draft: InvoiceDraft) {
         draftId = draft.id
+        openedAutoOrigin=draft.origin?.let{WeeklyFinance.digest(it)}.orEmpty();autoTaxChosen=false
         selectedProject = draft.project
         selectedYear = draft.year
         selectedWeek = draft.week
@@ -201,20 +238,51 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         orderNumber = ""; orderProject = ""; orderWeek = 0; orderAmount = 0.0; orderYear = 0
         mailSourceKey = ""; mailProformaId = ""; mailReviewed = false; mailPdfHash = ""
         liveMode = false; liveNumber = ""; liveApproved = false
-        confirm = false; reviewed = null
+        confirm = false; reviewed = null;orderSheet=false
+        if(draft.origin!=null){
+            val current=latestState
+            val key=draft.year.toString()+"-W"+draft.week
+            val freshPlan=WeeklyFinance.plan(current,draft.year,draft.week,WeekStore.load(ctx)[key].orEmpty(),ExpenseStore.load(ctx)[key].orEmpty())
+            val offer=WeeklyInvoiceDrafts.currentOffer(current,draft,WeeklyInvoiceDrafts.offers(current,freshPlan,mailSnapshot))
+            val match=offer?.match
+            val imported=match?.candidate?.order
+            if(match!=null&&imported!=null){
+                orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week
+                orderAmount=imported.amount;orderYear=imported.year?:0
+                mailSourceKey=match.candidate.source.key;mailProformaId=match.proforma!!.id
+                mailPdfHash=match.candidate.pdfSha256.orEmpty();mailReviewed=false;orderSheet=true
+            }
+            message=if(offer==null)"Taslak kaynağı değişti veya Bestelling doğrulanamadı. Gönderim kapalı."
+                else "Otomatik taslak açıldı. BTW ve fatura bilgilerini kontrol edin."
+            messageError=offer==null
+        }
     }
 
     fun saveDraft() {
-        val draft = InvoiceDraft(draftId.ifBlank { java.util.UUID.randomUUID().toString() },
-            selectedProject, selectedYear, selectedWeek, reference.trim(), description.trim(),
-            manualAmount.takeIf { manual }, btwRate, reverseCharge)
-        val current = latestState
-        val drafts = current.invoiceDrafts
-        latestOnChange(current.copy(invoiceDrafts = if (drafts.none { it.id == draft.id }) drafts + draft
-            else drafts.map { if (it.id == draft.id) draft else it }))
-        draftId = draft.id
-        message = "Fatura taslağı telefona kaydedildi."
-        messageError = false
+        try{
+            DataFiles.withLock{
+                TeamCorrectionSync.requireFinancialStable(ctx)
+                BillitInvoiceJournal.requireClear(ctx)
+                val current=latestState
+                check(Store.load(ctx)==current){"Kayıtlar değişti; yeniden kontrol edin."}
+                val project=resolveProject(current,selectedProject)?:error("Proje bulunamadı.")
+                val related=current.invoiceDrafts.filter{it.year==selectedYear&&it.week==selectedWeek&&resolveProject(current,it.project)==project}
+                check(related.size<=1){"Birden fazla taslak var. Önce kayıtları kontrol edin."}
+                val existing=related.singleOrNull()
+                if(existing?.origin!=null){
+                    check(automaticSelection&&draftId==existing.id&&automaticValid&&autoTaxChosen){"Otomatik taslağı açıp kaynağı ve BTW'yi kontrol edin."}
+                    check(WeeklyFinance.digest(existing.origin)==openedAutoOrigin)
+                }
+                check(!automaticSelection||existing?.origin!=null){"Otomatik taslak değişti."}
+                val draft=InvoiceDraft(existing?.id?:java.util.UUID.randomUUID().toString(),
+                    selectedProject,selectedYear,selectedWeek,reference.trim(),description.trim(),
+                    manualAmount.takeIf{manual},btwRate,reverseCharge,existing?.origin)
+                latestOnChange(current.copy(invoiceDrafts=if(existing==null)current.invoiceDrafts+draft
+                    else current.invoiceDrafts.map{if(it.id==existing.id)draft else it}))
+                draftId=draft.id
+                message="Fatura taslağı telefona kaydedildi.";messageError=false
+            }
+        }catch(e:Exception){message=e.message.orEmpty();messageError=true}
     }
 
     fun sendInvoice() {
@@ -241,8 +309,9 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             beforeReserve=mailPreflight) { responseState ->
             // The journal already persisted and verified the merged ledger and proforma.
             val issuedDraftId = draftId
-            latestOnChange(responseState.copy(invoiceDrafts = responseState.invoiceDrafts.filterNot { it.id == issuedDraftId }))
-            draftId = ""
+            latestOnChange(responseState.copy(invoiceDrafts = responseState.invoiceDrafts.filterNot { it.id == issuedDraftId ||
+                (it.origin!=null&&it.year==selectedYear&&it.week==selectedWeek&&resolveProject(responseState,it.project)==selectedProjectInfo) }))
+            draftId = "";openedAutoOrigin="";autoTaxChosen=false
             message = if(production)"Canlı fatura Billit'te oluşturuldu ve doğrulandı: $invNumber. Teslimi ayrıca kontrol edin." else "Fatura Billit sandbox'a kaydedildi: $invNumber"
             messageError = false
             if(production){liveNumber="";liveMode=false;liveApproved=false}
@@ -253,12 +322,41 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         if(pendingResult.isFailure)FinanceNotice("Billit işlem kaydı okunamadı. Tekrar gönderim güvenlik nedeniyle kapalı; kayıtları silmeden kurtarma gerekli.",true)
         pendingResult.getOrNull()?.let{record->BillitPendingPanel(record,busy,latestOnChange)}
         AdmCard {
+            AdmSection("Haftalık fatura hazırlığı",Icons.Default.ReceiptLong)
+            AdmWeekPicker(selectedYear,selectedWeek){y,w->
+                if(!busy&&!reading)openDraft(InvoiceDraft("","",y,w,"","",null,0.0,true))
+            }
+            val weekDrafts=state.invoiceDrafts.filter{it.year==selectedYear&&it.week==selectedWeek&&it.origin!=null}
+            AdmSection("Otomatik fatura taslakları",Icons.Default.EditNote)
+            if(weekDrafts.isEmpty())Text("Bu haftada otomatik hazır taslak yok.",style=MaterialTheme.typography.bodySmall)
+            weekDrafts.forEach{draft->
+                val offer=WeeklyInvoiceDrafts.currentOffer(state,draft,automaticOffers)
+                AdmListRow("Taslak · "+draft.project,if(offer==null)"Kaynak kontrolü gerekli" else
+                    (if(offer.match==null)"Doğrudan" else "Bestelling eşleşti")+" · "+money(offer.origin.subtotal)+" · KDV hariç",
+                    Icons.Default.Description,modifier=Modifier.testTag("auto-invoice-"+draft.id),
+                    onClick={if(!busy&&!reading)openDraft(draft)},trailing={
+                        IconButton({deletingDraft=draft},enabled=!busy&&!reading){Icon(Icons.Default.DeleteOutline,"Otomatik taslağı sil")}
+                    })
+            }
+            val waiting=weeklyPlan.sources.filter{source->
+                (source.customer.proformaRequired||source.customer.workflow.bestellingRequired)&&automaticOffers.none{it.source.key==source.key}
+            }
+            if(waiting.isNotEmpty()){
+                AdmSection("Bestelling / proforma bekleyenler",Icons.Default.HourglassEmpty)
+                waiting.forEach{source->AdmListRow("Bekliyor · "+source.label,"Onay veya eşleşen sipariş bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
+            }
+            AdmAction("Taslakları yenile",{prepareDrafts(true)},icon=Icons.Default.Refresh,primary=false,enabled=!busy&&!reading&&!blockedByBillit)
+            AdmDivider()
             AdmSection("Fatura oluştur", Icons.Default.ReceiptLong)
             AdmAction(if (reading) "PDF okunuyor…" else "Bestelling PDF yükle", ::openOrderPdf, Modifier.fillMaxWidth(), Icons.Default.PictureAsPdf, primary = false, enabled = !busy && !reading)
             BestellingInboxPanel(state,enabled=!busy&&!reading,port=inbox,onLocalPdf=::openOrderPdf){match->
                 val p=match.proforma
                 val imported=match.candidate.order
                 if(p!=null&&imported!=null){
+                    val auto=state.invoiceDrafts.singleOrNull{it.origin!=null&&it.year==p.year&&it.week==p.week&&
+                        resolveProject(state,it.project)==resolveProject(state,p.projectName)&&it.reference==imported.reference}
+                    if(auto!=null)openDraft(auto) else {
+                    draftId="";openedAutoOrigin="";autoTaxChosen=false;confirm=false;reviewed=null
                     selectedYear=p.year;selectedWeek=p.week
                     val project=resolveProject(state,p.projectName)
                     selectedProject=WeekStore.load(ctx)[p.year.toString()+"-W"+p.week].orEmpty().map{it.project}.distinct()
@@ -268,13 +366,15 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     mailSourceKey=match.candidate.source.key;mailProformaId=p.id;mailReviewed=false;mailPdfHash=match.candidate.pdfSha256.orEmpty()
                     reference=imported.reference;description="";manual=false
                     message="E-posta adayı seçildi. Kaynağı, yılı ve güncel tutarı doğrulayın.";messageError=false;orderSheet=true
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Picker("Yıl", selectedYear.toString(), years, { selectedYear = it.toInt(); selectedWeek = selectedWeek.coerceAtMost(LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)); if (order == null) selectedProject = "" }, Modifier.weight(1f))
-                Picker("Hafta", selectedWeek.toString(), (1..maxWeek).map { it.toString() }, { selectedWeek = it.toInt(); if (order == null) selectedProject = "" }, Modifier.weight(1f))
-            }
-            Picker("Proje", selectedProject.ifBlank { "Proje seçin" }, availableProjects, { selectedProject = it }, Modifier.fillMaxWidth())
+            Picker("Proje", selectedProject.ifBlank { "Proje seçin" }, availableProjects, { label->
+                if(label!=selectedProject&&!busy&&!reading){
+                    val existing=state.invoiceDrafts.singleOrNull{it.year==selectedYear&&it.week==selectedWeek&&resolveProject(state,it.project)==resolveProject(state,label)}
+                    openDraft(existing?:InvoiceDraft("",label,selectedYear,selectedWeek,"","",null,0.0,true))
+                }
+            }, Modifier.fillMaxWidth())
             if (customer?.proformaRequired == false) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FinanceStatus("Proformasız")
@@ -290,7 +390,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         FinanceSummary(totalHours, customerRate, totalExpenses)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("BTW (KDV)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            Picker("Vergi", vatLabel, vatOptions, { value -> reverseCharge = value == "BTW verlegd"; btwRate = if (reverseCharge) 0.0 else value.removePrefix("%").toDouble() }, Modifier.width(190.dp))
+            Picker("Vergi", if(automaticSelection&&!autoTaxChosen)"BTW seçin" else vatLabel, vatOptions, { value -> reverseCharge = value == "BTW verlegd"; btwRate = if (reverseCharge) 0.0 else value.removePrefix("%").toDouble();autoTaxChosen=true }, Modifier.width(190.dp))
         }
         AdmCard(padding = 10.dp) {
             Column {
@@ -311,6 +411,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         }
         if (selectedProject.isNotBlank() && selectedProject !in availableProjects) FinanceNotice("Bu projeye ait çalışma seçilen haftada bulunamadı. Yıl ve haftayı kontrol edin.", true)
         if (selectedProject.isNotBlank() && customer == null) FinanceNotice("Bu projeye bağlı müşteri bulunamadı veya müşteri adı birden fazla kayıtla eşleşiyor. Projeler ekranında müşteri bağlantısını kontrol edin.", true)
+        if(!automaticValid)FinanceNotice("Otomatik taslağın kaynağı veya siparişi değişti ya da kontrolü eksik. Taslağı yeniden açın.",true)
+        if(automaticSelection&&!autoTaxChosen)FinanceNotice("Otomatik taslak için BTW rejimini seçin.")
         if (bestellingUnverified) FinanceNotice("Bu müşteri Bestellung istiyor. Eşleşen PDF henüz doğrulanmadı; gerekirse manuel kontrol ederek devam edebilirsiniz.")
         if (customer?.workflow?.signatureRequired == true) FinanceNotice("Bu müşteri imzalı Werkbon istiyor. Fatura öncesi imzaları kontrol edin.")
         if (order != null && !matchesOrder) FinanceNotice("PDF'teki proje, hafta, referans veya tutar seçilen kayıtla uyuşmuyor. Sipariş ayrıntılarını açarak kontrol edin.", true)
@@ -333,10 +435,10 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         AdmAction(if (draftId.isBlank()) "Fatura taslağını kaydet" else "Taslak değişikliklerini kaydet",
             ::saveDraft, Modifier.fillMaxWidth(), Icons.Default.Save, primary = false,
             enabled = !busy && !reading && selectedProjectInfo != null && customer != null)
-        if (state.invoiceDrafts.isNotEmpty()) {
+        if (state.invoiceDrafts.any{it.origin==null}) {
             AdmSection("Yerel fatura taslakları", Icons.Default.EditNote)
             AdmCard(padding = 0.dp) {
-                state.invoiceDrafts.asReversed().forEachIndexed { index, draft ->
+                state.invoiceDrafts.filter{it.origin==null}.asReversed().forEachIndexed { index, draft ->
                     if (index > 0) AdmDivider()
                     AdmListRow(draft.project, "${draft.year} · Hafta ${draft.week} · Düzenle", Icons.Default.Edit,
                         onClick = { if (!busy && !reading) openDraft(draft) }, trailing = {
@@ -390,7 +492,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         FinanceNotice(if(order.year!=null)"PDF çalışma yılı: "+order.year else "PDF'de çalışma yılı yok; çalışma yılını doğrulayın.")
         if(mailSourceKey.isNotBlank()){
             mailMatch?.let{Text("E-posta: "+it.candidate.source.sender,style=MaterialTheme.typography.bodySmall)}
-            FinanceNotice(if(mailValid)"PDF içeriği seçimde doğrulandı; proforma ve güncel tutar eşleşiyor." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
+            FinanceNotice(if(mailValid)"PDF, proforma ve güncel tutar eşleşiyor; gönderimden önce kaynak yeniden doğrulanacak." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy,modifier=Modifier.testTag("bestelling-review-confirm"))
                 Text("Orijinal e-posta kaynağını, PDF'yi ve çalışma yılını doğruladım.",style=MaterialTheme.typography.bodySmall)
@@ -446,7 +548,12 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         AdmConfirm("Fatura taslağını sil", "Telefondaki taslak silinecek.", "Sil",
             onDismiss = { deletingDraft = null }, onConfirm = {
                 val current = latestState
-                latestOnChange(current.copy(invoiceDrafts = current.invoiceDrafts.filterNot { it.id == draft.id }))
+                runCatching{DataFiles.withLock{
+                    TeamCorrectionSync.requireFinancialStable(ctx)
+                    BillitInvoiceJournal.requireClear(ctx)
+                    check(Store.load(ctx)==current){"Kayıtlar değişti."}
+                    latestOnChange(WeeklyInvoiceDrafts.remove(current,draft))
+                }}.onFailure{message=it.message.orEmpty();messageError=true}
                 if (draftId == draft.id) openDraft(InvoiceDraft("", "", WeekNav.year, WeekNav.week, "", "", null, 0.0, true))
                 deletingDraft = null
             })

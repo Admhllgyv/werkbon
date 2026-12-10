@@ -53,7 +53,7 @@ class FinanceUiRegressionTest {
                 InvoicesScreen(current, { current = it; Store.save(context, it) }, "Faturalar")
             }
         }
-        compose.onNodeWithText("Proje seçin").performClick()
+        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
         compose.onNodeWithText(projectLabel).performClick()
         compose.waitForIdle()
     }
@@ -61,6 +61,11 @@ class FinanceUiRegressionTest {
     @Test fun directWeeklyGozenInvoiceNeedsNoOrderPdfAndShowsReviewFirst() {
         showInvoices(fixture.copy(customers = fixture.customers.map { it.copy(proformaRequired = false) }))
         compose.onNodeWithText("Proformasız").assertExists()
+        val draft=Store.load(context).invoiceDrafts.single()
+        assertNotNull(draft.origin)
+        compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
+        compose.onNodeWithText("BTW verlegd").performClick()
         compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Faturayı kontrol edin").assertIsDisplayed()
         compose.onNodeWithText("Billit sandbox'a aktarılacak").assertIsDisplayed()

@@ -78,7 +78,7 @@ class DesignRenderTest {
         launch(tab,fontScale)
         if(tab==4)compose.onNodeWithText("Haftanın proformaları").assertExists()
         if (tab == 5) {
-            compose.onNodeWithText("Proje seçin").performClick()
+            compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
             val project=fixture.projects.first()
             compose.onAllNodesWithText("${project.code} - ${project.name}").onLast().performClick()
             compose.waitForIdle()

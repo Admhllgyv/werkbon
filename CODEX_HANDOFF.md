@@ -1,3 +1,7 @@
+# Current checkpoint — 10 December 2026, automatic weekly invoice screen and foreground
+
+- Source-safe planner 81a7b2c64366792958677d8b3afdfe53339cad11 passed all five CI stages in 48560774053. This change wires the planner into InvoicesScreen, adds year/week navigation, automatic drafts and waiting projects above the existing manual editor and shared Bestelling center. The selected period refreshes drafts; the foreground prepares active/previous week and matching older order periods. Source origin, VAT identity, subtotal, order hash and exact reopened record must still match; explicit BTW choice and existing mailbox review/preflight required before Billit. Local suppression, manual drafts, duplicate guard, journal, final confirmation and historical invoices preserved. No new external send, no Settings change. The existing server mail-arrival WhatsApp alert is distinct from a new invoice-ready notice; remaining notification integration and device/CI verification still open. One final APK only after complete CI and list. Added automatic direct flow assertions and updated screenshot navigation. CI pending.
+
 # Current checkpoint — 10 December 2026, invoice draft planning foundation
 
 - Project tests passed all five CI stages in 48557611328. Proforma source a5289295c1975fe524b569b188dd29d6826eb50c: 322 of 323 Android tests passed; old DesignRenderTest capture still selected removed Proje seçin in Proforma. Corrected capture to assert weekly list instead. Other three jobs succeeded. 
