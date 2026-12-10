@@ -29,19 +29,28 @@ internal object WeeklyFinance {
         require(year in 1900..9999&&week in 1..LocalDate.of(year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
         val sources=mutableListOf<Source>()
         val warnings=mutableListOf<String>()
-        for((label,rows) in work.groupBy{it.project}.toSortedMap()){
-            val project=resolveProject(state,label)
+        // Labels saved with older project names are snapshots. Resolve once,
+        // group only the same unambiguous project, and include its older receipts.
+        val groups=work.groupBy{resolveProject(state,it.project)}
+        groups[null].orEmpty().map{it.project}.distinct().sorted().forEach{label->
+            warnings.add(label+" · Proje kaydı bulunamadı veya proje kimliği belirsiz.")
+        }
+        for((project,rows) in groups.entries.filter{it.key!=null}.sortedBy{TeamProjectKeys.label(it.key!!)}.map{it.key!! to it.value}){
+            val label=TeamProjectKeys.label(project)
             val customer=customerForProject(state,label)
-            if(project==null||customer==null||state.projects.count{it.code.trim().equals(project.code.trim(),true)}!=1||
-                work.any{it.project!=label&&resolveProject(state,it.project)==project}||
-                expenses.any{it.project!=label&&resolveProject(state,it.project)==project}){
-                warnings.add(label+" · Proje/müşteri eşleşmesini kontrol edin.")
+            val count=state.projects.count{it.code.trim().equals(project.code.trim(),true)}
+            if(count!=1){
+                warnings.add(label+" · Aynı proje koduna sahip "+count+" kayıt var. Projeler bölümünde kodu kontrol edin.")
+                continue
+            }
+            if(customer==null){
+                warnings.add(label+" · Bağlı müşteri kartı bulunamadı veya müşteri adı tekrarlı.")
                 continue
             }
             if(BillitManager.duplicateWork(state,TeamProjectKeys.label(project),year,week)!=null)continue
             val rate=billingRate(customer,year)
             val hours=r2(rows.sumOf{it.hours()})
-            val costs=expenses.filter{it.project==label}
+            val costs=expenses.filter{resolveProject(state,it.project)==project}
             val amount=r2(costs.sumOf{it.amount})
             val subtotal=r2(r2(hours*rate)+amount)
             if(vatId(customer).isBlank()||!rate.isFinite()||rate<0||!hours.isFinite()||hours<=0||
@@ -78,8 +87,8 @@ internal object WeeklyFinance {
             }
             if(prior.autoSource==source.key&&prior.canEditLocally()){
                 if(prior.autoFingerprint!=source.fingerprint||prior.items!=source.items||abs(prior.subtotal-source.subtotal)>=.005){
-                    // Require renewed tax review after a changed source, never reuse stale PDF.
-                    records[records.indexOf(prior)]=source.proforma(prior.id,prior.date,prior.note)
+                    // Preserve the deliberately selected tax for this same customer/VAT; regenerate the draft PDF.
+                    records[records.indexOf(prior)]=source.proforma(prior.id,prior.date,prior.note,prior.vatRate)
                 }
             }else if((prior.autoFingerprint.isNotBlank()&&prior.autoFingerprint!=source.fingerprint)||
                 abs(prior.subtotal-source.subtotal)>=.005){
@@ -92,6 +101,22 @@ internal object WeeklyFinance {
         plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
             proformaMatchesCustomer(record,source.customer)&&requiresProforma(state,record)&&
             state.proformas.count{samePeriod(state,it,source)}==1}
+    fun sourceIssue(state:AppState,plan:Plan,record:Proforma):String{
+        val project=resolveProject(state,record.projectName)
+        val label=project?.let(TeamProjectKeys::label)?:record.projectName
+        plan.warnings.firstOrNull{it.startsWith(label+" · ")||it.startsWith(record.projectName+" · ")}
+            ?.let{return it.substringAfter(" · ")}
+        val customer=customerForProject(state,record.projectName)
+        return when{
+            project==null->"Proje kaydı bulunamadı veya belirsiz. Projeler bölümünü kontrol edin."
+            customer==null->"Bağlı müşteri kartı bulunamadı veya tekrarlı."
+            !proformaMatchesCustomer(record,customer)->"Belgedeki BTW ile müşteri farklı. BE/NL müşteri kartını kontrol edin."
+            !customer.proformaRequired->"Bu müşteri proforma istemiyor."
+            plan.sources.any{samePeriod(state,record,it)&&state.proformas.count{p->samePeriod(state,p,it)}>1}->"Bu proje ve haftada birden fazla belge var. Orijinalleri koruyarak kontrol edin."
+            BillitManager.duplicateWork(state,label,record.year,record.week)!=null->"Bu hafta daha önce faturalanmış. Eski belge korunuyor."
+            else->"Bu haftanın güncel Werkbon saatleri veya giderleri doğrulanamadı."
+        }
+    }
     fun edit(state:AppState,record:Proforma,source:Source,note:String,vat:Double):AppState{
         require(state.proformas.singleOrNull{it.id==record.id}==record&&record.canEditLocally())
         require(samePeriod(state,record,source)&&proformaMatchesCustomer(record,source.customer))

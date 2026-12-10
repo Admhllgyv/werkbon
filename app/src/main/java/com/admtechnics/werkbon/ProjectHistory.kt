@@ -9,8 +9,9 @@ fun requiresProforma(state: AppState, record: Proforma): Boolean = record.approv
 fun proformaStatusLabel(state: AppState, record: Proforma): String = when {
     record.invoiceNumber.isNotBlank() -> "Faturalandı"
     !requiresProforma(state, record) -> "Onay gerekmiyor"
-    record.reference.isNotBlank() -> "Onaylandı"
-    else -> "Onay bekliyor"
+    record.reference.isNotBlank() -> "Bestelling kayıtlı"
+    customerForProject(state,record.projectName)==null -> "Kaynak kontrolü gerekli"
+    else -> "Proforma hazır"
 }
 
 fun proformaDocumentLabel(state: AppState, record: Proforma): String =

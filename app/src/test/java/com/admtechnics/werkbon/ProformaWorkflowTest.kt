@@ -19,7 +19,7 @@ class ProformaWorkflowTest {
         assertEquals("Faturalandı", proformaStatusLabel(state, record.copy(invoiceNumber = invoice.invoiceNumber)))
         val unknown = state.copy(projects = emptyList())
         assertTrue(requiresProforma(unknown, record))
-        assertEquals("Onay bekliyor", proformaStatusLabel(unknown, record))
+        assertEquals("Kaynak kontrolü gerekli", proformaStatusLabel(unknown, record))
     }
 
     @Test fun directInvoiceLinksOneMatchingRecordWithoutInventingAnApprovalReference() {

@@ -50,6 +50,23 @@ class WeeklyFinanceTest {
         assertEquals(1,restored.proformas.size)
         assertNotEquals(record.id,restored.proformas.single().id)
     }
+    @Test fun historicalLabelsGroupSameProjectAndAllReceipts(){
+        val old="TEST-A - Old site name"
+        val mixed=listOf(rows[0],rows[0].copy(project=old,day=1))
+        val costs=listOf(Expense("a",0,label,"Parking",10.0,""),Expense("b",1,old,"Parking",5.0,""))
+        val p=WeeklyFinance.plan(state,2026,50,mixed,costs)
+        assertTrue(p.warnings.isEmpty())
+        val source=p.sources.single()
+        assertEquals(label,source.label);assertEquals(16.0,source.hours,.001)
+        assertEquals(15.0,source.expenses,.001);assertEquals(655.0,source.subtotal,.001)
+        val s=WeeklyFinance.reconcile(state,p).state
+        val chosen=WeeklyFinance.edit(s,s.proformas.single(),source,"",21.0)
+        val changed=WeeklyFinance.plan(chosen,2026,50,mixed.map{it.copy(end=1005)},costs)
+        val updated=WeeklyFinance.reconcile(chosen,changed).state.proformas.single()
+        assertEquals(21.0,updated.vatRate!!,.001)
+        assertEquals(735.0,updated.subtotal,.001)
+        assertEquals("",updated.pdfId)
+    }
     @Test fun ambiguousProjectOrChangedVatCannotCreateSecondDocument(){
         val s=WeeklyFinance.reconcile(state,plan()).state
         val changed=s.copy(customers=listOf(customer.copy(btw="BE0000000002"),direct))

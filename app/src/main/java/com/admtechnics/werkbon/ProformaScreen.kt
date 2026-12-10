@@ -110,7 +110,7 @@ internal fun ProformaScreen(
         AdmCard{
             AdmSection("Haftanın proformaları",Icons.Default.Description)
             Text("Werkbon saatleri ve fişlerinden otomatik hazırlanan taslaklar. Gönderilmiş belgeler değişmez.",style=MaterialTheme.typography.bodySmall)
-            AdmAction("Yenile",{sync(true);if(!failed)notice="Haftanın proformaları güncellendi."},icon=Icons.Default.Refresh,primary=false)
+            AdmAction("Yenile",{sync(true);if(!failed)notice=if(warnings.isEmpty())"Haftanın proformaları güncellendi." else "Eşleşen proformalar güncellendi; diğer kayıtlar kontrol gerektiriyor."},icon=Icons.Default.Refresh,primary=false)
             if(plan.sources.any{it.key in state.suppressedProformas})
                 Text("Silinen taslaklar otomatik geri gelmez. Yenile ile tekrar hazırlanabilir.",style=MaterialTheme.typography.bodySmall)
             val direct=plan.sources.count{!it.customer.proformaRequired}
@@ -125,6 +125,7 @@ internal fun ProformaScreen(
                 val source=WeeklyFinance.sourceFor(state,plan,record)
                 val stale=record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint&&record.invoiceNumber.isBlank()
                 val status=when{
+                    record.canEditLocally()&&source==null->"Kaynak kontrolü gerekli"
                     stale->"Werkbon değişti · kontrol gerekli"
                     record.canEditLocally()&&record.vatRate==null&&record.autoSource.isNotBlank()->"Hazır taslak · BTW seçilecek"
                     record.canEditLocally()&&record.autoSource.isNotBlank()->"Hazır taslak"
@@ -148,12 +149,13 @@ internal fun ProformaScreen(
             if(record.note.isNotBlank())Text(record.note)
             if(record.reference.isNotBlank())FinanceNotice("Referans: "+record.reference)
             if(record.invoiceNumber.isNotBlank())FinanceNotice("Fatura: "+record.invoiceNumber)
-            if(stale)FinanceNotice("Güncel Werkbon ile kayıtlı belge farklı. Gönderilmiş kopya korunur.",true)
+            if(record.canEditLocally()&&source==null)FinanceNotice(WeeklyFinance.sourceIssue(state,plan,record),true)
+            if(stale&&source!=null)FinanceNotice("Güncel Werkbon ile kayıtlı belge farklı. Gönderilmiş kopya korunur.",true)
             if(original!=null)AdmAction("PDF işlemleri",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale||!record.canEditLocally())
             else if(record.canEditLocally()&&source!=null)AdmAction("PDF hazırla",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale)
             else FinanceNotice("Kayıtlı orijinal PDF bulunamadı veya güncel kaynak eşleşmiyor.")
             if(record.canEditLocally()){
-                AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false,enabled=source!=null)
+                AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false)
                 AdmAction("Sil",{selected="";deleting=record.id},icon=Icons.Default.DeleteOutline,primary=false)
             }
         }
@@ -175,7 +177,11 @@ internal fun ProformaScreen(
                         WeeklyFinance.edit(current,fresh,input,editNote,vat)
                     }){editing="";selected=record.id}
                 },enabled=vatChoice.isNotBlank(),icon=Icons.Default.Check)
-            }else FinanceNotice("Güncel çalışma ve müşteri eşleşmesi bulunamadı.",true)
+            }else{
+                FinanceNotice(WeeklyFinance.sourceIssue(state,plan,record),true)
+                Text("Mevcut proforma silinmedi. Kaynağı düzelttikten sonra Yenile ile kontrol edin.",style=MaterialTheme.typography.bodySmall)
+                AdmAction("Kapat",{editing="";selected=record.id},primary=false)
+            }
         }
     }
     state.proformas.singleOrNull{it.id==deleting}?.let{record->
@@ -202,8 +208,11 @@ internal fun ProformaScreen(
             val ok=mutate{current,p->
                 val fresh=current.proformas.singleOrNull{it.id==record.id}?:error("Belge bulunamadı.")
                 check(fresh==record){"Belge değişti."}
-                if(fresh.autoSource.isNotBlank()&&fresh.canEditLocally())
-                    check(WeeklyFinance.sourceFor(current,p,fresh)?.fingerprint==fresh.autoFingerprint){"Werkbon değişti."}
+                if(fresh.canEditLocally()){
+                    val source=WeeklyFinance.sourceFor(current,p,fresh)?:error(WeeklyFinance.sourceIssue(current,p,fresh))
+                    check(abs(source.subtotal-fresh.subtotal)<.005){"Werkbon tutarı değişti; önce belgeyi düzenleyin."}
+                    if(fresh.autoSource.isNotBlank())check(source.fingerprint==fresh.autoFingerprint){"Werkbon değişti."}
+                }
                 current.copy(proformas=current.proformas.map{if(it.id==fresh.id)it.copy(exported=true) else it})
             }
             if(ok&&runCatching{Store.load(ctx).proformas.singleOrNull{it.id==record.id}?.exported==true}.getOrDefault(false)){

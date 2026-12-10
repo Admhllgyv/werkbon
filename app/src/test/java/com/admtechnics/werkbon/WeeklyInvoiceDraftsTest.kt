@@ -35,9 +35,17 @@ class WeeklyInvoiceDraftsTest{
         assertNull(WeeklyInvoiceDrafts.currentOffer(changed,draft,direct(changed)))
     }
     @Test fun approvalCustomerNeverGetsDirectDraft(){
-        val s=state.copy(customers=listOf(customer.copy(proformaRequired=true)))
+        val s=state.copy(customers=listOf(customer.copy(proformaRequired=true,workflow=CustomerWorkflow(bestellingRequired=true))))
         val p=WeeklyFinance.reconcile(s,plan(s)).state
         assertTrue(WeeklyInvoiceDrafts.offers(p,plan(p),BestellingInbox.Snapshot()).isEmpty())
+    }
+    @Test fun proformaWithoutBestellingRequirementDoesNotNeedExtraApproval(){
+        val s=state.copy(customers=listOf(customer.copy(proformaRequired=true)))
+        val p=plan(s)
+        val saved=WeeklyInvoiceDrafts.preparePeriod(s,p,BestellingInbox.Snapshot())
+        assertEquals(1,saved.proformas.size)
+        assertEquals(1,saved.invoiceDrafts.size)
+        assertEquals("",saved.invoiceDrafts.single().origin!!.approvalHash)
     }
     @Test fun completedInvoicePreventsAutomaticDraftAndRetainsLedger(){
         val s=WeeklyInvoiceDrafts.reconcile(state,direct())

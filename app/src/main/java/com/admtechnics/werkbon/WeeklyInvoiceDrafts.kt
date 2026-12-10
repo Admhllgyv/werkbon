@@ -18,14 +18,13 @@ internal object WeeklyInvoiceDrafts {
         return plan.sources.mapNotNull{source->
             val customer=source.customer
             val vat=WeeklyFinance.vatId(customer)
-            val match=if(!customer.proformaRequired&&!customer.workflow.bestellingRequired)null else {
+            val match=if(!customer.workflow.bestellingRequired)null else {
                 if(!customer.proformaRequired)return@mapNotNull null
                 val related=state.proformas.filter{WeeklyFinance.samePeriod(state,it,source)}
                 val p=related.singleOrNull()?:return@mapNotNull null
                 if(p.testArchived||p.invoiceNumber.isNotBlank()||!requiresProforma(state,p)||
                     p.customerVat.isBlank()||!proformaMatchesCustomer(p,customer)||
                     abs(p.subtotal-source.subtotal)>=.005||
-                    (!p.exported&&p.reference.isBlank())||
                     (p.autoSource.isNotBlank()&&p.autoFingerprint!=source.fingerprint))return@mapNotNull null
                 matches.singleOrNull{m->m.proforma==p&&m.candidate.order?.let{order->
                     order.week==source.week&&(order.year==null||order.year==source.year)&&
