@@ -210,7 +210,7 @@ test('booked debit Mastercard uses a matching repeated EUR KAART detail only',()
     for(const detail of ['SYNTHETIC STORE NL 18,37 EUR KAART NR 0000','SYNTHETIC STORE NL 18, 37 EUR\nKAART NR 0000']){
       const result=parseReceipt(header+label+'\n'+detail);
       assert.equal(result.amount,18.37);
-      assert.equal(result.receiptDate,'2026-12-05');
+      assert.equal(result.receiptDate,label.includes('04/12')?'2026-12-04':'2026-12-05');
       assert.equal(result.bankPending,false);
       assert.equal(result.needsReview,true);
     }
@@ -220,4 +220,29 @@ test('booked debit Mastercard uses a matching repeated EUR KAART detail only',()
     assert.equal(parseReceipt(header+'DEBITMASTERCARD-BETALING\n'+detail).amount,null,detail);
   }
   assert.equal(parseReceipt(header.replace('-18,37','18,37')+'DEBITMASTERCARD-BETALING\nSTORE 18,37 EUR KAART').amount,null);
+});
+
+test('booked debit date uses purchase details rather than posting date or reference',()=>{
+  function screen(when,description,extra='REF TEST VAL. 05-12'){
+    return 'SYNTHETIC STORE\n'+when+'\n€ -18,37\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\n'+description+'\n'+extra;
+  }
+  for(const [when,description,expected] of [
+    ['9 december 2026','DEBITMASTERCARD-BETALING VIA Google Pay 07/12','2026-12-07'],
+    ['2 januari 2027','DEBITMASTERCARD-BETALING 31/12','2026-12-31'],
+    ['2 maart 2027','DEBIT MASTERCARD - BETALING VIA Apple Pay\n28 / 02','2027-02-28'],
+    ['1 maart 2024','DEBITMASTERCARD-BETALING 29/02','2024-02-29']
+  ]){
+    const result=parseReceipt(screen(when,description,'SYNTHETIC STORE 18,37 EUR KAART NR 0000\nREF TEST VAL. 05-12'));
+    assert.equal(result.receiptDate,expected);
+    assert.equal(result.amount,18.37);
+    assert.ok(result.warnings.some(w=>w.includes('Bankaya işlenme tarihi')));
+  }
+  const booked='DEBITMASTERCARD-BETALING';
+  for(const detail of ['31/02','06/12','01/10','07/13','04/12\n'+booked+' 03/12']){
+    assert.equal(parseReceipt(screen('5 december 2026',booked+' '+detail)).receiptDate,null,detail);
+  }
+  assert.equal(parseReceipt(screen('',booked+' 04/12')).receiptDate,null);
+  assert.equal(parseReceipt(screen('5 december 2026',booked+' 04/12','03/12/2026')).receiptDate,null);
+  assert.equal(parseReceipt(screen('5 december 2026',booked,'REF TEST VAL. 03-12')).receiptDate,'2026-12-05');
+  assert.equal(parseReceipt(screen('5 december 2026','BETALING DEBIT MASTERCARD','In behandeling')).receiptDate,'2026-12-05');
 });

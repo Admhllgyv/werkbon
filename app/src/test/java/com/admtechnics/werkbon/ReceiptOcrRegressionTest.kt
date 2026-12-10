@@ -49,6 +49,20 @@ class ReceiptOcrRegressionTest {
         assertEquals(loaded, ExpenseStore.load(context).getValue("2026-W48").single())
     }
 
+    @Test fun bookedBankPurchaseDateRoutesNewDraftToActualPreviousWeek() {
+        val raw="SYNTHETIC STORE\n2 maart 2027\n€ -18,37\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\nDEBITMASTERCARD-BETALING VIA Google Pay 28/02\nSYNTHETIC STORE 18,37 EUR KAART NR 0000"
+        val fields=ReceiptFieldsParser.parse(raw)
+        val initial=Expense("synthetic-date",0,label,"Parking",0.0,"")
+        val draft=autofillNewReceipt(initial,initial,fields)
+        assertEquals("2027-02-28",draft.receiptDate)
+        assertEquals(18.37,draft.amount,.0001)
+        val (week,allocated)=localReceiptAllocation("2027-W9",draft,true)
+        assertEquals("2027-W8",week)
+        assertEquals(6,allocated.day)
+        assertEquals("2027-02-28",allocated.receiptDate)
+        assertTrue(ExpenseStore.load(context).isEmpty())
+    }
+
     @Test fun receiptMetadataRoundTripsWithoutChangingWorkAllocationOrImage() {
         val expense = Expense("team_approved_123", 0, label, "Parking", 12.34, "receipt.jpg", "2026-12-04", ocrText)
         ExpenseStore.save(context, mapOf("2026-W48" to listOf(expense)))

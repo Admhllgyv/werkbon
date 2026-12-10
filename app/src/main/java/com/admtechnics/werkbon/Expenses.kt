@@ -220,7 +220,7 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
                     if (fields.bankTransaction) Icons.Default.AccountBalance else Icons.Default.DocumentScanner)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdmStat(if (fields.bankTransaction) "Gider önerisi" else "Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
-                    AdmStat(if (fields.bankTransaction) "İşlem tarihi" else "Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
+                    AdmStat(if (fields.bankBookingDate != null) "Alışveriş tarihi" else if (fields.bankTransaction) "İşlem tarihi" else "Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
                 }
                 fields.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 receiptDateMismatchMessage(fields.receiptDate, workDate)?.let {

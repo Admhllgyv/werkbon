@@ -64,6 +64,27 @@ function bankDate(text) {
   return dates.size === 1 ? [...dates][0] : null;
 }
 
+// Only an explicit short purchase date in the booked debit-card description
+// can override the full booking date. VAL./reference dates are not purchases.
+function bookedPurchaseDate(text, booking) {
+  const flat = text.replace(/\s+/g, ' ');
+  const heading = /\bdetails van de verrichting\b/i.exec(flat);
+  if (!heading) return {receiptDate:booking,bookingDate:null};
+  const dates = new Set([...flat.slice(heading.index+heading[0].length).matchAll(/\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)/gi)]
+    .map(m => Number(m[1])+'/'+Number(m[2])));
+  if (!dates.size) return {receiptDate:booking,bookingDate:null};
+  const headerEnd=flat.search(/\b(?:bedrag splitsen|ik herken deze verrichting niet|details van de verrichting)\b/i);
+  const named = new Set([...flat.slice(0,headerEnd).matchAll(new RegExp(MONTH_DATE_SOURCE,'gi'))]
+    .map(m=>calendarDate(Number(m[3]),NL_MONTHS.indexOf(m[2].toLowerCase())+1,Number(m[1]))).filter(Boolean));
+  if(!booking||dates.size!==1||named.size!==1||!named.has(booking))return {receiptDate:null,bookingDate:null};
+  const [day,month]=[...dates][0].split('/').map(Number);
+  const year=Number(booking.slice(0,4)), bookedAt=Date.parse(booking);
+  const candidates=[year,year-1].map(y=>calendarDate(y,month,day)).filter(d=>d&&
+    Date.parse(d)<=bookedAt&&bookedAt-Date.parse(d)<=31*86400000);
+  const receiptDate=candidates.length===1?candidates[0]:null;
+  return {receiptDate,bookingDate:receiptDate&&receiptDate!==booking?booking:null};
+}
+
 function bankMoney(text) {
   const lines = text.split(/\r\n|\n|\r/);
   const euro = /(?<![A-Z])EUR(?![A-Z])|€/gi;
@@ -110,12 +131,15 @@ function parseBankTransaction(text) {
   const purchase = BANK_PURCHASE.some((m) => compact.includes(m));
   const blocked = FOREIGN_CURRENCY.test(text) || BANK_BLOCKED.some((m) => compact.includes(m));
   const amount = sign === '-' && purchase && !bankIncoming && !blocked ? value : null;
-  const receiptDate = bankDate(text);
+  const baseDate = bankDate(text);
+  const {receiptDate,bookingDate} = purchase&&!bankIncoming&&!BANK_BLOCKED.some(m=>compact.includes(m))
+    ? bookedPurchaseDate(text,baseDate) : {receiptDate:baseDate,bookingDate:null};
   const warnings = ['Bu görüntü bir banka işlem ekranı. Kaydetmeden önce tutarı ve tarihi doğrulayın.'];
   if (bankPending) warnings.push('Görüntüde işlem beklemede görünüyor; nihai tutarı bankanızdan kontrol edin.');
   if (bankIncoming) warnings.push('Gelen ödeme veya iade, masraf tutarı olarak otomatik alınmadı.');
   warnings.push(amount !== null ? 'Kart ödemesindeki eksi tutar, pozitif masraf tutarı önerisine çevrildi.'
     : 'Banka işleminin masraf tutarı güvenle belirlenemedi; tutarı elle kontrol edin.');
+  if (bookingDate) warnings.push('Alışveriş tarihi esas alındı. Bankaya işlenme tarihi: '+bookingDate.split('-').reverse().join('.')+'.');
   if (receiptDate === null) warnings.push('İşlem tarihini kontrol edin.');
   return { amount, receiptDate, needsReview: true, bankTransaction: true, bankPending, bankIncoming,
     ocrText: text.slice(0, 30_000), warnings };

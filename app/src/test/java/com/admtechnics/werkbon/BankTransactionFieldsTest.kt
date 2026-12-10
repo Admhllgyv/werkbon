@@ -41,13 +41,53 @@ class BankTransactionFieldsTest {
                 val result = ReceiptFieldsParser.parse(screen("€ -18,37", "5 december 2026",
                     description, details = "$detail\nREF TEST VAL. 05-12"))
                 assertEquals(18.37, result.amount!!, .0001)
-                assertEquals(LocalDate.of(2026, 12, 5), result.receiptDate)
+                assertEquals(LocalDate.of(2026, 12, if ("04/12" in description) 4 else 5), result.receiptDate)
+                assertEquals(if ("04/12" in description) LocalDate.of(2026, 12, 5) else null, result.bankBookingDate)
                 assertFalse(result.bankPending)
                 assertFalse(result.amountAmbiguous)
             }
         }
         assertEquals(18.37, ReceiptFieldsParser.parse(screen("€ -18,37",
             purchase = "DEBITMASTERCARD-BETALING")).amount!!, .0001)
+    }
+
+    @Test fun bookedCardDateUsesExplicitPurchaseDayAndHandlesNewYear() {
+        val cases = listOf(
+            Triple("9 december 2026", "DEBITMASTERCARD-BETALING VIA Google Pay 07/12", LocalDate.of(2026,12,7)),
+            Triple("2 januari 2027", "DEBITMASTERCARD-BETALING 31/12", LocalDate.of(2026,12,31)),
+            Triple("2 maart 2027", "DEBIT MASTERCARD - BETALING VIA Apple Pay\n28 / 02", LocalDate.of(2027,2,28)),
+            Triple("1 maart 2024", "DEBITMASTERCARD-BETALING 29/02", LocalDate.of(2024,2,29))
+        )
+        for ((booking,description,expected) in cases) {
+            val result=ReceiptFieldsParser.parse(screen(date=booking,purchase=description,
+                details="SYNTHETIC STORE 16,17 EUR KAART NR 0000\nREF TEST VAL. 05-12"))
+            assertEquals(expected,result.receiptDate)
+            assertFalse(result.dateAmbiguous)
+            assertNotNull(result.bankBookingDate)
+            assertEquals(16.17,result.amount!!,.0001)
+            assertTrue(result.warnings.any{it.contains("Bankaya işlenme tarihi")})
+        }
+    }
+
+    @Test fun bookedShortDatesRequireAValidUnambiguousBookingYearAndNeverUseReferenceDate() {
+        val booked="DEBITMASTERCARD-BETALING"
+        for (detail in listOf("31/02","06/12","01/10","07/13","04/12\n$booked 03/12")) {
+            val result=ReceiptFieldsParser.parse(screen(date="5 december 2026",purchase="$booked $detail"))
+            assertNull(detail,result.receiptDate)
+            assertTrue(detail,result.dateAmbiguous)
+        }
+        val missing=ReceiptFieldsParser.parse(screen(date="",purchase="$booked 04/12"))
+        assertNull(missing.receiptDate)
+        assertTrue(missing.dateAmbiguous)
+        val reference=ReceiptFieldsParser.parse(screen(date="5 december 2026",purchase=booked,details="REF TEST VAL. 03-12"))
+        assertEquals(LocalDate.of(2026,12,5),reference.receiptDate)
+        assertNull(reference.bankBookingDate)
+        val conflicting=ReceiptFieldsParser.parse(screen(date="5 december 2026",purchase="$booked 04/12",details="03/12/2026"))
+        assertNull(conflicting.receiptDate)
+        assertTrue(conflicting.dateAmbiguous)
+        val pending=ReceiptFieldsParser.parse(screen(date="5 december 2026",status="In behandeling",details="REF TEST VAL. 04-12"))
+        assertEquals(LocalDate.of(2026,12,5),pending.receiptDate)
+        assertTrue(pending.bankPending)
     }
 
     @Test fun bookedCardDetailsMustCorroborateTheExactSignedHeader() {

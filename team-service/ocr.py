@@ -1,6 +1,6 @@
 """Local OCR; all extracted monetary values remain unconfirmed proposals."""
 from __future__ import annotations
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re, subprocess, shutil
@@ -74,6 +74,40 @@ def bank_date(text):
             pass
     return next(iter(dates)) if len(dates) == 1 else None
 
+def booked_purchase_date(text, booking):
+    """Use only the explicit debit-card purchase day/month, anchored to a full named booking date."""
+    flat = re.sub(r'\s+', ' ', text)
+    heading = re.search(r'\bdetails van de verrichting\b', flat, re.I)
+    if heading is None:
+        return booking, None
+    dates = {(int(m.group(1)), int(m.group(2))) for m in
+             re.finditer(r'\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)', flat[heading.end():], re.I)}
+    if not dates:
+        return booking, None
+    header_end = re.search(r'\b(?:bedrag splitsen|ik herken deze verrichting niet|details van de verrichting)\b', flat, re.I)
+    named = set()
+    for m in BANK_MONTH_DATE.finditer(flat[:header_end.start()]):
+        try:
+            d = date(int(m.group(3)), NL_MONTHS[m.group(2).lower()], int(m.group(1)))
+            if 2000 <= d.year <= 2100:
+                named.add(d.isoformat())
+        except ValueError:
+            pass
+    if booking is None or len(dates) != 1 or named != {booking}:
+        return None, None
+    booked_at = date.fromisoformat(booking)
+    day, month = next(iter(dates))
+    candidates = []
+    for year in (booked_at.year, booked_at.year - 1):
+        try:
+            purchase = date(year, month, day)
+            if 2000 <= year <= 2100 and booked_at - timedelta(days=31) <= purchase <= booked_at:
+                candidates.append(purchase.isoformat())
+        except ValueError:
+            pass
+    receipt = candidates[0] if len(candidates) == 1 else None
+    return receipt, booking if receipt is not None and receipt != booking else None
+
 def bank_money(text):
     """Allow an unsigned matching EUR KAART detail only on a booked debit-card screen."""
     lines = text.splitlines()
@@ -129,7 +163,10 @@ def parse_bank_transaction(text):
     blocked = (bool(FOREIGN_CURRENCY.search(text))
                or any(marker in compact for marker in BANK_BLOCKED_MARKERS))
     amount = value if sign == '-' and purchase and not incoming and not blocked else None
-    receipt_date = bank_date(text)
+    base_date = bank_date(text)
+    receipt_date, booking_date = (booked_purchase_date(text, base_date)
+                                  if purchase and not incoming and not any(marker in compact for marker in BANK_BLOCKED_MARKERS)
+                                  else (base_date, None))
     warnings = ['Bu görüntü bir banka işlem ekranı. Kaydetmeden önce tutarı ve tarihi doğrulayın.']
     if pending:
         warnings.append('Görüntüde işlem beklemede görünüyor; nihai tutarı bankanızdan kontrol edin.')
@@ -139,6 +176,8 @@ def parse_bank_transaction(text):
         warnings.append('Kart ödemesindeki eksi tutar, pozitif masraf tutarı önerisine çevrildi.')
     else:
         warnings.append('Banka işleminin masraf tutarı güvenle belirlenemedi; tutarı elle kontrol edin.')
+    if booking_date is not None:
+        warnings.append('Alışveriş tarihi esas alındı. Bankaya işlenme tarihi: ' + date.fromisoformat(booking_date).strftime('%d.%m.%Y') + '.')
     if receipt_date is None:
         warnings.append('İşlem tarihini kontrol edin.')
     return {'amount': amount, 'receiptDate': receipt_date, 'needsReview': True,

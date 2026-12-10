@@ -19,7 +19,8 @@ data class ReceiptFields(
     val creditOrRefund: Boolean = false,
     val bankTransaction: Boolean = false,
     val bankPending: Boolean = false,
-    val bankIncoming: Boolean = false
+    val bankIncoming: Boolean = false,
+    val bankBookingDate: LocalDate? = null
 ) {
     val warnings: List<String> get() = buildList {
         if (bankIncoming) add("Hesaba gelen bir banka işlemi görünüyor. Gelen tutar gider önerisine çevrilmedi.")
@@ -31,6 +32,7 @@ data class ReceiptFields(
         else if (usedUnlabelledAmount) add("Toplam başlığı bulunamadı; okunan tek para tutarını kontrol edin.")
         if (bankTransaction && amount != null) add("Banka kartı alışverişi: hesaptan çıkan tutar pozitif gider önerisi olarak gösteriliyor. Kontrol edip uygulayın.")
         if (bankPending) add("Görüntüde işlem beklemede görünüyor (In behandeling). Bu görüntü, işlemin kesinleştiğini göstermiyor.")
+        if (bankBookingDate != null) add("Alışveriş tarihi esas alındı. Bankaya işlenme tarihi: ${bankBookingDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.")
         if (dateAmbiguous) add(if (bankTransaction) "İşlem tarihi birden fazla şekilde okunuyor. Tarihi görüntüden kontrol edin." else "Fiş tarihi birden fazla şekilde okunuyor. Tarihi fotoğraftan kontrol edin.")
         else if (receiptDate == null) add(if (bankTransaction) "İşlem tarihi net okunamadı. Tarihi elle girebilirsiniz." else "Fiş tarihi net okunamadı. Tarihi elle girebilirsiniz.")
     }
@@ -227,21 +229,50 @@ object ReceiptFieldsParser {
             it.sign == '-' && it.cents > 0 && bankCurrency == "EUR" && !foreignCurrency && !amountAmbiguous && !unparsedEuroValue && !refund && !incoming &&
                 bankPurchase.containsMatchIn(bankText) && !bankNonPurchase.containsMatchIn(bankText) && !bankIncomingLabel.containsMatchIn(bankText)
         }?.let { it.cents / 100.0 }
-        val (receiptDate, dateAmbiguous) = bankDate(lines, bankText)
-        return ReceiptFields(amount, receiptDate, raw, amountAmbiguous, dateAmbiguous, bankCurrency,
+        val base = bankDate(lines, bankText)
+        val dates = if (!refund && !incoming && !bankNonPurchase.containsMatchIn(bankText) && !bankIncomingLabel.containsMatchIn(bankText))
+            bookedPurchaseDate(bankText, base) else BankDateProposal(base.first, base.second)
+        return ReceiptFields(amount, dates.date, raw, amountAmbiguous, dates.ambiguous, bankCurrency,
             creditOrRefund = refund, bankTransaction = true,
-            bankPending = bankText.contains("IN BEHANDELING"), bankIncoming = incoming)
+            bankPending = bankText.contains("IN BEHANDELING"), bankIncoming = incoming, bankBookingDate = dates.bookingDate)
     }
 
-    /** A named Dutch header may confirm day/month ordering, but never override a conflicting date. */
-    private fun bankDate(lines: List<String>, bankText: String): Pair<LocalDate?, Boolean> {
+    private data class BankDateProposal(val date: LocalDate?, val ambiguous: Boolean, val bookingDate: LocalDate? = null)
+    private val purchaseDayMonth = Regex("""\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)""")
+
+    private fun namedBankHeader(bankText: String): LocalDate? {
         val headerEnd = bankUiMarkers.mapNotNull { marker -> bankText.indexOf(marker).takeIf { it >= 0 } }.minOrNull() ?: bankText.length
-        val headerDates = namedDate.findAll(bankText.take(headerEnd)).mapNotNull { match ->
+        return namedDate.findAll(bankText.take(headerEnd)).mapNotNull { match ->
             match.groupValues[2].takeIf { it in dutchMonths }?.let(months::get)?.let { month ->
                 date(year(match.groupValues[3]), month, match.groupValues[1].toInt())
             }
-        }.distinct().toList()
-        val namedHeader = headerDates.singleOrNull()
+        }.distinct().toList().singleOrNull()
+    }
+
+    /** The booked debit-card description contains a purchase day/month, not a second booking date.
+     * Only the explicit purchase prefix in transaction details may supply it; VAL./reference
+     * numbers cannot. Use the full named booking date to infer the year, including New Year.
+     * A future, invalid, conflicting or unusually old purchase date must be reviewed manually. */
+    private fun bookedPurchaseDate(bankText: String, base: Pair<LocalDate?, Boolean>): BankDateProposal {
+        val heading = "DETAILS VAN DE VERRICHTING"
+        val index = bankText.indexOf(heading)
+        if (index < 0) return BankDateProposal(base.first, base.second)
+        val purchaseDates = purchaseDayMonth.findAll(bankText.substring(index + heading.length))
+            .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }.distinct().toList()
+        if (purchaseDates.isEmpty()) return BankDateProposal(base.first, base.second)
+        val booking = base.first
+        if (booking == null || base.second || namedBankHeader(bankText) != booking || purchaseDates.size != 1)
+            return BankDateProposal(null, true)
+        val (day, month) = purchaseDates.single()
+        val purchase = listOf(booking.year, booking.year - 1).mapNotNull { date(it, month, day) }
+            .filter { !it.isAfter(booking) && !it.isBefore(booking.minusDays(31)) }.singleOrNull()
+        return if (purchase == null) BankDateProposal(null, true)
+            else BankDateProposal(purchase, false, booking.takeIf { it != purchase })
+    }
+
+    /** A named Dutch header may confirm day/month ordering, but never override a conflicting full date. */
+    private fun bankDate(lines: List<String>, bankText: String): Pair<LocalDate?, Boolean> {
+        val namedHeader = namedBankHeader(bankText)
         val candidates = mutableListOf<DateCandidate>()
         for (line in lines) {
             if (dateExclusion.containsMatchIn(line)) continue

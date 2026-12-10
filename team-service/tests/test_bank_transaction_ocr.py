@@ -32,9 +32,35 @@ class BankTransactionOCR(unittest.TestCase):
                 with self.subTest(description=description, extra=extra):
                     result = parse_receipt(screen('€ -18,37', '5 december 2026', description, extra))
                     self.assertEqual(result['amount'], 18.37)
-                    self.assertEqual(result['receiptDate'], '2026-12-05')
+                    self.assertEqual(result['receiptDate'], '2026-12-04' if '04/12' in description else '2026-12-05')
                     self.assertFalse(result['bankPending'])
                     self.assertTrue(result['needsReview'])
+
+    def test_booked_purchase_date_takes_priority_and_resolves_year_boundary(self):
+        for when, description, expected in (
+            ('9 december 2026', 'DEBITMASTERCARD-BETALING VIA Google Pay 07/12', '2026-12-07'),
+            ('2 januari 2027', 'DEBITMASTERCARD-BETALING 31/12', '2026-12-31'),
+            ('2 maart 2027', 'DEBIT MASTERCARD - BETALING VIA Apple Pay\n28 / 02', '2027-02-28'),
+            ('1 maart 2024', 'DEBITMASTERCARD-BETALING 29/02', '2024-02-29')):
+            with self.subTest(when=when, description=description):
+                result = parse_receipt(screen('€ -18,37', when, description,
+                    'SYNTHETIC STORE 18,37 EUR KAART NR 0000\nREF TEST VAL. 05-12'))
+                self.assertEqual(result['receiptDate'], expected)
+                self.assertEqual(result['amount'], 18.37)
+                self.assertTrue(any('Bankaya işlenme tarihi' in w for w in result['warnings']))
+
+    def test_booked_purchase_date_requires_clear_evidence(self):
+        booked = 'DEBITMASTERCARD-BETALING'
+        for detail in ('31/02', '06/12', '01/10', '07/13', '04/12\n' + booked + ' 03/12'):
+            with self.subTest(detail=detail):
+                self.assertIsNone(parse_receipt(screen(when='5 december 2026',
+                    description=booked + ' ' + detail))['receiptDate'])
+        self.assertIsNone(parse_receipt(screen(when='', description=booked + ' 04/12'))['receiptDate'])
+        self.assertIsNone(parse_receipt(screen(when='5 december 2026', description=booked + ' 04/12',
+                                              extra='03/12/2026'))['receiptDate'])
+        self.assertEqual(parse_receipt(screen(when='5 december 2026', description=booked,
+                                              extra='REF TEST VAL. 03-12'))['receiptDate'], '2026-12-05')
+        self.assertEqual(parse_receipt(screen(when='5 december 2026', extra='In behandeling'))['receiptDate'], '2026-12-05')
 
     def test_booked_detail_disagreement_or_missing_sign_stays_unresolved(self):
         for extra in ('STORE 18,38 EUR KAART', 'STORE 18 EUR KAART', 'STORE +18,37 EUR KAART',
