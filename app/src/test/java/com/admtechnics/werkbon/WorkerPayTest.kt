@@ -27,6 +27,23 @@ class WorkerPayTest{
         val disabled=WorkerPay.append(owner,WorkerPayTerm(first.plusDays(1).toString(),WorkerPayKind.OWNER))
         assertEquals(1960.0*12/261,periodFinance(state.copy(workers=listOf(disabled,office,field)),work,first,last).fixed,.001)
     }
+    @Test fun projectSalarySharesReconcileWithOneDailyOwnerDeduction(){
+        val owner=Worker("Synthetic owner",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0)))
+        val crew=Worker("Synthetic crew",20.0)
+        val office=Worker("Synthetic office",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OFFICE)))
+        val state=Store.defaults().copy(workers=listOf(owner,crew,office))
+        fun row(day:Int,name:String,project:String,minutes:Int)=ReportWork(first.plusDays(day.toLong()),2026,50,
+            WorkEntry(day,project,name,420,0,420+minutes))
+        val rows=listOf(row(0,owner.name,"One",120),row(0,crew.name,"Two",360),row(1,crew.name,"Two",480),row(2,office.name,"One",480))
+        val daily=1800.0*12/261
+        val one=projectFixedSalaryShares(state,rows,rows.filter{it.entry.project=="One"})
+        val two=projectFixedSalaryShares(state,rows,rows.filter{it.entry.project=="Two"})
+        assertEquals(daily/4,one.getValue(owner.name),.001)
+        assertEquals(daily*1.75,two.getValue(owner.name),.001)
+        assertEquals(daily*2,one.values.sum()+two.values.sum(),.001)
+        assertTrue(projectFixedSalaryShares(state,rows,emptyList()).isEmpty())
+    }
+
     @Test fun rosterAndSalaryDisplayUseTheSamePeriodCost(){
         val first=java.time.LocalDate.of(2026,12,7)
         val owner=Worker("Synthetic owner",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0)))

@@ -35,7 +35,8 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     val workRevision by WeekStore.changes.collectAsState()
     val weeks = remember(workRevision) { WeekStore.load(ctx) }
     val activityRevision by ProjectActivity.changes.collectAsState()
-    val expenses = remember(activityRevision) { ExpenseStore.load(ctx) }
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val expenses = remember(expenseRevision) { ExpenseStore.load(ctx) }
     val activityResult=remember(activityRevision){runCatching{ProjectActivity.load(ctx)}}
     val activity=activityResult.getOrDefault(emptyMap())
 
@@ -126,7 +127,8 @@ private fun ProjectDetails(
     val uniqueLabel = state.projects.count { "${it.code} - ${it.name}" == fullName } == 1
     fun belongs(label: String) = (uniqueLabel && label == fullName) || (uniqueCode && label.substringBefore(" - ").trim().equals(project.code.trim(), true))
     fun referencesCode(label: String) = label.substringBefore(" - ").trim().equals(project.code.trim(), true)
-    val work = reportWork(weeks).filter { belongs(it.entry.project) }
+    val allWork = reportWork(weeks)
+    val work = allWork.filter { belongs(it.entry.project) }
     val costs = reportExpenses(expenses).filter { belongs(it.expense.project) }
     val proformas = state.visibleProformas.filter { belongs(it.projectName) }
     val invoices = state.visibleInvoices.filter { belongs(it.projectName) || (uniqueCode && it.workProjectCode.equals(project.code, true)) }
@@ -145,6 +147,9 @@ private fun ProjectDetails(
     val wages = datedWorkforceCosts(state, contributionRows)
     val contribution = contributionRevenue(state, contributionRows)
     val contributionMissing = reportMissing(state, contributionRows)
+    val salaryShares = projectFixedSalaryShares(state,allWork,work)
+    val ownerSalary = salaryShares.values.sum()
+    val complete = uniqueLabel&&contributionMissing.isEmpty()&&wages.missingWorkers.isEmpty()
     val missingRevenue = reportMissing(state, work)
     val labor = reportAmount(state, work)
     val expenseTotal = r2(costs.sumOf { it.expense.amount })
@@ -176,55 +181,56 @@ private fun ProjectDetails(
         } else {
             AdmSummaryBand(expandToContent=true){
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("ADM katkısı · sabit maaş öncesi",color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.bodySmall)
-                    Text(if(contributionMissing.isEmpty()&&wages.missingWorkers.isEmpty())money(r2(contribution-wages.total)) else "—",color=MaterialTheme.colorScheme.inversePrimary,style=MaterialTheme.typography.headlineSmall)
+                    Text("Bu projeden ADM’e kalan",color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.bodySmall)
+                    Text(if(complete)money(r2(contribution-wages.total-ownerSalary)) else "—",color=MaterialTheme.colorScheme.inversePrimary,style=MaterialTheme.typography.headlineSmall)
                     HorizontalDivider(color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.18f))
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                         AdmHeroMetric("Çalışma",hoursText(work.sumOf{it.entry.hours()})+" sa",Modifier.weight(1f))
-                        AdmHeroMetric("Ciro",money(labor),Modifier.weight(1f))
+                        AdmHeroMetric("İşçilik geliri",if(contributionMissing.isEmpty())money(contribution) else "—",Modifier.weight(1f))
                     }
                 }
             }
             if(project.archived)FinanceNotice("Arşivde · Yeni çalışma ve fiş seçimlerinde görünmez. Geçmiş kayıtlar korunur.")
             if (!uniqueLabel) FinanceNotice("Aynı kod ve adda birden çok proje var. Geçmiş kayıtlar güvenle ayrılamadığı için otomatik eşleştirilmedi.", true)
+            AdmSection("Proje kazancı nasıl hesaplanıyor?",Icons.Default.Calculate)
             AdmCard{
-                FinanceAmountRow(if(wages.missingWorkers.isEmpty())"Çalışan alacakları" else "Bilinen çalışan alacakları",wages.total)
-                FinanceAmountRow("Fiş toplamı · ayrı bilgi",expenseTotal)
-                if(missingRevenue.isEmpty())FinanceAmountRow("Tahmini fatura · KDV hariç",r2(labor+expenseTotal),strong=true)
-                else Text("Tahmini fatura hesaplanamadı.",style=MaterialTheme.typography.bodySmall)
+                FinanceAmountRow(if(contributionMissing.isEmpty())"Müşteriden işçilik geliri" else "Bilinen işçilik geliri",contribution)
+                Text("Net çalışma saatleri × ilgili yılın müşteri ücreti.",style=MaterialTheme.typography.bodySmall)
+                FinanceAmountRow(if(wages.missingWorkers.isEmpty())"Saatlik çalışan / taşeron alacakları" else "Bilinen çalışan alacakları",wages.total)
+                Text("Çalışılan tarihte geçerli ücretler. Ödemenin yapıldığını göstermez.",style=MaterialTheme.typography.bodySmall)
+                FinanceAmountRow("Firma sahibi maaş payı",ownerSalary)
+                Text("Günlük maaş karşılığı aynı gün çalışılan projelere net saha saatleri oranında dağıtılır; iki kez düşülmez.",style=MaterialTheme.typography.bodySmall)
+                AdmDivider()
+                if(complete)FinanceAmountRow("ADM’e kalan",r2(contribution-wages.total-ownerSalary),strong=true)
+                else Text("ADM’e kalan hesaplanamadı.",color=MaterialTheme.colorScheme.error)
             }
-            Text("Tutarlar kayıtlı saatler ve çalışma tarihinde geçerli ücretlerle hesaplanan tahminlerdir. Giderler faturaya aynı tutarla yansıtılır; işçilikten kalan = işçilik geliri − çalışan ücretleri. Diğer işletme giderleri ve KDV bu hesaba dahil değildir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (missingRevenue.isNotEmpty() || wages.missingWorkers.isNotEmpty()) Text("Eksik müşteri veya çalışan ücreti olduğu için bazı tutarlar kısmi gösteriliyor; kalan tutar hesaplanmadı.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if(!complete)FinanceNotice("Eksik müşteri, çalışan ücreti veya belirsiz proje eşleşmesi var. Bilinen tutarlar kısmi gösterilir.",true)
+            AdmCard{
+                AdmSection("Fişler ve fatura tahmini",Icons.Default.ReceiptLong)
+                FinanceAmountRow("Fiş ve gider toplamı",expenseTotal)
+                if(missingRevenue.isEmpty()&&uniqueLabel)FinanceAmountRow("Tahmini fatura · KDV hariç",r2(labor+expenseTotal),strong=true)
+                else Text("Tahmini fatura hesaplanamadı.",style=MaterialTheme.typography.bodySmall)
+                Text("Fişlerin müşteriye aynı tutarla yansıtıldığı varsayılır. ADM’e kalan, tahmini çalışma kazancıdır; tahsilat veya muhasebesel net kâr değildir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             AdmSection("Çalışanlar", Icons.Default.Groups)
             if (wages.lines.isEmpty()) AdmEmpty("Kayıt yok", "Bu projede çalışma bulunamadı.", Icons.Default.Groups)
             else AdmCard(padding = 0.dp) {
                 val byWorker = contributionRows.groupBy { it.entry.worker }
                 wages.lines.sortedBy { it.name }.forEachIndexed { index, worker ->
                     val rows = byWorker.getValue(worker.name)
-                    val contribution = worker.amount?.takeIf { reportMissing(state, rows).isEmpty() }
-                        ?.let { r2(contributionRevenue(state, rows) - it) }
-                    AdmListRow(worker.name, "${hoursText(worker.hours)} sa", Icons.Default.PersonOutline,
-                        trailing = { Text(contribution?.let(::money) ?: "—", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
+                    val salary=salaryShares[worker.name]?:0.0
+                    val pay=worker.amount?.let{it+salary}
+                    val revenue=contributionRevenue(state,rows).takeIf{reportMissing(state,rows).isEmpty()}
+                    AdmListRow(worker.name, "${hoursText(worker.hours)} sa · İşçilik geliri: ${revenue?.let(::money)?:"—"}", Icons.Default.PersonOutline,
+                        trailing = { Column(horizontalAlignment=Alignment.End){
+                            Text(pay?.let(::money)?:"—",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                            Text(if(salary>0)"Maaş payı dahil" else "Çalışan alacağı",style=MaterialTheme.typography.labelSmall)
+                        } },
                         onClick = { historyWorker = worker.name })
                     if (index < wages.lines.lastIndex) AdmDivider()
                 }
             }
 
-            AdmSection("Çalışma geçmişi", Icons.Default.Schedule)
-            if (work.isEmpty()) Text("Henüz çalışma kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            GroupedWorkDays(work, projectHistory = true) { historyWork = it }
-            AdmSection("Fiş ve gider geçmişi", Icons.Default.ReceiptLong)
-            if (costs.isEmpty()) Text("Henüz gider kaydı yok.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            costs.sortedByDescending { it.date }.forEach { row ->
-                AdmListRow(row.expense.category, row.date.format(formatter), Icons.Default.ReceiptLong,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (row.expense.image.isNotBlank()) Thumb(File(receiptsDir(ctx), row.expense.image))
-                            Text(money(row.expense.amount), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        }
-                    })
-                AdmDivider()
-            }
             AdmSection("Belgeler ve faturalar", Icons.Default.FolderOpen)
             AdmCard(padding = 0.dp) {
                 AdmListRow("Faturalar", "${invoices.size} Billit aktarım kaydı", Icons.Default.ReceiptLong, onClick = { history = "invoices" })
@@ -242,6 +248,8 @@ private fun ProjectDetails(
                 Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = tint)
                 Spacer(Modifier.width(6.dp)); Text("Projeyi sil", color = tint)
             }
+            AdmSection("Haftalık çalışma ve fiş geçmişi",Icons.Default.Schedule)
+            ProjectWeeklyHistory(work,costs,formatter){historyWork=it}
         }
     }
 
@@ -388,6 +396,50 @@ private fun ProjectDetails(
     }
     if(confirmArchive)AdmConfirm(if(project.archived)"Projeyi etkinleştir" else "Projeyi arşivle",if(project.archived)"Proje yeniden yeni çalışma seçimlerinde görünecek." else "Yeni çalışma ve fiş seçimlerinden kalkar. Portal eşitlendiğinde yeni kayıt girişi de kapanır. Geçmiş kayıtlar silinmez.",if(project.archived)"Etkinleştir" else "Arşivle",{confirmArchive=false;onSave(project.copy(archived=!project.archived))},{confirmArchive=false},destructive=!project.archived)
     if (confirmDelete && !codeUsed) AdmConfirm("Proje silinsin mi?", "${project.code} · ${project.name} proje listesinden kaldırılacak. Bu projeye bağlı geçmiş kayıt bulunmuyor.", "Projeyi sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)
+}
+
+
+internal data class ProjectHistoryWeek(val year:Int,val week:Int,val work:List<ReportWork>,val expenses:List<ReportExpense>)
+internal fun projectHistoryWeeks(work:List<ReportWork>,expenses:List<ReportExpense>):List<ProjectHistoryWeek>{
+    val w=work.groupBy{it.year to it.week}
+    val e=expenses.groupBy{it.date.get(IsoFields.WEEK_BASED_YEAR) to it.date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}
+    return (w.keys+e.keys).distinct().sortedWith(compareByDescending<Pair<Int,Int>>{it.first}.thenByDescending{it.second})
+        .map{(y,n)->ProjectHistoryWeek(y,n,w[y to n].orEmpty(),e[y to n].orEmpty())}
+}
+
+@Composable
+private fun ProjectWeeklyHistory(work:List<ReportWork>,costs:List<ReportExpense>,formatter:DateTimeFormatter,onWork:(ReportWork)->Unit){
+    val ctx=LocalContext.current
+    val groups=projectHistoryWeeks(work,costs)
+    var expanded by rememberSaveable{mutableStateOf(groups.firstOrNull()?.let{"${it.year}-W${it.week}"}.orEmpty())}
+    if(groups.isEmpty())AdmEmpty("Geçmiş kayıt yok","Çalışmalar ve fişler burada haftalık görünür.",Icons.Default.History)
+    for(group in groups){
+        val id="${group.year}-W${group.week}"
+        val isOpen=expanded==id
+        AdmCard(padding=0.dp){
+            AdmListRow("${group.year} · Hafta ${group.week}",
+                "${hoursText(group.work.sumOf{it.entry.hours()})} sa · ${group.expenses.size} fiş · ${money(group.expenses.sumOf{it.expense.amount})}",
+                Icons.Default.CalendarToday,trailing={Icon(if(isOpen)Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)},
+                onClick={expanded=if(isOpen)"" else id})
+        }
+        if(isOpen){
+            if(group.work.isEmpty())Text("Bu haftada çalışma kaydı yok.",style=MaterialTheme.typography.bodySmall)
+            else GroupedWorkDays(group.work,projectHistory=true){onWork(it)}
+            AdmSection("Haftanın fişleri",Icons.Default.ReceiptLong)
+            if(group.expenses.isEmpty())Text("Bu haftada fiş yok.",style=MaterialTheme.typography.bodySmall)
+            else AdmCard(padding=0.dp){
+                group.expenses.sortedByDescending{it.date}.forEachIndexed{index,row->
+                    if(index>0)AdmDivider()
+                    AdmListRow(row.expense.category,row.date.format(formatter),Icons.Default.ReceiptLong,trailing={
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            if(row.expense.image.isNotBlank())Thumb(File(receiptsDir(ctx),row.expense.image))
+                            Text(money(row.expense.amount),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                        }
+                    })
+                }
+            }
+        }
+    }
 }
 
 @Composable

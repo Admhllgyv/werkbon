@@ -501,8 +501,12 @@ class WorkUiRegressionTest {
         compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(state) {} } }
         compose.onNodeWithText("G26001 · Antwerpen").performScrollTo().performClick()
         compose.onNodeWithText("€256,00").assertExists()
-        compose.onNodeWithText("€200,00").assertExists()
+        compose.onAllNodesWithText("€200,00").onFirst().assertExists()
         compose.onNodeWithText("€276,00").assertExists()
+        compose.onNodeWithText("Proje kazancı nasıl hesaplanıyor?").assertExists()
+        compose.onNodeWithText("Belgeler ve faturalar").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Haftalık çalışma ve fiş geçmişi").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Haftanın fişleri").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("€56,00").onFirst().assertExists()
         captureScreenRoboImage("build/outputs/design/19-project-details.png")
         compose.onNodeWithText("Projeyi sil").performScrollTo().assertIsNotEnabled()
@@ -510,6 +514,18 @@ class WorkUiRegressionTest {
         compose.onNodeWithText(invoice.invoiceNumber).performClick()
         compose.onNodeWithText("Fatura aktarım kaydı").assertIsDisplayed()
         compose.onNodeWithText("Faturanın PDF’si ve gönderim/ödeme durumu Billit’ten takip edilir.").assertExists()
+    }
+
+    @Test fun projectHistoryGroupsReceiptsAfterTheirOwnWeekIncludingReceiptOnlyWeek(){
+        val work=reportWork(mapOf("2026-W48" to listOf(original)))
+        val costs=reportExpenses(mapOf("2026-W47" to listOf(Expense("older",0,projectLabel,"Parking",3.0,"")),
+            "2026-W48" to listOf(Expense("current",1,projectLabel,"Hotel",20.0,""))))
+        val groups=projectHistoryWeeks(work,costs)
+        assertEquals(listOf(48,47),groups.map{it.week})
+        assertEquals(listOf(original),groups.first().work.map{it.entry})
+        assertEquals(listOf("current"),groups.first().expenses.map{it.expense.id})
+        assertTrue(groups.last().work.isEmpty())
+        assertEquals(listOf("older"),groups.last().expenses.map{it.expense.id})
     }
 
     @Test fun projectHistoryOpensTheRecordedWorkerAndExactWorkHours() {

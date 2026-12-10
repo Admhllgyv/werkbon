@@ -169,3 +169,17 @@ internal fun workerPayDisplay(state:AppState,name:String,costs:WorkforceCosts,fi
             if(hourly==null&&person!=null)0.0 else hourly?.amount)
     }
 }
+
+
+/** Allocate the existing once-per-day fixed salary proportionally across field projects.
+ * This is a reporting allocation only, not a payment or a change to the period calculation. */
+internal fun projectFixedSalaryShares(state:AppState,allWork:List<ReportWork>,projectWork:List<ReportWork>):Map<String,Double>{
+    val whole=contributionWork(state,allWork).groupBy{it.date}.mapValues{(_,rows)->rows.sumOf{it.entry.netMinutes().coerceAtLeast(0)}}
+    val part=contributionWork(state,projectWork).groupBy{it.date}.mapValues{(_,rows)->rows.sumOf{it.entry.netMinutes().coerceAtLeast(0)}}
+    return state.workers.associate{worker->
+        worker.name to part.entries.sumOf{(date,minutes)->
+            val total=whole[date]?:0
+            if(total<=0||minutes<=0)0.0 else WorkerPay.contributionDaily(worker,date)*minutes.toDouble()/total
+        }
+    }.filterValues{it>0}
+}
