@@ -42,7 +42,9 @@ class CustomerWorkflowPersistenceTest {
         assertEquals("", loaded.proformas.single().customerVat)
         assertTrue(requiresProforma(loaded, loaded.proformas.single()))
         val optedOut = loaded.copy(customers = listOf(loaded.customers.single().copy(proformaRequired = false)))
-        assertEquals("Onay gerekmiyor", proformaStatusLabel(optedOut, optedOut.proformas.single()))
+        assertFalse(requiresProforma(optedOut, optedOut.proformas.single()))
+        assertEquals("Çalışma dökümü", proformaDocumentLabel(optedOut, optedOut.proformas.single()))
+        assertEquals("Çalışma dökümü", proformaStatusLabel(optedOut, optedOut.proformas.single()))
     }
     @Test fun yearlyAgreementsAreIndependentForBeAndNlAndPreserveSavedFinancialSnapshots() {
         val be=Customer("FRIED VAN DE LAAR TOTAALTECHNIEK BE",btw="BE1004539918",rate=46.61)

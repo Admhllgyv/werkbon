@@ -1,3 +1,8 @@
+# RC16 test correction — 10 December 2026
+
+- RC16 source bf9e73a9fd949836e5394d642c1c4e8b1abf135e, run 48607160340: Android compiled and ran 332 tests, 331 passed, one failed in CustomerWorkflowPersistenceTest line 45: the old display label "Onay gerekmiyor" now reads "Çalışma dökümü". Node, portal layout and team-service passed, bundle skipped. New alias/finance tests did not fail.
+- Update the obsolete display-label assertion and explicitly retain the no-proforma behavior and document-kind assertions, all existing legacy migration checks unchanged. No production code, version, settings, server or document template changes. Verify new exact commit in all five CI jobs before giving RC16 APK to the owner. Physical upgrade and real provider tests still open; no live deployment.
+
 # RC16 — 10 December 2026, weekly finance follow-up
 
 - Baseline RC15 source 762059f1c6c37b36651dbfee36d295c2f04bc345, all five CI jobs passed in 48568720063. Owner resumed after the chat became read-only; old device screenshots show the project/customer warning, disabled unsent Proforma edit and misleading approval label. Exact installed version and private data cause remain unverified. Project editing is already present in source; project code remains stable when referenced.
