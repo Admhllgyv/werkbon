@@ -72,13 +72,23 @@ internal object WeeklyFinance {
         record.year==source.year&&record.week==source.week&&
             (record.autoSource==source.key||resolveProject(state,record.projectName)==source.project||
                 record.projectName.substringBefore(" - ").trim().equals(source.project.code.trim(),true))
+    /** Reuse only an explicitly chosen, consistent VAT rate for this same project and VAT identity.
+     * Never infer VAT from the country or from a document without a saved tax choice. */
+    private fun previousVat(state:AppState,source:Source):Double? =
+        state.proformas.filter{!it.testArchived&&it.customerVat.isNotBlank()&&
+            proformaMatchesCustomer(it,source.customer)&&
+            (it.exported||it.invoiceNumber.isNotBlank())&&
+            resolveProject(state,it.projectName)==source.project&&
+            it.year in 1900..9999&&it.week in 1..53&&
+            (it.year<source.year||it.year==source.year&&it.week<source.week)}
+            .mapNotNull{it.vatRate}.distinct().singleOrNull()?.takeIf{it in listOf(0.0,6.0,9.0,12.0,21.0)}
     fun reconcile(state:AppState,plan:Plan):Result {
         val records=state.proformas.toMutableList()
         val warnings=plan.warnings.toMutableList()
         for(source in plan.sources.filter{it.customer.proformaRequired}){
             val existing=records.filter{samePeriod(state,it,source)}
             if(existing.isEmpty()){
-                if(source.key !in state.suppressedProformas)records.add(source.proforma())
+                if(source.key !in state.suppressedProformas)records.add(source.proforma(vat=previousVat(state,source)))
                 continue
             }
             val prior=existing.singleOrNull()
@@ -88,8 +98,9 @@ internal object WeeklyFinance {
             }
             if(prior.autoSource==source.key&&prior.canEditLocally()){
                 if(prior.autoFingerprint!=source.fingerprint||prior.items!=source.items||abs(prior.subtotal-source.subtotal)>=.005){
-                    // Require renewed tax review after a changed source, never reuse stale PDF.
-                    records[records.indexOf(prior)]=source.proforma(prior.id,prior.date,prior.note)
+                    // Recompute the unsent document; retain an explicit choice only for the same VAT identity.
+                    val vat=prior.vatRate.takeIf{prior.customerVat.isNotBlank()&&proformaMatchesCustomer(prior,source.customer)}
+                    records[records.indexOf(prior)]=source.proforma(prior.id,prior.date,prior.note,vat)
                 }
             }else if((prior.autoFingerprint.isNotBlank()&&prior.autoFingerprint!=source.fingerprint)||
                 abs(prior.subtotal-source.subtotal)>=.005){
@@ -102,9 +113,16 @@ internal object WeeklyFinance {
         plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
             proformaMatchesCustomer(record,source.customer)&&requiresProforma(state,record)&&
             state.proformas.count{samePeriod(state,it,source)}==1}
-    fun edit(state:AppState,record:Proforma,source:Source,note:String,vat:Double):AppState{
+    /** An unsent draft can be repaired from a unique current work source even when its old VAT snapshot differs.
+     * A caller must explicitly confirm that change; exported/referenced/invoiced originals never qualify. */
+    fun sourceForEdit(state:AppState,plan:Plan,record:Proforma):Source? =
+        if(!record.canEditLocally()||state.proformas.singleOrNull{it.id==record.id}!=record)null
+        else plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
+            requiresProforma(state,record)&&state.proformas.count{samePeriod(state,it,source)}==1}
+    fun edit(state:AppState,record:Proforma,source:Source,note:String,vat:Double,rebindCustomer:Boolean=false):AppState{
         require(state.proformas.singleOrNull{it.id==record.id}==record&&record.canEditLocally())
-        require(samePeriod(state,record,source)&&proformaMatchesCustomer(record,source.customer))
+        require(sourceForEdit(state,Plan(listOf(source),emptyList()),record)==source)
+        require(proformaMatchesCustomer(record,source.customer)||rebindCustomer)
         require(vat in listOf(0.0,6.0,9.0,12.0,21.0))
         val next=source.proforma(record.id,record.date,note.trim().take(140),vat)
         val changed=if(record.copy(pdfId="")==next)record else next

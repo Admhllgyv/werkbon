@@ -68,6 +68,34 @@ class WeeklyFinanceTest {
         val ambiguous=state.copy(projects=state.projects+project.copy(name="Different site",customerName=direct.name))
         assertTrue(WeeklyFinance.plan(ambiguous,2026,50,originalRows,costs).sources.none{it.project.code==project.code})
     }
+    @Test fun aChangedCustomerCanBeExplicitlyRepairedOnlyForAnUnsentUniqueDraft(){
+        val initial=WeeklyFinance.reconcile(state,plan()).state
+        val old=initial.proformas.single().copy(pdfId="old-original",vatRate=21.0)
+        val changed=initial.copy(customers=listOf(customer.copy(btw="BE0000000002"),direct),proformas=listOf(old))
+        val current=plan(changed)
+        assertNull(WeeklyFinance.sourceFor(changed,current,old))
+        val source=WeeklyFinance.sourceForEdit(changed,current,old)!!
+        assertThrows(IllegalArgumentException::class.java){WeeklyFinance.edit(changed,old,source,"",0.0)}
+        val repaired=WeeklyFinance.edit(changed,old,source,"",0.0,rebindCustomer=true)
+        val saved=repaired.proformas.single()
+        assertEquals(old.id,saved.id);assertEquals("BE0000000002",saved.customerVat)
+        assertEquals("",saved.pdfId);assertEquals(330.0,saved.subtotal,.001)
+        for(locked in listOf(old.copy(exported=true),old.copy(reference="TEST-ORDER"),old.copy(invoiceNumber="TEST-INV"))){
+            assertNull(WeeklyFinance.sourceForEdit(changed.copy(proformas=listOf(locked)),current,locked))
+        }
+        assertNull(WeeklyFinance.sourceForEdit(changed.copy(proformas=listOf(old,old.copy(id="other"))),current,old))
+    }
+    @Test fun explicitSameProjectVatTemplateIsRetainedButNeverGuessed(){
+        val prior=plan().sources.single{it.label==label}.proforma(vat=21.0).copy(year=2026,week=49,exported=true)
+        val history=state.copy(proformas=listOf(prior))
+        val next=WeeklyFinance.reconcile(history,plan(history)).state
+        val draft=next.proformas.single{it.week==50}
+        assertEquals(21.0,draft.vatRate!!,.001)
+        val changed=rows.map{if(it.project==label)it.copy(end=1005) else it}
+        assertEquals(21.0,WeeklyFinance.reconcile(next,plan(next,changed)).state.proformas.single{it.week==50}.vatRate!!,.001)
+        val conflicting=history.copy(proformas=listOf(prior,prior.copy(id="different",week=48,vatRate=9.0)))
+        assertNull(WeeklyFinance.reconcile(conflicting,plan(conflicting)).state.proformas.single{it.week==50}.vatRate)
+    }
     @Test fun ambiguousProjectOrChangedVatCannotCreateSecondDocument(){
         val s=WeeklyFinance.reconcile(state,plan()).state
         val changed=s.copy(customers=listOf(customer.copy(btw="BE0000000002"),direct))

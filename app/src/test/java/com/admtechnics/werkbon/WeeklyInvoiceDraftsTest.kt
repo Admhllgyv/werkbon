@@ -34,10 +34,30 @@ class WeeklyInvoiceDraftsTest{
         assertEquals(changed,WeeklyInvoiceDrafts.reconcile(changed,direct(changed)))
         assertNull(WeeklyInvoiceDrafts.currentOffer(changed,draft,direct(changed)))
     }
-    @Test fun approvalCustomerNeverGetsDirectDraft(){
+    @Test fun proformaAndBestellingAreIndependentWithoutRedundantApproval(){
         val s=state.copy(customers=listOf(customer.copy(proformaRequired=true)))
-        val p=WeeklyFinance.reconcile(s,plan(s)).state
-        assertTrue(WeeklyInvoiceDrafts.offers(p,plan(p),BestellingInbox.Snapshot()).isEmpty())
+        val prepared=WeeklyInvoiceDrafts.preparePeriod(s,plan(s),BestellingInbox.Snapshot())
+        assertEquals(1,prepared.proformas.size)
+        assertEquals(1,prepared.invoiceDrafts.size)
+        assertEquals("",prepared.invoiceDrafts.single().reference)
+        assertTrue(prepared.sentInvoices.isEmpty())
+        val orderCustomer=customer.copy(proformaRequired=true,workflow=CustomerWorkflow(bestellingRequired=true,bestellingMailTracking=true))
+        val waiting=state.copy(customers=listOf(orderCustomer))
+        val withProforma=WeeklyInvoiceDrafts.preparePeriod(waiting,plan(waiting),BestellingInbox.Snapshot())
+        assertEquals(1,withProforma.proformas.size)
+        assertTrue(withProforma.invoiceDrafts.isEmpty())
+        val order=Bestelling("BE000001",project.code,50,320.0,2026)
+        val mailSource=BestellingMailSource("synthetic","1","Bestelling.pdf","2026-12-10T08:00:00Z",
+            "orders@example.test",listOf(customer.name),"Synthetic",500)
+        val candidate=BestellingMailCandidate(mailSource,order,pdfSha256="a".repeat(64))
+        val mail=BestellingInbox.Snapshot(configured=true,candidates=listOf(candidate))
+        val ready=WeeklyInvoiceDrafts.preparePeriod(withProforma,plan(withProforma),mail)
+        assertEquals(1,ready.invoiceDrafts.size)
+        assertEquals(order.reference,ready.invoiceDrafts.single().reference)
+        assertTrue(ready.sentInvoices.isEmpty())
+        assertFalse(ready.proformas.single().exported)
+        assertTrue(ready.proformas.single().reference.isBlank())
+        assertTrue(WeeklyInvoiceDrafts.offers(ready,plan(ready),mail.copy(truncated=true)).isEmpty())
     }
     @Test fun completedInvoicePreventsAutomaticDraftAndRetainsLedger(){
         val s=WeeklyInvoiceDrafts.reconcile(state,direct())

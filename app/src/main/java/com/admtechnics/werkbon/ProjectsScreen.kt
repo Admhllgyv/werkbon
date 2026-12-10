@@ -30,6 +30,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     var newCity by rememberSaveable { mutableStateOf("") }
     var selectedCustomer by rememberSaveable { mutableStateOf("") }
     var selectedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedEdit by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val customerNames = state.customers.map { it.name }.distinct()
     val workRevision by WeekStore.changes.collectAsState()
@@ -70,7 +71,11 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             AdmCard(padding=0.dp){
                 items.forEachIndexed{index,p->
                     val subtitle=listOf(p.city,p.customerName.ifBlank{"Firma seçilmedi"}).filter{it.isNotBlank()}.joinToString(" · ")
-                    AdmListRow(p.code+" · "+p.name,subtitle,Icons.Default.FolderOpen,onClick={selectedIndex=state.projects.indexOf(p)})
+                    AdmListRow(p.code+" · "+p.name,subtitle,Icons.Default.FolderOpen,
+                        onClick={selectedEdit=false;selectedIndex=state.projects.indexOf(p)},
+                        trailing={IconButton(onClick={selectedEdit=true;selectedIndex=state.projects.indexOf(p)}){
+                            Icon(Icons.Default.Edit,contentDescription="Projeyi düzenle · "+p.code)
+                        }})
                     if(index<items.lastIndex)AdmDivider()
                 }
             }
@@ -92,7 +97,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 onChange(state.copy(projects = state.projects.toMutableList().also { it.removeAt(index) })); selectedIndex = null
             }, onExportProforma = { id ->
                 onChange(state.copy(proformas = state.proformas.map { if (it.id == id) it.copy(exported = true) else it }))
-            })
+            },initialEdit=selectedEdit)
         }
     }
 }
@@ -100,10 +105,11 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
 @Composable
 private fun ProjectDetails(
     project: Project, state: AppState, weeks: Map<String, List<WorkEntry>>, expenses: Map<String, List<Expense>>,
-    onDismiss: () -> Unit, onSave: (Project) -> Unit, onDelete: () -> Unit, onExportProforma: (String) -> Unit
+    onDismiss: () -> Unit, onSave: (Project) -> Unit, onDelete: () -> Unit, onExportProforma: (String) -> Unit,
+    initialEdit:Boolean=false
 ) {
     val ctx = LocalContext.current
-    var edit by rememberSaveable(project) { mutableStateOf(false) }
+    var edit by rememberSaveable(project) { mutableStateOf(initialEdit) }
     var confirmArchive by remember{mutableStateOf(false)}
     var name by rememberSaveable(project) { mutableStateOf(project.name) }
     var code by rememberSaveable(project) { mutableStateOf(project.code) }

@@ -29,7 +29,8 @@ internal fun ProformaScreen(
     onChange: (AppState) -> Unit,
     title: String,
     onOrderPdf: (() -> Unit)? = null,
-    writePdf: ((AdmPdfPages, File) -> Unit)? = null
+    writePdf: ((AdmPdfPages, File) -> Unit)? = null,
+    onProjects: (() -> Unit)? = null
 ) {
     val ctx=LocalContext.current
     var year by rememberSaveable{mutableStateOf(WeekNav.year)}
@@ -74,7 +75,8 @@ internal fun ProformaScreen(
     LaunchedEffect(state,workRevision,expenseRevision,billitRevision,weekKey){sync()}
     fun startEdit(record:Proforma){
         selected="";editing=record.id;editNote=record.note
-        vatChoice=record.vatRate?.let{"%"+it.toInt()}.orEmpty()
+        val source=WeeklyFinance.sourceForEdit(state,plan,record)
+        vatChoice=record.vatRate?.takeIf{source!=null&&proformaMatchesCustomer(record,source.customer)}?.let{"%"+it.toInt()}.orEmpty()
     }
     fun openPdf(record:Proforma){
         if(record.canEditLocally()&&record.autoSource.isNotBlank()){
@@ -154,31 +156,42 @@ internal fun ProformaScreen(
             else if(record.canEditLocally()&&source!=null)AdmAction("PDF hazırla",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale)
             else FinanceNotice("Kayıtlı orijinal PDF bulunamadı veya güncel kaynak eşleşmiyor.")
             if(record.canEditLocally()){
-                if(source==null&&requiresProforma(state,record))
-                    FinanceNotice("Düzenleme için proje, müşteri ve haftalık kayıtların tek bir belgeyle eşleşmesi gerekir. Yukarıdaki uyarıları kontrol edin.",true)
-                AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false,enabled=source!=null)
+                AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false)
                 AdmAction("Sil",{selected="";deleting=record.id},icon=Icons.Default.DeleteOutline,primary=false)
             }
         }
     }
     state.proformas.singleOrNull{it.id==editing}?.let{record->
-        val source=WeeklyFinance.sourceFor(state,plan,record)
+        val source=WeeklyFinance.sourceForEdit(state,plan,record)
         AdmSheet("Proformayı düzenle",{editing=""},record.projectName){
             if(source!=null){
+                val rebind=!proformaMatchesCustomer(record,source.customer)
+                if(rebind){
+                    FinanceNotice("Bu gönderilmemiş taslak eski müşteri kaydına bağlı. Yeni müşteri: "+source.customer.name+" · "+source.customer.btw+". Saatler ve fişler korunur; eski PDF kopyası değiştirilmez.",true)
+                }
                 FinanceSummary(source.hours,source.rate,source.expenses)
                 AdmField("",editNote,{editNote=it.take(140)},icon=Icons.Default.Notes,placeholder="Açıklama (isteğe bağlı)")
                 Picker("BTW",vatChoice.ifBlank{"BTW seçin"},listOf("%0","%6","%9","%12","%21"),{vatChoice=it},Modifier.fillMaxWidth())
                 Text("Vergi oranını ve uygulanacak BTW rejimini doğrulayın. Müşteri ülkesine göre otomatik vergi seçilmez.",style=MaterialTheme.typography.bodySmall)
-                AdmAction("Değişiklikleri kaydet",{
+                AdmAction(if(rebind)"Müşteri bağlantısını güncelle ve kaydet" else "Değişiklikleri kaydet",{
                     val vat=vatChoice.removePrefix("%").toDoubleOrNull()
                     if(vat!=null&&mutate{current,p->
                         val fresh=current.proformas.singleOrNull{it.id==record.id}?:error("Belge bulunamadı.")
-                        val input=WeeklyFinance.sourceFor(current,p,fresh)?:error("Kaynak değişti.")
-                        check(fresh==record&&input.fingerprint==source.fingerprint){"Saatler değişti; tekrar kontrol edin."}
-                        WeeklyFinance.edit(current,fresh,input,editNote,vat)
+                        val input=WeeklyFinance.sourceForEdit(current,p,fresh)?:error("Kaynak değişti.")
+                        check(fresh==record&&input.fingerprint==source.fingerprint){"Saatler veya müşteri değişti; tekrar açın."}
+                        WeeklyFinance.edit(current,fresh,input,editNote,vat,rebindCustomer=rebind)
                     }){editing="";selected=record.id}
                 },enabled=vatChoice.isNotBlank(),icon=Icons.Default.Check)
-            }else FinanceNotice("Güncel çalışma ve müşteri eşleşmesi bulunamadı.",true)
+            }else{
+                FinanceNotice("Bu haftada tek bir güvenli çalışma ve müşteri kaynağı bulunamadı. Gönderilmemiş taslak korunuyor.",true)
+                val code=record.projectName.substringBefore(" - ").trim()
+                val candidates=state.projects.filter{it.code.trim().equals(code,true)}
+                if(candidates.isNotEmpty())candidates.forEach{project->
+                    AdmListRow(TeamProjectKeys.label(project),project.customerName.ifBlank{"Müşteri seçilmedi"},Icons.Default.Folder)
+                }
+                plan.warnings.filter{it.substringBefore(" · ").substringBefore(" - ").trim().equals(code,true)}.forEach{FinanceNotice(it,true)}
+                if(onProjects!=null)AdmAction("Projeler ekranını aç",{editing="";onProjects()},icon=Icons.Default.Edit,primary=false)
+            }
         }
     }
     state.proformas.singleOrNull{it.id==deleting}?.let{record->
@@ -205,8 +218,11 @@ internal fun ProformaScreen(
             val ok=mutate{current,p->
                 val fresh=current.proformas.singleOrNull{it.id==record.id}?:error("Belge bulunamadı.")
                 check(fresh==record){"Belge değişti."}
-                if(fresh.autoSource.isNotBlank()&&fresh.canEditLocally())
-                    check(WeeklyFinance.sourceFor(current,p,fresh)?.fingerprint==fresh.autoFingerprint){"Werkbon değişti."}
+                if(fresh.canEditLocally()&&requiresProforma(current,fresh)){
+                    val source=WeeklyFinance.sourceFor(current,p,fresh)?:error("Önce müşteri ve çalışma bağlantısını düzeltin.")
+                    if(fresh.autoSource.isNotBlank())check(source.fingerprint==fresh.autoFingerprint){"Werkbon değişti."}
+                    check(abs(source.subtotal-fresh.subtotal)<.005){"Önce güncel tutarı kaydedin."}
+                }
                 current.copy(proformas=current.proformas.map{if(it.id==fresh.id)it.copy(exported=true) else it})
             }
             if(ok&&runCatching{Store.load(ctx).proformas.singleOrNull{it.id==record.id}?.exported==true}.getOrDefault(false)){

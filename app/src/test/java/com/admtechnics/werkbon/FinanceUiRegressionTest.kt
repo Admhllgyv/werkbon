@@ -94,6 +94,25 @@ class FinanceUiRegressionTest {
         compose.onNodeWithText("Proformayı düzenle").assertIsDisplayed()
         assertEquals(oldLabel,WeekStore.load(context)["2026-W48"]!![1].project)
     }
+    @Test fun oldUnsentCustomerSnapshotCanBeRepairedFromTheActualEditButton(){
+        val old=Proforma("old-vat",projectLabel,"03/12/2026",listOf(ProformaItem("Uren",8.0,32.0)),
+            year=2026,week=48,subtotal=256.0,customerVat="NL000000000B01",vatRate=21.0)
+        fixture=fixture.copy(proformas=listOf(old))
+        Store.save(context,fixture)
+        compose.setContent {
+            var current by remember { mutableStateOf(fixture) }
+            WerkbonTheme(getPrimaryColor("orange")) { ProformaScreen(current,{current=it;Store.save(context,it)},"Proforma") }
+        }
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
+        compose.onNodeWithText("Düzenle").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
+        compose.onNodeWithText("%0").performClick()
+        compose.onNodeWithText("Müşteri bağlantısını güncelle ve kaydet").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(old.id,Store.load(context).proformas.single().id)
+        assertEquals(fixture.customers.single().btw,Store.load(context).proformas.single().customerVat)
+        assertEquals(0.0,Store.load(context).proformas.single().vatRate!!,.001)
+    }
     @Test fun renamedProjectDirectInvoiceDraftUsesTheSameFullWeeklyTotal(){
         val oldLabel="G26001 - Old synthetic site"
         WeekStore.save(context,mapOf("2026-W48" to listOf(

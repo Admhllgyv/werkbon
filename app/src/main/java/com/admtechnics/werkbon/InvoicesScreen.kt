@@ -168,7 +168,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     val freshPlan=WeeklyFinance.plan(current,selectedYear,selectedWeek,
                         WeekStore.load(ctx)[weekKey].orEmpty(),ExpenseStore.load(ctx)[weekKey].orEmpty())
                     val input=if(refresh)current.copy(suppressedInvoiceDrafts=current.suppressedInvoiceDrafts.filterNot{key->freshPlan.sources.any{it.key==key}}) else current
-                    val next=WeeklyInvoiceDrafts.reconcile(input,WeeklyInvoiceDrafts.offers(input,freshPlan,mailSnapshot))
+                    val next=WeeklyInvoiceDrafts.preparePeriod(input,freshPlan,mailSnapshot)
                     if(next!=current)latestOnChange(next)
                 }
             }
@@ -210,7 +210,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val years = ((minOf(2024, selectedYear - 2))..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
     val vatLabel = if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}"
     val vatOptions = listOf("BTW verlegd", "%0", "%6", "%9", "%12", "%21")
-    val productionException=bestellingUnverified||(customer?.proformaRequired==true&&matchedProforma?.reference.isNullOrBlank()&&(order==null||!matchesOrder))
+    val productionException=bestellingUnverified
     val productionSignature=customer?.workflow?.signatureRequired==true
     val currentReview=listOf(state,selectedProject,selectedYear,selectedWeek,workRevision,weekEntries,expenseSnapshot,
         subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,mailSourceKey,mailProformaId,mailPdfHash,mailMatch,
@@ -248,7 +248,10 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week
                 orderAmount=imported.amount;orderYear=imported.year?:0
                 mailSourceKey=match.candidate.source.key;mailProformaId=match.proforma!!.id
-                mailPdfHash=match.candidate.pdfSha256.orEmpty();mailReviewed=false;orderSheet=true
+                mailPdfHash=match.candidate.pdfSha256.orEmpty()
+                // Complete, unambiguous exact-year automatic matches do not require a separate approval sheet.
+                // Final Billit confirmation and uncached source revalidation still apply.
+                mailReviewed=imported.year==draft.year;orderSheet=!mailReviewed
             }
             message=if(offer==null)"Taslak kaynağı değişti veya Bestelling doğrulanamadı. Gönderim kapalı."
                 else "Otomatik taslak açıldı. BTW ve fatura bilgilerini kontrol edin."
@@ -325,11 +328,13 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 if(!busy&&!reading)openDraft(InvoiceDraft("","",y,w,"","",null,0.0,true))
             }
             val weekDrafts=state.invoiceDrafts.filter{it.year==selectedYear&&it.week==selectedWeek&&it.origin!=null}
+            val readyDrafts=weekDrafts.filter{WeeklyInvoiceDrafts.currentOffer(state,it,automaticOffers)!=null}
+            val staleDrafts=weekDrafts.filterNot{it in readyDrafts}
             AdmSection("Faturaya hazır taslaklar",Icons.Default.EditNote)
             val noticeStatus by InvoiceReadyNotices.status.collectAsState()
             if(noticeStatus.isNotBlank())Text(noticeStatus,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(weekDrafts.isEmpty())Text("Bu haftada otomatik hazır taslak yok.",style=MaterialTheme.typography.bodySmall)
-            weekDrafts.forEach{draft->
+            if(readyDrafts.isEmpty())Text("Bu haftada otomatik hazır taslak yok.",style=MaterialTheme.typography.bodySmall)
+            readyDrafts.forEach{draft->
                 val offer=WeeklyInvoiceDrafts.currentOffer(state,draft,automaticOffers)
                 AdmListRow("Taslak · "+draft.project,if(offer==null)"Kaynak kontrolü gerekli" else
                     (if(offer.match==null)"Doğrudan" else "Bestelling eşleşti")+" · "+money(offer.origin.subtotal)+" · KDV hariç",
@@ -339,11 +344,21 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     })
             }
             val waiting=weeklyPlan.sources.filter{source->
-                (source.customer.proformaRequired||source.customer.workflow.bestellingRequired)&&automaticOffers.none{it.source.key==source.key}
+                source.customer.workflow.bestellingRequired&&automaticOffers.none{it.source.key==source.key}
             }
             if(waiting.isNotEmpty()){
-                AdmSection("Bestelling / belge bekleyenler",Icons.Default.HourglassEmpty)
-                waiting.forEach{source->AdmListRow("Bekliyor · "+source.label,"Sipariş veya belge eşleşmesi bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
+                AdmSection("Bestelling bekleyenler",Icons.Default.HourglassEmpty)
+                waiting.forEach{source->AdmListRow(source.label,"Bestelling numarası / eşleşen posta bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
+            }
+            val unresolved=weeklyPlan.sources.filter{source->!source.customer.workflow.bestellingRequired&&automaticOffers.none{it.source.key==source.key}}
+            if(staleDrafts.isNotEmpty()||unresolved.isNotEmpty()||weeklyPlan.warnings.isNotEmpty()){
+                AdmSection("Belge ve kayıt kontrolü",Icons.Default.Info)
+                weeklyPlan.warnings.forEach{FinanceNotice(it,true)}
+                unresolved.forEach{source->AdmListRow(source.label,"Haftalık belge veya müşteri eşleşmesini kontrol edin.",Icons.Default.Info)}
+                staleDrafts.forEach{draft->AdmListRow(draft.project,"Kaynak değişti · yeniden kontrol edin",Icons.Default.Edit,
+                    onClick={if(!busy&&!reading)openDraft(draft)},trailing={
+                        IconButton({deletingDraft=draft},enabled=!busy&&!reading){Icon(Icons.Default.DeleteOutline,"Otomatik taslağı sil")}
+                    })}
             }
             AdmAction("Taslakları yenile",{prepareDrafts(true)},icon=Icons.Default.Refresh,primary=false,enabled=!busy&&!reading&&!blockedByBillit)
             AdmDivider()
@@ -500,7 +515,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         FinanceNotice(if (matchesOrder) "Proje, hafta, referans ve tutar eşleşiyor." else "Seçilen kayıt PDF ile uyuşmuyor.", !matchesOrder)
         if (matchedProforma != null && matchesOrder) {
             Text("${proformaDocumentLabel(state, matchedProforma)} eşleşti", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (requiresProforma(state, matchedProforma) && matchedProforma.reference.isBlank()) AdmAction("Proforma onayını kaydet", {
+            if (requiresProforma(state, matchedProforma) && matchedProforma.reference.isBlank()) AdmAction("Bestelling referansını kaydet", {
                 onChange(state.copy(proformas = state.proformas.map { if (it.id == matchedProforma.id) it.copy(reference = order.reference) else it }))
             }, Modifier.fillMaxWidth(), Icons.Default.TaskAlt, primary = false, enabled = !busy && !duplicateOrder && duplicateWork == null && (mailSourceKey.isBlank()||mailReviewed))
         } else Text("Tek bir proforma eşleşmedi. Doğrudan fatura oluşturabilirsiniz.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -528,7 +543,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             Text("Müşteri BTW: "+customer?.btw.orEmpty(),style=MaterialTheme.typography.bodySmall)
             if(productionException)Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(liveExceptionApproved,{liveExceptionApproved=it},enabled=reviewValid)
-                Text("Eksik Bestellung/proforma onayını kontrol ettim; bu manuel istisnaya izin veriyorum.",style=MaterialTheme.typography.bodySmall)
+                Text("Eksik Bestellung bilgisini kontrol ettim; bu manuel istisnaya izin veriyorum.",style=MaterialTheme.typography.bodySmall)
             }
             if(productionSignature)Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(liveSignatureChecked,{liveSignatureChecked=it},enabled=reviewValid)

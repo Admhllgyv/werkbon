@@ -18,16 +18,20 @@ internal object WeeklyInvoiceDrafts {
         return plan.sources.mapNotNull{source->
             val customer=source.customer
             val vat=WeeklyFinance.vatId(customer)
-            val match=if(!customer.proformaRequired&&!customer.workflow.bestellingRequired)null else {
-                if(!customer.proformaRequired)return@mapNotNull null
+            // Proforma creation and the customer's Bestellung requirement are independent.
+            val p=if(customer.proformaRequired){
                 val related=state.proformas.filter{WeeklyFinance.samePeriod(state,it,source)}
-                val p=related.singleOrNull()?:return@mapNotNull null
-                if(p.testArchived||p.invoiceNumber.isNotBlank()||!requiresProforma(state,p)||
-                    p.customerVat.isBlank()||!proformaMatchesCustomer(p,customer)||
-                    abs(p.subtotal-source.subtotal)>=.005||
-                    (!p.exported&&p.reference.isBlank())||
-                    (p.autoSource.isNotBlank()&&p.autoFingerprint!=source.fingerprint))return@mapNotNull null
-                matches.singleOrNull{m->m.proforma==p&&m.candidate.order?.let{order->
+                val record=related.singleOrNull()?:return@mapNotNull null
+                if(record.testArchived||record.invoiceNumber.isNotBlank()||!requiresProforma(state,record)||
+                    !proformaMatchesCustomer(record,customer)||abs(record.subtotal-source.subtotal)>=.005||
+                    (record.autoSource.isNotBlank()&&record.autoFingerprint!=source.fingerprint))return@mapNotNull null
+                record
+            }else null
+            val match=if(!customer.workflow.bestellingRequired)null else {
+                val required=p?:return@mapNotNull null
+                if(required.customerVat.isBlank()||
+                    (!required.exported&&required.reference.isBlank()&&required.autoSource.isBlank()))return@mapNotNull null
+                matches.singleOrNull{m->m.proforma==required&&m.candidate.order?.let{order->
                     order.week==source.week&&(order.year==null||order.year==source.year)&&
                         abs(order.amount-source.subtotal)<.005
                 }==true}?:return@mapNotNull null
