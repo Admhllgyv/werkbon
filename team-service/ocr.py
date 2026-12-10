@@ -17,7 +17,7 @@ FOREIGN_CURRENCY = re.compile(r'(?<![A-Z])(?:USD|GBP|CHF|TRY|TL|PLN|RON|CAD|AUD|
 CURRENCY_LINE = re.compile(r'\s*(?:EUR|€)\s*:?\s*', re.I)
 DATE_RE = re.compile(r'\b(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b|\b(20\d{2})-(\d{2})-(\d{2})\b')
 BANK_UI_MARKERS = ('bedragsplitsen', 'ikherkendezeverrichtingniet', 'detailsvandeverrichting')
-BANK_PURCHASE_MARKERS = ('betalingdebitmastercard', 'bancontactaankoop')
+BANK_PURCHASE_MARKERS = ('betalingdebitmastercard', 'debitmastercardbetaling', 'bancontactaankoop')
 BANK_BLOCKED_MARKERS = ('rekeningafschrift', 'bankafschrift', 'rekeningoverzicht', 'transactieoverzicht',
                         'verrichtingenoverzicht', 'statement', 'saldo', 'balance',
                         'overschrijving', 'overboeking', 'transfer', 'sepa', 'geldopname')
@@ -75,22 +75,46 @@ def bank_date(text):
     return next(iter(dates)) if len(dates) == 1 else None
 
 def bank_money(text):
-    """Only one amount on an otherwise currency/sign-only line is eligible."""
-    values = list(AMOUNT.finditer(text))
-    if len(values) != 1 or len(BANK_EUR.findall(text)) != 1:
+    """Allow an unsigned matching EUR KAART detail only on a booked debit-card screen."""
+    lines = text.splitlines()
+    detail_start = next((i for i, line in enumerate(lines)
+                         if 'detailsvandeverrichting' in re.sub(r'[^a-z]', '', line.lower())), -1)
+    booked = bool(re.search(r'\bdebit[\s-]*mastercard[\s-]*betaling\b', text, re.I))
+    headers, evidence = [], []
+    def clean(s):
+        return re.sub(r'\s', '', s).upper().replace('−', '-')
+    for index, line in enumerate(lines):
+        values, currencies = list(AMOUNT.finditer(line)), list(BANK_EUR.finditer(line))
+        if not values and not currencies:
+            continue
+        if len(values) != 1 or len(currencies) != 1:
+            return None, None
+        m, currency = values[0], currencies[0]
+        before, after = clean(line[:m.start()]), clean(line[m.end():])
+        value = amount_value(m.group())
+        if value is None:
+            return None, None
+        sign = next((s for s in ('-', '+', '') if
+                     (before in (f'EUR{s}', f'€{s}', f'{s}EUR', f'{s}€') and not after) or
+                     (before == s and after in ('EUR', '€'))), None)
+        if sign is not None:
+            headers.append((value, sign, index))
+            continue
+        tail = line[currency.end():].lstrip()
+        next_line = lines[index+1].lstrip() if index+1 < len(lines) else ''
+        if (not booked or detail_start < 0 or index <= detail_start or currency.group().upper() != 'EUR'
+                or currency.start() < m.end() or line[m.end():currency.start()].strip()
+                or re.search(r'[-−+(]$', line[:m.start()].rstrip())
+                or not (re.match(r'KAART\b', tail, re.I) or
+                        (not tail and re.match(r'KAART\b', next_line, re.I)))):
+            return None, None
+        evidence.append(value)
+    if len(headers) != 1:
         return None, None
-    m = values[0]
-    start = text.rfind('\n', 0, m.start())+1
-    end = text.find('\n', m.end())
-    if end == -1:
-        end = len(text)
-    before = re.sub(r'\s', '', text[start:m.start()]).upper().replace('−', '-')
-    after = re.sub(r'\s', '', text[m.end():end]).upper().replace('−', '-')
-    for sign in ('-', '+', ''):
-        if ((before in (f'EUR{sign}', f'€{sign}', f'{sign}EUR', f'{sign}€') and not after)
-                or (before == sign and after in ('EUR', '€'))):
-            return amount_value(m.group()), sign
-    return None, None
+    value, sign, index = headers[0]
+    if any(v != value for v in evidence) or (evidence and index >= detail_start):
+        return None, None
+    return value, sign
 
 def parse_bank_transaction(text):
     """A bank screenshot is a proposal, never a receipt or approved expense."""

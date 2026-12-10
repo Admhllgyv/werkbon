@@ -33,6 +33,37 @@ class BankTransactionFieldsTest {
         }
     }
 
+    @Test fun bookedDebitMastercardWithMatchingDetailAmountIsRead() {
+        for (description in listOf("DEBITMASTERCARD-BETALING VIA Google Pay 04/12",
+            "DEBITMASTERCARD-BETALING 04/12", "DEBIT MASTERCARD - BETALING")) {
+            for (detail in listOf("SYNTHETIC STORE NL 18,37 EUR KAART NR 0000",
+                "SYNTHETIC STORE NL 18, 37 EUR\nKAART NR 0000")) {
+                val result = ReceiptFieldsParser.parse(screen("€ -18,37", "5 december 2026",
+                    description, details = "$detail\nREF TEST VAL. 05-12"))
+                assertEquals(18.37, result.amount!!, .0001)
+                assertEquals(LocalDate.of(2026, 12, 5), result.receiptDate)
+                assertFalse(result.bankPending)
+                assertFalse(result.amountAmbiguous)
+            }
+        }
+        assertEquals(18.37, ReceiptFieldsParser.parse(screen("€ -18,37",
+            purchase = "DEBITMASTERCARD-BETALING")).amount!!, .0001)
+    }
+
+    @Test fun bookedCardDetailsMustCorroborateTheExactSignedHeader() {
+        val booked = "DEBITMASTERCARD-BETALING VIA Google Pay"
+        for (detail in listOf("SYNTHETIC STORE 18,38 EUR KAART NR 0000",
+            "SYNTHETIC STORE 18 EUR KAART", "SYNTHETIC STORE +18,37 EUR KAART",
+            "SYNTHETIC STORE -18,37 EUR KAART", "SYNTHETIC STORE 18,37 EUR KOSTEN",
+            "SYNTHETIC STORE 18,37 EUR KAART\nKOSTEN 1,00",
+            "SYNTHETIC STORE 18,37 EUR KAART\nUSD 18,37",
+            "SYNTHETIC STORE 18,37 EUR KAART\nTERUGBETALING")) {
+            assertNull(detail, ReceiptFieldsParser.parse(screen("€ -18,37", purchase = booked, details = detail)).amount)
+        }
+        assertNull(ReceiptFieldsParser.parse(screen("€ 18,37", purchase = booked,
+            details = "SYNTHETIC STORE 18,37 EUR KAART")).amount)
+    }
+
     @Test fun bookedBancontactPurchaseUsesAgreeingNamedAndNumericDate() {
         val result = ReceiptFieldsParser.parse(screen("€ -49,00", "2 december 2026",
             "BANCONTACT-AANKOOP Voorbeeld Eethuis", details = "Categorie\nAndere uitgaven\n02/12/26"))

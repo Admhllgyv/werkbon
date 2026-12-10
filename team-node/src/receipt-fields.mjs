@@ -9,7 +9,7 @@ const FOREIGN_CURRENCY = /(?<![A-Z])(?:USD|GBP|CHF|TRY|TL|PLN|RON|CAD|AUD|NZD|JP
 const CURRENCY_LINE = /^\s*(?:EUR|€)\s*:?\s*$/i;
 const DATE_SOURCE = String.raw`\b(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b|\b(20\d{2})-(\d{2})-(\d{2})\b`;
 const BANK_UI = ['bedragsplitsen', 'ikherkendezeverrichtingniet', 'detailsvandeverrichting'];
-const BANK_PURCHASE = ['betalingdebitmastercard', 'bancontactaankoop'];
+const BANK_PURCHASE = ['betalingdebitmastercard', 'debitmastercardbetaling', 'bancontactaankoop'];
 const BANK_BLOCKED = ['rekeningafschrift', 'bankafschrift', 'rekeningoverzicht', 'transactieoverzicht',
   'verrichtingenoverzicht', 'statement', 'saldo', 'balance', 'overschrijving', 'overboeking', 'transfer', 'sepa', 'geldopname'];
 const BANK_INCOMING = ['bijschrijving', 'ontvangen', 'inkomend', 'terugbetaling', 'restitutie',
@@ -65,20 +65,40 @@ function bankDate(text) {
 }
 
 function bankMoney(text) {
-  const values = amountsIn(text);
-  if (values.length !== 1 || [...text.matchAll(/(?<![A-Z])EUR(?![A-Z])|€/gi)].length !== 1) return [null, null];
-  const m = values[0];
-  const start = text.lastIndexOf('\n', m.index - 1) + 1;
-  const newline = text.indexOf('\n', m.index + m[0].length);
-  const end = newline === -1 ? text.length : newline;
-  const clean = (s) => s.replace(/\s/g, '').toUpperCase().replace(/−/g, '-');
-  const before = clean(text.slice(start, m.index));
-  const after = clean(text.slice(m.index + m[0].length, end));
-  for (const sign of ['-', '+', '']) {
-    if (([`EUR${sign}`, `€${sign}`, `${sign}EUR`, `${sign}€`].includes(before) && !after)
-      || (before === sign && ['EUR', '€'].includes(after))) return [amountValue(m[0]), sign];
+  const lines = text.split(/\r\n|\n|\r/);
+  const euro = /(?<![A-Z])EUR(?![A-Z])|€/gi;
+  const detailStart = lines.findIndex(line => line.toLowerCase().replace(/[^a-z]/g,'').includes('detailsvandeverrichting'));
+  const booked = /\bdebit[\s-]*mastercard[\s-]*betaling\b/i.test(text);
+  const headers = [];
+  const evidence = [];
+  for (const [index, line] of lines.entries()) {
+    const values = amountsIn(line);
+    const currencies = [...line.matchAll(euro)];
+    if (!values.length && !currencies.length) continue;
+    if (values.length !== 1 || currencies.length !== 1) return [null, null];
+    const m = values[0], currency = currencies[0];
+    const clean = s => s.replace(/\s/g,'').toUpperCase().replace(/−/g,'-');
+    const before = clean(line.slice(0,m.index)), after = clean(line.slice(m.index+m[0].length));
+    const value = amountValue(m[0]);
+    if (value === null) return [null,null];
+    const sign = ['-','+',''].find(sign =>
+      ([ 'EUR'+sign, '€'+sign, sign+'EUR', sign+'€' ].includes(before) && !after) ||
+      (before === sign && ['EUR','€'].includes(after)));
+    if (sign !== undefined) { headers.push({value,sign,index}); continue; }
+    // A booked debit-card description may repeat the exact header price as
+    // "18,37 EUR KAART". It is evidence only, not a second amount.
+    const between = line.slice(m.index+m[0].length,currency.index);
+    const tail = line.slice(currency.index+currency[0].length).trimStart();
+    const prefix = line.slice(0,m.index).trimEnd();
+    if (!booked || detailStart < 0 || index <= detailStart || currency[0].toUpperCase() !== 'EUR' ||
+        currency.index < m.index+m[0].length || between.trim() || /[-−+(]$/.test(prefix) ||
+        !(/^KAART\b/i.test(tail) || (!tail && /^KAART\b/i.test(lines[index+1]?.trimStart() || ''))))
+      return [null,null];
+    evidence.push(value);
   }
-  return [null, null];
+  if (headers.length !== 1 || evidence.some(value => value !== headers[0].value) ||
+      (evidence.length && headers[0].index >= detailStart)) return [null,null];
+  return [headers[0].value, headers[0].sign];
 }
 
 function parseBankTransaction(text) {

@@ -62,7 +62,8 @@ object ReceiptFieldsParser {
     private val bankUiMarkers = listOf(
         "BEDRAG SPLITSEN", "DETAILS VAN DE VERRICHTING", "IK HERKEN DEZE VERRICHTING NIET"
     )
-    private val bankPurchase = Regex("\\b(BETALING\\s+DEBIT\\s+MASTERCARD|BANCONTACT[ -]+AANKOOP)\\b")
+    private val bookedDebit = Regex("\\bDEBIT[ \\t-]*MASTERCARD[ \\t-]*BETALING\\b")
+    private val bankPurchase = Regex("\\b(BETALING\\s+DEBIT\\s+MASTERCARD|DEBIT[ \\t-]*MASTERCARD[ \\t-]*BETALING|BANCONTACT[ -]+AANKOOP)\\b")
     private val bankNonPurchase = Regex("\\b(SALDO|BALANCE|BANKAFSCHRIFT|AFSCHRIFT|REKENINGAFSCHRIFT|REKENINGUITTREKSEL|REKENINGOVERZICHT|TRANSACTIEOVERZICHT|VERRICHTINGENOVERZICHT|STATEMENT|OVERSCHRIJVING|OVERBOEKING|TRANSFER|SEPA|GELDOPNAME|CASH\\s+WITHDRAWAL)\\b")
     private val bankRefund = Regex("\\b(REFUND(?:ED)?|TERUGBETALING|TERUGSTORTING|RESTITUTIE|STORNO|CREDIT\\s+MEMO|IADE)\\b")
     private val bankIncomingLabel = Regex("\\b(BIJSCHRIJVING|INKOMEND(?:E)?|ONTVANGEN)\\b")
@@ -192,9 +193,29 @@ object ReceiptFieldsParser {
         val signedAmounts = candidates.filter { it.sign != null }.map { it.cents to it.sign }.distinct()
         val amountAmbiguous = allAmounts.size > 1 || signedAmounts.size > 1
         val parsedLines = candidates.map { it.line }.toSet()
+        // Booked card details repeat the header's unsigned EUR amount immediately
+        // before KAART. Accept only the same complete amount, in that exact
+        // context, after the details heading. Card/reference numbers are not prices.
+        val detailStart = amountLines.indexOfFirst { it.contains("DETAILS VAN DE VERRICHTING") }
+        val headerDebit = candidates.filter { it.sign == '-' && (detailStart < 0 || it.line < detailStart) }
+            .map { it.cents }.distinct().singleOrNull()
+        fun corroboratingCardDetail(index: Int, line: String): Boolean {
+            if (detailStart < 0 || index <= detailStart || headerDebit == null || !bookedDebit.containsMatchIn(bankText)) return false
+            val euro = currencyToken.findAll(line).toList().singleOrNull()?.takeIf { it.value == "EUR" } ?: return false
+            val money = moneyToken.findAll(line).toList().singleOrNull() ?: return false
+            if (money.range.last >= euro.range.first || moneyCents(money.value) != headerDebit ||
+                money.value.firstOrNull()?.isDigit() != true ||
+                line.substring(money.range.last + 1, euro.range.first).isNotBlank() ||
+                isNegativeMatch(line, money) ||
+                line.substring(0, money.range.first).trimEnd().lastOrNull() in listOf('+', '(')) return false
+            val tail = line.substring(euro.range.last + 1).trimStart()
+            return Regex("^KAART\\b").containsMatchIn(tail) ||
+                (tail.isBlank() && Regex("^KAART\\b").containsMatchIn(amountLines.getOrNull(index + 1).orEmpty()))
+        }
         val unparsedEuroValue = amountLines.withIndex().any { (index, line) ->
             index !in parsedLines && line.any(Char::isDigit) &&
-                currencyToken.findAll(line).any { it.value == "EUR" || it.value == "€" }
+                currencyToken.findAll(line).any { it.value == "EUR" || it.value == "€" } &&
+                !corroboratingCardDetail(index, line)
         }
         val headerEnd = amountLines.indexOfFirst { line -> bankUiMarkers.any { line.contains(it) } }
             .takeIf { it >= 0 } ?: amountLines.size

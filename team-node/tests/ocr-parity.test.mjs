@@ -203,3 +203,21 @@ for (const [index, fixture] of fixtures.entries()) {
     assert.deepEqual(parseReceipt(fixture.text), fixture.expected);
   });
 }
+
+test('booked debit Mastercard uses a matching repeated EUR KAART detail only',()=>{
+  const header='SYNTHETIC STORE\n5 december 2026\n€ -18,37\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\n';
+  for(const label of ['DEBITMASTERCARD-BETALING VIA Google Pay 04/12','DEBITMASTERCARD-BETALING 04/12','DEBIT MASTERCARD - BETALING']){
+    for(const detail of ['SYNTHETIC STORE NL 18,37 EUR KAART NR 0000','SYNTHETIC STORE NL 18, 37 EUR\nKAART NR 0000']){
+      const result=parseReceipt(header+label+'\n'+detail);
+      assert.equal(result.amount,18.37);
+      assert.equal(result.receiptDate,'2026-12-05');
+      assert.equal(result.bankPending,false);
+      assert.equal(result.needsReview,true);
+    }
+  }
+  for(const detail of ['STORE 18,38 EUR KAART','STORE 18 EUR KAART','STORE +18,37 EUR KAART','STORE -18,37 EUR KAART',
+    'STORE 18,37 EUR KOSTEN','STORE 18,37 EUR KAART\nKOSTEN 1,00','STORE 18,37 EUR KAART\nUSD 18,37','STORE 18,37 EUR KAART\nREFUND']){
+    assert.equal(parseReceipt(header+'DEBITMASTERCARD-BETALING\n'+detail).amount,null,detail);
+  }
+  assert.equal(parseReceipt(header.replace('-18,37','18,37')+'DEBITMASTERCARD-BETALING\nSTORE 18,37 EUR KAART').amount,null);
+});

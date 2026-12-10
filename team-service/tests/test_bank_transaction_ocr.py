@@ -24,6 +24,29 @@ class BankTransactionOCR(unittest.TestCase):
         self.assertTrue(any('beklemede görünüyor' in w for w in result['warnings']))
         self.assertTrue(any('pozitif masraf tutarı önerisine' in w for w in result['warnings']))
 
+    def test_booked_debit_mastercard_detail_repeats_header_amount(self):
+        for description in ('DEBITMASTERCARD-BETALING VIA Google Pay 04/12',
+                            'DEBITMASTERCARD-BETALING 04/12', 'DEBIT MASTERCARD - BETALING'):
+            for extra in ('SYNTHETIC STORE NL 18,37 EUR KAART NR 0000',
+                          'SYNTHETIC STORE NL 18, 37 EUR\nKAART NR 0000'):
+                with self.subTest(description=description, extra=extra):
+                    result = parse_receipt(screen('€ -18,37', '5 december 2026', description, extra))
+                    self.assertEqual(result['amount'], 18.37)
+                    self.assertEqual(result['receiptDate'], '2026-12-05')
+                    self.assertFalse(result['bankPending'])
+                    self.assertTrue(result['needsReview'])
+
+    def test_booked_detail_disagreement_or_missing_sign_stays_unresolved(self):
+        for extra in ('STORE 18,38 EUR KAART', 'STORE 18 EUR KAART', 'STORE +18,37 EUR KAART',
+                      'STORE -18,37 EUR KAART', 'STORE 18,37 EUR KOSTEN',
+                      'STORE 18,37 EUR KAART\nKOSTEN 1,00', 'STORE 18,37 EUR KAART\nUSD 18,37',
+                      'STORE 18,37 EUR KAART\nREFUND'):
+            with self.subTest(extra=extra):
+                self.assertIsNone(parse_receipt(screen('€ -18,37',
+                    description='DEBITMASTERCARD-BETALING', extra=extra))['amount'])
+        self.assertIsNone(parse_receipt(screen('€ 18,37', description='DEBITMASTERCARD-BETALING',
+                                            extra='STORE 18,37 EUR KAART'))['amount'])
+
     def test_bancontact_example_with_matching_numeric_date(self):
         result = parse_receipt(screen('€ -49,00', '2 december 2026',
                                       'BANCONTACT-AANKOOP', '02/12/26'))
