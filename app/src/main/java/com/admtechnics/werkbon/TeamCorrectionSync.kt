@@ -40,6 +40,12 @@ internal object TeamCorrectionSync {
         requireClear(ctx)
         check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) { "Saat aktarımı, düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin." }
     }
+    fun requireLocalDraftStable(ctx:Context)=DataFiles.withLock {
+        check(!pending(ctx)&&!TeamReceiptCorrection.hasUnappliedChange(ctx)) {
+            "Telefondaki yarım kalan düzeltmeyi tamamlayın."
+        }
+        requireNoInvoice()
+    }
     private fun requireIdleLedger() {
         check(!invoiceInFlight&&!transferInFlight&&!correctionInFlight) {
             "Saat aktarımı, düzeltme veya fatura işlemi devam ediyor. İşlem tamamlandığında tekrar deneyin."

@@ -383,10 +383,11 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
         if(receiptPending){
-            FinanceNotice("Fiş düzeltmesi bekliyor. Tamamlanana kadar ilgili belge ve fatura işlemleri korunur.")
+            val receiptSaved=remember(receiptCorrectionRevision,expenseLedgerRevision){!TeamReceiptCorrection.hasUnappliedChange(ctx)}
+            FinanceNotice(if(receiptSaved)"Fiş telefona kaydedildi. Portal eşitlemesi bekliyor." else "Fiş düzeltmesi bekliyor.")
             val restoredReceipt=TeamRestoreGate.paused(ctx)
             if(restoredReceipt)FinanceNotice("Yedek geri yüklendi. Yalnız sunucuda kesinleşmiş ve telefondaki sonucu aynı olan işlem doğrulanabilir; otomatik eşitleme kapalı kalır.")
-            AdmAction(if(restoredReceipt)"Yedekteki fiş sonucunu doğrula" else "Yarım kalan fiş düzeltmesini tamamla",{
+            AdmAction(if(restoredReceipt)"Yedekteki fiş sonucunu doğrula" else if(receiptSaved)"Portal eşitlemesini tekrar dene" else "Yarım kalan fiş düzeltmesini tamamla",{
                 receiptRecoveryBusy=true;receiptRecoveryError=""
                 syncScope.launch{
                     try{

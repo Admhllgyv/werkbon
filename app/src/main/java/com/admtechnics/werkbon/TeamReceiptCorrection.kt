@@ -43,8 +43,8 @@ internal object TeamReceiptCorrection {
     data class Located(val date: LocalDate, val row: Expense) {
         val key get() = TeamImport.weekKey(date)
     }
-    private data class Journal(val url:String,val before:Located,val after:Located?,
-        val photoHash:String,val request:JSONObject?,val workerId:String?,val oldProjectId:String?,val abandoning:Boolean=false)
+    private data class Journal(val url:String?,val before:Located,val after:Located?,
+        val photoHash:String,val request:JSONObject?,val workerId:String?,val oldProjectId:String?,val abandoning:Boolean=false,val localFirst:Boolean=false)
     fun isPortalSource(id:String):Boolean=id.matches(Regex("team_[a-f0-9]{32}"))
     private fun source(id:String):String {
         require(isPortalSource(id)) { "Fişin portal kaynak kimliği doğrulanamadı." }
@@ -129,13 +129,19 @@ internal object TeamReceiptCorrection {
         }else require(worker==null&&project==null)
         val abandoning=raw.optBoolean("abandoning",false)
         require(!abandoning||request!=null)
-        return Journal(TeamApi.normalizeUrl(raw.getString("url")),before,after,sha,request,worker,project,abandoning)
+        val localFirst=raw.optBoolean("localFirst",false)
+        val url=if(raw.isNull("url"))null else TeamApi.normalizeUrl(raw.getString("url"))
+        require(url!=null||localFirst&&request==null)
+        return Journal(url,before,after,sha,request,worker,project,abandoning,localFirst)
     }
     fun validate(ctx:Context) { journal(read(ctx)) }
     fun pending(ctx:Context):Boolean=DataFiles.withLock{journal(read(ctx))!=null}
+    fun hasUnappliedChange(ctx:Context):Boolean=DataFiles.withLock {
+        journal(read(ctx))?.let{!it.localFirst||!applied(ctx,it)}==true
+    }
     fun affects(ctx:Context,key:String,project:String):Boolean=DataFiles.withLock{
         val j=journal(read(ctx))?:return@withLock false
-        listOfNotNull(j.before,j.after).any{it.key==key&&it.row.project==project}
+        (!j.localFirst||!applied(ctx,j))&&listOfNotNull(j.before,j.after).any{it.key==key&&it.row.project==project}
     }
     fun requireImportAllowed(ctx:Context,id:String)=DataFiles.withLock{
         val root=read(ctx)
@@ -223,7 +229,7 @@ internal object TeamReceiptCorrection {
         val state=Store.load(ctx)
         for(loc in listOfNotNull(j.before,j.after)){
             require(resolveProject(state,loc.row.project)!=null){"Yerel proje eşleşmesi belirsiz."}
-            TeamCorrectionSync.checkLedgerInvoice(ctx,state,loc.row.project,loc.date)
+            if(!j.localFirst||!applied(ctx,j))TeamCorrectionSync.checkLedgerInvoice(ctx,state,loc.row.project,loc.date)
         }
         check(photo(ctx,j.before)==j.photoHash){"Fişin orijinal fotoğrafı değişti."}
         check(current(ctx,j.before.row.id)==listOf(j.before.key to j.before.row)||allowApplied&&applied(ctx,j)){
@@ -239,7 +245,7 @@ internal object TeamReceiptCorrection {
         ExpenseStore.save(ctx,weeks)
     }
     /** Stage before the first network call; same exact operation can resume. */
-    internal fun stage(ctx:Context,url:String,before:Located,replacement:Expense?)=DataFiles.withLock{
+    internal fun stage(ctx:Context,url:String?,before:Located,replacement:Expense?,localFirst:Boolean=false)=DataFiles.withLock{
         validateLocation(before)
         val after=replacement?.let{
             val date=TeamImport.date(it.receiptDate)
@@ -250,23 +256,27 @@ internal object TeamReceiptCorrection {
         val existing=journal(root)
         if(existing!=null){
             check(existing.before==before&&existing.after==after&&existing.url==url){"Önce yarım kalan fiş düzeltmesini tamamlayın."}
+            if(existing.localFirst)applyLocal(ctx,existing)
             return@withLock
         }
-        val j=Journal(TeamApi.normalizeUrl(url),before,after,photo(ctx,before),null,null,null)
+        if(after==before)return@withLock
+        val j=Journal(url?.let(TeamApi::normalizeUrl),before,after,photo(ctx,before),null,null,null,localFirst=localFirst)
         validateLocal(ctx,j,false)
         val corrected=retired(root)
         root.put("version",1).put("corrected",JSONArray(corrected.toList()))
-            .put("pending",JSONObject().put("url",j.url).put("before",encode(before)).put("after",after?.let(::encode)?:JSONObject.NULL).put("photoHash",j.photoHash))
+            .put("pending",JSONObject().put("url",j.url?:JSONObject.NULL).put("before",encode(before)).put("after",after?.let(::encode)?:JSONObject.NULL)
+                .put("photoHash",j.photoHash).put("localFirst",localFirst))
         write(ctx,root)
+        if(localFirst)applyLocal(ctx,j)
     }
     fun canDiscardQueued(ctx:Context):Boolean=DataFiles.withLock{
-        journal(read(ctx))?.let{it.request==null}==true
+        journal(read(ctx))?.let{it.request==null&&!it.localFirst}==true
     }
     fun discardQueued(ctx:Context)=DataFiles.withLock{
         TeamCorrectionSync.beginReceiptCorrection(ctx)
         try {
             val root=read(ctx)
-            check(journal(root)?.let{it.request==null}==true){"Gönderilmiş fiş düzeltmesi önce portalda doğrulanmalı."}
+            check(journal(root)?.let{it.request==null&&!it.localFirst}==true){"Gönderilmiş fiş düzeltmesi önce portalda doğrulanmalı."}
             root.remove("pending");write(ctx,root)
         }finally{TeamCorrectionSync.endReceiptCorrection()}
     }
@@ -277,11 +287,12 @@ internal object TeamReceiptCorrection {
     }
     fun canAbandon(ctx:Context):Boolean=DataFiles.withLock {
         val j=journal(read(ctx))?:return@withLock false
-        j.request==null||runCatching{requireOriginalPresent(ctx,j)}.isSuccess
+        !j.localFirst&&(j.request==null||runCatching{requireOriginalPresent(ctx,j)}.isSuccess)
     }
     internal fun stageAbandon(ctx:Context)=DataFiles.withLock {
         val root=read(ctx)
         val j=requireNotNull(journal(root)){"Bekleyen fiş düzeltmesi yok."}
+        check(!j.localFirst){"Fiş değişikliği telefona kaydedildi."}
         if(j.request==null){root.remove("pending");write(ctx,root);return@withLock}
         requireOriginalPresent(ctx,j)
         root.getJSONObject("pending").put("abandoning",true)
@@ -369,10 +380,11 @@ internal object TeamReceiptCorrection {
     }
     private suspend fun finish(ctx:Context,api:Transport):Boolean {
         var j=DataFiles.withLock{journal(read(ctx))}?:return false
-        check(j.url==api.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
+        check(j.url==null||j.url==api.url){"Bekleyen fiş başka bir portal bağlantısına ait."}
         check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
         api.requireCurrent()
         if(j.abandoning)return finishAbandon(ctx,api,j)
+        if(j.localFirst)applyLocal(ctx,j)
         val id=source(j.before.row.id)
         val bindings=TeamProjectKeys.parse(api.json("/api/admin/apk-project-links").getJSONArray("links"))
         val state=Store.load(ctx)
@@ -396,9 +408,9 @@ internal object TeamReceiptCorrection {
                 .put("amount",after.row.amount).put("receiptDate",after.date.toString()).put("category",after.row.category)
             DataFiles.withLock{
                 api.requireCurrent()
-                validateLocal(ctx,j,false)
+                validateLocal(ctx,j,j.localFirst)
                 val root=read(ctx)
-                root.getJSONObject("pending").put("request",request).put("workerId",worker).put("oldProjectId",oldProject)
+                root.getJSONObject("pending").put("url",api.url).put("request",request).put("workerId",worker).put("oldProjectId",oldProject)
                 write(ctx,root)
                 j=requireNotNull(journal(root))
             }
@@ -487,13 +499,13 @@ internal object TeamReceiptCorrection {
             }finally{TeamCorrectionSync.endReceiptCorrection()}
         }
     }
-    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:Expense?):Unit=mutex.withLock{
+    suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:Expense?) {
         withContext(Dispatchers.IO){
-            val session=TeamCredentials.load(ctx)?:error("Fiş portalda da kayıtlı. Kayıtlı Ekip portalına bağlanın.")
-            check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
-            TeamCorrectionSync.beginReceiptCorrection(ctx)
-            try{stage(ctx,session.url,before,replacement);finish(ctx,live(ctx,session))}
-            finally{TeamCorrectionSync.endReceiptCorrection()}
+            DataFiles.withLock{
+                check(!TeamRestoreGate.paused(ctx)){TeamRestoreGate.MESSAGE}
+                TeamCorrectionSync.requireOwnerLedgerWrite()
+                stage(ctx,TeamCredentials.load(ctx)?.url,before,replacement,localFirst=true)
+            }
         }
     }
 }

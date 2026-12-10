@@ -160,7 +160,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         if(busy||reading||blockedByBillit)return
         try{
             DataFiles.withLock{
-                TeamCorrectionSync.requireFinancialStable(ctx)
+                TeamCorrectionSync.requireLocalDraftStable(ctx)
                 BillitInvoiceJournal.requireClear(ctx)
                 val current=latestState
                 if(Store.load(ctx)==current){
@@ -568,7 +568,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             onDismiss = { deletingDraft = null }, onConfirm = {
                 val current = latestState
                 runCatching{DataFiles.withLock{
-                    TeamCorrectionSync.requireFinancialStable(ctx)
+                    TeamCorrectionSync.requireLocalDraftStable(ctx)
                     BillitInvoiceJournal.requireClear(ctx)
                     check(Store.load(ctx)==current){"Kayıtlar değişti."}
                     latestOnChange(WeeklyInvoiceDrafts.remove(current,draft))

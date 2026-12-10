@@ -125,6 +125,43 @@ class TeamReceiptRecoveryTest {
     private fun verify(portal:Portal):Boolean=runBlocking{TeamReceiptCorrection.verifyRestoredUsing(ctx,portal)}
     private fun snapshot(name:String)=File(ctx.cacheDir,name).also{BackupArchive.create(ctx,it,"synthetic",1)}
 
+    @Test fun importedReceiptEditIsSavedWithoutSessionAndRetriedAfterReconnect(){
+        val portal=Portal()
+        runBlocking{TeamReceiptCorrection.changeFromWerkbon(ctx,before,replacement)}
+        assertEquals(listOf(moved),rows())
+        assertTrue(portal.calls.isEmpty())
+        assertTrue(TeamReceiptCorrection.pending(ctx))
+        assertFalse(TeamReceiptCorrection.canDiscardQueued(ctx))
+        assertFalse(TeamReceiptCorrection.canAbandon(ctx))
+        TeamCorrectionSync.requireLocalDraftStable(ctx)
+        TeamCorrectionSync.requireWerkbonReadable(ctx,afterKey,moved.project)
+
+        portal.connected=false
+        assertThrows(IllegalStateException::class.java){resume(portal)}
+        assertEquals(listOf(moved),rows())
+        portal.connected=true
+        portal.loseComplete=true
+        assertThrows(IOException::class.java){resume(portal)}
+        assertEquals(listOf(moved),rows())
+        assertTrue(resume(portal))
+        assertFalse(resume(portal))
+        assertTrue(portal.calls.any{it.first=="POST"})
+        assertOriginalPhoto()
+    }
+
+    @Test fun offlineImportedReceiptDeletionCannotBeReimportedOrDiscarded(){
+        val portal=Portal()
+        runBlocking{TeamReceiptCorrection.changeFromWerkbon(ctx,before,null)}
+        assertTrue(rows().isEmpty())
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.requireImportAllowed(ctx,original.id)}
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.discardQueued(ctx)}
+        assertTrue(resume(portal))
+        assertEquals("completed",portal.state)
+        assertTrue(rows().isEmpty())
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.requireImportAllowed(ctx,original.id)}
+        assertOriginalPhoto()
+    }
+
     @Test fun lostPrepareAndCompleteResponsesMoveReceiptOnceAndKeepSourcePhoto(){
         val portal=Portal()
         TeamReceiptCorrection.stage(ctx,url,before,replacement)

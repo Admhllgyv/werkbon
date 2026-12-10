@@ -462,12 +462,13 @@ function staffLeavesOn(day){
   return (state.calendar?.leaves||[]).filter(leave=>leave.userId===state.user.id&&leave.startDate<=day&&leave.endDate>=day);
 }
 function staffCalendarStatus(day,holidays){
-  const records=(state.report?.records||[]).filter(r=>r.workDate===day && r.end && !['rejected','cancelled'].includes(r.status));
+  const records=(state.report?.records||[]).filter(r=>r.workDate===day&&staffRecordedWork(r));
   const leaves=staffLeavesOn(day);
   const off=(state.calendar?.absences||[]).includes(day);
   const weekend=[0,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
   if(records.length)return 'worked';
-  if((state.report?.unmapped||[]).some(r=>r.workDate===day&&r.status!=='cancelled'))return 'worked';
+  if((state.report?.records||[]).some(r=>r.workDate===day&&r.kind==='site'&&r.end&&['submitted','approved','imported'].includes(r.status))||
+    (state.report?.unmapped||[]).some(r=>r.workDate===day&&r.status!=='cancelled'))return 'transferWaiting';
   if(leaves.some(leave=>leave.status==='approved'))return 'leave';
   if(leaves.some(leave=>leave.status==='submitted'))return 'pending';
   if(off)return 'off';
@@ -501,7 +502,7 @@ function staffPeriodNav(label,prev,next,weekly=false){
     iconButton('chevron',st(weekly?'nextWeek':'next'),next));
 }
 function staffSummary(records){
-  const valid=records.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
+  const valid=records.filter(staffRecordedWork);
   const tile=(key,value,symbol)=>el('div',{class:'stat staff-stat'},
     el('span',{class:'staff-stat-icon'},icon(symbol)),
     el('div',{class:'staff-stat-text'},el('p',{},st(key)),
@@ -557,7 +558,8 @@ function staffProjectCustomer(r){
 const APK_ADJUSTED_COPY={tr:'Saatler güncellendi',nl:'Uren bijgewerkt',ro:'Ore actualizate',en:'Hours updated',fr:'Heures mises à jour',de:'Stunden aktualisiert',bg:'Часовете са обновени'};
 function staffWorkBadge(r){
   const updated=APK_ADJUSTED_COPY[state.user?.language]||APK_ADJUSTED_COPY[state.user?.locale]||APK_ADJUSTED_COPY.tr;
-  return badge(r.status,r.apkAdjusted&&r.status==='imported'?updated:r.automaticImport&&r.status==='approved'?st('submitted'):undefined);
+  const awaitingApk=r.kind==='site'&&['approved','imported'].includes(r.status);
+  return awaitingApk?badge('submitted',st('submitted')):badge(r.status,r.apkAdjusted&&r.status==='imported'?updated:undefined);
 }
 function staffDayHolidays(day){
   return staffHolidays(Number(day.slice(0,4))).get(day)||[];
@@ -638,8 +640,8 @@ function staffCalendar(main){
       const holidays=allHolidays.get(iso)||[];
       const status=staffCalendarStatus(iso,holidays);
       const dayRows=[...projectGroups.values()].flat().filter(x=>x.workDate===iso);
-      const hours=dayRows.reduce((n,r)=>n+workMinutes(r),0),ids=[...new Set(dayRows.map(r=>r.projectId))];
-      const cell=el('button',{type:'button',class:'calendar-day '+status+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
+      const hours=staffActualMinutes(dayRows),ids=[...new Set(dayRows.map(r=>r.projectId))];
+      const cell=el('button',{type:'button',class:'calendar-day '+(status==='transferWaiting'?'pending':status)+(iso===todayISO()?' today-mark':'')+(iso===state.date?' selected-day':''),
         'aria-label':[iso,st(status),hours?duration(hours):'',...holidays.map(h=>h.code+' '+h.label)].filter(Boolean).join(' · '),
         'aria-current':iso===todayISO()?'date':null,'data-date':iso,onClick:()=>{state.date=iso;render();staffDayDialog(iso,holidays);}},
         el('strong',{class:'calendar-date-number'},Number(iso.slice(-2))),
@@ -665,7 +667,7 @@ function staffCalendar(main){
     const dot=el('span',{class:'staff-project-swatch','aria-hidden':'true'});
     staffApplyColor(dot,staffColor(week,id));
     const dates=items.map(r=>r.workDate).sort();
-    const header=el('div',{class:'staff-week-project-info'},dot,el('div',{},el('h2',{},staffProjectTitle(first)),el('p',{class:'card-subtitle'},staffProjectCustomer(first)),el('p',{class:'inline-meta'},staffRangeLabel(dates[0],dates.at(-1))+' · '+duration(items.reduce((n,r)=>n+workMinutes(r),0))+' · '+staffEarnings(items))));
+    const header=el('div',{class:'staff-week-project-info'},dot,el('div',{},el('h2',{},staffProjectTitle(first)),el('p',{class:'card-subtitle'},staffProjectCustomer(first)),el('p',{class:'inline-meta'},staffRangeLabel(dates[0],dates.at(-1))+' · '+duration(staffActualMinutes(items))+' · '+staffEarnings(items))));
     card.append(header);
     if((project?.signatureRequired??first.signatureRequired)===true)staffAppendSignControls(card,id,items,week,end);
     main.append(card);
@@ -913,7 +915,7 @@ function staffLeaveDialog(leave=null,day=state.date){
   },false,staffSheetDate(day));
 }
 function staffEarnings(rows){
-  rows=rows.filter(r=>r.end&&!['rejected','cancelled'].includes(r.status));
+  rows=rows.filter(staffRecordedWork);
   if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
   return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
 }
@@ -1094,8 +1096,11 @@ function staffPeriodRow({title,subtitle,value,onClick,attrs={}}){
     el('span',{class:'staff-period-row-copy'},el('strong',{},title),el('small',{},subtitle)),
     el('strong',{class:'staff-period-row-value'},value||''),icon('chevron'));
 }
+function staffRecordedWork(row){
+  return row.kind==='werkbon'&&row.status==='imported'&&!!row.end;
+}
 function staffActualMinutes(rows){
-  return rows.filter(r=>r.end&&!['cancelled','rejected'].includes(r.status)).reduce((n,r)=>n+workMinutes(r),0);
+  return rows.filter(staffRecordedWork).reduce((n,r)=>n+workMinutes(r),0);
 }
 function staffWeekly(main){
   const week=mondayOf(state.date),end=addDays(week,6),records=(state.report?.records||[]).filter(r=>r.workDate>=week&&r.workDate<=end&&r.status!=='cancelled');

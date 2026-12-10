@@ -377,12 +377,11 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                 val date=receiptWorkDate(key,previous.day)
                 TeamReceiptCorrection.changeFromWerkbon(ctx,TeamReceiptCorrection.Located(date,previous),replacement)
                 draft=null;originalDraft=null;confirmDelete=null
-                Toast.makeText(ctx,"Fiş Werkbon ve portalda güncellendi.",Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx,"Fiş Werkbon’a kaydedildi.",Toast.LENGTH_SHORT).show()
             }catch(cancelled:CancellationException){throw cancelled}
             catch(e:Exception){correctionError=e.message?:"Fiş düzeltmesi tamamlanamadı."}
             finally{
                 correctionBusy=false
-                if(TeamReceiptCorrection.pending(ctx)){draft=null;originalDraft=null;confirmDelete=null}
                 items=visibleRows(ExpenseStore.load(ctx))
                 onUpdated()
             }

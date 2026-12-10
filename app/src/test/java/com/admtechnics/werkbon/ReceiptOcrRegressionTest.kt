@@ -138,16 +138,26 @@ class ReceiptOcrRegressionTest {
         assertArrayEquals(photoBytes, photo.readBytes())
     }
 
-    @Test fun canonicalPortalReceiptCannotBeEditedLocallyWithoutPortalSession() {
+    @Test fun canonicalPortalReceiptEditIsSavedFromWerkbonWithoutPortalSession() {
         val original=Expense("team_"+"a".repeat(32),0,label,"Parking",7.25,"receipt.jpg","2026-11-23",ocrText)
+        TeamCredentials.clear(context)
+        val photo=DataFiles.resolve(context,"receipts/${original.image}")
+        DataFiles.write(context,"receipts/${original.image}") { stream ->
+            val bitmap=Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888)
+            try { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG,90,stream)) }
+            finally { bitmap.recycle() }
+        }
+        val photoBytes=photo.readBytes()
         ExpenseStore.save(context,mapOf("2026-W48" to listOf(original)))
         compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ExpensesSection(fixture,"2026-W48",0) } }
         compose.onNodeWithText("Parking").performClick()
         amountField.performScrollTo().performTextReplacement("98,76")
         compose.onNodeWithText("Kaydet").performScrollTo().performClick()
-        compose.waitUntil(5_000){compose.onAllNodesWithText("Fiş portalda da kayıtlı",substring=true).fetchSemanticsNodes().isNotEmpty()}
-        assertEquals(listOf(original),ExpenseStore.load(context).getValue("2026-W48"))
-        assertFalse(TeamReceiptCorrection.pending(context))
+        compose.waitUntil(5_000){compose.onAllNodesWithText("Fişi düzenle").fetchSemanticsNodes().isEmpty()}
+        assertEquals(listOf(original.copy(amount=98.76)),ExpenseStore.load(context).getValue("2026-W48"))
+        assertTrue(TeamReceiptCorrection.pending(context))
+        assertThrows(IllegalStateException::class.java){TeamReceiptCorrection.requireImportAllowed(context,original.id)}
+        assertArrayEquals(photoBytes,photo.readBytes())
     }
 
     @Test fun newWeeklyDraftAutofillsOnlyClearUntouchedFieldsAndRoutesByReceiptDate(){

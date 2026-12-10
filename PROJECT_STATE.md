@@ -3,7 +3,11 @@
 Development branch: `werkbon-2.4-calendar-weekly-signatures`.
 The main branch and current Hostinger deployment have not been released from this branch.
 
-## Active candidate — 2.5.1-rc20
+## Active candidate — 2.5.1-rc21
+
+APK-first receipt corrections and APK-only confirmed hours/earnings in the employee portal. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for sync timing, remaining offline limits, and authorized read-only Hostinger checks. Five-stage CI and physical/live acceptance are separate gates.
+
+## Earlier candidate — 2.5.1-rc20
 
 Verified actual mail arrival in the shared ADM Gmail inbox by read-only inspection. The APK now requires a validated Bestelling reference for customers with an order requirement and refreshes mail policy when tracking changes. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md). [All five stages](https://github.com/Admhllgyv/werkbon/actions/runs/48645103463) passed on `c5cef79` and produced [matched package 16455998005](https://github.com/Admhllgyv/werkbon/actions/runs/48645103463/artifacts/16455998005). The device reported the portal mailbox was not configured. Live Gmail authorization and real Billit delivery remain open.
 

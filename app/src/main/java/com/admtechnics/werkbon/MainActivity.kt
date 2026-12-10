@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(current,foreground,reload,financeWorkRevision,financeExpenseRevision,financeMail,financeJournalRevision,saveError){
                 if(current==null||!foreground||saveError!=null)return@LaunchedEffect
                 runCatching{DataFiles.withLock{
-                    TeamCorrectionSync.requireFinancialStable(ctx)
+                    TeamCorrectionSync.requireLocalDraftStable(ctx)
                     BillitInvoiceJournal.requireClear(ctx)
                     if(Store.load(ctx)==current&&state==current){
                         val next=WeeklyInvoiceDrafts.prepareForeground(ctx,current,financeMail)

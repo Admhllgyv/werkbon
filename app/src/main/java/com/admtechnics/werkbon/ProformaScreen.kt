@@ -58,7 +58,7 @@ internal fun ProformaScreen(
         WeekStore.load(ctx)[weekKey].orEmpty(),ExpenseStore.load(ctx)[weekKey].orEmpty())
     fun mutate(action:(AppState,WeeklyFinance.Plan)->AppState):Boolean=try{
         DataFiles.withLock{
-            TeamCorrectionSync.requireFinancialStable(ctx)
+            TeamCorrectionSync.requireLocalDraftStable(ctx)
             BillitInvoiceJournal.requireClear(ctx)
             val current=latestState
             val next=action(current,currentPlan(current))
