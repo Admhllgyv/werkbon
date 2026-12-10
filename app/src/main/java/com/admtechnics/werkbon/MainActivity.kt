@@ -162,6 +162,13 @@ class MainActivity : ComponentActivity() {
                     kotlinx.coroutines.delay(BestellingInbox.INTERVAL_MS)
                 }
             }
+            LaunchedEffect(current!=null,foreground,reload,saveError){
+                if(current==null||!foreground||saveError!=null){InvoiceReadyNotices.clear();return@LaunchedEffect}
+                while(true){
+                    InvoiceReadyNotices.sync(ctx,BestellingInbox.snapshot.value)
+                    kotlinx.coroutines.delay(InvoiceReadyNotices.INTERVAL_MS)
+                }
+            }
             WerkbonTheme(current ?: Store.defaults()) {
                 val chrome = MaterialTheme.colorScheme.inverseSurface
                 SideEffect {

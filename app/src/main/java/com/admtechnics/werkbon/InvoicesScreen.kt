@@ -328,6 +328,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             }
             val weekDrafts=state.invoiceDrafts.filter{it.year==selectedYear&&it.week==selectedWeek&&it.origin!=null}
             AdmSection("Otomatik fatura taslakları",Icons.Default.EditNote)
+            val noticeStatus by InvoiceReadyNotices.status.collectAsState()
+            if(noticeStatus.isNotBlank())Text(noticeStatus,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(weekDrafts.isEmpty())Text("Bu haftada otomatik hazır taslak yok.",style=MaterialTheme.typography.bodySmall)
             weekDrafts.forEach{draft->
                 val offer=WeeklyInvoiceDrafts.currentOffer(state,draft,automaticOffers)

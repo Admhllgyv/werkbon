@@ -693,7 +693,7 @@ integration('partial Timewax observations survive encrypted backup and old v30 a
   const original=await f.db.one('SELECT * FROM timewax_observations');
   const report=await backupDatabase(f.db);assert.equal(report.counts.timewax_observations,1);
   const target=await testDatabase(t,{backupPassphrase:SECRET});
-  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,31);
+  assert.equal((await restoreBackup(target.db,report.path)).schemaVersion,SCHEMA_VERSION);
   assert.deepEqual(await target.db.one('SELECT * FROM timewax_observations'),original);
   assert.deepEqual(decodeObservationRow(original).observation,input);
   const records=readSyntheticRecords(await fs.readFile(report.path));

@@ -18,7 +18,7 @@ import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSetting
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,managerMissingReady,managerMissingTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
-  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices,managerSummariesEnabled,managerSummaryReady} from './workflow-notifications.mjs';
+  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices,managerSummariesEnabled,managerSummaryReady,publishInvoiceReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
@@ -155,6 +155,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
 
   // Read-only provider requests: authenticated APK admins only; no external I/O while holding a DB lock.
   const mailNames={type:'array',max:100,items:{type:'string',min:1,max:200}};
+  write('put','/api/admin/invoice-ready',{keys:{type:'array',max:40,items:{type:'string',min:64,max:64}}},true,async(_req,p,c,admin)=>{
+    if(p.keys.some(k=>!/^[a-f0-9]{64}$/.test(k))||new Set(p.keys).size!==p.keys.length)fail(422,'Fatura taslak kimlikleri geçersiz.');
+    return publishInvoiceReady(c,config,admin,p.keys);
+  });
   write('put','/api/admin/bestelling-mail/policies',{customerNames:mailNames},true,async(_req,p,c,admin)=>{
     const changed=await setBestellingPolicies(c,admin,p.customerNames);
     if(changed)await db.audit(c,admin.id,'bestelling_mail_policy_updated',admin.id,{customers:p.customerNames.length});

@@ -11,7 +11,7 @@ import {reconcileReceivedStatuses} from './whatsapp.mjs';
 import {managerRequestLink} from './manager-app-links.mjs';
 import {readWeeklyMissing,weeklyMissingSlot,weeklyMissingId,weeklyMissingDates} from './weekly-missing.mjs';
 import {readManagerSummaries,managerSummaryDue,managerSummaryId} from './manager-summary.mjs';
-import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION, MANAGER_SUMMARY_EVENTS} from './schema.mjs';
+import {WORK_NOTIFICATION_EVENTS as EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION, MANAGER_SUMMARY_EVENTS, INVOICE_READY_NOTIFICATION} from './schema.mjs';
 
 const COPY=Object.freeze({
   tr:['Düzeltme gerekiyor','Yönetici kontrolü tamamlandı','Kayıt iptal edildi'],
@@ -98,6 +98,15 @@ const managerMissingEnabled=config=>config.outboundEnabled===true&&config.whatsa
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerMissingAdmin||'');
 export const managerSummariesEnabled=config=>config.outboundEnabled===true&&config.whatsappManagerSummariesEnabled===true&&
   /^[a-z0-9._-]{2,64}$/.test(config.whatsappManagerSummaryAdmin||'');
+const invoiceReadyEnabled=config=>config.outboundEnabled===true&&config.whatsappInvoiceReadyEnabled===true&&
+  /^[a-z0-9._-]{2,64}$/.test(config.whatsappInvoiceReadyAdmin||'');
+const invoiceReadyTemplate=(config,user)=>{
+  const name=config.whatsappInvoiceReadyTemplate,language=config.whatsappInvoiceReadyLanguage;
+  return /^[a-z0-9_]{1,512}$/.test(name||'')&&/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(language||'')&&
+    language.split('_')[0]===user.preferred_language?{name,language}:null;
+};
+const invoiceReadyConfigured=config=>invoiceReadyEnabled(config)&&ready(config,invoiceReadyTemplate);
+const INVOICE_READY_FRESH_MS=10*60000;
 const isLeave=event=>LEAVE_NOTIFICATION_EVENTS.includes(event);
 const PHONE=/^\+[1-9]\d{7,14}$/;
 function localizedTemplate(templates,user){
@@ -242,6 +251,32 @@ async function enqueue(c,user,row,event,namespace,stamp){
   return Boolean(result.affectedRows);
 }
 
+/** APK reports only opaque source identities for locally prepared drafts, not amounts,
+ * personal data or approval. Serialized by the existing authenticated domain write.
+ * One notice per owner/project/week; uncertain or restored claims are never revived. */
+export async function publishInvoiceReady(c,config,admin,keys,stamp=nowIso()){
+  if(!Array.isArray(keys)||keys.length>40||keys.some(k=>typeof k!=='string'||!/^[a-f0-9]{64}$/.test(k))||
+    new Set(keys).size!==keys.length)throw new TypeError('Fatura taslak kimlikleri geçersiz.');
+  if(!invoiceReadyConfigured(config)||admin.username!==config.whatsappInvoiceReadyAdmin)
+    return {configured:false,queued:0};
+  const user=await managerRecipient(c,config,config.whatsappInvoiceReadyAdmin);
+  if(!user||user.id!==admin.id||!invoiceReadyTemplate(config,user))return {configured:false,queued:0};
+  const ids=new Set(keys.map(key=>tokenHash(JSON.stringify(['invoice-ready-v1',admin.id,key])).slice(0,32)));
+  const active=await c.query("SELECT id,entry_id,recipient_hash FROM workflow_notifications WHERE user_id=? AND event=? AND status IN "+ACTIVE,
+    [user.id,INVOICE_READY_NOTIFICATION]);
+  for(const row of active){
+    if(!ids.has(row.entry_id)||row.recipient_hash!==tokenHash(user.phone)){
+      await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE id=?",[stamp,row.id]);
+    }else{
+      await c.execute("UPDATE workflow_notifications SET updated_at=? WHERE id=?",[stamp,row.id]);
+    }
+  }
+  let queued=0;
+  for(const id of ids){
+    if(await enqueue(c,user,{id,revision:1},INVOICE_READY_NOTIFICATION,'invoice-ready-v1',stamp))queued++;
+  }
+  return {configured:true,queued};
+}
 async function planWeeklyMissing(db,weekStart,parts,instant){
   const config=db.config,phones=pilotPhones(config);
   if(!weekStart||phones.length===0)return;
@@ -358,8 +393,9 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
     if(!managerWorkEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_WORK_NOTIFICATION]);
     if(!managerMissingEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,MANAGER_MISSING_NOTIFICATION]);
     if(!managerSummariesEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event IN (?,?)",[stamp,...summaryEvents]);
+    if(!invoiceReadyEnabled(config))await c.execute("UPDATE workflow_notifications SET status='cancelled',updated_at=? WHERE status IN "+ACTIVE+" AND event=?",[stamp,INVOICE_READY_NOTIFICATION]);
   });
-  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config)&&!managerMissingEnabled(config)&&!managerSummariesEnabled(config))return result;
+  if(!enabled(config)&&!workReceivedEnabled(config)&&!weeklyMissingEnabled(config)&&!leaveEnabled(config)&&!leaveRequestEnabled(config)&&!correctionRequestEnabled(config)&&!signatureReceivedEnabled(config)&&!managerWorkEnabled(config)&&!managerMissingEnabled(config)&&!managerSummariesEnabled(config)&&!invoiceReadyEnabled(config))return result;
   const first=localParts(started),window=await effectiveWhatsAppWindow(db,first.day);
   if(!inSendingWindow(first,window))return result;
   const weekly=weeklyMissingEnabled(config)?(await readWeeklyMissing(db,config,first.day)).current:null;
@@ -377,6 +413,19 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       if(!n||!['pending','waiting_setup'].includes(n.status))return null;
       const setStatus=status=>c.execute('UPDATE workflow_notifications SET status=?,updated_at=? WHERE id=?',[status,time.toISOString(),n.id]);
       if(Date.parse(n.created_at)<=time.getTime()-86400000){await setStatus('expired');return null;}
+      if(n.event===INVOICE_READY_NOTIFICATION){
+        if(!invoiceReadyEnabled(config)){await setStatus('cancelled');return null;}
+        const admin=await managerRecipient(c,config,config.whatsappInvoiceReadyAdmin);
+        if(!admin||admin.id!==n.user_id||tokenHash(admin.phone)!==n.recipient_hash){await setStatus('cancelled');return null;}
+        // No delayed notice when APK has not recently confirmed a current draft.
+        if(Date.parse(n.updated_at)<=time.getTime()-INVOICE_READY_FRESH_MS)return null;
+        const template=invoiceReadyTemplate(config,admin);
+        if(!template||!invoiceReadyConfigured(config))return null;
+        const payload={messaging_product:'whatsapp',to:admin.phone.slice(1),type:'template',
+          template:{name:template.name,language:{code:template.language}}};
+        await setStatus('dispatching');
+        return {id:n.id,payload};
+      }
       if(summaryEvents.includes(n.event)){
         const {schedules}=await readManagerSummaries(c,parts.day);
         const schedule=schedules.find(item=>MANAGER_SUMMARY_EVENTS[item.mode]===n.event);
