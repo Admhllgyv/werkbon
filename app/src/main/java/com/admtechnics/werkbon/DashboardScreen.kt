@@ -28,13 +28,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class HomeApproval(val title:String,val detail:String,val target:Int,val action:String="")
+internal data class HomeApproval(val title:String,val detail:String,val year:Int,val week:Int)
 internal fun homeLocalApprovals(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<HomeApproval> {
     val ready=WeeklyInvoiceDrafts.offers(state,plan,mail).map{it.source.key}.toSet()
     return plan.sources.filter{source->
         source.customer.workflow.bestellingRequired&&source.key !in ready&&
             state.visibleProformas.none{WeeklyFinance.samePeriod(state,it,source)&&it.reference.isNotBlank()}
-    }.map{source->HomeApproval("Bestelling bekleniyor","${source.label} · ${source.year} / W${source.week}",5)}
+    }.map{source->HomeApproval("Bestelling bekleniyor","${source.label} · ${source.year} / W${source.week}",source.year,source.week)}
 }
 
 @Composable
@@ -78,7 +78,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         }
     }
     val readyMail=BestellingInbox.reviewMatches(state,mail).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
-    var pdfProject by rememberSaveable{mutableStateOf<String?>(null)}
+    var documentProject by rememberSaveable{mutableStateOf<String?>(null)}
     var sheet by remember{mutableStateOf("")}
     var activePdf by remember{mutableStateOf<File?>(null)}
     var pdfBusy by remember{mutableStateOf(false)}
@@ -134,21 +134,21 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
             HomeTile("Fiş ekle",Icons.Default.ReceiptLong,Modifier.weight(1f)){sheet="receipt"}
-            HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){pdfProject=null;sheet="pdf"}
+            HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){documentProject=null;sheet="pdf"}
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            HomeTile("Proformalar",Icons.Default.Description,Modifier.weight(1f),pros.size.toString()){sheet="pro"}
-            HomeTile("Faturalar",Icons.Default.ReceiptLong,Modifier.weight(1f),invs.size.toString()){sheet="inv"}
+            HomeTile("Proformalar",Icons.Default.Description,Modifier.weight(1f),pros.size.toString()){documentProject=null;sheet="pro"}
+            HomeTile("Faturalar",Icons.Default.ReceiptLong,Modifier.weight(1f),invs.size.toString()){documentProject=null;sheet="inv"}
         }
         AdmSection("Haftanın belgeleri",Icons.Default.Description)
         AdmCard(padding=0.dp){
             if(labels.isEmpty()&&pros.isEmpty()&&invs.isEmpty())AdmEmpty("Belge yok","Bu haftanın belgeleri burada görünür.",Icons.Default.Description)
             labels.forEach{label->
-                AdmListRow(label,"Werkbon · "+if(docs.any{it.type==DocumentType.WERKBON&&WeeklyFinance.projectLabel(state,it.projectLabel)==label})"PDF arşivde" else "Oluşturulabilir",Icons.Default.PictureAsPdf,onClick={pdfProject=label;sheet="pdf"})
+                AdmListRow(label,"Werkbon · "+if(docs.any{it.type==DocumentType.WERKBON&&WeeklyFinance.projectLabel(state,it.projectLabel)==label})"PDF arşivde" else "Oluşturulabilir",Icons.Default.PictureAsPdf,onClick={documentProject=label;sheet="pdf"})
                 AdmDivider()
             }
-            pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={sheet="pro"});AdmDivider()}
-            invs.forEach{i->AdmListRow(i.projectName,i.invoiceNumber+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={sheet="inv"});AdmDivider()}
+            pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={documentProject=WeeklyFinance.projectLabel(state,p.projectName);sheet="pro"});AdmDivider()}
+            invs.forEach{i->AdmListRow(i.projectName,i.invoiceNumber+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={documentProject=WeeklyFinance.projectLabel(state,i.projectName);sheet="inv"});AdmDivider()}
         }
         Text("Bekleyen onaylar tüm dönemleri kapsar. Diğer hızlı işlemler seçili haftaya aittir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -168,7 +168,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
             if(portalError.isNotBlank()) FinanceNotice(portalError,true)
         }
     }else if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
-        {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else if(sheet=="pdf"&&pdfProject!=null)pdfProject.orEmpty() else "$year · Hafta $week"){
+        {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else if(sheet in setOf("pdf","pro","inv")&&documentProject!=null)documentProject.orEmpty() else "$year · Hafta $week"){
         when(sheet){
             "work","receipt"->{
                 val action=sheet
@@ -176,7 +176,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
             }
             "approvals"->{
                 if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
-                approvals.forEach{r->AdmListRow(r.title,r.detail,Icons.Default.Assignment,onClick={go(r.target)})}
+                approvals.forEach{r->AdmListRow(r.title,r.detail,Icons.Default.Assignment,onClick={chooseWeek(r.year,r.week);go(5)})}
                 if(readyMail.isNotEmpty())AdmListRow("Bestelling e-postaları",readyMail.size.toString()+" eşleşen aday · kaynak kontrolü",Icons.Default.Mail,onClick={go(5)})
                 AdmListRow("Gelen ekip kayıtları",if(sync.checkedAt>0L)sync.waiting.toString()+" eşleşme bekliyor" else "Sunucu bağlantısı kontrol edilmeli",Icons.Default.Groups,onClick={goQuick("pending")})
                 AdmListRow("İzin talepleri","Sunucu kayıtlarını incele",Icons.Default.CalendarMonth,onClick={goQuick("leave")})
@@ -189,7 +189,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 if(pdfBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(message.isNotBlank())FinanceNotice(message,true)
                 if(labels.isEmpty())AdmEmpty("Çalışma yok","Bu haftaya çalışma veya fiş ekleyin.",Icons.Default.PictureAsPdf)
-                labels.filter{pdfProject==null||it==pdfProject}.forEach{label->
+                labels.filter{documentProject==null||it==documentProject}.forEach{label->
                     AdmCard{
                         AdmListRow(label,"Werkbon",Icons.Default.PictureAsPdf)
                         val original=docs.filter{it.type==DocumentType.WERKBON&&WeeklyFinance.projectLabel(state,it.projectLabel)==label}.maxByOrNull{it.createdAt}
@@ -199,14 +199,14 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 }
             }
             "pro"->{
-                pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={
+                pros.filter{documentProject==null||WeeklyFinance.projectLabel(state,it.projectName)==documentProject}.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={
                     val file=originalProformaPdf(ctx,p)
                     if(file!=null){sheet="";activePdf=file}else go(4)
                 })}
                 AdmAction("Proformaları aç",{go(4)},icon=Icons.Default.Description)
             }
             "inv"->{
-                invs.forEach{i->AdmListRow(i.invoiceNumber,i.projectName+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={go(5)})}
+                invs.filter{documentProject==null||WeeklyFinance.projectLabel(state,it.projectName)==documentProject}.forEach{i->AdmListRow(i.invoiceNumber,i.projectName+" · "+money(i.amount),Icons.Default.ReceiptLong,onClick={go(5)})}
                 AdmAction("Faturaları aç",{go(5)},icon=Icons.Default.ReceiptLong)
             }
         }

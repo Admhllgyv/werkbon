@@ -479,7 +479,7 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
                 openNew=initialAction=="receipt"&&!quickConsumed,onQuickOpened={quickConsumed=true}){expenseRevision++}
         }
         AdmSection("Werkbon PDF", Icons.Default.PictureAsPdf)
-        val pdfProjects = orderedProjectLabels(state, (entries.map { it.project } + expenses.map { it.project }).distinct())
+        val pdfProjects = orderedProjectLabels(state, (entries.map { it.project } + expenses.map { it.project }).map{WeeklyFinance.projectLabel(state,it)}.distinct())
         if (pdfProjects.isEmpty()) AdmEmpty("Bu hafta henüz boş", "Çalışma veya gider eklediğinde proje PDF’leri burada görünecek.", Icons.Default.Description)
         else AdmCard(padding = 0.dp) {
             pdfProjects.forEachIndexed { index, label ->
