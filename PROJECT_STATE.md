@@ -5,7 +5,7 @@ The main branch and current Hostinger deployment have not been released from thi
 
 ## Active candidate — 2.5.1-rc19
 
-Project code corrections on `werkbon-2.5.1-codex` preserve historical records and the portal's existing project identity. Home and project history actions now follow the selected project and week. Proforma refresh and invoice checks use the same project resolution. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for verification and remaining acceptance checks.
+Project code corrections on `werkbon-2.5.1-codex` preserve historical records and the portal's existing project identity. Home and project history actions now follow the selected project and week. Proforma refresh and invoice checks use the same project resolution. [All five GitHub jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48635712125) passed on `50fe894`. [The matched RC19 bundle](https://github.com/Admhllgyv/werkbon/actions/runs/48635712125/artifacts/16450938681) is ready for an isolated device and portal pilot. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for implementation and limitations.
 
 ## Earlier candidate — 2.5.1-rc18
 
