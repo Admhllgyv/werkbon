@@ -5,7 +5,7 @@ The main branch and current Hostinger deployment have not been released from thi
 
 ## Active candidate — 2.5.1-rc21
 
-APK-first receipt corrections and APK-only confirmed hours/earnings in the employee portal. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for sync timing, remaining offline limits, and authorized read-only Hostinger checks. Five-stage CI and physical/live acceptance are separate gates.
+APK-first receipt corrections and APK-only confirmed hours/earnings in the employee portal. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for sync timing, remaining offline limits, and authorized read-only Hostinger checks. Source `695322f9926240927c465139f787b6a132417c1e` passed [all five GitHub Actions jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48649235116); download the [matched test package](https://github.com/Admhllgyv/werkbon/actions/runs/48649235116/artifacts/16456409784). Local portal UI with isolated MariaDB confirmed pending submission, 8 → 9 hours, repeat, deletion and no revival. Physical-phone upgrade, linked staff deletion offline, multiple pending receipt corrections, and production audits/authorization remain open. No live changes.
 
 ## Earlier candidate — 2.5.1-rc20
 
