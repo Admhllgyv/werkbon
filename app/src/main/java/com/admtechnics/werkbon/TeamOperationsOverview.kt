@@ -29,7 +29,7 @@ internal fun JSONObject.operationRows(key:String):List<JSONObject>{
     require(rows.length()<=10000)
     return (0 until rows.length()).map{rows.getJSONObject(it)}
 }
-internal data class TeamOperationCounts(val incoming:Int?,val imported:Int?,val missing:Int?,val leaves:Int?,val returned:Int?)
+internal data class TeamOperationCounts(val incoming:Int?,val imported:Int?,val missing:Int?,val leaves:Int?,val returned:Int?,val incomingOther:Int?=null,val importedReceipts:Int?=null)
 internal suspend fun loadTeamCounts(session:TeamConnection):TeamOperationCounts{
     val api=TeamApi(session)
     suspend fun read(path:String):JSONObject?=try{api.json(path)}
@@ -41,7 +41,8 @@ internal suspend fun loadTeamCounts(session:TeamConnection):TeamOperationCounts{
     fun count(row:JSONObject?,vararg keys:String):Int?=row?.let{data->runCatching{keys.sumOf{data.operationRows(it).size}}.getOrNull()}
     val imported=exported?.let{data->runCatching{listOf("entries","receipts").sumOf{key->data.operationRows(key).count{it.optString("status") in setOf("approved","imported")}}}.getOrNull()}
     return TeamOperationCounts(count(pending,"entries","receipts","unmapped"),imported,
-        count(pending,"alerts"),count(leave,"requests"),count(history,"entries","unmapped")?.let { it + (count(pending,"correctionRequests") ?: 0) })
+        count(pending,"alerts"),count(leave,"requests"),count(history,"entries","unmapped")?.let { it + (count(pending,"correctionRequests") ?: 0) },
+        incomingOther=count(pending,"receipts","unmapped"),importedReceipts=count(exported,"receipts"))
 }
 private val weekdays=listOf("Pzt","Sal","Çar","Per","Cum","Cmt","Paz")
 private val detailDate=DateTimeFormatter.ofPattern("dd MMMM yyyy · EEEE",Locale("tr","TR"))

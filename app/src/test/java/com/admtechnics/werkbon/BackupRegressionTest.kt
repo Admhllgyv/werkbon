@@ -90,6 +90,22 @@ class BackupRegressionTest {
         assertTrue(TeamRestoreGate.tryBeginPublication(context))
         TeamRestoreGate.endPublication()
     }
+    @Test fun downloadedWorkInboxIsIncludedInVerifiedBackup(){
+        fixture()
+        val url="https://portal.example.test"
+        val raw=JSONObject().put("id","synthetic-inbox").put("workerId","synthetic-worker").put("projectId","synthetic-project")
+            .put("status","submitted").put("revision",1).put("workDate","2026-12-04")
+            .put("start","07:00").put("end","15:45").put("breakMinutes",45)
+        TeamWorkInbox.receive(context,url,JSONObject().put("entries",JSONArray(listOf(raw))))
+        val archive=BackupManager.createBackup(context)
+        assertTrue(readZip(archive).keys.any{it.endsWith(TeamWorkInbox.FILE)})
+        DataFiles.writeText(context,TeamWorkInbox.FILE,"{}")
+        assertTrue(TeamWorkInbox.pending(context,url).isEmpty())
+        BackupManager.restoreData(context,archive)
+        assertEquals("synthetic-inbox",TeamWorkInbox.pending(context,url).single().getString("id"))
+        assertTrue(TeamRestoreGate.paused(context))
+    }
+
     @Test fun emptyOptionalActivityMetadataSupportsBackupAndRestore(){
         Store.save(context,Store.defaults())
         DataFiles.writeText(context,ProjectActivity.FILE,"{}")

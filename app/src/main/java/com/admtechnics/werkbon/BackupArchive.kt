@@ -26,7 +26,7 @@ internal object BackupArchive {
     const val MAX_JSON_BYTES = 16L * 1024 * 1024
     private const val MAX_ENTRIES = 20_000
     private val requiredJsonFiles = listOf("werkbon_data.json", "werkbon_weeks.json", "werkbon_expenses.json", "werkbon_documents.json")
-    val jsonFiles = requiredJsonFiles + TeamCorrectionSync.FILE + TeamReceiptCorrection.FILE + BillitInvoiceJournal.FILE + ProjectActivity.FILE + TeamLocalWorkAuthority.FILE
+    val jsonFiles = requiredJsonFiles + TeamCorrectionSync.FILE + TeamReceiptCorrection.FILE + BillitInvoiceJournal.FILE + ProjectActivity.FILE + TeamLocalWorkAuthority.FILE + TeamWorkInbox.FILE
     private val directories = setOf("receipts", "proforma_pdfs", "documents", "pdfs", "logos")
 
     fun allowed(path: String, logo: String = ""): Boolean {
@@ -195,6 +195,7 @@ internal object BackupArchive {
         DocumentStore.load(ctx)
         TeamCorrectionSync.validate(ctx)
         TeamLocalWorkAuthority.validate(ctx)
+        TeamWorkInbox.validate(ctx)
         TeamReceiptCorrection.validate(ctx)
         BillitInvoiceJournal.read(ctx)
         ProjectActivity.load(ctx)

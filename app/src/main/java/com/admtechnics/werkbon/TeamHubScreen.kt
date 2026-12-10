@@ -25,6 +25,8 @@ import android.net.Uri
 internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initialSection:Int = -1,onQuickWork:(LocalDate)->Unit={}) {
     val ctx = LocalContext.current
     val workRevision by WeekStore.changes.collectAsState()
+    val inboxRevision by TeamWorkInbox.changes.collectAsState()
+    val decisionRevision by TeamLocalWorkAuthority.changes.collectAsState()
     val syncStatus by TeamForegroundSync.status.collectAsState()
     var section by rememberSaveable { mutableStateOf(if(initialSection==5)-1 else initialSection) }
     var plan by rememberSaveable{mutableStateOf(initialSection==5)}
@@ -67,7 +69,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             when (section) {
                 5 -> TeamCalendarPanel(state)
                 6 -> TeamSignatureOverview(state,first,last)
-                else -> TeamSettings(state, initialPage = if(section==7)5 else section,initialHistory=section==1)
+                else -> TeamSettings(state, initialPage = if(section==7)5 else section,initialHistory=false)
             }
         } else if(plan){
             AdmAction("Ekip takvimine dön",{plan=false},icon=Icons.Default.CalendarToday,primary=false)
@@ -114,7 +116,12 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmSection("Ekip kayıtları",Icons.Default.Groups)
             val countsNow=counts
-            val tiles=listOf(Triple("Gelen kayıtlar",countsNow?.incoming,0),Triple("Onaylı",countsNow?.imported,1),Triple("Eksikler",countsNow?.missing,2),
+            val localIncoming=remember(session?.url,inboxRevision,decisionRevision,workRevision){
+                session?.let{runCatching{TeamWorkInbox.pending(ctx,it.url).size}.getOrNull()}
+            }
+            val localApproved=allWork.count{it.entry.sourceId.startsWith("team:")}
+            val incomingCount=localIncoming?.let{it+(countsNow?.incomingOther?:0)}?:countsNow?.incoming
+            val tiles=listOf(Triple("Gelen kayıtlar",incomingCount,0),Triple("Onaylı",localApproved+(countsNow?.importedReceipts?:0),1),Triple("Eksikler",countsNow?.missing,2),
                 Triple("İzinler",countsNow?.leaves,3),Triple("İade / iptal",countsNow?.returned,7),
                 Triple("İmzalar",work.filter{customerForProject(state,it.entry.project)?.workflow?.signatureRequired==true}.map{Triple(it.year,it.week,it.entry.project)}.distinct().size,6))
             repeat(2){r->
@@ -130,7 +137,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                     }
                 }
             }
-            Text("Onaylı: onaylanan ve telefona aktarılan kayıtlar. İmzalar: seçili dönemde imza isteyen proje/hafta sayısı. Diğer sayaçlar sunucudaki kayıtlar; — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Gelen saatler ve kayıtlı ekip saatleri telefondan sayılır. Fişler ve diğer portal bildirimleri bağlantı varsa eklenir. İmzalar: seçili dönem. — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             AdmAction("Çalışma ekle",{onQuickWork(selectedDay)},icon=Icons.Default.Add,enabled=state.projects.any{!it.archived}&&state.workers.any{it.isField(selectedDay)})
             AdmSection("Son hareketler",Icons.Default.History)
             AdmCard(padding=0.dp){

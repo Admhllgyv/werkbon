@@ -111,6 +111,31 @@ class TeamImportTest {
         TeamCorrectionSync.requireFinancialStable(ctx)
     }
 
+    @Test fun incomingInboxRetainsDownloadedRowsAcrossReadsAndIgnoresOldRevisions(){
+        val url="https://portal.example.test"
+        val first=work("inbox-a",status="submitted").put("workerId","worker-a").put("projectId","project-a").put("revision",2)
+        val other=work("inbox-b",status="approved").put("workerId","worker-a").put("projectId","project-a").put("revision",1)
+        fun response(vararg rows:JSONObject)=JSONObject().put("entries",org.json.JSONArray(rows.toList()))
+        assertEquals(1,TeamWorkInbox.receive(ctx,url,response(first)))
+        assertEquals(1,TeamWorkInbox.receive(ctx,url,response(other)))
+        TeamWorkInbox.receive(ctx,url,response())
+        TeamWorkInbox.receive(ctx,url,response(JSONObject(first.toString()).put("revision",1).put("end","15:00")))
+        assertEquals(2,TeamWorkInbox.pending(ctx,url).size)
+        assertEquals("17:00",TeamWorkInbox.pending(ctx,url).single{it.getString("id")=="inbox-a"}.getString("end"))
+        assertTrue(TeamWorkInbox.pending(ctx,"https://other.example.test").isEmpty())
+        assertNotNull(DataFiles.readText(ctx,TeamWorkInbox.FILE))
+        TeamWorkInbox.validate(ctx)
+        val row=TeamWorkInbox.pending(ctx,url).single{it.getString("id")=="inbox-a"}
+        val date=TeamImport.date(row.getString("workDate"))
+        TeamLocalWorkAuthority.acceptIncoming(ctx,url,row,date,WorkEntry(0,TeamProjectKeys.label(project),worker.name,420,45,945))
+        assertEquals(listOf("inbox-b"),TeamWorkInbox.pending(ctx,url).map{it.getString("id")})
+        TeamLocalWorkAuthority.discardIncoming(ctx,url,other)
+        TeamWorkInbox.receive(ctx,url,response(first,other))
+        assertTrue(TeamWorkInbox.pending(ctx,url).isEmpty())
+        assertEquals(1,WeekStore.load(ctx).values.flatten().size)
+        TeamCorrectionSync.requireFinancialStable(ctx)
+    }
+
     @Test fun automaticPublicationRejectsEmptyOrIncompleteActiveCatalog() {
         val binding = TeamProjectKeys.Binding(TeamProjectKeys.legacy(project), "portal-project",
             project.code, project.name, project.customerName)

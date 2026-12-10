@@ -46,10 +46,27 @@ internal object TeamForegroundSync {
                 val api=TeamApi(session)
                 // Failure to fetch incoming messages is independent of publishing
                 // already saved local decisions.
-                val summary=try{
-                    TeamAutomaticWork.reconcile(ctx,session,api.json("/api/admin/pending"),api.json("/api/admin/export"))
-                }catch(e:CancellationException){throw e}
-                catch(_:Exception){TeamAutomaticWork.Summary(0,0,0,listOf("Gelen bilgiler henüz alınamadı; APK kayıtları korundu."))}
+                val transportWarnings=mutableListOf<String>()
+                suspend fun readIncoming(path:String):org.json.JSONObject{
+                    val response=try{api.json(path)}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){
+                        transportWarnings.add("Gelen bilgiler henüz alınamadı; telefondaki liste korundu.")
+                        return org.json.JSONObject()
+                    }
+                    try{
+                        DataFiles.withLock{
+                            if(TeamCredentials.load(ctx)==session&&!TeamRestoreGate.paused(ctx))
+                                TeamWorkInbox.receive(ctx,session.url,response)
+                        }
+                    }catch(e:Exception){transportWarnings.add("Gelen kayıt arşivi güncellenemedi; mevcut saatler korundu.")}
+                    return response
+                }
+                val pending=readIncoming("/api/admin/pending")
+                val exported=readIncoming("/api/admin/export")
+                val summary=try{TeamAutomaticWork.reconcile(ctx,session,pending,exported)}
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){TeamAutomaticWork.Summary(0,0,0,listOf("Otomatik eşleştirme yapılamadı; gelen liste APK'da duruyor."))}
                 if(summary.added>0||summary.recovered>0)dirtyCatalog=true
                 if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
                     val sendingRevision=WeekStore.changes.value
@@ -57,7 +74,9 @@ internal object TeamForegroundSync {
                     val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
                     if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis();lastMirroredWorkRevision=sendingRevision;lastMirroredDecisionRevision=decisionRevision}
                 }
-                mutableStatus.value=Status(true,System.currentTimeMillis(),summary.unmatched,summary.warnings.firstOrNull().orEmpty())
+                val waiting=runCatching{TeamWorkInbox.pending(ctx,session.url).size}.getOrDefault(summary.unmatched)
+                mutableStatus.value=Status(true,System.currentTimeMillis(),waiting,
+                    (transportWarnings+summary.warnings).firstOrNull().orEmpty())
                 if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1
             }catch(e:CancellationException){throw e}
             catch(e:Exception){

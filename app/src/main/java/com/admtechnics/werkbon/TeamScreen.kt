@@ -50,7 +50,13 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var selectedLocalSource by remember{mutableStateOf<String?>(null)}
     val localRevision by WeekStore.changes.collectAsState()
+    val inboxRevision by TeamWorkInbox.changes.collectAsState()
+    val decisionRevision by TeamLocalWorkAuthority.changes.collectAsState()
     val localWorkRows=remember(localRevision){reportWork(WeekStore.load(ctx)).filter{it.entry.sourceId.startsWith("team:")}}
+    val localInbox=remember(connection?.url,inboxRevision,decisionRevision,localRevision){
+        runCatching{connection?.let{TeamWorkInbox.pending(ctx,it.url)}.orEmpty()}
+    }
+    var inboxWarning by remember{mutableStateOf("")}
     var selectedIsReceipt by remember { mutableStateOf(false) }
     var selectedRequest by remember { mutableStateOf<JSONObject?>(null) }
     var recoverHistory by remember { mutableStateOf(initialHistory) }
@@ -86,18 +92,45 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             else {
                 if(TeamCorrectionSync.adoptLegacyForAuthority(ctx))notice="Eski portal bekleyişi arşivlendi; APK saatleri korundu."
             }
-            pending = api.json("/api/admin/pending")
-            approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
+            // Cache each successful work read before asking the portal for another.
+            // Other server sections may be unavailable; the cached inbox remains usable.
+            suspend fun receive(path:String,previous:JSONObject):JSONObject{
+                return try{
+                    val response=api.json(path)
+                    try{
+                        withContext(Dispatchers.IO){
+                            DataFiles.withLock{
+                                if(TeamCredentials.load(ctx)==saved&&!TeamRestoreGate.paused(ctx))
+                                    TeamWorkInbox.receive(ctx,saved.url,response)
+                            }
+                        }
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){inboxWarning="Gelen kayıt arşivi güncellenemedi; mevcut kayıtlar korundu."}
+                    response
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){
+                    inboxWarning="Portal bağlantısı yok. Daha önce alınan saatleri düzenleyebilirsiniz."
+                    // Keep the last UI data but do not use it as a new automatic import source.
+                    previous
+                }
+            }
+            inboxWarning=""
+            var freshPending=JSONObject()
+            var freshApproved=JSONObject()
+            val receivedPending=receive("/api/admin/pending",pending)
+            if(receivedPending!==pending)freshPending=receivedPending
+            pending=receivedPending
+            val receivedApproved=receive("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "",approved)
+            if(receivedApproved!==approved)freshApproved=receivedApproved
+            approved=receivedApproved
             if(!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
-                val automatic=TeamAutomaticWork.reconcile(ctx,saved,pending,approved)
+                val automatic=TeamAutomaticWork.reconcile(ctx,saved,freshPending,freshApproved)
                 notice=listOfNotNull(
                     "${automatic.added} çalışma APK'ya kaydedildi.".takeIf { automatic.added>0 },
                     "${automatic.recovered} mevcut çalışma için aktarım kontrolü yapıldı.".takeIf { automatic.recovered>0 },
                     "${automatic.unmatched} kayıt için kesin çalışan/proje eşleştirmesi gerekiyor.".takeIf { automatic.unmatched>0 },
                     automatic.warnings.firstOrNull()
                 ).joinToString(" ")
-                pending=api.json("/api/admin/pending")
-                approved=api.json("/api/admin/export")
             }
             try { drafts=api.json("/api/admin/entry-drafts").rows("entries");draftsError="" }
             catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
@@ -279,16 +312,27 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }) { notice = it; refresh++ }
             }
             val localSources=localWorkRows.map{it.entry.sourceId}.toSet()
-            val entries=(response.rows("entries")+if(page==0)drafts else emptyList()).filter{row->
+            // Onaylı is the local ledger; unprocessed portal-approved messages
+            // also belong to the incoming list, not to the hours already counted.
+            val candidates=when(page){
+                0 -> localInbox.getOrDefault(emptyList())+pending.rows("entries")+
+                    approved.rows("entries").filter{it.optString("status")=="approved"}+drafts
+                1 -> if(recoverHistory)approved.rows("entries").filter{it.optString("status")=="imported"} else emptyList()
+                else -> response.rows("entries")
+            }
+            val entries=candidates.sortedByDescending{it.optInt("revision",0)}.distinctBy{it.optString("id")}.filter{row->
                 if(page!=0&&page!=1)true else {
                     val source="team:"+row.optString("id")
                     source !in localSources&&!TeamLocalWorkAuthority.decided(ctx,source)
                 }
-            }
+            }.sortedWith(compareByDescending<JSONObject>{it.optString("workDate")}.thenByDescending{it.optString("start")})
             if(page==1)TeamLocalApprovedWork(localWorkRows){selectedLocalSource=it}
             if(page==0){
-                AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add,enabled=!busy)
-                if(draftsError.isNotBlank())Text(draftsError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add)
+                Text("Daha önce alınan saatler telefonda saklanır. Kaydedene veya silene kadar burada kalır.",style=MaterialTheme.typography.bodySmall)
+                if(inboxWarning.isNotBlank())Text(inboxWarning,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+                if(localInbox.isFailure)Text("Gelen kayıt arşivi okunamadı. Mevcut saatler korunuyor.",color=MaterialTheme.colorScheme.error)
+                if(draftsError.isNotBlank())Text(draftsError,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
             }
             val receipts = response.rows("receipts")
             val unmapped = response.rows("unmapped")
@@ -326,7 +370,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }
             }
             if (page == 1) TextButton(onClick = { recoverHistory = !recoverHistory; refresh++ }, enabled = !busy) {
-                Text(if(recoverHistory)"Yalnız aktarım bekleyenleri göster" else "Tüm onaylı kayıtları göster")
+                Text(if(recoverHistory)"Yalnız telefondaki kayıtları göster" else "Eski portal kayıtlarını da göster")
             }
         } else {
             val alerts = pending.rows("alerts")
