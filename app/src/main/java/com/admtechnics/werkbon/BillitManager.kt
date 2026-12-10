@@ -14,16 +14,19 @@ import kotlinx.coroutines.CancellationException
 object BillitManager {
 
     fun duplicateWork(state: AppState, projectLabel: String, year: Int, week: Int): SentInvoice? {
-        val project = state.projects.find { "${it.code} - ${it.name}" == projectLabel } ?: return null
-        val customer = state.customers.singleOrNull { it.name.trim().equals(project.customerName.trim(), true) } ?: return null
-        val vat = customer.btw.filter { it.isLetterOrDigit() }.uppercase()
+        val project = resolveProject(state,projectLabel) ?: return null
+        val customer = customerForProject(state,projectLabel)
+        val vat = customer?.let(WeeklyFinance::vatId)
         return state.sentInvoices.firstOrNull { inv ->
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(inv.invoiceNumber)
             val oldYear = if (inv.workYear > 0) inv.workYear else period?.groupValues?.get(1)?.toIntOrNull()
             val oldWeek = if (inv.workWeek > 0) inv.workWeek else period?.groupValues?.get(2)?.toIntOrNull()
-            val sameCustomer = if (inv.workCustomerVat.isNotBlank()) inv.workCustomerVat == vat else inv.customerName.trim().equals(customer.name.trim(), true)
-            val oldCode = inv.workProjectCode.ifBlank { inv.projectName.substringBefore(" - ") }
-            sameCustomer && oldYear == year && oldWeek == week && (oldCode.equals(project.code, true) || inv.projectName.equals(projectLabel, true))
+            val recorded=resolveProject(state,inv.projectName)
+            val sameCustomer=if(inv.workCustomerVat.isNotBlank())inv.workCustomerVat.equals(vat,true)
+                else inv.customerName.trim().equals(customer?.name?.trim(),true)
+            oldYear==year&&oldWeek==week&&(recorded==project||
+                (recorded==null&&sameCustomer&&(state.projectsForCode(inv.workProjectCode).singleOrNull()==project||
+                    project.identities().any{it.label().trim().equals(inv.projectName.trim(),true)})))
         }
     }
 
@@ -55,7 +58,7 @@ object BillitManager {
             return
         }
 
-        val proj = state.projects.find { "${it.code} - ${it.name}" == projectLabel }
+        val proj = resolveProject(state,projectLabel)
         val matches = state.customers.filter { it.name.trim().equals(proj?.customerName?.trim(), ignoreCase = true) }
         val customer = matches.singleOrNull()
         if (customer == null) {

@@ -14,6 +14,7 @@ internal object WerkbonDocumentGeneration {
             TeamCorrectionSync.requireWerkbonReadable(ctx,selectedKey,label)
             Triple(WeekStore.load(ctx),ExpenseStore.load(ctx),Store.load(ctx))
         }
+        fun matches(project:String)=WeeklyFinance.projectLabel(currentState,project)==label
         val snapshot=allWeeks[selectedKey].orEmpty()
         val expenseSnapshot=allExpenses[selectedKey].orEmpty()
         val projectCode=resolveProject(currentState,label)?.code ?: label.substringBefore(" - ").trim()
@@ -26,17 +27,21 @@ internal object WerkbonDocumentGeneration {
             TeamPdfSignatures.load(ctx,currentState,session,label,allWeeks,selectedYear,selectedWeek)
         } else TeamPdfSignatures.Bundle(emptyList(),0)
         val signatures=bundle.signatures
-        val coverage=if(requiresSignature)TeamSignatureCoverage.coverage(snapshot.filter { it.project==label },mondayOf(selectedYear,selectedWeek),signatures) else null
+        val coverage=if(requiresSignature)TeamSignatureCoverage.coverage(snapshot.filter { matches(it.project) },mondayOf(selectedYear,selectedWeek),signatures) else null
         val record = DataFiles.withLock {
             TeamCorrectionSync.requireWerkbonReadable(ctx,selectedKey,label)
             val latestWeeks=WeekStore.load(ctx)
             val latest=latestWeeks[selectedKey].orEmpty()
+            (latest.map{it.project}+expenseSnapshot.map{it.project}).distinct().filter(::matches).forEach {
+                TeamCorrectionSync.requireWerkbonReadable(ctx,selectedKey,it)
+            }
             check(latest==snapshot&&ExpenseStore.load(ctx)[selectedKey].orEmpty()==expenseSnapshot&&
                 Store.load(ctx)==currentState&&(!requiresSignature||latestWeeks==allWeeks)) {
                 "Saatler veya proje bilgileri değişti; PDF'yi yeniden oluşturun."
             }
-            val generated = PdfMaker.makePdf(ctx, currentState, label, latest,
-                expenseSnapshot, selectedYear, selectedWeek,
+            val generated = PdfMaker.makePdf(ctx, currentState, label,
+                latest.filter{matches(it.project)}.map{it.copy(project=label)},
+                expenseSnapshot.filter{matches(it.project)}.map{it.copy(project=label)}, selectedYear, selectedWeek,
                 File(ctx.cacheDir, "werkbon_generation"), signatures,bundle.excluded).file
             try {
                 DocumentStore.record(ctx, DocumentType.WERKBON,

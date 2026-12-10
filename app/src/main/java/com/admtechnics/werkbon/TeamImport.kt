@@ -73,7 +73,9 @@ internal object TeamImport {
             return@withLock Result(false,existing.single().first)
         }
         if(existing.isNotEmpty()){
-            check(existing.size==1&&existing.single().first==key&&existing.single().second==wanted) {
+            check(existing.size==1&&existing.single().first==key&&existing.single().second.let { saved ->
+                resolveProject(state,saved.project)==project&&saved.copy(project=label)==wanted
+            }) {
                 "Bu kaynak telefonda değiştirilmiş. Otomatik aktarım üzerine yazmaz; Ekip kaydını kontrol edin."
             }
             return@withLock Result(false,key)
@@ -97,9 +99,12 @@ internal object TeamImport {
         if(existing!=null){
             if(requireExistingMatches){
                 val date=date(raw.getString("workDate"))
-                val expected=WorkEntry(date.dayOfWeek.value-1,projectLabel(Store.load(ctx),project),worker.name,minutes(raw.getString("start")),raw.getInt("breakMinutes"),minutes(raw.getString("end")),source)
+                val state=Store.load(ctx)
+                val expected=WorkEntry(date.dayOfWeek.value-1,projectLabel(state,project),worker.name,minutes(raw.getString("start")),raw.getInt("breakMinutes"),minutes(raw.getString("end")),source)
                 val found=weeks.flatMap{(key,rows)->rows.filter{it.sourceId==source}.map{key to it}}
-                check(found==listOf(weekKey(date) to expected)){"Telefondaki kaynak kayıt farklı. Otomatik aktarım veya onay işareti gönderilmedi."}
+                check(found.singleOrNull()?.let { (key,saved) ->
+                    key==weekKey(date)&&resolveProject(state,saved.project)==project&&saved.copy(project=expected.project)==expected
+                }==true){"Telefondaki kaynak kayıt farklı. Otomatik aktarım veya onay işareti gönderilmedi."}
             }
             return@withLock Result(false,existing.key)
         }

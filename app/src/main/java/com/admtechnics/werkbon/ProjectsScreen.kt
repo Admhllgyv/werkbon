@@ -52,7 +52,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
             if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             AdmAction("Projeyi kaydet", {
                 val name = newName.trim(); val code = newCode.trim()
-                if (state.projects.any { it.code.equals(code, true) && it.name.equals(name, true) }) error = "Bu proje zaten kayıtlı."
+                if (state.projectsForCode(code).isNotEmpty()) error = "Bu proje kodu güncel veya geçmiş bir projeye bağlı."
                 else {
                     onChange(state.copy(projects = state.projects + Project(code, name, selectedCustomer, newCity.trim(),createdAt=System.currentTimeMillis())))
                     newName = ""; newCode = ""; newCity = ""; selectedCustomer = ""; error = ""
@@ -129,17 +129,16 @@ private fun ProjectDetails(
     val historyScope=rememberCoroutineScope()
     var historyPdfBusy by remember { mutableStateOf(false) }
     val fullName = "${project.code} - ${project.name}"
-    val uniqueCode = state.projects.count { it.code.trim().equals(project.code.trim(), true) } == 1
     val uniqueLabel = state.projects.count { "${it.code} - ${it.name}" == fullName } == 1
-    fun belongs(label: String) = (uniqueLabel && label == fullName) || (uniqueCode && label.substringBefore(" - ").trim().equals(project.code.trim(), true))
-    fun referencesCode(label: String) = label.substringBefore(" - ").trim().equals(project.code.trim(), true)
+    fun belongs(label: String) = resolveProject(state,label)==project
+    fun referencesCode(label: String) = project.identities().any{it.code.trim().equals(label.substringBefore(" - ").trim(),true)}
     val allWork = reportWork(weeks)
     val work = allWork.filter { belongs(it.entry.project) }
     val costs = reportExpenses(expenses).filter { belongs(it.expense.project) }
     val proformas = state.visibleProformas.filter { belongs(it.projectName) }
-    val invoices = state.visibleInvoices.filter { belongs(it.projectName) || (uniqueCode && it.workProjectCode.equals(project.code, true)) }
+    val invoices = state.visibleInvoices.filter { belongs(it.projectName) || (resolveProject(state,it.projectName)==null&&state.projectsForCode(it.workProjectCode).singleOrNull()==project) }
     val allDocuments = remember(documentRevision) { DocumentStore.load(ctx) }
-    val documents = allDocuments.filter { belongs(it.projectLabel) || (uniqueCode && it.projectCode.equals(project.code, true)) }
+    val documents = allDocuments.filter { belongs(it.projectLabel) || (resolveProject(state,it.projectLabel)==null&&state.projectsForCode(it.projectCode).singleOrNull()==project) }
     val werkbonDocuments = documents.filter { it.type == DocumentType.WERKBON }.sortedByDescending { it.createdAt }
     val legacyDocuments = remember(documentRevision, project, weeks, expenses) {
         val knownLabels = (state.projects.map { "${it.code} - ${it.name}" } + weeks.values.flatten().map { it.project } + expenses.values.flatten().map { it.project }).distinct()
@@ -147,8 +146,8 @@ private fun ProjectDetails(
     }
     val otherDocuments = visibleProjectDocuments(state,documents).filter { it.type != DocumentType.WERKBON }.sortedByDescending { it.createdAt }
     val codeUsed = weeks.values.flatten().any { referencesCode(it.project) } || expenses.values.flatten().any { referencesCode(it.project) } ||
-        state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || it.workProjectCode.equals(project.code, true) } ||
-        allDocuments.any { referencesCode(it.projectLabel) || it.projectCode.equals(project.code, true) } || legacyWerkbonReferencesCode(ctx, project.code)
+        state.proformas.any { referencesCode(it.projectName) } || state.sentInvoices.any { referencesCode(it.projectName) || referencesCode(it.workProjectCode) } ||
+        allDocuments.any { referencesCode(it.projectLabel) || referencesCode(it.projectCode) } || project.identities().any{legacyWerkbonReferencesCode(ctx,it.code)}
     val contributionRows = contributionWork(state, work)
     val wages = datedWorkforceCosts(state, contributionRows)
     val contribution = contributionRevenue(state, contributionRows)
@@ -171,17 +170,16 @@ private fun ProjectDetails(
     if (historyWorker == null && historyWork == null) AdmSheet(if (edit) "Projeyi düzenle" else project.name, onDismiss, subtitle) {
         if (edit) {
             AdmField("Proje adı", name, { name = it; error = "" }, icon = Icons.Default.WorkOutline)
-            if (codeUsed) AdmListRow(project.code, "Kayıtlarda kullanılan proje kodu", Icons.Default.Tag)
-            else AdmField("Proje kodu", code, { code = it; error = "" }, icon = Icons.Default.Tag)
+            AdmField("Proje kodu", code, { code = it; error = "" }, icon = Icons.Default.Tag)
             AdmField("Proje şehri", city, { city = it }, icon = Icons.Default.LocationOn, placeholder = "Örn. Groningen")
             Text("Şehir arama ve alfabetik seçimlerde kullanılır. Projeler listesi son kayıt işlemine göre sıralanır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Picker("Firma / müşteri", customer.ifBlank { "Müşteri seçin" }, state.customers.map { it.name }.distinct(), { customer = it }, Modifier.fillMaxWidth())
-            if (codeUsed) Text("Geçmiş kayıtların eşleşmesi için proje kodu korunur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AdmAction("Değişiklikleri kaydet", {
                 val updated = project.copy(code=code.trim(),name=name.trim(),customerName=customer,city=city.trim())
-                if (state.projects.any { it !== project && it.code.equals(updated.code, true) && it.name.equals(updated.name, true) }) error = "Aynı kod ve adda başka bir proje var."
-                else onSave(updated)
+                runCatching { editProject(state,project,updated) }.onSuccess(onSave)
+                    .onFailure { error=it.message?:"Proje değişikliği kaydedilemedi." }
             }, icon = Icons.Default.Check, enabled = name.isNotBlank() && code.isNotBlank())
             AdmAction("Ayrıntılara dön", { edit = false }, icon = Icons.Default.ArrowBack, primary = false)
         } else {
@@ -417,7 +415,7 @@ internal fun projectHistoryWeeks(work:List<ReportWork>,expenses:List<ReportExpen
 private fun ProjectWeeklyHistory(work:List<ReportWork>,costs:List<ReportExpense>,formatter:DateTimeFormatter,onWork:(ReportWork)->Unit){
     val ctx=LocalContext.current
     val groups=projectHistoryWeeks(work,costs)
-    var expanded by rememberSaveable{mutableStateOf(groups.firstOrNull()?.let{"${it.year}-W${it.week}"}.orEmpty())}
+    var expanded by rememberSaveable{mutableStateOf("")}
     if(groups.isEmpty())AdmEmpty("Geçmiş kayıt yok","Çalışmalar ve fişler burada haftalık görünür.",Icons.Default.History)
     for(group in groups){
         val id="${group.year}-W${group.week}"

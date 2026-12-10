@@ -99,7 +99,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             scope.launch {
                 try {
                     val imported = withContext(Dispatchers.IO) { BestellingReader.read(ctx, uri) }
-                    val project = latestState.projects.singleOrNull { it.code.trim().equals(imported.project, true) }
+                    val project = latestState.projectsForCode(imported.project).singleOrNull()
                         ?: error("Proje bulunamadı veya birden fazla proje eşleşti.")
                     draftId="";openedAutoOrigin="";autoTaxChosen=false;confirm=false;reviewed=null
                     imported.year?.let{selectedYear=it}
@@ -167,7 +167,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 if(Store.load(ctx)==current){
                     val freshPlan=WeeklyFinance.plan(current,selectedYear,selectedWeek,
                         WeekStore.load(ctx)[weekKey].orEmpty(),ExpenseStore.load(ctx)[weekKey].orEmpty())
-                    val input=if(refresh)current.copy(suppressedInvoiceDrafts=current.suppressedInvoiceDrafts.filterNot{key->freshPlan.sources.any{it.key==key}}) else current
+                    val input=if(refresh)current.copy(suppressedInvoiceDrafts=current.suppressedInvoiceDrafts.filterNot{key->freshPlan.sources.any{key in WeeklyFinance.keys(current,it)}}) else current
                     val next=WeeklyInvoiceDrafts.preparePeriod(input,freshPlan,mailSnapshot)
                     if(next!=current)latestOnChange(next)
                 }
@@ -194,7 +194,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         else source!=null&&source.year==selectedYear&&source.week==selectedWeek&&source.project==selectedProjectInfo&&
             abs(calculatedSubtotal-source.subtotal)<.005
     }==true)
-    val matchesOrder = (order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week &&
+    val matchesOrder = (order == null || (selectedProjectInfo!=null&&state.projectsForCode(order.project).singleOrNull()==selectedProjectInfo && selectedWeek == order.week &&
         (order.year==null||order.year==selectedYear)&&abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true)))&&mailValid
     val matchingProformas = matchingInvoiceProformas(state, selectedProject, selectedYear, selectedWeek, order?.amount ?: subtotal, reference)
     val matchedProforma = matchingProformas.singleOrNull()

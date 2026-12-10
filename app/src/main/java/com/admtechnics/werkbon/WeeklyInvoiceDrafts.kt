@@ -48,8 +48,7 @@ internal object WeeklyInvoiceDrafts {
     }
     fun samePeriod(state:AppState,draft:InvoiceDraft,source:WeeklyFinance.Source):Boolean =
         draft.year==source.year&&draft.week==source.week&&
-            (draft.origin?.key==source.key||resolveProject(state,draft.project)==source.project||
-                draft.project.substringBefore(" - ").trim().equals(source.project.code.trim(),true))
+            resolveProject(state,draft.project)==source.project
     fun reconcile(state:AppState,offers:List<Offer>):AppState{
         val drafts=state.invoiceDrafts.filterNot{draft->
             draft.origin!=null&&resolveProject(state,draft.project)?.let{project->
@@ -61,12 +60,12 @@ internal object WeeklyInvoiceDrafts {
         for(offer in offers){
             val related=drafts.filter{samePeriod(state,it,offer.source)}
             if(related.isEmpty()){
-                if(offer.origin.key !in state.suppressedInvoiceDrafts)drafts.add(offer.create())
+                if(WeeklyFinance.keys(state,offer.source).none{it in state.suppressedInvoiceDrafts})drafts.add(offer.create())
                 continue
             }
             val prior=related.singleOrNull()?:continue
             val old=prior.origin?:continue
-            if(old.customerVat!=offer.origin.customerVat||old.key!=offer.origin.key||prior.manualAmount!=null)continue
+            if(old.customerVat!=offer.origin.customerVat||old.key !in WeeklyFinance.keys(state,offer.source)||prior.manualAmount!=null)continue
             if(old.approvalHash.isBlank()&&offer.origin.approvalHash.isBlank()&&old!=offer.origin){
                 drafts[drafts.indexOf(prior)]=prior.copy(project=offer.source.label,origin=offer.origin)
             }

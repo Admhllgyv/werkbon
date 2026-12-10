@@ -14,8 +14,9 @@ internal object TeamProjectKeys {
     fun legacy(p: Project) = hash(norm(p.code)+"|"+norm(p.customerName))
     fun distinct(p: Project) = hash("adm-project-v2|" + listOf(norm(p.code),norm(p.customerName),norm(p.name))
         .joinToString("|") { "${it.length}:$it" })
-    fun matches(p: Project,b: Binding) = norm(p.code)==norm(b.code) &&
-        norm(p.customerName)==norm(b.customer) && norm(p.name)==norm(b.name)
+    fun matches(identity:ProjectIdentity,b:Binding)=norm(identity.code)==norm(b.code)&&
+        norm(identity.customerName)==norm(b.customer)&&norm(identity.name)==norm(b.name)
+    fun matches(p:Project,b:Binding)=p.identities().any{matches(it,b)}
 
     fun parse(rows: JSONArray): List<Binding> = (0 until rows.length()).map { i ->
         val r=rows.getJSONObject(i)

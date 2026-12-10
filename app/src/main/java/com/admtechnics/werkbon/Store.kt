@@ -19,7 +19,9 @@ data class Customer(
     val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name),
     val workflow: CustomerWorkflow = CustomerWorkflow()
 )
-data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "", val archived: Boolean = false, val createdAt: Long = 0L)
+data class ProjectIdentity(val code: String, val name: String, val customerName: String)
+data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "",
+    val archived: Boolean = false, val createdAt: Long = 0L, val previous: List<ProjectIdentity> = emptyList())
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false, val vatRate: Double? = null, val pdfId: String = "", val exported: Boolean = false, val autoSource: String = "", val autoFingerprint: String = "")
 
@@ -168,7 +170,11 @@ object Store {
         o.put("workers", wa)
         
         val pa = JSONArray()
-        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName).put("city", p.city).put("archived",p.archived).put("createdAt",p.createdAt))
+        for (p in s.projects) pa.put(JSONObject().put("code", p.code).put("name", p.name).put("customerName", p.customerName).put("city", p.city).put("archived",p.archived).put("createdAt",p.createdAt).apply {
+            if(p.previous.isNotEmpty())put("previous",JSONArray(p.previous.map{ prior ->
+                JSONObject().put("code",prior.code).put("name",prior.name).put("customerName",prior.customerName)
+            }))
+        })
         o.put("projects", pa)
         
         val ca = JSONArray()
@@ -243,7 +249,13 @@ object Store {
         val pa = o.array("projects", required = true)
         for (i in 0 until pa.length()) {
             val x = pa.getJSONObject(i)
-            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", ""), x.optString("city", ""),if(x.has("archived"))x.getBoolean("archived") else false,x.optLong("createdAt",0L).also{require(it>=0)}))
+            projects.add(Project(x.getString("code"), x.getString("name"), x.optString("customerName", ""), x.optString("city", ""),if(x.has("archived"))x.getBoolean("archived") else false,x.optLong("createdAt",0L).also{require(it>=0)},
+                x.array("previous").let { previous ->
+                    (0 until previous.length()).map { index ->
+                        val prior=previous.getJSONObject(index)
+                        ProjectIdentity(prior.getString("code"),prior.getString("name"),prior.getString("customerName"))
+                    }
+                }))
         }
         
         val cats = ArrayList<String>()

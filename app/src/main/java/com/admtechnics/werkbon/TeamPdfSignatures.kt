@@ -15,6 +15,8 @@ internal object TeamPdfSignatures {
             ?: throw IllegalStateException("İmza için proje eşleşmesi bulunamadı.")
         val monday = mondayOf(year, week)
         val api = TeamApi(session)
+        val projectWeeks=weeks.mapValues{(_,rows)->rows.filter{resolveProject(state,it.project)==project}
+            .map{it.copy(project=projectLabel)}}
         val bindings=TeamCatalogSync.projectBindings(api)
         val projectKey = TeamProjectKeys.boundKey(project,bindings)
         val projectId=bindings.single { it.key==projectKey }.projectId
@@ -42,7 +44,7 @@ internal object TeamPdfSignatures {
             val end=LocalDate.parse(signature.getString("endDate"))
             val signed=TeamSignatureCoverage.parseRows(signature,start,end)
             if(signed.none { it.date>=monday&&it.date<=monday.plusDays(6) }){excluded++;continue}
-            if(!TeamSignatureCoverage.verifyRange(weeks,projectLabel,worker.name,start,end,signed)){excluded++;continue}
+            if(!TeamSignatureCoverage.verifyRange(projectWeeks,projectLabel,worker.name,start,end,signed)){excluded++;continue}
             val png=Base64.decode(signature.getString("imageBase64"),Base64.DEFAULT)
             require(png.isNotEmpty()&&png.size<=150000) { "İmza resmi geçersiz." }
             val sha=MessageDigest.getInstance("SHA-256").digest(png).joinToString("") { "%02x".format(it) }

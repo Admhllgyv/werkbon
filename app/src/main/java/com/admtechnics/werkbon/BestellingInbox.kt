@@ -52,7 +52,7 @@ internal object BestellingMailMatching {
         fun no(reason:String)=BestellingMailMatch(candidate,null,reason)
         val order=candidate.order?:return no(candidate.failure.ifBlank{"PDF okunamadı; manuel kontrol gerekli."})
         if(!order.amount.isFinite()||order.amount<=0||order.week !in 1..53)return no("Sipariş tutarı veya haftası geçersiz.")
-        val project=state.projects.singleOrNull{it.code.trim().equals(order.project,true)}
+        val project=state.projectsForCode(order.project).singleOrNull()
             ?:return no("Proje yok veya proje kodu belirsiz.")
         val customer=customerForProject(state,TeamProjectKeys.label(project))
             ?:return no("Kesin müşteri kartı bulunamadı.")
@@ -135,7 +135,7 @@ internal object BestellingInbox {
         val scoped=current.candidates.filter{candidate->
             val order=candidate.order
             customer.name in candidate.source.customerNames&&order!=null&&
-                order.project.trim().equals(source.project.code.trim(),true)&&order.week==source.week&&
+                state.projectsForCode(order.project).singleOrNull()==source.project&&order.week==source.week&&
                 (order.year==source.year||order.year==null)&&order.amount.isFinite()&&
                 kotlin.math.abs(order.amount-source.subtotal)<.005
         }

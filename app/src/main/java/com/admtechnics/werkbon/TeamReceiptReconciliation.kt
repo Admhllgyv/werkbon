@@ -165,7 +165,7 @@ internal object TeamReceiptReconciliation {
     private fun exactCancelledLocal(ctx:Context,c:RecoveryCandidate,local:Local):CancellationCandidate {
         require(c.revision>=2)
         val row=local.row
-        val project=Store.load(ctx).projects.singleOrNull{TeamProjectKeys.label(it)==row.project&&TeamProjectKeys.matches(it,c.binding)}
+        val project=resolveProject(Store.load(ctx),row.project)?.takeIf{TeamProjectKeys.matches(it,c.binding)}
             ?:error("Fişin eski proje bağlantısı farklı.")
         TeamImport.projectLabel(Store.load(ctx),project)
         check(row.id=="team_${c.id}"&&row.receiptDate==c.date.toString()&&
@@ -185,7 +185,7 @@ internal object TeamReceiptReconciliation {
         val local=candidates.singleOrNull()?:error("Fiş artık yok veya tekrarlı. Önce listeyi yenileyin.")
         check(exactCancelledLocal(ctx,c,local)==expected){"Telefondaki eski fiş değişti."}
         val state=Store.load(ctx)
-        val project=state.projects.single{TeamProjectKeys.label(it)==local.row.project}
+        val project=requireNotNull(resolveProject(state,local.row.project))
         protectPeriod(ctx,state,project,c.date)
     }
     private fun verifyCancellation(result:JSONObject,c:RecoveryCandidate):String {
@@ -242,10 +242,10 @@ internal object TeamReceiptReconciliation {
         require(c.revision>=2&&row.id=="team_${c.id}"&&TeamImport.weekKey(date)==local.week&&row.day==date.dayOfWeek.value-1)
         check(cents(row.amount)!=null&&row.category.isNotBlank()&&hash(ctx,row.image)==c.photoSha256){"Eski fiş veya fotoğrafı farklı."}
         val state=Store.load(ctx)
-        check(state.projects.count{TeamProjectKeys.label(it)==row.project}==1){"Eski proje belirsiz."}
+        check(resolveProject(state,row.project)!=null){"Eski proje belirsiz."}
         val target=state.projects.singleOrNull{TeamProjectKeys.matches(it,c.binding)}?:error("Yeni proje belirsiz.")
         check(c.category in state.categories)
-        check(row.project!=TeamProjectKeys.label(target)||date!=c.date||cents(row.amount)!=c.cents||row.category!=c.category){
+        check(resolveProject(state,row.project)!=target||date!=c.date||cents(row.amount)!=c.cents||row.category!=c.category){
             "Fişin mali bilgileri zaten aynı."
         }
         return EditCandidate(c,TeamReceiptCorrection.Located(date,row))
@@ -260,7 +260,7 @@ internal object TeamReceiptReconciliation {
         val local=locals.singleOrNull()?:error("Eski fiş yok veya çift kayıtlı.")
         check(editCandidate(ctx,c,local)==expected){"Telefondaki eski fiş değişti."}
         val state=Store.load(ctx)
-        val from=state.projects.single{TeamProjectKeys.label(it)==expected.before.row.project}
+        val from=requireNotNull(resolveProject(state,expected.before.row.project))
         val target=state.projects.single{TeamProjectKeys.matches(it,c.binding)}
         val targetLabel=TeamImport.projectLabel(state,target)
         protectPeriod(ctx,state,from,expected.before.date)
@@ -273,7 +273,7 @@ internal object TeamReceiptReconciliation {
         val op=result.getJSONObject("correction")
         val opId=op.getString("id");require(opId.matches(Regex("[a-f0-9]{32}")))
         val old=op.getJSONObject("original");val change=op.getJSONObject("change");val row=result.getJSONObject("receipt")
-        val from=Store.load(ctx).projects.singleOrNull{TeamProjectKeys.label(it)==before.row.project}
+        val from=resolveProject(Store.load(ctx),before.row.project)
             ?:error("Eski proje bulunamadı.")
         val oldBinding=bindings.singleOrNull{TeamProjectKeys.matches(from,it)}
             ?:error("Eski proje portalda kesin eşleşmedi.")
@@ -344,7 +344,8 @@ internal object TeamReceiptReconciliation {
             row.getString("category")
             row.nullString("photoSha256")?.let{require(it.matches(Regex("[a-f0-9]{64}")))}
         }
-        val projects=Store.load(ctx).projects
+        val state=Store.load(ctx)
+        val projects=state.projects
         val local=ExpenseStore.load(ctx).flatMap{(week,rows)->rows.map{Local(week,it)}}
         val canonical=local.filter{TeamReceiptCorrection.isPortalSource(it.row.id)}.groupBy{it.row.id.removePrefix("team_")}
         val legacy=local.filter{it.row.id.startsWith("team_")&&!TeamReceiptCorrection.isPortalSource(it.row.id)}
@@ -389,7 +390,7 @@ internal object TeamReceiptReconciliation {
                     val remoteCents=if(r.isNull("amountCents"))null else r.getLong("amountCents")
                     if(localCents==null||remoteCents==null||localCents!=remoteCents)problems.add("Tutar")
                     if(row.category!=r.getString("category"))problems.add("Kategori")
-                    val project=projects.singleOrNull{TeamProjectKeys.label(it)==row.project}
+                    val project=resolveProject(state,row.project)
                     val binding=r.optJSONObject("binding")?.let{TeamProjectKeys.parse(org.json.JSONArray().put(it)).single()}
                     if(project==null||binding==null||binding.projectId!=r.nullString("projectId")||
                         !binding.key.matches(Regex("[a-f0-9]{64}"))||!TeamProjectKeys.matches(project,binding))problems.add("Proje bağlantısı")

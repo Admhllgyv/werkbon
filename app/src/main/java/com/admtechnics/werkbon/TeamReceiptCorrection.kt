@@ -222,7 +222,7 @@ internal object TeamReceiptCorrection {
     private fun validateLocal(ctx:Context,j:Journal,allowApplied:Boolean) {
         val state=Store.load(ctx)
         for(loc in listOfNotNull(j.before,j.after)){
-            require(state.projects.count{TeamProjectKeys.label(it)==loc.row.project}==1){"Yerel proje eşleşmesi belirsiz."}
+            require(resolveProject(state,loc.row.project)!=null){"Yerel proje eşleşmesi belirsiz."}
             TeamCorrectionSync.checkLedgerInvoice(ctx,state,loc.row.project,loc.date)
         }
         check(photo(ctx,j.before)==j.photoHash){"Fişin orijinal fotoğrafı değişti."}
@@ -288,7 +288,7 @@ internal object TeamReceiptCorrection {
         write(ctx,root)
     }
     private fun remoteProject(state:AppState,loc:Located,bindings:List<TeamProjectKeys.Binding>):String {
-        val project=state.projects.singleOrNull{TeamProjectKeys.label(it)==loc.row.project}
+        val project=resolveProject(state,loc.row.project)
             ?:error("Yerel proje bağlantısı belirsiz.")
         return bindings.singleOrNull{TeamProjectKeys.matches(project,it)}?.projectId
             ?:error("Proje portal ile kesin eşleşmemiş. Katalog eşitlemesini kontrol edin.")

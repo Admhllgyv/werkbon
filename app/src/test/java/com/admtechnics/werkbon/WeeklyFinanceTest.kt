@@ -12,6 +12,50 @@ class WeeklyFinanceTest {
     private val state=Store.defaults().copy(customers=listOf(customer,direct),projects=listOf(project,other),proformas=emptyList())
     private val rows=listOf(WorkEntry(0,label,"Synthetic worker",420,45,945),WorkEntry(0,TeamProjectKeys.label(other),"Synthetic worker",420,45,945))
     private fun plan(s:AppState=state,work:List<WorkEntry> = rows)=WeeklyFinance.plan(s,2026,50,work,listOf(Expense("synthetic",0,label,"Parking",10.0,"")))
+    @Test fun oldDuplicateCanBeCorrectedWithoutMixingCustomerRows(){
+        val duplicate=other.copy(code=project.code)
+        val legacy=state.copy(projects=listOf(project,duplicate))
+        val oldDutch=TeamProjectKeys.label(duplicate)
+        val work=listOf(rows.first(),rows.last().copy(project=oldDutch))
+        assertTrue(plan(legacy,work).sources.isEmpty())
+        val edited=editProject(legacy,project,project.copy(code="TEST-NEW"))
+        val fixed=legacy.copy(projects=listOf(edited,duplicate))
+        val repaired=plan(fixed,work)
+        assertEquals(listOf(240.0,330.0),repaired.sources.map{it.subtotal}.sorted())
+        assertEquals(customer,customerForProject(fixed,label))
+        assertEquals(direct,customerForProject(fixed,oldDutch))
+        assertNull(resolveProject(fixed,project.code))
+        val invoice=SentInvoice("TEST-INV","10/12/2026",customer.name,label,330.0,workYear=2026,workWeek=50,
+            workProjectCode=project.code,workCustomerVat=customer.btw)
+        val invoiced=fixed.copy(sentInvoices=listOf(invoice))
+        assertEquals(invoice,BillitManager.duplicateWork(invoiced,TeamProjectKeys.label(edited),2026,50))
+        assertNull(BillitManager.duplicateWork(invoiced,oldDutch,2026,50))
+        assertEquals(TeamProjectKeys.label(edited),repaired.sources.single{it.customer==customer}.label)
+    }
+
+    @Test fun refreshRestoresDeletedProformaAfterUniqueCodeChangeAndKeepsOriginals(){
+        val prepared=WeeklyFinance.reconcile(state,plan()).state
+        val draft=prepared.proformas.single()
+        val removed=WeeklyFinance.delete(prepared,draft,plan().sources.single{it.project==project})
+        val edited=editProject(state,project,project.copy(code="TEST-NEW"))
+        val updated=removed.copy(projects=listOf(edited,other))
+        val current=plan(updated)
+        assertTrue(WeeklyFinance.reconcile(updated,current).state.proformas.isEmpty())
+        val refreshed=WeeklyFinance.refresh(updated,current).state.proformas.single()
+        assertEquals(330.0,refreshed.subtotal,.001)
+        assertEquals(TeamProjectKeys.label(edited),refreshed.projectName)
+        val original=draft.copy(exported=true,pdfId="original")
+        val archived=updated.copy(proformas=listOf(original))
+        assertEquals(listOf(original),WeeklyFinance.refresh(archived,current).state.proformas)
+    }
+
+    @Test fun pendingOrdersDoNotCountAProformaForADirectBillingCustomer(){
+        val prepared=WeeklyFinance.reconcile(state,plan()).state
+        assertTrue(homeLocalApprovals(prepared,plan(prepared),BestellingInbox.Snapshot()).isEmpty())
+        val needsOrder=prepared.copy(customers=listOf(customer.copy(workflow=CustomerWorkflow(bestellingRequired=true)),direct))
+        assertEquals(listOf("Bestelling bekleniyor"),homeLocalApprovals(needsOrder,plan(needsOrder),BestellingInbox.Snapshot()).map{it.title})
+    }
+
     @Test fun automaticDraftIsUniqueAndDirectCustomerNeverGetsProforma(){
         val next=WeeklyFinance.reconcile(state,plan()).state
         val draft=next.proformas.single()

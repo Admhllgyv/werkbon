@@ -121,7 +121,7 @@ internal fun ProformaScreen(
             AdmSection("Haftanın proformaları",Icons.Default.Description)
             Text("Werkbon saatleri ve fişlerinden otomatik hazırlanan taslaklar. Gönderilmiş belgeler değişmez.",style=MaterialTheme.typography.bodySmall)
             AdmAction("Yenile",{sync(true);if(!failed)notice="Haftanın proformaları güncellendi."},icon=Icons.Default.Refresh,primary=false)
-            if(plan.sources.any{it.key in state.suppressedProformas})
+            if(plan.sources.any{source->WeeklyFinance.keys(state,source).any{it in state.suppressedProformas}})
                 Text("Silinen taslaklar otomatik geri gelmez. Yenile ile tekrar hazırlanabilir.",style=MaterialTheme.typography.bodySmall)
             val direct=plan.sources.count{!it.customer.proformaRequired}
             if(direct>0)Text(direct.toString()+" proje proforma istemiyor; doğrudan fatura akışını kullanın.",style=MaterialTheme.typography.bodySmall)

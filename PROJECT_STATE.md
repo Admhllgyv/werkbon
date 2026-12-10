@@ -3,7 +3,11 @@
 Development branch: `werkbon-2.4-calendar-weekly-signatures`.
 The main branch and current Hostinger deployment have not been released from this branch.
 
-## Active candidate — 2.5.1-rc18
+## Active candidate — 2.5.1-rc19
+
+Project code corrections on `werkbon-2.5.1-codex` preserve historical records and the portal's existing project identity. Home and project history actions now follow the selected project and week. Proforma refresh and invoice checks use the same project resolution. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md) for verification and remaining acceptance checks.
+
+## Earlier candidate — 2.5.1-rc18
 
 Development branch `werkbon-2.5.1-codex`. RC17 automation failed on the changed invoice-draft UI path. The follow-up fixes local draft editing and document routing, with targeted OCR and BE/NL regressions. Continue from [CODEX_HANDOFF.md](CODEX_HANDOFF.md). Schema 32 and live Hostinger are unchanged. All five jobs passed for source `4fb086e` in [run 48627607421](https://github.com/Admhllgyv/werkbon/actions/runs/48627607421). The verified [matched package 16444994720](https://github.com/Admhllgyv/werkbon/actions/runs/48627607421/artifacts/16444994720) is ready for an isolated device and portal pilot.
 

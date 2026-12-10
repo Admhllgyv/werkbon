@@ -564,7 +564,13 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Proje kazancı nasıl hesaplanıyor?").assertExists()
         compose.onNodeWithText("Belgeler ve faturalar").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Haftalık çalışma ve fiş geçmişi").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Haftanın fişleri").assertDoesNotExist()
+        val week=compose.onNodeWithText("2026 · Hafta 48")
+        week.performScrollTo().performClick()
         compose.onNodeWithText("Haftanın fişleri").performScrollTo().assertIsDisplayed()
+        week.performScrollTo().performClick()
+        compose.onNodeWithText("Haftanın fişleri").assertDoesNotExist()
+        week.performScrollTo().performClick()
         compose.onAllNodesWithText("€56,00").onFirst().assertExists()
         captureScreenRoboImage("build/outputs/design/19-project-details.png")
         compose.onNodeWithText("Projeyi sil").performScrollTo().assertIsNotEnabled()
@@ -572,6 +578,36 @@ class WorkUiRegressionTest {
         compose.onNodeWithText(invoice.invoiceNumber).performClick()
         compose.onNodeWithText("Fatura aktarım kaydı").assertIsDisplayed()
         compose.onNodeWithText("Faturanın PDF’si ve gönderim/ödeme durumu Billit’ten takip edilir.").assertExists()
+    }
+
+    @Test fun dashboardProjectOpensOnlyItsOwnWerkbonActions(){
+        val second=Project("TEST-B","Synthetic second site",fixture.customers.single().name)
+        val secondLabel=TeamProjectKeys.label(second)
+        val local=fixture.copy(projects=fixture.projects+second)
+        WeekStore.save(context,mapOf("2026-W48" to listOf(original,original.copy(project=secondLabel,day=1))))
+        Store.save(context,local)
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { DashboardScreen(local,{}) } }
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
+        compose.onAllNodesWithText("Güncel PDF oluştur").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithText("Werkbon PDF").performScrollTo().performClick()
+        compose.onAllNodesWithText("Güncel PDF oluştur").assertCountEquals(2)
+    }
+
+    @Test fun existingProjectCodeCanBeEditedWithoutChangingStoredHours(){
+        compose.setContent {
+            var state by remember { mutableStateOf(Store.load(context)) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                ProjectsScreen(state){changed->Store.save(context,changed);state=Store.load(context)}
+            }
+        }
+        compose.onNodeWithContentDescription("Projeyi düzenle · G26001").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("G26001")).performScrollTo().performTextReplacement("TEST-NEW")
+        compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        assertEquals("TEST-NEW",Store.load(context).projects.single().code)
+        assertEquals("TEST-NEW",resolveProject(Store.load(context),projectLabel)?.code)
+        assertEquals(listOf(original),WeekStore.load(context).getValue("2026-W48"))
+        compose.onNodeWithText("TEST-NEW · Antwerpen").performScrollTo().assertExists()
     }
 
     @Test fun projectHistoryGroupsReceiptsAfterTheirOwnWeekIncludingReceiptOnlyWeek(){

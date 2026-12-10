@@ -29,14 +29,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal data class HomeApproval(val title:String,val detail:String,val target:Int,val action:String="")
-internal fun homeLocalApprovals(state:AppState):List<HomeApproval> =
-    state.visibleProformas.filter{it.invoiceNumber.isBlank()}.mapNotNull{p->
-        when{
-            requiresProforma(state,p)&&p.reference.isBlank()->HomeApproval("Bestelling onayı",p.projectName+" · "+p.year+" / W"+p.week,4)
-            !requiresProforma(state,p)||p.reference.isNotBlank()->HomeApproval("Fatura kontrolü",p.projectName+" · "+p.year+" / W"+p.week,5)
-            else->null
-        }
-    }
+internal fun homeLocalApprovals(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<HomeApproval> {
+    val ready=WeeklyInvoiceDrafts.offers(state,plan,mail).map{it.source.key}.toSet()
+    return plan.sources.filter{source->
+        source.customer.workflow.bestellingRequired&&source.key !in ready&&
+            state.visibleProformas.none{WeeklyFinance.samePeriod(state,it,source)&&it.reference.isNotBlank()}
+    }.map{source->HomeApproval("Bestelling bekleniyor","${source.label} · ${source.year} / W${source.week}",5)}
+}
 
 @Composable
 internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier){
@@ -57,16 +56,29 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
     var week by rememberSaveable{mutableStateOf(WeekNav.week)}
     val workRevision by WeekStore.changes.collectAsState()
     val entries=remember(year,week,workRevision){WeekStore.load(ctx)["$year-W$week"].orEmpty()}
-    val costs=remember(year,week,workRevision){ExpenseStore.load(ctx)["$year-W$week"].orEmpty()}
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val costs=remember(year,week,expenseRevision){ExpenseStore.load(ctx)["$year-W$week"].orEmpty()}
     val start=mondayOf(year,week)
     val work=reportWork(mapOf("$year-W$week" to entries))
     val finance=periodFinance(state,work,start,start.plusDays(6))
-    val labels=(entries.map{it.project}+costs.map{it.project}).distinct()
+    val labels=(entries.map{it.project}+costs.map{it.project}).map{WeeklyFinance.projectLabel(state,it)}.distinct()
     val docs=remember(year,week,state,workRevision){DocumentStore.load(ctx).filter{it.year==year&&it.week==week}}
     val pros=state.visibleProformas.filter{it.year==year&&it.week==week}
     val invs=state.visibleInvoices.filter{it.workYear==year&&it.workWeek==week}
-    val approvals=homeLocalApprovals(state)
-    val readyMail=BestellingMailMatching.matches(state,mail.candidates).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
+    val approvals=remember(state,workRevision,expenseRevision,mail){
+        if(state.customers.none{it.workflow.bestellingRequired})return@remember emptyList()
+        val allWork=WeekStore.load(ctx)
+        val allCosts=ExpenseStore.load(ctx)
+        allWork.flatMap{(key,rows)->
+            val y=key.substringBefore("-W").toIntOrNull()?:return@flatMap emptyList()
+            val w=key.substringAfter("-W").toIntOrNull()?:return@flatMap emptyList()
+            if(y !in 1900..9999||w !in 1..LocalDate.of(y,12,28).get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+                return@flatMap emptyList()
+            homeLocalApprovals(state,WeeklyFinance.plan(state,y,w,rows,allCosts[key].orEmpty()),mail)
+        }
+    }
+    val readyMail=BestellingInbox.reviewMatches(state,mail).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
+    var pdfProject by rememberSaveable{mutableStateOf<String?>(null)}
     var sheet by remember{mutableStateOf("")}
     var activePdf by remember{mutableStateOf<File?>(null)}
     var pdfBusy by remember{mutableStateOf(false)}
@@ -122,7 +134,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
             HomeTile("Fiş ekle",Icons.Default.ReceiptLong,Modifier.weight(1f)){sheet="receipt"}
-            HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){sheet="pdf"}
+            HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){pdfProject=null;sheet="pdf"}
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
             HomeTile("Proformalar",Icons.Default.Description,Modifier.weight(1f),pros.size.toString()){sheet="pro"}
@@ -132,7 +144,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         AdmCard(padding=0.dp){
             if(labels.isEmpty()&&pros.isEmpty()&&invs.isEmpty())AdmEmpty("Belge yok","Bu haftanın belgeleri burada görünür.",Icons.Default.Description)
             labels.forEach{label->
-                AdmListRow(label,"Werkbon · "+if(docs.any{it.type==DocumentType.WERKBON&&it.projectLabel==label})"PDF arşivde" else "Oluşturulabilir",Icons.Default.PictureAsPdf,onClick={sheet="pdf"})
+                AdmListRow(label,"Werkbon · "+if(docs.any{it.type==DocumentType.WERKBON&&WeeklyFinance.projectLabel(state,it.projectLabel)==label})"PDF arşivde" else "Oluşturulabilir",Icons.Default.PictureAsPdf,onClick={pdfProject=label;sheet="pdf"})
                 AdmDivider()
             }
             pros.forEach{p->AdmListRow(p.projectName,proformaDocumentLabel(state,p)+" · "+money(p.subtotal),Icons.Default.Description,onClick={sheet="pro"});AdmDivider()}
@@ -156,7 +168,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
             if(portalError.isNotBlank()) FinanceNotice(portalError,true)
         }
     }else if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
-        {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else "$year · Hafta $week"){
+        {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else if(sheet=="pdf"&&pdfProject!=null)pdfProject.orEmpty() else "$year · Hafta $week"){
         when(sheet){
             "work","receipt"->{
                 val action=sheet
@@ -177,10 +189,10 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 if(pdfBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(message.isNotBlank())FinanceNotice(message,true)
                 if(labels.isEmpty())AdmEmpty("Çalışma yok","Bu haftaya çalışma veya fiş ekleyin.",Icons.Default.PictureAsPdf)
-                labels.forEach{label->
+                labels.filter{pdfProject==null||it==pdfProject}.forEach{label->
                     AdmCard{
                         AdmListRow(label,"Werkbon",Icons.Default.PictureAsPdf)
-                        val original=docs.filter{it.type==DocumentType.WERKBON&&it.projectLabel==label}.maxByOrNull{it.createdAt}
+                        val original=docs.filter{it.type==DocumentType.WERKBON&&WeeklyFinance.projectLabel(state,it.projectLabel)==label}.maxByOrNull{it.createdAt}
                         if(original!=null)AdmAction("Orijinal PDF",{val file=DocumentStore.file(ctx,original);if(file!=null){sheet="";activePdf=file}else message="Orijinal PDF doğrulanamadı."},icon=Icons.Default.PictureAsPdf,primary=false,enabled=!pdfBusy)
                         AdmAction("Güncel PDF oluştur",{generate(label)},icon=Icons.Default.Add,enabled=!pdfBusy)
                     }

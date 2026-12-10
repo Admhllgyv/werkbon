@@ -2102,6 +2102,30 @@ integration('APK project-only catalog refreshes choices and signature policy ind
   assert.equal((await get()).find(p=>p.code==='TEST').id,f.pid);
 });
 
+integration('exact project code correction keeps the portal id, assignments and historical work',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-project-catalog';
+  const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic BE'};
+  const b={sourceKey:'b'.repeat(64),code:'SECOND',name:'Other site',city:'Ninove',customerName:'Synthetic NL'};
+  const payload=projects=>({strictProjectIdentity:true,catalogComplete:true,projects,customerWorkflows:[]});
+  const put=(projects,token=f.admin)=>f.request('PUT',url,payload(projects),token);
+  const old=await f.entry();
+  assert.equal((await put([a,b])).status,200);
+  const previousIdentity={code:a.code,name:a.name,customerName:a.customerName};
+  const corrected={...a,code:'FIXED',name:'New name',previousIdentity};
+  assert.equal((await put([corrected,b],f.employee)).status,403);
+  assert.equal((await put([{...corrected,previousIdentity:{...previousIdentity,customerName:b.customerName}},b])).status,409);
+  assert.equal((await put([{...corrected,code:b.code},b])).status,409);
+  const result=await put([corrected,b]);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(result.data.projectLinks.find(p=>p.sourceKey===a.sourceKey).id,f.pid);
+  assert.equal((await put([corrected,b])).status,200);
+  assert.equal((await put([a,b])).status,409);
+  assert.equal((await f.db.one('SELECT project_id FROM entries WHERE id=?',[old.id])).project_id,f.pid);
+  const visible=(await f.request('GET','/api/projects',undefined,f.employee)).data.projects;
+  assert.deepEqual(visible.map(p=>[p.id,p.code,p.customerName]),[[f.pid,'FIXED',a.customerName]]);
+  assert.equal((await f.db.one('SELECT customer_name FROM apk_project_links WHERE source_key=?',[b.sourceKey])).customer_name,b.customerName);
+});
+
 integration('automatic snapshots cannot retire omitted portal projects or clear their history and policy',async t=>{
   const f=await fixture(t);
   const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Example customer'};

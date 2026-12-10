@@ -169,7 +169,8 @@ internal object TeamCatalogSync {
         }.toMap()
         fun makeRow(record:Triple<String,Int,WorkEntry>,includeRate:Boolean,worker:Worker?=null):JSONObject?{
             val (key,index,e)=record
-            val projectKey=keys[e.project]?:return null
+            val label=resolveProject(state,e.project)?.let(TeamProjectKeys::label)?:return null
+            val projectKey=keys[label]?:return null
             if(!Regex("[a-f0-9]{64}").matches(projectKey))return null
             if(e.sourceId.startsWith("team:")&&!TeamLocalWorkAuthority.matchesPortal(ctx,e.sourceId,url))return null
             val source=e.sourceId.ifBlank{stable("$key|$index|${e.worker}|${e.project}|${e.start}|${e.pause}|${e.end}")}
@@ -245,8 +246,15 @@ internal object TeamCatalogSync {
         }
         for (p in state.projects) {
             val sourceKey = keyByLabel.getValue(TeamProjectKeys.label(p))
-            projects.put(JSONObject().put("sourceKey",sourceKey).put("code",p.code)
-                .put("name",p.name).put("city",p.city).put("customerName",p.customerName).put("active",!p.archived))
+            val row=JSONObject().put("sourceKey",sourceKey).put("code",p.code)
+                .put("name",p.name).put("city",p.city).put("customerName",p.customerName).put("active",!p.archived)
+            val bound=bindings.singleOrNull{ it.key==sourceKey }
+            if(bound!=null&&!TeamProjectKeys.matches(p.identity(),bound)){
+                check(p.previous.any{TeamProjectKeys.matches(it,bound)})
+                row.put("previousIdentity",JSONObject().put("code",bound.code).put("name",bound.name)
+                    .put("customerName",bound.customer))
+            }
+            projects.put(row)
         }
         val customerWorkflows=JSONArray()
         for(customer in state.customers){
@@ -283,7 +291,7 @@ internal object TeamCatalogSync {
         val rows = JSONArray()
         for ((key, entries) in WeekStore.load(ctx)) for ((index, e) in entries.withIndex()) {
             require(byName.containsKey(e.worker)) { "Çalışma kaydındaki çalışan yok: ${e.worker}" }
-            val projectKey = keyByLabel[e.project] ?: throw IllegalArgumentException("Çalışma kaydındaki proje bulunamadı: ${e.project}")
+            val projectKey = resolveProject(state,e.project)?.let{keyByLabel[TeamProjectKeys.label(it)]} ?: throw IllegalArgumentException("Çalışma kaydındaki proje bulunamadı: ${e.project}")
             require(e.start in 0..1439 && e.end in 1..1439 && e.end > e.start + e.pause) { "Geçersiz saat kaydı: $key" }
             val sourceId = if(e.sourceId.isNotBlank()) e.sourceId else stable("$key|$index|${e.worker}|${e.project}|${e.start}|${e.pause}|${e.end}")
             val date=isoDate(key,e.day)

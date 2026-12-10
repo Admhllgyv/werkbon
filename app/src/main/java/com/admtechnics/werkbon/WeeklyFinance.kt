@@ -28,9 +28,7 @@ internal object WeeklyFinance {
     /** Project names are historical snapshots; only a unique existing code may join aliases.
      * This is a read-time grouping, not a rewrite of work, receipts or signed originals. */
     fun projectLabel(state:AppState,label:String):String {
-        val project=resolveProject(state,label)?:return label
-        return if(state.projects.count{it.code.trim().equals(project.code.trim(),true)}==1)
-            TeamProjectKeys.label(project) else label
+        return resolveProject(state,label)?.let(TeamProjectKeys::label) ?: label
     }
     fun plan(state:AppState,year:Int,week:Int,work:List<WorkEntry>,expenses:List<Expense>):Plan{
         require(year in 1900..9999&&week in 1..LocalDate.of(year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
@@ -70,8 +68,7 @@ internal object WeeklyFinance {
     }
     fun samePeriod(state:AppState,record:Proforma,source:Source):Boolean =
         record.year==source.year&&record.week==source.week&&
-            (record.autoSource==source.key||resolveProject(state,record.projectName)==source.project||
-                record.projectName.substringBefore(" - ").trim().equals(source.project.code.trim(),true))
+            resolveProject(state,record.projectName)==source.project
     /** Reuse only an explicitly chosen, consistent VAT rate for this same project and VAT identity.
      * Never infer VAT from the country or from a document without a saved tax choice. */
     private fun previousVat(state:AppState,source:Source):Double? =
@@ -88,7 +85,7 @@ internal object WeeklyFinance {
         for(source in plan.sources.filter{it.customer.proformaRequired}){
             val existing=records.filter{samePeriod(state,it,source)}
             if(existing.isEmpty()){
-                if(source.key !in state.suppressedProformas)records.add(source.proforma(vat=previousVat(state,source)))
+                if(keys(state,source).none{it in state.suppressedProformas})records.add(source.proforma(vat=previousVat(state,source)))
                 continue
             }
             val prior=existing.singleOrNull()
@@ -96,7 +93,7 @@ internal object WeeklyFinance {
                 warnings.add(source.label+" · Dönem belgesi belirsiz veya müşteri değişmiş; otomatik belge oluşturulmadı.")
                 continue
             }
-            if(prior.autoSource==source.key&&prior.canEditLocally()){
+            if(prior.autoSource in keys(state,source)&&prior.canEditLocally()){
                 if(prior.autoFingerprint!=source.fingerprint||prior.items!=source.items||abs(prior.subtotal-source.subtotal)>=.005){
                     // Recompute the unsent document; retain an explicit choice only for the same VAT identity.
                     val vat=prior.vatRate.takeIf{prior.customerVat.isNotBlank()&&proformaMatchesCustomer(prior,source.customer)}
@@ -134,6 +131,9 @@ internal object WeeklyFinance {
         return state.copy(proformas=state.proformas.filterNot{it.id==record.id},
             suppressedProformas=(state.suppressedProformas+listOf(key).filter{it.isNotBlank()}).distinct())
     }
+    fun keys(state:AppState,source:Source):Set<String> = (listOf(source.key)+source.project.previous
+        .filter{state.projectsForCode(it.code).singleOrNull()==source.project}
+        .map{digest(source.year,source.week,it.code.trim().uppercase(Locale.ROOT))}).toSet()
     fun refresh(state:AppState,plan:Plan):Result =
-        reconcile(state.copy(suppressedProformas=state.suppressedProformas.filterNot{key->plan.sources.any{it.key==key}}),plan)
+        reconcile(state.copy(suppressedProformas=state.suppressedProformas.filterNot{key->plan.sources.any{key in keys(state,it)}}),plan)
 }

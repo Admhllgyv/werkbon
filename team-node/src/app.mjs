@@ -556,6 +556,15 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return {links:rows.map(r=>({sourceKey:r.source_key,projectId:r.project_id,customerName:r.customer_name,code:r.code,name:r.name,city:r.city,active:Number(r.active)===1}))};
   });
 
+  function parsePreviousProject(input){
+    if(input===undefined)return null;
+    if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3||
+      !['code','name','customerName'].every(key=>typeof input[key]==='string')||
+      !input.code.trim()||input.code.length>80||!input.name.trim()||input.name.length>200||input.customerName.length>200)
+      fail(422,'Önceki proje kimliği geçersiz.');
+    return {code:input.code.trim(),name:input.name.trim(),customerName:input.customerName.trim()};
+  }
+
   async function upsertApkProjects(c,projects,strictProjectIdentity,stamp,completeCatalog=false,automatic=false){
     const projectIdentity=(code,customer,name)=>JSON.stringify([code,customer,name].map(v=>String(v||'').trim().toUpperCase()));
       const projectIds = new Map();
@@ -569,8 +578,17 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       for (const p of projects) {
         if(strictProjectIdentity){
           const identity=projectIdentity(p.code,p.customerName,p.name),old=boundByKey.get(p.sourceKey);
-          if(old&&projectIdentity(old.code,old.customer_name,old.name)!==identity)
-            fail(409,'Proje bağlantısı farklı bir projeye ait. Eski kayıtlar korunuyor; yeniden eşitleyin.');
+          const previous=p.previousIdentity;
+          if(old&&projectIdentity(old.code,old.customer_name,old.name)!==identity){
+            if(!previous||projectIdentity(previous.code,previous.customerName,previous.name)!==
+                projectIdentity(old.code,old.customer_name,old.name))
+              fail(409,'Proje bağlantısı değişmiş. Portal kayıtları korunuyor; yeniden eşitleyin.');
+            if(old.code.trim().toUpperCase()!==p.code.trim().toUpperCase()){
+              const other=await c.one('SELECT id FROM projects WHERE UPPER(TRIM(code))=? AND id<>? LIMIT 1',
+                [p.code.trim().toUpperCase(),old.project_id]);
+              if(other)fail(409,'Yeni proje kodu portaldaki başka bir kayda ait.');
+            }
+          }else if(!old&&previous)fail(409,'Düzenlenen projenin portal bağlantısı bulunamadı.');
           const linked=boundByIdentity.get(identity)||[];
           if(linked.length>1||(linked.length===1&&linked[0]!==p.sourceKey))
             fail(409,'Proje bağlantısı değişti veya belirsiz. Eski kayıtlar korunuyor; yeniden eşitleyin.');
@@ -658,7 +676,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       const sourceKey=clean(p.sourceKey,64);
       if(!/^[a-f0-9]{64}$/.test(sourceKey))fail(422,'Proje kimliği geçersiz.');
       if(p.active!==undefined&&typeof p.active!=='boolean')fail(422,'Proje aktiflik bilgisi geçersiz.');
-      return {sourceKey,code:clean(p.code,80),name:clean(p.name,200),city:clean(p.city,100,true),customerName:clean(p.customerName,200,true),active:p.active!==false};
+      return {sourceKey,code:clean(p.code,80),name:clean(p.name,200),city:clean(p.city,100,true),customerName:clean(p.customerName,200,true),active:p.active!==false,previousIdentity:parsePreviousProject(p.previousIdentity)};
     });
     const identities=projects.map(p=>JSON.stringify([p.code,p.customerName,p.name].map(v=>v.toUpperCase())));
     if(new Set(projects.map(p=>p.sourceKey)).size!==projects.length||new Set(identities).size!==projects.length)fail(422,'Proje kimliği tekrarlı.');
@@ -707,7 +725,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const projects = input.projects.map(p => {
       if (!p||p.active!==undefined&&typeof p.active!=='boolean') fail(422, 'Proje bilgisi geçersiz.');
       return { sourceKey:label(p.sourceKey, 128), code:label(p.code, 80),
-        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200), active:p.active!==false };
+        name:label(p.name, 200), city:nullable(p.city, 100), customerName:nullable(p.customerName, 200), active:p.active!==false,previousIdentity:parsePreviousProject(p.previousIdentity) };
     });
     const work = input.work.map(w => {
       if (!w || !Number.isInteger(w.breakMinutes) || w.breakMinutes < 0 || w.breakMinutes > 720) fail(422, 'Mola geçersiz.');

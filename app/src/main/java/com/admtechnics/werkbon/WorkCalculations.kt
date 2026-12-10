@@ -6,13 +6,31 @@ import java.text.Collator
 fun money(value: Double): String = "€" + String.format(Locale.GERMANY, "%,.2f", value)
 fun hoursText(value: Double): String = String.format(Locale.GERMANY, "%.2f", value).trimEnd('0').trimEnd(',')
 
-/** Full labels are snapshots. A unique project code also resolves after a project rename. */
+internal fun Project.identity()=ProjectIdentity(code,name,customerName)
+internal fun Project.identities()=listOf(identity())+previous
+internal fun ProjectIdentity.label()="$code - $name"
+
+internal fun AppState.projectsForCode(code:String):List<Project> = projects.filter { p ->
+    p.identities().any { it.code.trim().equals(code.trim(),true) }
+}
+
+/** Full recorded labels disambiguate legacy reused codes. A bare code is usable only with one owner. */
 fun resolveProject(state: AppState, label: String): Project? {
     val normalized = label.trim()
-    state.projects.singleOrNull { "${it.code} - ${it.name}".trim() == normalized }?.let { return it }
-    val code = normalized.substringBefore(" - ").trim()
-    if (code.isBlank()) return null
-    return state.projects.singleOrNull { it.code.trim().equals(code, ignoreCase = true) }
+    if(normalized.isEmpty())return null
+    val exact=state.projects.filter{p->p.identities().any{it.label().trim().equals(normalized,true)}}
+    if(exact.isNotEmpty())return exact.singleOrNull()
+    return state.projectsForCode(normalized.substringBefore(" - ")).singleOrNull()
+}
+
+internal fun editProject(state:AppState,original:Project,edited:Project):Project {
+    require(state.projects.count{it==original}==1){"Birden fazla aynı proje kaydı var."}
+    val changed=edited.identity()!=original.identity()
+    if(!changed)return edited
+    require(state.projectsForCode(edited.code).none{it!=original}){
+        "Bu proje kodu başka bir projeye veya geçmiş kaydına bağlı. Benzersiz bir kod girin."
+    }
+    return edited.copy(previous=(original.previous+original.identity()).distinct().filterNot{it==edited.identity()})
 }
 
 fun customerForProject(state: AppState, label: String): Customer? {
