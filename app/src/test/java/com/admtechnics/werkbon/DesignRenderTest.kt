@@ -76,7 +76,8 @@ class DesignRenderTest {
     }
     private fun capture(tab:Int,name:String,fontScale:Float=1f) {
         launch(tab,fontScale)
-        if (tab == 4 || tab == 5) {
+        if(tab==4)compose.onNodeWithText("Haftanın proformaları").assertExists()
+        if (tab == 5) {
             compose.onNodeWithText("Proje seçin").performClick()
             val project=fixture.projects.first()
             compose.onAllNodesWithText("${project.code} - ${project.name}").onLast().performClick()

@@ -1,3 +1,8 @@
+# Current checkpoint — 10 December 2026, invoice draft planning foundation
+
+- Project tests passed all five CI stages in 48557611328. Proforma source a5289295c1975fe524b569b188dd29d6826eb50c: 322 of 323 Android tests passed; old DesignRenderTest capture still selected removed Proje seçin in Proforma. Corrected capture to assert weekly list instead. Other three jobs succeeded. 
+- Added persisted draft origin and deletion suppression (backward compatible JSON), pure automatic draft planner for direct and uniquely matched Bestellung customers, regression tests. This commit is the foundation only: NOT YET wired into production UI or foreground. Next wire InvoicesScreen and foreground carefully; auto draft requires fresh origin and explicit BTW selection, matching mailbox review before send. WhatsApp invoice-ready notice still pending. No real send, settings change or deployment. Owner wants ONE final APK only after complete CI and whole list; not an intermediate package.
+
 # Current checkpoint — 10 December 2026, automatic weekly Proforma
 
 - RC14 project navigation test correction 35a8921fd6cc6a402ba27b937bcc81c528d53313 CI pending at preparation. Owner wants one final APK, all requested tabs except Settings. Added local weekly source reconciliation, customer-specific automatic Proforma drafts, durable suppression, explicit VAT selection, fresh PDF on demand and preserved exported/approved originals. Bestelling remains only in invoices. Changed tests verify immutable old PDF, revision, suppression, direct customers, conflicts and no duplicate. Existing legacy documents remain visible. No deployment, no real external send. Automatic invoice drafts and notice integration remain next; final build not yet verified.

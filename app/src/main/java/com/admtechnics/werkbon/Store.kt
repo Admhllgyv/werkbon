@@ -23,6 +23,22 @@ data class Project(val code: String, val name: String, val customerName: String 
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
 data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false, val vatRate: Double? = null, val pdfId: String = "", val exported: Boolean = false, val autoSource: String = "", val autoFingerprint: String = "")
 
+data class InvoiceDraftOrigin(
+    val key:String,val fingerprint:String,val customerVat:String,val subtotal:Double,val approvalHash:String=""
+){
+    init{
+        require(key.matches(Regex("[a-f0-9]{64}"))&&fingerprint.matches(Regex("[a-f0-9]{64}")))
+        require(customerVat.isNotBlank()&&subtotal.isFinite()&&subtotal>0)
+        require(approvalHash.isBlank()||approvalHash.matches(Regex("[a-f0-9]{64}")))
+    }
+    internal fun json()=JSONObject().put("key",key).put("fingerprint",fingerprint)
+        .put("customerVat",customerVat).put("subtotal",subtotal).put("approvalHash",approvalHash)
+    companion object{
+        internal fun parse(o:JSONObject)=InvoiceDraftOrigin(o.getString("key"),o.getString("fingerprint"),
+            o.getString("customerVat"),o.getDouble("subtotal"),o.optString("approvalHash"))
+    }
+}
+
 data class InvoiceDraft(
     val id: String,
     val project: String,
@@ -32,7 +48,8 @@ data class InvoiceDraft(
     val description: String,
     val manualAmount: String?,
     val vatRate: Double,
-    val reverseCharge: Boolean
+    val reverseCharge: Boolean,
+    val origin: InvoiceDraftOrigin? = null
 )
 
 data class SentInvoice(
@@ -82,7 +99,8 @@ data class AppState(
     val themeBorderHex: String = "",
     val themeChromeTextHex: String = "",
     val invoiceDrafts: List<InvoiceDraft> = emptyList(),
-    val suppressedProformas: List<String> = emptyList()
+    val suppressedProformas: List<String> = emptyList(),
+    val suppressedInvoiceDrafts: List<String> = emptyList()
 )
 
 object Store {
@@ -201,10 +219,12 @@ object Store {
             drafts.put(JSONObject().put("id", draft.id).put("project", draft.project)
                 .put("year", draft.year).put("week", draft.week).put("reference", draft.reference)
                 .put("description", draft.description).put("manualAmount", draft.manualAmount ?: JSONObject.NULL)
-                .put("vatRate", draft.vatRate).put("reverseCharge", draft.reverseCharge))
+                .put("vatRate", draft.vatRate).put("reverseCharge", draft.reverseCharge)
+                .apply { draft.origin?.let{put("origin",it.json())} })
         }
         o.put("invoiceDrafts", drafts)
         o.put("suppressedProformas",JSONArray(s.suppressedProformas))
+        o.put("suppressedInvoiceDrafts",JSONArray(s.suppressedInvoiceDrafts))
 
         return o
     }
@@ -276,7 +296,8 @@ object Store {
             InvoiceDraft(item.getString("id"), item.getString("project"), item.getInt("year"), item.getInt("week"),
                 item.getString("reference"), item.getString("description"),
                 if (item.isNull("manualAmount")) null else item.getString("manualAmount"),
-                item.number("vatRate", 0.0), item.getBoolean("reverseCharge"))
+                item.number("vatRate", 0.0), item.getBoolean("reverseCharge"),
+                item.optJSONObject("origin")?.let{InvoiceDraftOrigin.parse(it)})
         }
         require(invoiceDrafts.map { it.id }.distinct().size == invoiceDrafts.size) { "Fatura taslak kimliği tekrarlanıyor." }
 
@@ -313,6 +334,9 @@ object Store {
             sentInvoices = sentInvoices,
             invoiceDrafts = invoiceDrafts,
             suppressedProformas = o.array("suppressedProformas").let{rows->
+                (0 until rows.length()).map{rows.getString(it).also{key->require(key.matches(Regex("[a-f0-9]{64}")))}}.distinct()
+            },
+            suppressedInvoiceDrafts = o.array("suppressedInvoiceDrafts").let{rows->
                 (0 until rows.length()).map{rows.getString(it).also{key->require(key.matches(Regex("[a-f0-9]{64}")))}}.distinct()
             },
             themeAccentHex = o.optString("themeAccentHex", ""),
