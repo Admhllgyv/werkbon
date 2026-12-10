@@ -104,9 +104,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     draftId="";openedAutoOrigin="";autoTaxChosen=false;confirm=false;reviewed=null
                     imported.year?.let{selectedYear=it}
                     selectedWeek = imported.week
-                    selectedProject = WeekStore.load(ctx)["$selectedYear-W${imported.week}"].orEmpty()
-                        .map { it.project }.distinct().singleOrNull { resolveProject(latestState, it) == project }
-                        ?: "${project.code} - ${project.name}"
+                    selectedProject = TeamProjectKeys.label(project)
                     orderNumber = imported.order
                     orderProject = imported.project
                     orderWeek = imported.week
@@ -142,14 +140,14 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val weekKey = "$selectedYear-W$selectedWeek"
     val workRevision by WeekStore.changes.collectAsState()
     val weekData = remember(workRevision,weekKey) { WeekStore.load(ctx)[weekKey].orEmpty() }
-    val availableProjects = weekData.map { it.project }.distinct()
+    val availableProjects = weekData.map { WeeklyFinance.projectLabel(state,it.project) }.distinct()
     val selectedProjectInfo = resolveProject(state, selectedProject)
     val customer = customerForProject(state, selectedProject)
     val customerRate = customer?.let { billingRate(it, selectedYear) } ?: 46.61
-    val weekEntries = weekData.filter { it.project == selectedProject }
+    val weekEntries = weekData.filter { WeeklyFinance.projectLabel(state,it.project) == selectedProject }
     val expenseRevision by ExpenseStore.changes.collectAsState()
     val expenseSnapshot=remember(expenseRevision,weekKey){ExpenseStore.load(ctx)[weekKey].orEmpty()}
-    val weekExpenses = expenseSnapshot.filter { it.project == selectedProject }
+    val weekExpenses = expenseSnapshot.filter { WeeklyFinance.projectLabel(state,it.project) == selectedProject }
     val weeklyPlan=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot){
         WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot)
     }
@@ -226,7 +224,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     fun openDraft(draft: InvoiceDraft) {
         draftId = draft.id
         openedAutoOrigin=draft.origin?.let{WeeklyFinance.digest(it)}.orEmpty();autoTaxChosen=false
-        selectedProject = draft.project
+        selectedProject = WeeklyFinance.projectLabel(latestState,draft.project)
         selectedYear = draft.year
         selectedWeek = draft.week
         reference = draft.reference
@@ -327,7 +325,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 if(!busy&&!reading)openDraft(InvoiceDraft("","",y,w,"","",null,0.0,true))
             }
             val weekDrafts=state.invoiceDrafts.filter{it.year==selectedYear&&it.week==selectedWeek&&it.origin!=null}
-            AdmSection("Otomatik fatura taslakları",Icons.Default.EditNote)
+            AdmSection("Faturaya hazır taslaklar",Icons.Default.EditNote)
             val noticeStatus by InvoiceReadyNotices.status.collectAsState()
             if(noticeStatus.isNotBlank())Text(noticeStatus,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(weekDrafts.isEmpty())Text("Bu haftada otomatik hazır taslak yok.",style=MaterialTheme.typography.bodySmall)
@@ -344,8 +342,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 (source.customer.proformaRequired||source.customer.workflow.bestellingRequired)&&automaticOffers.none{it.source.key==source.key}
             }
             if(waiting.isNotEmpty()){
-                AdmSection("Bestelling / proforma bekleyenler",Icons.Default.HourglassEmpty)
-                waiting.forEach{source->AdmListRow("Bekliyor · "+source.label,"Onay veya eşleşen sipariş bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
+                AdmSection("Bestelling / belge bekleyenler",Icons.Default.HourglassEmpty)
+                waiting.forEach{source->AdmListRow("Bekliyor · "+source.label,"Sipariş veya belge eşleşmesi bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
             }
             AdmAction("Taslakları yenile",{prepareDrafts(true)},icon=Icons.Default.Refresh,primary=false,enabled=!busy&&!reading&&!blockedByBillit)
             AdmDivider()
@@ -361,8 +359,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     draftId="";openedAutoOrigin="";autoTaxChosen=false;confirm=false;reviewed=null
                     selectedYear=p.year;selectedWeek=p.week
                     val project=resolveProject(state,p.projectName)
-                    selectedProject=WeekStore.load(ctx)[p.year.toString()+"-W"+p.week].orEmpty().map{it.project}.distinct()
-                        .singleOrNull{resolveProject(state,it)==project}?:p.projectName
+                    selectedProject=if(project!=null)TeamProjectKeys.label(project) else p.projectName
                     orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week;orderAmount=imported.amount
                     orderYear=imported.year?:0
                     mailSourceKey=match.candidate.source.key;mailProformaId=p.id;mailReviewed=false;mailPdfHash=match.candidate.pdfSha256.orEmpty()

@@ -74,6 +74,39 @@ class FinanceUiRegressionTest {
         // Intentionally do not click 'Onayla ve gönder'.
     }
 
+    @Test fun renamedProjectWorkAndReceiptsUseOneEditableWeeklyProforma(){
+        val oldLabel="G26001 - Old synthetic site"
+        WeekStore.save(context,mapOf("2026-W48" to listOf(
+            WorkEntry(0,projectLabel,"Adem",420,45,945),WorkEntry(1,oldLabel,"Adem",420,45,945))))
+        ExpenseStore.save(context,mapOf("2026-W48" to listOf(Expense("old-cost",1,oldLabel,"Parking",10.0,""))))
+        compose.setContent {
+            var current by remember { mutableStateOf(fixture) }
+            WerkbonTheme(getPrimaryColor("orange")) {
+                ProformaScreen(current,{current=it;Store.save(context,it)},"Proforma")
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(522.0,Store.load(context).proformas.single().subtotal,.001)
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
+        compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
+        compose.onNodeWithText("Onay bekliyor",substring=true).assertDoesNotExist()
+        compose.onNodeWithText("Düzenle").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("Proformayı düzenle").assertIsDisplayed()
+        assertEquals(oldLabel,WeekStore.load(context)["2026-W48"]!![1].project)
+    }
+    @Test fun renamedProjectDirectInvoiceDraftUsesTheSameFullWeeklyTotal(){
+        val oldLabel="G26001 - Old synthetic site"
+        WeekStore.save(context,mapOf("2026-W48" to listOf(
+            WorkEntry(0,projectLabel,"Adem",420,45,945),WorkEntry(1,oldLabel,"Adem",420,45,945))))
+        ExpenseStore.save(context,mapOf("2026-W48" to listOf(Expense("old-cost",1,oldLabel,"Parking",10.0,""))))
+        showInvoices(fixture.copy(customers=fixture.customers.map{it.copy(proformaRequired=false)}))
+        val draft=Store.load(context).invoiceDrafts.single()
+        assertEquals(522.0,draft.origin!!.subtotal,.001)
+        compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
+        compose.onNodeWithText("BTW verlegd").performClick()
+        compose.onNodeWithText("Faturayı Billit'e gönder").performScrollTo().assertIsEnabled()
+        assertTrue(Store.load(context).sentInvoices.isEmpty())
+    }
     @Test fun aPreviouslyInvoicedProjectWeekDisablesTheSendAction() {
         val invoice = SentInvoice("2026W48-01-001", "03/12/2026", "GÖZEN", projectLabel, 256.0,
             workYear = 2026, workWeek = 48, workProjectCode = "G26001", workCustomerVat = "BE0123456789")

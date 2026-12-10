@@ -25,23 +25,33 @@ internal object WeeklyFinance {
     internal fun digest(vararg parts:Any?):String=MessageDigest.getInstance("SHA-256")
         .digest(parts.joinToString(""){v->val s=v.toString();s.length.toString()+":"+s}.toByteArray(Charsets.UTF_8))
         .joinToString(""){"%02x".format(it.toInt() and 255)}
+    /** Project names are historical snapshots; only a unique existing code may join aliases.
+     * This is a read-time grouping, not a rewrite of work, receipts or signed originals. */
+    fun projectLabel(state:AppState,label:String):String {
+        val project=resolveProject(state,label)?:return label
+        return if(state.projects.count{it.code.trim().equals(project.code.trim(),true)}==1)
+            TeamProjectKeys.label(project) else label
+    }
     fun plan(state:AppState,year:Int,week:Int,work:List<WorkEntry>,expenses:List<Expense>):Plan{
         require(year in 1900..9999&&week in 1..LocalDate.of(year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
         val sources=mutableListOf<Source>()
         val warnings=mutableListOf<String>()
-        for((label,rows) in work.groupBy{it.project}.toSortedMap()){
+        val costsByProject=expenses.groupBy{projectLabel(state,it.project)}
+        for((label,rows) in work.groupBy{projectLabel(state,it.project)}.toSortedMap()){
             val project=resolveProject(state,label)
             val customer=customerForProject(state,label)
-            if(project==null||customer==null||state.projects.count{it.code.trim().equals(project.code.trim(),true)}!=1||
-                work.any{it.project!=label&&resolveProject(state,it.project)==project}||
-                expenses.any{it.project!=label&&resolveProject(state,it.project)==project}){
-                warnings.add(label+" · Proje/müşteri eşleşmesini kontrol edin.")
+            if(project==null||state.projects.count{it.code.trim().equals(project.code.trim(),true)}!=1){
+                warnings.add(label+" · Proje kodu bulunamadı veya birden fazla proje aynı kodu kullanıyor.")
+                continue
+            }
+            if(customer==null){
+                warnings.add(label+" · Projeler ekranındaki müşteri bağlantısı eksik veya birden fazla müşteriyle eşleşiyor.")
                 continue
             }
             if(BillitManager.duplicateWork(state,TeamProjectKeys.label(project),year,week)!=null)continue
             val rate=billingRate(customer,year)
             val hours=r2(rows.sumOf{it.hours()})
-            val costs=expenses.filter{it.project==label}
+            val costs=costsByProject[label].orEmpty()
             val amount=r2(costs.sumOf{it.amount})
             val subtotal=r2(r2(hours*rate)+amount)
             if(vatId(customer).isBlank()||!rate.isFinite()||rate<0||!hours.isFinite()||hours<=0||

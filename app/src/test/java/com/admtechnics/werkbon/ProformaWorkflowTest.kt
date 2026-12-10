@@ -14,12 +14,16 @@ class ProformaWorkflowTest {
     @Test fun directInvoiceCustomersHaveNoPendingApprovalAndExistingInvoiceStatusWins() {
         val state = state()
         assertFalse(requiresProforma(state, record))
-        assertEquals("Onay gerekmiyor", proformaStatusLabel(state, record))
+        assertEquals("Çalışma dökümü", proformaStatusLabel(state, record))
         assertEquals("Çalışma dökümü", proformaDocumentLabel(state, record))
         assertEquals("Faturalandı", proformaStatusLabel(state, record.copy(invoiceNumber = invoice.invoiceNumber)))
         val unknown = state.copy(projects = emptyList())
         assertTrue(requiresProforma(unknown, record))
-        assertEquals("Onay bekliyor", proformaStatusLabel(unknown, record))
+        assertEquals("Müşteri kontrolü gerekli", proformaStatusLabel(unknown, record))
+        val required=state.copy(customers=listOf(customer.copy(proformaRequired=true)))
+        assertEquals("Hazır taslak",proformaStatusLabel(required,record))
+        assertEquals("PDF dışa aktarıldı",proformaStatusLabel(required,record.copy(exported=true)))
+        assertEquals("Referans kayıtlı",proformaStatusLabel(required,record.copy(reference="TEST-ORDER")))
     }
 
     @Test fun directInvoiceLinksOneMatchingRecordWithoutInventingAnApprovalReference() {
@@ -54,7 +58,7 @@ class ProformaWorkflowTest {
         val statement = record.copy(approvalRequired = false)
         val changedCustomer = state().copy(customers = listOf(customer.copy(proformaRequired = true)))
         assertFalse(requiresProforma(changedCustomer, statement))
-        assertEquals("Onay gerekmiyor", proformaStatusLabel(changedCustomer, statement))
+        assertEquals("Çalışma dökümü", proformaStatusLabel(changedCustomer, statement))
         assertEquals("Çalışma dökümü", proformaDocumentLabel(changedCustomer, statement))
         assertTrue(requiresProforma(changedCustomer, record))
     }

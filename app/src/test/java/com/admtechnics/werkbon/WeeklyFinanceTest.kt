@@ -50,6 +50,24 @@ class WeeklyFinanceTest {
         assertEquals(1,restored.proformas.size)
         assertNotEquals(record.id,restored.proformas.single().id)
     }
+    @Test fun uniqueProjectCodeGroupsRenamedWorkAndReceiptsWithoutChangingStoredLabels(){
+        val oldLabel="TEST-A - Old site name"
+        val originalRows=listOf(rows.first(),rows.first().copy(day=1,project=oldLabel),rows.last())
+        val costs=listOf(Expense("a",0,label,"Parking",10.0,""),Expense("b",1,oldLabel,"Parking",15.0,""))
+        val planned=WeeklyFinance.plan(state,2026,50,originalRows,costs)
+        assertTrue(planned.warnings.isEmpty())
+        val source=planned.sources.single{it.label==label}
+        assertEquals(16.0,source.hours,.001)
+        assertEquals(25.0,source.expenses,.001)
+        assertEquals(665.0,source.subtotal,.001)
+        val next=WeeklyFinance.reconcile(state,planned).state
+        assertEquals(1,next.proformas.size)
+        assertNotNull(WeeklyFinance.sourceFor(next,planned,next.proformas.single()))
+        assertEquals(oldLabel,originalRows[1].project)
+        assertEquals(oldLabel,costs[1].project)
+        val ambiguous=state.copy(projects=state.projects+project.copy(name="Different site",customerName=direct.name))
+        assertTrue(WeeklyFinance.plan(ambiguous,2026,50,originalRows,costs).sources.none{it.project.code==project.code})
+    }
     @Test fun ambiguousProjectOrChangedVatCannotCreateSecondDocument(){
         val s=WeeklyFinance.reconcile(state,plan()).state
         val changed=s.copy(customers=listOf(customer.copy(btw="BE0000000002"),direct))

@@ -104,6 +104,14 @@ internal fun ProformaScreen(
             current.copy(proformas=current.proformas.map{if(it.id==row.id)updated else it})
         })prepared?.let{(updated,file)->selected="";pdfRecord=updated;activePdf=file}
     }
+    fun status(record:Proforma,source:WeeklyFinance.Source?):String = when {
+        record.invoiceNumber.isNotBlank() -> "Faturalandı"
+        !requiresProforma(state,record) -> proformaStatusLabel(state,record)
+        record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint -> "Werkbon değişti · kontrol gerekli"
+        record.canEditLocally()&&source==null -> "Kaynak kontrolü gerekli"
+        record.canEditLocally()&&record.vatRate==null&&record.autoSource.isNotBlank() -> "Hazır taslak · BTW seçilecek"
+        else -> proformaStatusLabel(state,record)
+    }
     val records=state.visibleProformas.filter{it.year==year&&it.week==week}.sortedBy{it.projectName}
     AdmScreen{
         AdmWeekPicker(year,week){y,w->year=y;week=w;selected="";editing="";notice=""}
@@ -123,14 +131,7 @@ internal fun ProformaScreen(
             records.forEachIndexed{index,record->
                 if(index>0)AdmDivider()
                 val source=WeeklyFinance.sourceFor(state,plan,record)
-                val stale=record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint&&record.invoiceNumber.isBlank()
-                val status=when{
-                    stale->"Werkbon değişti · kontrol gerekli"
-                    record.canEditLocally()&&record.vatRate==null&&record.autoSource.isNotBlank()->"Hazır taslak · BTW seçilecek"
-                    record.canEditLocally()&&record.autoSource.isNotBlank()->"Hazır taslak"
-                    else->proformaStatusLabel(state,record)
-                }
-                AdmListRow(record.projectName,customerForProject(state,record.projectName)?.name.orEmpty()+" · "+status,
+                AdmListRow(record.projectName,customerForProject(state,record.projectName)?.name.orEmpty()+" · "+status(record,source),
                     Icons.Default.PictureAsPdf,trailing={FinanceTrailing(record.subtotal)},onClick={selected=record.id})
             }
         }
@@ -141,7 +142,7 @@ internal fun ProformaScreen(
         val stale=record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint&&record.invoiceNumber.isBlank()
         AdmSheet(proformaDocumentLabel(state,record)+" ayrıntıları",{selected=""},year.toString()+" · Hafta "+week){
             Text(record.projectName,style=MaterialTheme.typography.titleMedium)
-            FinanceStatus(proformaStatusLabel(state,record),record.invoiceNumber.isNotBlank())
+            FinanceStatus(status(record,source),record.invoiceNumber.isNotBlank())
             for(item in record.items)FinanceAmountRow(if(item.description=="Uren")"İşçilik · "+hoursText(item.quantity)+" saat" else if(item.description=="Kosten")"Giderler" else item.description,r2(item.quantity*item.price))
             AdmDivider()
             FinanceAmountRow("Ara toplam · KDV hariç",record.subtotal,strong=true)
@@ -153,6 +154,8 @@ internal fun ProformaScreen(
             else if(record.canEditLocally()&&source!=null)AdmAction("PDF hazırla",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale)
             else FinanceNotice("Kayıtlı orijinal PDF bulunamadı veya güncel kaynak eşleşmiyor.")
             if(record.canEditLocally()){
+                if(source==null&&requiresProforma(state,record))
+                    FinanceNotice("Düzenleme için proje, müşteri ve haftalık kayıtların tek bir belgeyle eşleşmesi gerekir. Yukarıdaki uyarıları kontrol edin.",true)
                 AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false,enabled=source!=null)
                 AdmAction("Sil",{selected="";deleting=record.id},icon=Icons.Default.DeleteOutline,primary=false)
             }
