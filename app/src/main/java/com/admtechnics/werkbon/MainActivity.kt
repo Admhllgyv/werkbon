@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                             ExpenseStore.load(ctx)
                             DocumentStore.load(ctx)
                             if (!exists) Store.save(ctx, loaded)
+                            TeamCorrectionSync.adoptLegacyForAuthority(ctx)
                             loaded
                         }.also { BackupManager.onAppOpened(ctx) }
                     }

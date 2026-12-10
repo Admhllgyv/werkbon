@@ -94,6 +94,7 @@ internal object TeamWorkSync {
             for (i in 0 until rows.length()) {
                 val row = rows.getJSONObject(i)
                 if (row.optString("status") != "approved"||row.optBoolean("automaticImport")) continue
+                if(TeamLocalWorkAuthority.decided(ctx,"team:"+TeamApi.id(row.getString("id"))))continue
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 try {
                     val result=DataFiles.withLock{

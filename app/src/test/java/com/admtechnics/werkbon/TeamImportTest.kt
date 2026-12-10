@@ -25,6 +25,56 @@ class TeamImportTest {
     private val state get() = Store.defaults().copy(workers = listOf(worker), projects = listOf(project), sentInvoices = emptyList())
     @Before fun seedSavedState() { Store.save(ctx, state) }
 
+    @Test fun ownerCanEditRepeatedlyAndDeleteWithNoPortalAndNoGlobalCorrectionLock(){
+        val raw=work("work-1")
+        TeamImport.work(ctx,raw,worker,project)
+        val date=TeamImport.date(raw.getString("workDate"))
+        val key=TeamImport.weekKey(date)
+        val old=WeekStore.load(ctx).getValue(key).single()
+        val first=old.copy(end=old.end+15)
+        val second=first.copy(pause=first.pause+5)
+        kotlinx.coroutines.runBlocking{
+            TeamCorrectionSync.changeFromWerkbon(ctx,TeamCorrectionSync.Located(date,old),first)
+            TeamCorrectionSync.changeFromWerkbon(ctx,TeamCorrectionSync.Located(date,first),second)
+            assertFalse(TeamCorrectionSync.pending(ctx))
+            TeamCorrectionSync.requireFinancialStable(ctx)
+            TeamCorrectionSync.changeFromWerkbon(ctx,TeamCorrectionSync.Located(date,second),null)
+        }
+        assertTrue(WeekStore.load(ctx)[key].orEmpty().isEmpty())
+        assertFalse(TeamCorrectionSync.pending(ctx))
+        assertTrue(TeamLocalWorkAuthority.decided(ctx,old.sourceId))
+        assertTrue(old.sourceId in TeamLocalWorkAuthority.retired(ctx,"https://portal.example.test"))
+        assertThrows(IllegalStateException::class.java){TeamImport.work(ctx,raw,worker,project)}
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        assertTrue(TeamCorrectionSync.tryBeginTransfer(ctx))
+        TeamCorrectionSync.endTransfer()
+        TeamLocalWorkAuthority.validate(ctx)
+    }
+
+    @Test fun legacyPortalWaitIsArchivedWithoutUndoingAlreadySavedPhoneHours(){
+        val raw=work("work-2")
+        TeamImport.work(ctx,raw,worker,project)
+        val date=TeamImport.date(raw.getString("workDate"))
+        val key=TeamImport.weekKey(date)
+        val original=WeekStore.load(ctx).getValue(key).single()
+        val before=TeamCorrectionSync.Located(date,original)
+        val after=before.copy(row=original.copy(end=original.end+10))
+        TeamCorrectionSync.stageFromWerkbon(ctx,"https://portal.example.test",before,after)
+        val journal=JSONObject(DataFiles.readText(ctx,TeamCorrectionSync.FILE)!!)
+            .put("localFirst",true).put("deferredReason","worker-link")
+        DataFiles.writeText(ctx,TeamCorrectionSync.FILE,journal.toString())
+        TeamCorrectionSync.applyLocal(ctx,before,after)
+        assertTrue(TeamCorrectionSync.pendingLocalSaved(ctx))
+        assertTrue(TeamCorrectionSync.adoptLegacyForAuthority(ctx))
+        assertFalse(TeamCorrectionSync.pending(ctx))
+        assertEquals(listOf(after.row),WeekStore.load(ctx).getValue(key))
+        assertTrue(TeamLocalWorkAuthority.decided(ctx,original.sourceId))
+        assertTrue(TeamLocalWorkAuthority.retired(ctx,"https://portal.example.test").isEmpty())
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        kotlinx.coroutines.runBlocking{TeamCorrectionSync.changeFromWerkbon(ctx,after,null)}
+        assertTrue(original.sourceId in TeamLocalWorkAuthority.retired(ctx,"https://portal.example.test"))
+    }
+
     @Test fun automaticPublicationRejectsEmptyOrIncompleteActiveCatalog() {
         val binding = TeamProjectKeys.Binding(TeamProjectKeys.legacy(project), "portal-project",
             project.code, project.name, project.customerName)

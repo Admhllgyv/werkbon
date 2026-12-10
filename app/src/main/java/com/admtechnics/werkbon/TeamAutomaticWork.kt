@@ -65,6 +65,7 @@ internal object TeamAutomaticWork {
                     withContext(NonCancellable) {
                     try{
                         check(TeamCredentials.load(ctx)==session) { "Ekip bağlantısı değişti." }
+                        if(TeamLocalWorkAuthority.decided(ctx,"team:"+TeamApi.id(row.getString("id"))))return@withContext
                         val binding=resolve(ctx,session,row,Store.load(ctx),bindings)
                         if(binding==null){unmatched++;return@withContext}
                         val ready=if(prepared)row else {
@@ -106,6 +107,7 @@ internal object TeamAutomaticWork {
                 val api=TeamApi(session)
                 val bindings=TeamCatalogSync.projectBindings(api)
                 val result=DataFiles.withLock {
+                    check(!TeamLocalWorkAuthority.decided(ctx,"team:"+TeamApi.id(row.getString("id")))){"Bu kayıt APK'da yönetiliyor; eski gönderim tekrar aktarılmaz."}
                     val binding=resolve(ctx,session,row,Store.load(ctx),bindings)
                         ?:error("Önce kesin çalışan ve proje bağlantısını kurun.")
                     require(binding.worker.name==selectedWorker&&binding.project==selectedProject) { "Kayıt farklı bir çalışana veya projeye aktarılamaz." }

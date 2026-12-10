@@ -112,6 +112,19 @@ internal object TeamCorrectionSync {
         BillitInvoiceJournal.requireClear(ctx)
     }
     fun endInvoice()=DataFiles.withLock { invoiceInFlight=false }
+    internal fun requireOwnerLedgerWrite()=DataFiles.withLock{requireNoInvoice()}
+    /** Archive the old remote protocol request and retain the actual phone result.
+     * An unapplied old request is not silently applied on upgrade. */
+    internal fun adoptLegacyForAuthority(ctx:Context):Boolean=DataFiles.withLock{
+        val raw=read(ctx)
+        val j=journal(raw)?:return@withLock false
+        check(!invoiceInFlight&&!correctionInFlight){"Yerel işlem devam ediyor."}
+        val actual=currentRows(WeekStore.load(ctx),j.before.row.sourceId)
+        check(actual.size<=1){"Aynı kaynak birden fazla yerel kayıtta var; mevcut saatler korunuyor."}
+        TeamLocalWorkAuthority.remember(ctx,j.before,j.url,raw)
+        write(ctx,JSONObject())
+        true
+    }
     private fun requireNoInvoice() { check(!invoiceInFlight) { "Fatura işlemi devam ediyor; saat değiştirilemez." } }
     private fun encode(loc:Located):JSONObject=JSONObject().put("date",loc.date.toString())
         .put("project",loc.row.project).put("worker",loc.row.worker).put("start",loc.row.start)
@@ -416,8 +429,12 @@ internal object TeamCorrectionSync {
     }
 
     suspend fun changeFromWerkbon(ctx:Context,before:Located,replacement:WorkEntry?){
-        val session=TeamCredentials.load(ctx)?:error("Bu kayıt portalda da korunuyor. Düzeltmek için kayıtlı Ekip portalına bağlanın.")
-        changeUsing(ctx,live(ctx,session),before,replacement)
+        withContext(Dispatchers.IO){
+            DataFiles.withLock{
+                adoptLegacyForAuthority(ctx)
+                TeamLocalWorkAuthority.change(ctx,before,replacement)
+            }
+        }
     }
     internal suspend fun changeUsing(ctx:Context,transport:Transport,before:Located,replacement:WorkEntry?):Unit=mutex.withLock{
         withContext(Dispatchers.IO){

@@ -336,7 +336,7 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
                 operation()
                 editing=null
                 val pending=TeamCorrectionSync.pending(ctx)
-                Toast.makeText(ctx,if(pending)"Telefona kaydedildi · portal eşitlemesi bekliyor." else "Werkbon ve portal güncellendi.",
+                Toast.makeText(ctx,if(pending)"Telefona kaydedildi · eski portal işlemi ayrı." else "APK kaydı güncel · portal ayrı eşitlenir.",
                     Toast.LENGTH_LONG).show()
             }catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
             catch(problem:Exception){workError=problem.message?:"Düzeltme tamamlanamadı."}
@@ -352,7 +352,10 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
         if(previous.sourceId.startsWith("team:")){
             if(replacement==previous){editing=null;return}
             val before=TeamCorrectionSync.Located(dayOf(previous),previous)
-            runWorkOperation{correctImported(ctx,before,replacement)}
+            runWorkOperation{
+                correctImported(ctx,before,replacement)
+                syncScope.launch(Dispatchers.IO){runCatching{TeamCatalogSync.synchronize(ctx,Store.load(ctx))}}
+            }
         }else if(saveEntries(previous,replacement))editing=null
     }
     LaunchedEffect(year, week) { WeekNav.year = year; WeekNav.week = week }

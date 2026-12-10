@@ -48,6 +48,9 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     var busy by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(initialPage) }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedLocalSource by remember{mutableStateOf<String?>(null)}
+    val localRevision by WeekStore.changes.collectAsState()
+    val localWorkRows=remember(localRevision){reportWork(WeekStore.load(ctx)).filter{it.entry.sourceId.startsWith("team:")}}
     var selectedIsReceipt by remember { mutableStateOf(false) }
     var selectedRequest by remember { mutableStateOf<JSONObject?>(null) }
     var recoverHistory by remember { mutableStateOf(initialHistory) }
@@ -119,6 +122,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         finally { busy = false }
     }
 
+    if(!accountMode&&page==1&&connection==null)TeamLocalApprovedWork(localWorkRows){selectedLocalSource=it}
     if (connection == null && !accountMode) {
         AdmCard {
             AdmEmpty("Ekip bağlantısı gerekli", "Ayarlar → Çalışanlar → Hesaplar ve senkronizasyon bölümünden bağlantıyı kurun.", Icons.Default.Groups)
@@ -260,7 +264,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 // Fixed grid tracks instead of content-width chips: selection never shifts the other filters.
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdmAction("Bekleyen", { page = 0 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 0)
-                    AdmAction("Aktarım", { page = 1 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 1)
+                    AdmAction("Onaylı", { page = 1 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 1)
                     AdmAction("Eksikler", { page = 2 }, Modifier.weight(1f).fillMaxHeight(), primary = page == 2)
                 }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,7 +288,14 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     selectedIsReceipt = receipt
                 }) { notice = it; refresh++ }
             }
-            val entries = response.rows("entries") + if(page==0) drafts else emptyList()
+            val localSources=localWorkRows.map{it.entry.sourceId}.toSet()
+            val entries=(response.rows("entries")+if(page==0)drafts else emptyList()).filter{row->
+                if(page!=0&&page!=1)true else {
+                    val source="team:"+row.optString("id")
+                    source !in localSources&&!TeamLocalWorkAuthority.decided(ctx,source)
+                }
+            }
+            if(page==1)TeamLocalApprovedWork(localWorkRows){selectedLocalSource=it}
             if(page==0){
                 AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add,enabled=!busy)
                 if(draftsError.isNotBlank())Text(draftsError,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
@@ -302,7 +313,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     }
                 }
             }
-            if (entries.isEmpty() && receipts.isEmpty() && unmapped.isEmpty() && !busy) AdmCard {
+            if (entries.isEmpty() && receipts.isEmpty() && unmapped.isEmpty() && !busy && (page!=1||localWorkRows.isEmpty())) AdmCard {
                 AdmEmpty(when(page) { 0 -> "Bekleyen kayıt yok"; 5 -> "İade veya iptal yok"; else -> "Aktarılacak kayıt yok" }, "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
             }
             entries.forEach { row ->
@@ -346,6 +357,13 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
 
+    selectedLocalSource?.let{source->
+        localWorkRows.singleOrNull{it.entry.sourceId==source}?.let{row->
+            TeamImportedWorkEditor(state,row,{selectedLocalSource=null},{message->
+                selectedLocalSource=null;notice=message;refresh++
+            })
+        }
+    }
     val record = selected
     val session = connection
     if(showNewWork&&session!=null) TeamNewWorkSheet(session,{showNewWork=false},{message->
@@ -376,6 +394,20 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     }
 }
 
+@Composable
+private fun TeamLocalApprovedWork(rows:List<ReportWork>,onOpen:(String)->Unit){
+    AdmSection("APK'daki kayıtlı çalışmalar",Icons.Default.Schedule)
+    if(rows.isEmpty())Text("Telefona kayıtlı ekip çalışması yok.",style=MaterialTheme.typography.bodySmall)
+    rows.sortedByDescending{it.date}.forEach{row->
+        val entry=row.entry
+        AdmCard(padding=0.dp){
+            AdmListRow(entry.worker+" · "+row.date,entry.project+"\n"+hm(entry.start)+"–"+hm(entry.end)+" · "+entry.pause+" dk mola",
+                Icons.Default.Schedule,onClick={onOpen(entry.sourceId)})
+        }
+    }
+    Text("Bu liste telefondan okunur. Portal bağlantısı olmadan da düzenlenebilir ve silinebilir.",style=MaterialTheme.typography.bodySmall)
+}
+
 /** Same local manager form and durable correction path as the Werkbon day card. */
 @Composable
 private fun TeamImportedWorkEditor(state:AppState,work:ReportWork,onDismiss:()->Unit,onDone:(String)->Unit){
@@ -391,7 +423,8 @@ private fun TeamImportedWorkEditor(state:AppState,work:ReportWork,onDismiss:()->
         scope.launch{
             try{
                 TeamCorrectionSync.changeFromWerkbon(ctx,TeamCorrectionSync.Located(work.date,work.entry),replacement)
-                onDone(if(TeamCorrectionSync.pending(ctx))"Değişiklik telefona kaydedildi; portal eşitlemesi bekliyor." else "Werkbon ve portal güncellendi.")
+                onDone("APK kaydı güncel · portal ayrı eşitlenir.")
+                scope.launch(Dispatchers.IO){runCatching{TeamCatalogSync.synchronize(ctx,Store.load(ctx))}}
             }catch(cancelled:CancellationException){throw cancelled}
             catch(e:Exception){error=e.message?:"Düzeltme tamamlanamadı."}
             finally{busy=false}

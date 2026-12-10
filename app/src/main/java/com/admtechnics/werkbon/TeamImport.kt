@@ -68,6 +68,10 @@ internal object TeamImport {
         require(end>start&&pause>=0&&pause<end-start) { "Çalışma saati geçersiz." }
         val wanted=WorkEntry(date.dayOfWeek.value-1,label,worker.name,start,pause,end,source)
         val existing=WeekStore.load(ctx).flatMap { (week,rows)-> rows.filter { it.sourceId==source }.map { week to it } }
+        if(TeamLocalWorkAuthority.decided(ctx,source)){
+            check(existing.size==1){"Bu gönderim APK'da silindi; tekrar aktarılmaz."}
+            return@withLock Result(false,existing.single().first)
+        }
         if(existing.isNotEmpty()){
             check(existing.size==1&&existing.single().first==key&&existing.single().second==wanted) {
                 "Bu kaynak telefonda değiştirilmiş. Otomatik aktarım üzerine yazmaz; Ekip kaydını kontrol edin."
@@ -84,6 +88,11 @@ internal object TeamImport {
         require(raw.getString("status") in setOf("approved", "imported")) { "Yalnızca onaylanmış kayıtlar içeri alınır." }
         val source = "team:${TeamApi.id(raw.getString("id"))}"
         val weeks = WeekStore.load(ctx).toMutableMap()
+        if(TeamLocalWorkAuthority.decided(ctx,source)){
+            val found=weeks.entries.singleOrNull{(_,rows)->rows.any{it.sourceId==source}}
+            check(found!=null){"Bu gönderim APK'da silindi; tekrar aktarılmaz."}
+            return@withLock Result(false,found.key)
+        }
         val existing = weeks.entries.firstOrNull { (_, rows) -> rows.any { it.sourceId == source } }
         if(existing!=null){
             if(requireExistingMatches){
