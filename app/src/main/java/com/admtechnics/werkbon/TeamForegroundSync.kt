@@ -21,6 +21,7 @@ internal object TeamForegroundSync {
     private var dirtyCatalog=false
     private var catalogSession:String?=null
     private var lastCatalogAt=0L
+    private var lastMirroredWorkRevision=-1L
 
     suspend fun refresh(ctx:Context)=mutex.withLock{
         withContext(Dispatchers.IO){
@@ -32,19 +33,14 @@ internal object TeamForegroundSync {
                 return@withContext
             }
             if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L}
-            if(System.currentTimeMillis()-lastCatalogAt>=300_000L)dirtyCatalog=true
+            if(System.currentTimeMillis()-lastCatalogAt>=300_000L||WeekStore.changes.value!=lastMirroredWorkRevision)dirtyCatalog=true
             val before=WeekStore.changes.value
             try {
-                if(TeamCorrectionSync.pending(ctx)) {
-                    if(TeamCorrectionSync.resume(ctx,session))dirtyCatalog=true
-                    if(TeamCorrectionSync.pending(ctx)){
-                        mutableStatus.value=Status(true,mutableStatus.value.checkedAt,message=TeamCorrectionSync.pendingMessage(ctx))
-                        dirtyCatalog=true
-                        return@withContext
-                    }
-                }
+                if(TeamCorrectionSync.adoptLegacyForAuthority(ctx))dirtyCatalog=true
                 if(TeamReceiptCorrection.pending(ctx)){
-                    if(TeamReceiptCorrection.resume(ctx,session))mutableUpdates.value=mutableUpdates.value+1
+                    try{if(TeamReceiptCorrection.resume(ctx,session))mutableUpdates.value=mutableUpdates.value+1}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){/* Receipt transport is independent of work reflection. */}
                 }
                 val api=TeamApi(session)
                 val pending=api.json("/api/admin/pending")
@@ -52,8 +48,9 @@ internal object TeamForegroundSync {
                 val summary=TeamAutomaticWork.reconcile(ctx,session,pending,exported)
                 if(summary.added>0||summary.recovered>0)dirtyCatalog=true
                 if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
+                    val sendingRevision=WeekStore.changes.value
                     val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
-                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis()}
+                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis();lastMirroredWorkRevision=sendingRevision}
                 }
                 mutableStatus.value=Status(true,System.currentTimeMillis(),summary.unmatched,summary.warnings.firstOrNull().orEmpty())
                 if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1

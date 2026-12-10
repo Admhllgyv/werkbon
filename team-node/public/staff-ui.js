@@ -554,8 +554,10 @@ function staffProjectTitle(r){
 function staffProjectCustomer(r){
   return r.projectCustomerName||r.customerName||findProject(r.projectId)?.customerName||'';
 }
+const APK_ADJUSTED_COPY={tr:'Saatler güncellendi',nl:'Uren bijgewerkt',ro:'Ore actualizate',en:'Hours updated',fr:'Heures mises à jour',de:'Stunden aktualisiert',bg:'Часовете са обновени'};
 function staffWorkBadge(r){
-  return badge(r.status,r.automaticImport&&r.status==='approved'?st('submitted'):undefined);
+  const updated=APK_ADJUSTED_COPY[state.user?.language]||APK_ADJUSTED_COPY[state.user?.locale]||APK_ADJUSTED_COPY.tr;
+  return badge(r.status,r.apkAdjusted&&r.status==='imported'?updated:r.automaticImport&&r.status==='approved'?st('submitted'):undefined);
 }
 function staffDayHolidays(day){
   return staffHolidays(Number(day.slice(0,4))).get(day)||[];

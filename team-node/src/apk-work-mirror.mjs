@@ -1,0 +1,141 @@
+import {fail,validDate,minute} from './api-support.mjs';
+import {nowIso} from './auth.mjs';
+import {cancelObsolete} from './reminders.mjs';
+import {parseWorkerDefaults,publishWorkerDefaults} from './worker-defaults.mjs';
+
+// Versioned APK -> portal projection. Portal input is evidence, never authority over local work.
+const SOURCE=/^(?:team:[a-f0-9]{32}|[a-f0-9]{64})$/;
+const TEAM=/^team:[a-f0-9]{32}$/;
+const ID=/^[a-f0-9]{32}$/;
+const ENABLED='apk_owner_mirror_enabled';
+function requireValue(ok,message='APK saat yansıması geçersiz.'){if(!ok)fail(422,message);}
+function object(v){return v&&typeof v==='object'&&!Array.isArray(v);}
+function name(v){requireValue(typeof v==='string'&&v.trim()&&v.length<=100);return v;}
+function rate(v){requireValue(Number.isSafeInteger(v)&&v>=0&&v<=10000000);return v;}
+function readRow(row,scoped){
+  requireValue(object(row)&&typeof row.sourceId==='string'&&SOURCE.test(row.sourceId));
+  requireValue(typeof row.projectKey==='string'&&/^[a-f0-9]{64}$/.test(row.projectKey));
+  requireValue(scoped||TEAM.test(row.sourceId));
+  requireValue(Number.isInteger(row.breakMinutes)&&row.breakMinutes>=0&&row.breakMinutes<=720);
+  const day=validDate(row.workDate),start=minute(row.start),end=minute(row.end);
+  requireValue(end-start>row.breakMinutes);
+  return {sourceId:row.sourceId,workerName:name(row.workerName),projectKey:row.projectKey,workDate:day,
+    start:row.start,end:row.end,breakMinutes:row.breakMinutes,rateCents:scoped?rate(row.rateCents):null};
+}
+export function parseWorkMirror(input){
+  requireValue(object(input)&&input.version===1&&Array.isArray(input.work)&&Array.isArray(input.retired)&&
+    input.work.length<=10000&&input.retired.length<=10000&&Object.keys(input).every(k=>['version','worker','work','retired'].includes(k)));
+  let worker=null;
+  if(input.worker!==null){
+    const w=input.worker;
+    requireValue(object(w)&&typeof w.userId==='string'&&ID.test(w.userId)&&input.retired.length===0);
+    worker={userId:w.userId,name:name(w.name),rateCents:rate(w.rateCents),workDefaults:parseWorkerDefaults(w.workDefaults)};
+  }
+  const work=input.work.map(r=>readRow(r,!!worker));
+  const retired=input.retired;
+  requireValue(retired.every(s=>typeof s==='string'&&TEAM.test(s)));
+  requireValue(new Set([...work.map(r=>r.sourceId),...retired]).size===work.length+retired.length);
+  requireValue(!worker||work.every(r=>r.workerName===worker.name));
+  return {worker,work,retired};
+}
+export async function assertLegacyWorkProtocol(c){
+  if(await c.one("SELECT 1 FROM audit WHERE action=? AND entity_id='v1' LIMIT 1",[ENABLED]))
+    fail(409,'Saatlerin merkezi APK olarak güncellendi. Güncel Werkbon sürümünü kullanın.');
+}
+function original(row){
+  return {workerId:row.user_id,projectId:row.project_id,workDate:row.work_date,start:row.start,end:row.end,
+    breakMinutes:Number(row.break_minutes),revision:Number(row.revision),status:row.status,note:row.note};
+}
+function differs(row,w,projectId){
+  return row.work_date!==w.workDate||row.project_id!==projectId||row.start!==w.start||row.end!==w.end||
+    Number(row.break_minutes)!==w.breakMinutes;
+}
+async function reflectEntry(c,db,admin,row,w,projectId,stamp){
+  const changed=differs(row,w,projectId);
+  if(!changed&&row.status==='imported')return false;
+  await c.execute("UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,status='imported',rejection_reason='',revision=revision+1,approved_by=COALESCE(approved_by,?),approved_at=COALESCE(approved_at,?),imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?",
+    [w.workDate,projectId,w.start,w.end,w.breakMinutes,admin.id,stamp,stamp,stamp,row.id]);
+  await db.audit(c,admin.id,changed?'apk_owner_work_changed':'apk_owner_work_received',row.id,{
+    before:original(row),after:{projectId,workDate:w.workDate,start:w.start,end:w.end,breakMinutes:w.breakMinutes}});
+  await cancelObsolete(c,row.user_id,row.work_date);
+  if(row.work_date!==w.workDate)await cancelObsolete(c,row.user_id,w.workDate);
+  return true;
+}
+async function retireEntry(c,db,admin,source,stamp){
+  const row=await c.one('SELECT * FROM entries WHERE id=?',[source.slice(5)]);
+  if(!row)return false;
+  const previous=await c.one('SELECT user_id FROM apk_work WHERE source_id=?',[source]);
+  if(previous&&previous.user_id!==row.user_id)fail(409,'Çalışma kaynağı farklı hesaba bağlı.');
+  await c.execute('DELETE FROM apk_work WHERE source_id=?',[source]);
+  if(row.status!=='cancelled'){
+    const links=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(r=>r.receipt_id);
+    await db.audit(c,admin.id,'apk_owner_work_deleted',row.id,{before:original(row),receiptIds:links});
+    await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,approved_by=NULL,approved_at=NULL,imported_at=NULL,updated_at=? WHERE id=?",
+      ["APK'da yönetici tarafından silindi.",stamp,row.id]);
+    // The receipt/photo is retained; only the cancelled shift's attachment is released.
+    await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
+    await cancelObsolete(c,row.user_id,row.work_date);
+  }
+  return true;
+}
+async function upsertCopy(c,w,userId,projectId,historicalRate,stamp){
+  await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE project_id=VALUES(project_id),work_date=VALUES(work_date),`start`=VALUES(`start`),`end`=VALUES(`end`),break_minutes=VALUES(break_minutes),updated_at=VALUES(updated_at)',
+    [w.sourceId,userId,projectId,w.workDate,w.start,w.end,w.breakMinutes,historicalRate,stamp]);
+}
+export async function mirrorApkWork(c,db,admin,input){
+  const {worker,work,retired}=input,stamp=nowIso();
+  const projects=new Map((await c.query('SELECT source_key,project_id FROM apk_project_links')).map(p=>[p.source_key,p.project_id]));
+  const skipped=[];
+  let reflected=0,deleted=0;
+  if(worker){
+    // Full snapshot only for this exact linked employee. Other employees and
+    // unprocessed submissions are never removed by this operation.
+    const link=await c.one('SELECT source_worker,rate_cents FROM apk_worker_links WHERE user_id=?',[worker.userId]);
+    if(!link||link.source_worker!==worker.name)fail(409,'Bu çalışanın doğrulanmış portal hesabı yok.');
+    const previous=await c.query('SELECT * FROM apk_work WHERE user_id=?',[worker.userId]);
+    const oldBySource=new Map(previous.map(r=>[r.source_id,r]));
+    const validated=[];
+    for(const w of work){
+      const projectId=projects.get(w.projectKey);
+      if(!projectId)fail(409,'Bu çalışanın bir projesi henüz portala eşlenmedi.');
+      const existing=oldBySource.get(w.sourceId)||await c.one('SELECT * FROM apk_work WHERE source_id=?',[w.sourceId]);
+      if(existing&&existing.user_id!==worker.userId)fail(409,'Çalışma kaynağı farklı hesaba bağlı.');
+      const entry=TEAM.test(w.sourceId)?await c.one('SELECT * FROM entries WHERE id=?',[w.sourceId.slice(5)]):null;
+      if(TEAM.test(w.sourceId)&&(!entry||entry.user_id!==worker.userId))fail(409,'Gönderimin çalışan kimliği uyuşmuyor.');
+      validated.push({w,projectId,existing,entry});
+    }
+    const wanted=new Set(work.map(w=>w.sourceId));
+    for(const old of previous)if(!wanted.has(old.source_id)){
+      // Exact deletion decisions are sent separately; don't silently cancel unmatched submissions.
+      await c.execute('DELETE FROM apk_work WHERE source_id=? AND user_id=?',[old.source_id,worker.userId]);
+    }
+    await c.execute('UPDATE apk_worker_links SET rate_cents=?,updated_at=? WHERE user_id=?',[worker.rateCents,stamp,worker.userId]);
+    await publishWorkerDefaults(c,worker.userId,worker.workDefaults,stamp);
+    for(const {w,projectId,existing,entry} of validated){
+      if(!existing||differs(existing,w,projectId))await upsertCopy(c,w,worker.userId,projectId,existing?.rate_cents??w.rateCents,stamp);
+      if(entry)await reflectEntry(c,db,admin,entry,w,projectId,stamp);
+      reflected++;
+    }
+  }else{
+    // Exact source mode uses the original portal sender, not a guessed account.
+    // No local wage data is accepted in this mode.
+    for(const w of work){
+      const entry=await c.one('SELECT * FROM entries WHERE id=?',[w.sourceId.slice(5)]);
+      const projectId=projects.get(w.projectKey);
+      if(!entry||!projectId){skipped.push(w.sourceId);continue;}
+      const link=await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[entry.user_id]);
+      const old=await c.one('SELECT * FROM apk_work WHERE source_id=?',[w.sourceId]);
+      if(link&&link.source_worker!==w.workerName||old&&old.user_id!==entry.user_id){skipped.push(w.sourceId);continue;}
+      if(old&&differs(old,w,projectId))await upsertCopy(c,w,entry.user_id,projectId,old.rate_cents,stamp);
+      await reflectEntry(c,db,admin,entry,w,projectId,stamp);
+      reflected++;
+    }
+    for(const source of retired){
+      if(await retireEntry(c,db,admin,source,stamp))deleted++;
+      else skipped.push(source);
+    }
+  }
+  if(!await c.one("SELECT 1 FROM audit WHERE action=? AND entity_id='v1' LIMIT 1",[ENABLED]))
+    await db.audit(c,admin.id,ENABLED,'v1',{version:1});
+  return {ok:true,workers:worker?1:0,work:reflected,deleted,skipped};
+}

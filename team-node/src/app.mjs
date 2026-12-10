@@ -28,6 +28,7 @@ import {OBSERVATION_READER_PATH,observationOrigin,authorizeObservationReader,ing
 import {scanBestellingMail,downloadBestellingPdf} from './bestelling-mail.mjs';
 import {setBestellingPolicies,alertConfigured} from './bestelling-alerts.mjs';
 import { pendingCorrection,prepareCorrection,completeCorrection,guardCorrectedSnapshot,decodeCorrection } from './work-corrections.mjs';
+import {parseWorkMirror,mirrorApkWork,assertLegacyWorkProtocol} from './apk-work-mirror.mjs';
 import {receiptCorrectionSchema,receiptCorrectionLookup,prepareReceiptCorrection,completeReceiptCorrection,pendingReceiptCorrection,abandonReceiptCorrection,readReceiptCorrection} from './receipt-corrections.mjs';
 import {receiptReconciliation} from './receipt-reconciliation.mjs';
 import {staffCorrectionSchemas,listStaffCorrections,pendingStaffCorrection,requestStaffCorrection,decideStaffCorrection} from './staff-corrections.mjs';
@@ -667,6 +668,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     res.json(result);
   });
 
+  app.put('/api/admin/apk-work-mirror',async(req,res)=>{
+    await getUser(req,db,true);
+    const input=parseWorkMirror(req.body);
+    res.json(await mutate(req,true,(c,admin)=>mirrorApkWork(c,db,admin,input)));
+  });
   app.put('/api/admin/apk-sync', async (req, res) => {
     await getUser(req, db, true);
     const input = req.body;
@@ -721,6 +727,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const workerNames = new Set(workers.map(w => w.name));
     for (const w of work) if (!projectKeys.has(w.projectKey) || !workerNames.has(w.workerName)) fail(422, 'Çalışmanın çalışanı veya projesi listede yok.');
     const outcome = await mutate(req, true, async (c, admin) => {
+      await assertLegacyWorkProtocol(c);
       const stamp = nowIso();
       for (const w of workers) {
         const user = await c.one('SELECT id,active FROM users WHERE id=?', [w.userId]);
@@ -774,7 +781,9 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const policies=await projectWorkflowMap(db);
     const customerNames=new Map((await db.query('SELECT project_id,customer_name FROM apk_project_links')).map(r=>[r.project_id,r.customer_name]));
     const siteAuto=new Map(site.map(r=>[r.id,automaticImport(r)]));
+    const adjusted=new Set((await db.query("SELECT DISTINCT a.entity_id FROM audit a JOIN entries e ON e.id=a.entity_id WHERE e.user_id=? AND a.action='apk_owner_work_changed'",[user.id])).map(r=>r.entity_id));
     for(const record of records){
+      if(record.sourceId.startsWith('team:')&&adjusted.has(record.sourceId.slice(5)))record.apkAdjusted=true;
       const policy=policies.get(record.projectId);
       record.projectCustomerName=customerNames.get(record.projectId)||'';
       if(record.kind==='site')record.automaticImport=siteAuto.get(record.sourceId.slice(5))===true;
@@ -826,6 +835,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     return {correction:await pendingCorrection(db,req.params.id)};
   });
   write('post','/api/admin/entries/:id/prepare-correction',schemas.workCorrection,true,async(req,p,c,admin)=>{
+    await assertLegacyWorkProtocol(c);
     const row=await owned(c,'entries',req.params.id,admin);
     return {correction:await prepareCorrection(c,db,admin,row,p)};
   });
@@ -834,8 +844,10 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     if(!row)fail(404,'Düzeltme bulunamadı.');
     return {correction:decodeCorrection(row)};
   });
-  write('post','/api/admin/work-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>
-    completeCorrection(c,db,config,admin,req.params.id,p.revision));
+  write('post','/api/admin/work-corrections/:id/complete',schemas.revision,true,async(req,p,c,admin)=>{
+    await assertLegacyWorkProtocol(c);
+    return completeCorrection(c,db,config,admin,req.params.id,p.revision);
+  });
   write('put','/api/admin/entries/:id',schemas.adminEntryEdit,true,async(req,p,c,admin)=>{
     const row=await owned(c,'entries',req.params.id,admin);
     if(!['draft','submitted','rejected'].includes(row.status)||row.revision!==p.revision)fail(409,'Kayıt değişti veya aktarım sürecine girdi. Yenileyin.');

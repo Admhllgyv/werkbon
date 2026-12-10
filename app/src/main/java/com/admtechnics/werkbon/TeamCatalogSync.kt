@@ -47,31 +47,22 @@ internal object TeamCatalogSync {
         synchronizationLock.withLock {
             if(!TeamRestoreGate.tryBeginPublication(ctx))return@withLock null
             try{
-            val latest = DataFiles.withLock { Store.load(ctx) }
-            val session = TeamCredentials.load(ctx) ?: return@withLock null
-            val api=TeamApi(session)
-            val bindings=projectBindings(api)
-            val catalog=DataFiles.withLock {
-                TeamCorrectionSync.requireClear(ctx)
-                catalogPayload(latest,bindings,automatic=true)
-            }
-            require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
-            val catalogResult=api.json("/api/admin/apk-project-catalog","PUT",catalog)
-            require(catalogResult.optBoolean("ok")) { "Proje listesi sunucuya aktarılamadı." }
-            // Recover existing authoritative links without another manual selection.
-            val remoteRows = api.json("/api/admin/users").getJSONArray("users")
-            val users = (0 until remoteRows.length()).map { remoteRows.getJSONObject(it) }
-            val links = TeamWorkerLinks.reconcileVerified(ctx,session.url,latest.workers.map { it.name },users)
-            if (TeamWorkerLinks.hasDraft(ctx,session.url)) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
-            val confirmedRates=JSONArray()
-            latest.workers.forEach { worker ->
-                val userId=links[worker.name].orEmpty()
-                if(userId.isNotBlank())confirmedRates.put(JSONObject().put("name",worker.name).put("userId",userId).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
-            }
-            if(confirmedRates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",confirmedRates))
-            if (links.values.none{it.isNotBlank()} || requiredNames(ctx,latest,links).any{links[it].orEmpty().isBlank()}) return@withLock "${catalogResult.optInt("projects")} proje / çalışan bağlantısı bekliyor"
-            val answer = publish(ctx,session,latest,links,automatic=true)
-            "${answer.optInt("projects")} proje / ${answer.optInt("work")} çalışma"
+                val session=TeamCredentials.load(ctx)?:return@withLock null
+                val api=TeamApi(session)
+                val before=projectBindings(api)
+                try{
+                    val outgoing=DataFiles.withLock{catalogPayload(Store.load(ctx),before,automatic=true)}
+                    require(TeamCredentials.load(ctx)==session)
+                    api.json("/api/admin/apk-project-catalog","PUT",outgoing)
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){/* Existing verified project keys remain usable. */}
+                val bindings=projectBindings(api)
+                val remote=api.json("/api/admin/users").getJSONArray("users")
+                val users=(0 until remote.length()).map{remote.getJSONObject(it)}
+                val latest=DataFiles.withLock{Store.load(ctx)}
+                val links=TeamWorkerLinks.reconcileVerified(ctx,session.url,latest.workers.map{it.name},users)
+                val answer=sendMirrors(ctx,session,api,latest,users,links,bindings)
+                "${answer.optInt("workers")} çalışan / ${answer.optInt("work")} çalışma · ${answer.optInt("deferred")} yansıma bekliyor"
             }finally{TeamRestoreGate.endPublication()}
         }
 
@@ -89,6 +80,7 @@ internal object TeamCatalogSync {
             require(requiredNames(ctx,latest,prior).all{links[it].orEmpty().isNotBlank()}){"Geçmişe bağlı veya aktif saha çalışanının hesap eşleşmesi eksik."}
             require(links.values.any{it.isNotBlank()}){"Eşitlenecek bağlı çalışan yok. Proje kataloğu bağımsız eşitlenir."}
             val answer = publish(ctx,session,latest,links)
+            check(answer.optInt("deferred")==0){"APK kayıtları korundu; bazı portal yansımaları bekliyor."}
             val required=requiredNames(ctx,latest,TeamWorkerLinks.confirmed(ctx,session.url,latest.workers.map{it.name}))
             TeamWorkerLinks.confirm(ctx,session.url,links,optional=links.keys-required)
             if(approveRestoredSnapshot&&TeamRestoreGate.paused(ctx))TeamRestoreGate.finishReviewedPublication(ctx)
@@ -150,33 +142,93 @@ internal object TeamCatalogSync {
         }
 
     private suspend fun publish(ctx: Context,session: TeamConnection,state: AppState,links: Map<String,String>,automatic:Boolean=false): JSONObject {
-        val api = TeamApi(session)
-        val users = api.json("/api/admin/users").optJSONArray("users")?.let { rows ->
-            (0 until rows.length()).map { rows.getJSONObject(it) }
-        }.orEmpty()
-        val bindings = projectBindings(api)
-        val outgoing = DataFiles.withLock { TeamCorrectionSync.requireClear(ctx);payload(ctx,state,users,links,bindings,automatic) }
-        require(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
-        val answer = api.json("/api/admin/apk-sync", "PUT", outgoing)
-        require(answer.optBoolean("ok")) { "Sunucu aktarımı onaylamadı." }
-        val returned = answer.optJSONArray("projectLinks")
-        if (returned != null) {
-            for (i in 0 until returned.length()) {
-                val pair = returned.getJSONObject(i)
-                val remoteId = pair.optString("id")
-                val localKey = pair.optString("sourceKey")
-                if (remoteId.isNotBlank() && localKey.isNotBlank()) {
-                    val sent = outgoing.getJSONArray("projects")
-                    val info = (0 until sent.length()).map { sent.getJSONObject(it) }
-                        .singleOrNull { it.getString("sourceKey")==localKey }
-                    val project = info?.let { row -> state.projects.singleOrNull {
-                        it.code==row.getString("code") && it.name==row.getString("name") && it.customerName==row.getString("customerName")
-                    } }
-                    TeamWorkSync.linkRemoteProject(ctx, session, remoteId, localKey, project)
-                }
-            }
+        val api=TeamApi(session)
+        val priorBindings=projectBindings(api)
+        val outgoing=DataFiles.withLock{catalogPayload(state,priorBindings,automatic)}
+        require(TeamCredentials.load(ctx)==session)
+        val result=api.json("/api/admin/apk-project-catalog","PUT",outgoing)
+        require(result.optBoolean("ok")){"Proje listesi gönderilemedi."}
+        val rates=JSONArray()
+        for(worker in state.workers){
+            val id=links[worker.name].orEmpty()
+            if(id.isNotBlank())rates.put(JSONObject().put("name",worker.name).put("userId",id)
+                .put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0)))
         }
-        return answer
+        if(rates.length()>0)api.json("/api/admin/apk-worker-rates","PUT",JSONObject().put("workers",rates))
+        val users=api.json("/api/admin/users").getJSONArray("users").let{a->(0 until a.length()).map{a.getJSONObject(it)}}
+        return sendMirrors(ctx,session,api,state,users,links,projectBindings(api)).put("projects",result.optInt("projects"))
+    }
+
+    internal data class MirrorBatch(val requests:List<JSONObject>,val deferred:Int)
+    internal fun mirrorPayloads(ctx:Context,state:AppState,users:List<JSONObject>,links:Map<String,String>,
+        bindings:List<TeamProjectKeys.Binding>,url:String):MirrorBatch=DataFiles.withLock{
+        val rows=WeekStore.load(ctx).flatMap{(key,entries)->entries.mapIndexed{index,e->Triple(key,index,e)}}
+        val keys=state.projects.groupBy(TeamProjectKeys::label).mapNotNull{(label,list)->
+            val p=list.singleOrNull()?:return@mapNotNull null
+            bindings.singleOrNull{TeamProjectKeys.matches(p,it)}?.let{label to it.key}
+        }.toMap()
+        fun makeRow(record:Triple<String,Int,WorkEntry>,includeRate:Boolean,worker:Worker?=null):JSONObject?{
+            val (key,index,e)=record
+            val projectKey=keys[e.project]?:return null
+            if(!Regex("[a-f0-9]{64}").matches(projectKey))return null
+            if(e.sourceId.startsWith("team:")&&!TeamLocalWorkAuthority.matchesPortal(ctx,e.sourceId,url))return null
+            val source=e.sourceId.ifBlank{stable("$key|$index|${e.worker}|${e.project}|${e.start}|${e.pause}|${e.end}")}
+            if(!Regex("(team:[a-f0-9]{32}|[a-f0-9]{64})").matches(source))return null
+            if(e.start !in 0..1439||e.end !in 1..1439||e.pause !in 0..720||e.end-e.start<=e.pause)return null
+            val date=runCatching{isoDate(key,e.day)}.getOrNull()?:return null
+            val row=JSONObject().put("sourceId",source).put("workerName",e.worker).put("projectKey",projectKey)
+                .put("workDate",date).put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause)
+            if(includeRate){
+                val pay=worker?.let{WorkerPay.hourly(it,LocalDate.parse(date))}?:return null
+                row.put("rateCents",cents(pay))
+            }
+            return row
+        }
+        fun packet(worker:JSONObject?,work:List<JSONObject>,retired:Set<String> = emptySet())=
+            JSONObject().put("version",1).put("worker",worker?:JSONObject.NULL)
+                .put("work",JSONArray(work)).put("retired",JSONArray(retired.sorted()))
+        val requests=mutableListOf<JSONObject>()
+        var deferred=0
+        val sourceRows=rows.filter{it.third.sourceId.startsWith("team:")&&TeamLocalWorkAuthority.matchesPortal(ctx,it.third.sourceId,url)}
+        val exact=sourceRows.mapNotNull{makeRow(it,false)}
+        deferred+=sourceRows.size-exact.size
+        val retired=TeamLocalWorkAuthority.retired(ctx,url).filter{Regex("team:[a-f0-9]{32}").matches(it)}.toSet()
+        if(exact.isNotEmpty()||retired.isNotEmpty())requests.add(packet(null,exact,retired))
+        for(worker in state.workers){
+            val id=links[worker.name].orEmpty()
+            val own=rows.filter{it.third.worker==worker.name}
+            if(id.isBlank()||users.count{it.optString("id")==id&&it.optString("apkSourceWorker")==worker.name}!=1||
+                links.values.count{it==id}!=1){
+                if(own.any{!it.third.sourceId.startsWith("team:")})deferred++
+                continue
+            }
+            val items=own.mapNotNull{makeRow(it,true,worker)}
+            if(items.size!=own.size||items.size>10000||items.map{it.getString("sourceId")}.toSet().size!=items.size){
+                deferred++;continue
+            }
+            val defaults=worker.workDefaults()
+            val profile=JSONObject().put("name",worker.name).put("userId",id).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))
+                .put("workDefaults",JSONObject().put("start",defaults[0]).put("pause",defaults[1]).put("end",defaults[2]))
+            requests.add(packet(profile,items))
+        }
+        MirrorBatch(requests,deferred)
+    }
+
+    private suspend fun sendMirrors(ctx:Context,session:TeamConnection,api:TeamApi,state:AppState,users:List<JSONObject>,
+        links:Map<String,String>,bindings:List<TeamProjectKeys.Binding>):JSONObject{
+        val batch=mirrorPayloads(ctx,state,users,links,bindings,session.url)
+        var workers=0;var work=0;var deferred=batch.deferred
+        for(request in batch.requests){
+            require(TeamCredentials.load(ctx)==session)
+            try{
+                val result=api.json("/api/admin/apk-work-mirror","PUT",request)
+                require(result.optBoolean("ok"))
+                workers+=result.optInt("workers");work+=result.optInt("work")
+                deferred+=result.optJSONArray("skipped")?.length()?:0
+            }catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){deferred++}
+        }
+        return JSONObject().put("ok",deferred==0).put("workers",workers).put("work",work).put("deferred",deferred)
     }
 
     internal fun catalogPayload(

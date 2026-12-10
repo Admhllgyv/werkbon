@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createApp} from '../src/app.mjs';
+import {hasTestDb,testDatabase} from './helpers.mjs';
+
+test('APK mirror changes or removes an exact received source without an account link; unrelated workers and submissions stay intact',
+  {skip:!hasTestDb},async t=>{
+  const {db,config}=await testDatabase(t);
+  const password='Synthetic-password-123!';
+  await db.createAdmin('mirror-owner','Synthetic owner',password);
+  const server=createApp({db,config}).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+  const base='http://127.0.0.1:'+server.address().port;
+  async function req(method,path,body,token){
+    const response=await fetch(base+path,{method,headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{})},
+      body:body===undefined?undefined:JSON.stringify(body)});
+    return {status:response.status,data:await response.json()};
+  }
+  async function ok(method,path,body,token){
+    const result=await req(method,path,body,token);
+    assert.equal(result.status,200,JSON.stringify(result.data));return result.data;
+  }
+  const admin=(await ok('POST','/api/login',{username:'mirror-owner',password})).token;
+  const project=(await ok('POST','/api/admin/projects',{code:'MIRROR',name:'Synthetic site',city:'Synthetic city'},admin)).project;
+  const key='a'.repeat(64);
+  const catalog={strictProjectIdentity:true,catalogComplete:true,automatic:false,customerWorkflows:[],
+    projects:[{sourceKey:key,code:project.code,name:project.name,city:project.city,customerName:''}]};
+  const link=await ok('PUT','/api/admin/apk-project-catalog',catalog,admin);
+  const pid=link.projectLinks[0].id;
+  async function employee(username,name){
+    const u=(await ok('POST','/api/admin/users',{username,name,password,role:'employee',phone:'',projectIds:[pid]},admin)).user;
+    return {id:u.id,token:(await ok('POST','/api/login',{username,password})).token};
+  }
+  const a=await employee('mirror-a','Synthetic A'),b=await employee('mirror-b','Synthetic B');
+  const submission=(clientId,workDate)=>({clientId,workDate,projectId:pid,start:'07:00',end:'15:45',breakMinutes:45,receiptIds:[],note:'',status:'submitted'});
+  const e=(await ok('POST','/api/entries',submission('source-a','2026-01-05'),a.token)).entry;
+  const pending=(await ok('POST','/api/entries',submission('source-pending','2026-01-06'),a.token)).entry;
+  await ok('PUT','/api/admin/apk-worker-rates',{workers:[{name:'Synthetic B',userId:b.id,rateCents:2400}]},admin);
+  const path='/api/admin/apk-work-mirror';
+  const decision={sourceId:'team:'+e.id,workerName:'Synthetic A',projectKey:key,workDate:'2026-01-05',start:'07:00',end:'16:45',breakMinutes:45};
+  const exact={version:1,worker:null,work:[decision],retired:[]};
+  const secondWork={sourceId:'b'.repeat(64),workerName:'Synthetic B',projectKey:key,workDate:'2026-01-05',start:'08:00',end:'16:00',breakMinutes:30,rateCents:2400};
+  const second={version:1,worker:{userId:b.id,name:'Synthetic B',rateCents:2400},work:[secondWork],retired:[]};
+  assert.equal((await req('PUT',path,exact,a.token)).status,403);
+  await ok('PUT',path,second,admin);
+  await ok('PUT',path,exact,admin);
+  const report=async user=>(await ok('GET','/api/worker-report',undefined,user.token)).records;
+  const corrected=(await report(a)).find(r=>r.sourceId===decision.sourceId);
+  assert.equal(corrected.end,'16:45');assert.equal(corrected.status,'imported');assert.equal(corrected.apkAdjusted,true);
+  assert.equal(corrected.rateCents,null);
+  assert.equal((await report(b)).length,1);
+  assert.equal((await db.one('SELECT status FROM entries WHERE id=?',[pending.id])).status,'submitted');
+  const revision=(await db.one('SELECT revision FROM entries WHERE id=?',[e.id])).revision;
+  await ok('PUT',path,exact,admin);
+  assert.equal((await db.one('SELECT revision FROM entries WHERE id=?',[e.id])).revision,revision);
+  assert.equal((await req('PUT','/api/admin/apk-sync',{workers:[],projects:[],work:[]},admin)).status,409);
+  assert.equal((await req('PUT',path,{...second,work:[{...decision,workerName:'Synthetic B',rateCents:2400}]},admin)).status,409);
+  assert.equal((await report(b)).length,1);
+  await ok('PUT',path,{version:1,worker:null,work:[],retired:[decision.sourceId]},admin);
+  assert.equal((await report(a)).find(r=>r.sourceId===decision.sourceId).status,'cancelled');
+  assert.equal((await report(b)).length,1);
+  assert.equal((await db.one('SELECT status FROM entries WHERE id=?',[pending.id])).status,'submitted');
+  assert.equal(Number((await db.one("SELECT COUNT(*) AS n FROM audit WHERE entity_id=? AND action='apk_owner_work_changed'",[e.id])).n),1);
+});

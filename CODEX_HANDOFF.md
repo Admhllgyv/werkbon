@@ -1,3 +1,7 @@
+# Current checkpoint — 10 December 2026, RC8 owner work mirror
+
+- Local-authority checkpoint 402962bd passed all five CI jobs [48483727374](https://github.com/Admhllgyv/werkbon/actions/runs/48483727374). RC8 candidate code 37, schema 31 unchanged. Added versioned authenticated exact-source and independently scoped verified-account work mirrors. Old portal protocol is disabled on activation; source changes and cancellations audit preserved. Employee calendar/report reads reflected values. Missing account or project defers only the relevant projection; no local changes depend on portal response. No live deployment. New integration test covers exact-source adjustment/cancellation, authorization, idempotency, unrelated account and pending submissions. CI pending. Further local incoming review flow still needs work; do not claim all portal dependency removed.
+
 # Current checkpoint — 10 December 2026, APK owner authority
 
 - RC7 [48478698825](https://github.com/Admhllgyv/werkbon/actions/runs/48478698825) succeeded at 6a486630451b0dd5b50d487804ba4e10729af154. Owner phone evidence: a locally applied correction was held by missing portal worker mapping; second edit blocked and approved list stale. APK is sole work ledger; portal/WhatsApp submit information and mirror local result, never veto normal work CRUD or invoice eligibility.

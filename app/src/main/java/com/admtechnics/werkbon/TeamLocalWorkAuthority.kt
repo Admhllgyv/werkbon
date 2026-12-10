@@ -33,6 +33,7 @@ internal object TeamLocalWorkAuthority {
         val rows=read(ctx).getJSONObject("sources")
         rows.keys().asSequence().filter{source->rows.getJSONObject(source).getString("url").let{it.isBlank()||it==url}}.toSet()
     }
+    fun matchesPortal(ctx:Context,source:String,url:String):Boolean=DataFiles.withLock{ !decided(ctx,source)||source in sources(ctx,url) }
     fun retired(ctx:Context,url:String):Set<String> = DataFiles.withLock{
         val present=WeekStore.load(ctx).values.flatten().map{it.sourceId}.toSet()
         sources(ctx,url)-present
