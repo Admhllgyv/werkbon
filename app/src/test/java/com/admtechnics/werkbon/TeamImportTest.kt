@@ -75,6 +75,42 @@ class TeamImportTest {
         assertTrue(original.sourceId in TeamLocalWorkAuthority.retired(ctx,"https://portal.example.test"))
     }
 
+    @Test fun ownerAcceptsEditedSubmittedHoursLocallyWithoutPortalApprovalAndNeverReplays(){
+        val raw=work("incoming-1",status="submitted")
+        val date=TeamImport.date("2026-12-05")
+        val url="https://portal.example.test"
+        val draft=WorkEntry(0,TeamProjectKeys.label(project),worker.name,420,45,1065)
+        val result=TeamLocalWorkAuthority.acceptIncoming(ctx,url,raw,date,draft)
+        assertTrue(result.added)
+        val row=WeekStore.load(ctx).getValue(result.weekKey).single()
+        assertEquals(draft.copy(day=date.dayOfWeek.value-1,sourceId="team:incoming-1"),row)
+        assertEquals(600,row.netMinutes())
+        assertFalse(TeamLocalWorkAuthority.acceptIncoming(ctx,url,raw,date,draft.copy(end=1100)).added)
+        assertEquals(listOf(row),WeekStore.load(ctx).getValue(result.weekKey))
+        assertFalse(TeamCorrectionSync.pending(ctx))
+        assertFalse(TeamReceiptCorrection.pending(ctx))
+        TeamCorrectionSync.requireFinancialStable(ctx)
+        assertFalse(TeamLocalWorkAuthority.matchesPortal(ctx,row.sourceId,"https://other.example.test"))
+        TeamLocalWorkAuthority.change(ctx,TeamCorrectionSync.Located(date,row),null)
+        assertTrue(row.sourceId in TeamLocalWorkAuthority.retired(ctx,url))
+        assertThrows(IllegalStateException::class.java){TeamLocalWorkAuthority.acceptIncoming(ctx,url,raw,date,draft)}
+        assertTrue(WeekStore.load(ctx)[result.weekKey].orEmpty().isEmpty())
+    }
+
+    @Test fun discardedIncomingAndManualHoursRemainIndependent(){
+        val raw=work("incoming-2",status="submitted")
+        val date=TeamImport.date(raw.getString("workDate"))
+        val url="https://portal.example.test"
+        val draft=WorkEntry(0,TeamProjectKeys.label(project),worker.name,420,45,945)
+        TeamLocalWorkAuthority.discardIncoming(ctx,url,raw)
+        assertTrue("team:incoming-2" in TeamLocalWorkAuthority.retired(ctx,url))
+        assertThrows(IllegalStateException::class.java){TeamLocalWorkAuthority.acceptIncoming(ctx,url,raw,date,draft)}
+        val manual=TeamLocalWorkAuthority.addManual(ctx,date,draft)
+        assertEquals(listOf(draft.copy(day=date.dayOfWeek.value-1)),WeekStore.load(ctx).getValue(manual.weekKey))
+        assertThrows(IllegalStateException::class.java){TeamLocalWorkAuthority.addManual(ctx,date,draft)}
+        TeamCorrectionSync.requireFinancialStable(ctx)
+    }
+
     @Test fun automaticPublicationRejectsEmptyOrIncompleteActiveCatalog() {
         val binding = TeamProjectKeys.Binding(TeamProjectKeys.legacy(project), "portal-project",
             project.code, project.name, project.customerName)

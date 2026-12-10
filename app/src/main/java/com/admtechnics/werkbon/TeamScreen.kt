@@ -84,15 +84,14 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             }
             if(TeamRestoreGate.paused(ctx))notice=TeamRestoreGate.MESSAGE
             else {
-                if(TeamCorrectionSync.resume(ctx,saved))notice="Yarım kalan saat düzeltmesi tamamlandı."
-                if(TeamCorrectionSync.pending(ctx)){notice=TeamCorrectionSync.pendingMessage(ctx);return@LaunchedEffect}
+                if(TeamCorrectionSync.adoptLegacyForAuthority(ctx))notice="Eski portal bekleyişi arşivlendi; APK saatleri korundu."
             }
             pending = api.json("/api/admin/pending")
             approved = api.json("/api/admin/export" + if (recoverHistory) "?includeImported=true" else "")
             if(!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
                 val automatic=TeamAutomaticWork.reconcile(ctx,saved,pending,approved)
                 notice=listOfNotNull(
-                    "${automatic.added} çalışma onay gerektirmeden Werkbon'a aktarıldı.".takeIf { automatic.added>0 },
+                    "${automatic.added} çalışma APK'ya kaydedildi.".takeIf { automatic.added>0 },
                     "${automatic.recovered} mevcut çalışma için aktarım kontrolü yapıldı.".takeIf { automatic.recovered>0 },
                     "${automatic.unmatched} kayıt için kesin çalışan/proje eşleştirmesi gerekiyor.".takeIf { automatic.unmatched>0 },
                     automatic.warnings.firstOrNull()
@@ -104,26 +103,17 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
             try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
             catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
-            if (!recoverHistory&&!TeamRestoreGate.paused(ctx)) {
-                val sync = TeamWorkSync.reconcile(ctx, saved, approved)
-                if (sync.added > 0) notice = listOf(notice,"${sync.added} önceden onaylanmış çalışma Werkbon'a işlendi.").filter { it.isNotBlank() }.joinToString(" ")
-                if (sync.unmatched > 0 || sync.warnings.isNotEmpty()) {
-                    notice = listOfNotNull(
-                        notice.takeIf { it.isNotBlank() },
-                        "${sync.unmatched} kayıt için çalışan/proje eşleştirmesi gerekiyor.".takeIf { sync.unmatched > 0 },
-                        sync.warnings.firstOrNull()
-                    ).joinToString(" ")
-                }
-                if (sync.added > 0 || sync.alreadyStored > 0) {
-                    approved = api.json("/api/admin/export")
-                }
-            }
         } catch (e: Exception) { error = e.message ?: "Gelen kayıtlar alınamadı." }
         finally { busy = false }
     }
 
     if(!accountMode&&page==1&&connection==null)TeamLocalApprovedWork(localWorkRows){selectedLocalSource=it}
     if (connection == null && !accountMode) {
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            AdmAction("Bekleyen",{page=0},Modifier.weight(1f),primary=page==0)
+            AdmAction("Onaylı",{page=1},Modifier.weight(1f),primary=page==1)
+        }
+        if(page==0)AdmAction("Çalışma ekle",{showNewWork=true},icon=Icons.Default.Add)
         AdmCard {
             AdmEmpty("Ekip bağlantısı gerekli", "Ayarlar → Çalışanlar → Hesaplar ve senkronizasyon bölümünden bağlantıyı kurun.", Icons.Default.Groups)
         }
@@ -366,7 +356,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     }
     val record = selected
     val session = connection
-    if(showNewWork&&session!=null) TeamNewWorkSheet(session,{showNewWork=false},{message->
+    if(showNewWork) TeamNewWorkSheet(state,{showNewWork=false},{message->
         showNewWork=false;notice=message;refresh++
     })
     val request = selectedRequest
@@ -377,8 +367,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         val done: (String) -> Unit = { message -> selected = null; notice = message; refresh++ }
         val source=runCatching{TeamApi.id(record.getString("id"))}.getOrNull()
         val approvedRecord=record.optString("status") in setOf("approved","imported")
-        val localWork=remember(record,selectedIsReceipt){
-            if(approvedRecord&&!selectedIsReceipt&&source!=null)reportWork(WeekStore.load(ctx)).singleOrNull{it.entry.sourceId=="team:$source"} else null
+        val localWork=remember(record,selectedIsReceipt,localRevision){
+            if(!selectedIsReceipt&&source!=null)reportWork(WeekStore.load(ctx)).singleOrNull{it.entry.sourceId=="team:$source"} else null
         }
         val localReceipt=remember(record,selectedIsReceipt){
             if(approvedRecord&&selectedIsReceipt&&source!=null)reportExpenses(ExpenseStore.load(ctx)).singleOrNull{it.expense.id=="team_$source"} else null
@@ -387,7 +377,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             localWork!=null->TeamImportedWorkEditor(state,localWork,{selected=null},done)
             localReceipt!=null->ExpensesSection(state,TeamImport.weekKey(localReceipt.date),localReceipt.expense.day,
                 initialExpenseId=localReceipt.expense.id,onEditorClosed={selected=null;refresh++})
-            !selectedIsReceipt&&record.optString("status") in setOf("draft","submitted","rejected","cancelled","imported")->
+            !selectedIsReceipt->
                 TeamPendingWorkReview(state,session,record,{selected=null},done)
             else->TeamReviewSheet(state,session,record,selectedIsReceipt,onDismiss={selected=null},onDone=done)
         }

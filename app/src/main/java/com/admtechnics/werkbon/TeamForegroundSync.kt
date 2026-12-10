@@ -22,6 +22,7 @@ internal object TeamForegroundSync {
     private var catalogSession:String?=null
     private var lastCatalogAt=0L
     private var lastMirroredWorkRevision=-1L
+    private var lastMirroredDecisionRevision=-1L
 
     suspend fun refresh(ctx:Context)=mutex.withLock{
         withContext(Dispatchers.IO){
@@ -33,7 +34,7 @@ internal object TeamForegroundSync {
                 return@withContext
             }
             if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L}
-            if(System.currentTimeMillis()-lastCatalogAt>=300_000L||WeekStore.changes.value!=lastMirroredWorkRevision)dirtyCatalog=true
+            if(System.currentTimeMillis()-lastCatalogAt>=300_000L||WeekStore.changes.value!=lastMirroredWorkRevision||TeamLocalWorkAuthority.changes.value!=lastMirroredDecisionRevision)dirtyCatalog=true
             val before=WeekStore.changes.value
             try {
                 if(TeamCorrectionSync.adoptLegacyForAuthority(ctx))dirtyCatalog=true
@@ -43,14 +44,18 @@ internal object TeamForegroundSync {
                     catch(_:Exception){/* Receipt transport is independent of work reflection. */}
                 }
                 val api=TeamApi(session)
-                val pending=api.json("/api/admin/pending")
-                val exported=api.json("/api/admin/export")
-                val summary=TeamAutomaticWork.reconcile(ctx,session,pending,exported)
+                // Failure to fetch incoming messages is independent of publishing
+                // already saved local decisions.
+                val summary=try{
+                    TeamAutomaticWork.reconcile(ctx,session,api.json("/api/admin/pending"),api.json("/api/admin/export"))
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){TeamAutomaticWork.Summary(0,0,0,listOf("Gelen bilgiler henüz alınamadı; APK kayıtları korundu."))}
                 if(summary.added>0||summary.recovered>0)dirtyCatalog=true
                 if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
                     val sendingRevision=WeekStore.changes.value
+                    val decisionRevision=TeamLocalWorkAuthority.changes.value
                     val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
-                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis();lastMirroredWorkRevision=sendingRevision}
+                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis();lastMirroredWorkRevision=sendingRevision;lastMirroredDecisionRevision=decisionRevision}
                 }
                 mutableStatus.value=Status(true,System.currentTimeMillis(),summary.unmatched,summary.warnings.firstOrNull().orEmpty())
                 if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1

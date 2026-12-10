@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import android.app.TimePickerDialog
+import android.app.DatePickerDialog
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -181,8 +182,15 @@ internal fun WorkEntryEditor(
     onDismiss: () -> Unit, onSave: (WorkEntry) -> Unit, onDelete: () -> Unit,
     defaults:(String)->List<Int> = ::defaultTimes,
     busy:Boolean = false,
-    error:String = ""
+    error:String = "",
+    selectedDate:LocalDate?=null,
+    onDateChange:((LocalDate)->Unit)?=null,
+    preserveTimeOnWorkerChange:Boolean=false,
+    sourceInfo:String="",
+    saveLabel:String="Kaydet",
+    deleteConfirmText:String?=null
 ) {
+    val context=LocalContext.current
     var draft by rememberSaveable(entry, stateSaver = WorkDraftSaver) { mutableStateOf(entry) }
     var editorPage by rememberSaveable(entry) { mutableStateOf("entry") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -198,7 +206,7 @@ internal fun WorkEntryEditor(
     }
     val sheetSubtitle = when (editorPage) {
         "start", "pause", "end" -> "Saat ve dakika seç"
-        else -> dayTr.getOrElse(entry.day) { "Çalışma" }
+        else -> selectedDate?.toString()?:dayTr.getOrElse(entry.day) { "Çalışma" }
     }
     // Only one sheet is mounted. Keeping the draft above this key preserves it while
     // returning from a clock, close/back, or a swipe that hides the current sheet.
@@ -212,11 +220,15 @@ internal fun WorkEntryEditor(
                 "start" -> WorkTimePickerContent(draft.start) { draft = draft.copy(start = it); editorPage = "entry" }
                 "end" -> WorkTimePickerContent(draft.end) { draft = draft.copy(end = it); editorPage = "entry" }
                 else -> {
+                    if(sourceInfo.isNotBlank())Text(sourceInfo,style=MaterialTheme.typography.bodySmall)
+                    if(selectedDate!=null&&onDateChange!=null)AdmAction(selectedDate.toString(),{
+                        DatePickerDialog(context,{_,y,m,d->onDateChange(LocalDate.of(y,m+1,d))},selectedDate.year,selectedDate.monthValue-1,selectedDate.dayOfMonth).show()
+                    },icon=Icons.Default.CalendarToday,primary=false,enabled=!busy)
                     Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { if(!busy) draft = draft.copy(project = it) }, Modifier.fillMaxWidth().testTag("work-project-picker"))
                     if(entry.sourceId.startsWith("team:")) AdmListRow("Çalışan",entry.worker,Icons.Default.PersonOutline)
                     else Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
                         val times = defaults(worker)
-                        if(!busy) draft = draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
+                        if(!busy) draft = if(preserveTimeOnWorkerChange)draft.copy(worker=worker) else draft.copy(worker = worker, start = times[0], pause = times[1], end = times[2])
                     }, Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimeButton("Başlangıç", draft.start, { if(!busy) openPage("start") }, Modifier.weight(1f))
@@ -227,7 +239,7 @@ internal fun WorkEntryEditor(
                     if (!valid) Text("Bitiş, başlangıç ve mola toplamından sonra olmalı.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-                    AdmAction("Kaydet", { onSave(draft) }, icon = Icons.Default.Check, enabled = valid&&!busy)
+                    AdmAction(saveLabel, { onSave(draft) }, icon = Icons.Default.Check, enabled = valid&&!busy)
                     if (!isNew) TextButton(onClick = { confirmDelete = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(6.dp))
@@ -237,7 +249,7 @@ internal fun WorkEntryEditor(
             }
         }
     }
-    if (confirmDelete) AdmConfirm("Çalışma silinsin mi?", if(entry.sourceId.startsWith("team:"))
+    if (confirmDelete) AdmConfirm("Çalışma silinsin mi?", deleteConfirmText?:if(entry.sourceId.startsWith("team:"))
         "${entry.worker} · Bu çalışma portalda da iptal edilecek. Geçmiş ve bağlı fişler korunur."
         else "${entry.worker} · ${hoursText(entry.hours())} saat kaydı silinecek.",
         "Sil", { confirmDelete = false; onDelete() }, { confirmDelete = false }, destructive = true)

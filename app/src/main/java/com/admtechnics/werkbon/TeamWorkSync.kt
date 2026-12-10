@@ -80,42 +80,8 @@ internal object TeamWorkSync {
 
     data class Summary(val added: Int, val alreadyStored: Int, val unmatched: Int, val warnings: List<String>)
 
-    suspend fun reconcile(ctx: Context, session: TeamConnection, response: JSONObject): Summary =
-        withContext(Dispatchers.IO) {
-            val rows = response.optJSONArray("entries") ?: return@withContext Summary(0, 0, 0, emptyList())
-            if(!TeamCorrectionSync.tryBeginTransfer(ctx))return@withContext Summary(0,0,0,emptyList())
-            try{
-            val api = TeamApi(session)
-            val bindings=TeamCatalogSync.projectBindings(api)
-            var added = 0
-            var existing = 0
-            var unmatched = 0
-            val warnings = mutableListOf<String>()
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                if (row.optString("status") != "approved"||row.optBoolean("automaticImport")) continue
-                if(TeamLocalWorkAuthority.decided(ctx,"team:"+TeamApi.id(row.getString("id"))))continue
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                try {
-                    val result=DataFiles.withLock{
-                        check(TeamCredentials.load(ctx)==session){"Ekip bağlantısı değişti."}
-                        val binding=TeamAutomaticWork.resolve(ctx,session,row,Store.load(ctx),bindings)?:return@withLock null
-                        TeamImport.work(ctx,row,binding.worker,binding.project,requireExistingMatches=true)
-                    }
-                    if(result==null){unmatched++;continue}
-                    if (result.added) added++ else existing++
-                    try { api.acknowledge(entryId = row.getString("id")) }
-                    catch(e:kotlinx.coroutines.CancellationException){throw e}
-                    catch (e: Exception) {
-                        warnings.add("Sunucuya aktarım işareti iletilemedi: " + (e.message ?: "bağlantı hatası"))
-                    }
-                }catch(e:kotlinx.coroutines.CancellationException){throw e}
-                catch (e: Exception) {
-                    warnings.add(row.optString("workerName") + " " + row.optString("workDate") + ": " +
-                        (e.message ?: "Aktarım tamamlanamadı"))
-                }
-            }
-            Summary(added, existing, unmatched, warnings)
-            }finally{TeamCorrectionSync.endTransfer()}
-        }
+    suspend fun reconcile(ctx:Context,session:TeamConnection,response:JSONObject):Summary {
+        val result=TeamAutomaticWork.reconcile(ctx,session,JSONObject(),response)
+        return Summary(result.added,result.recovered,result.unmatched,result.warnings)
+    }
 }
