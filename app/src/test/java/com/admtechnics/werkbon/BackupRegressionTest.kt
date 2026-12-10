@@ -90,6 +90,21 @@ class BackupRegressionTest {
         assertTrue(TeamRestoreGate.tryBeginPublication(context))
         TeamRestoreGate.endPublication()
     }
+    @Test fun clearedTeamHistorySurvivesBackupWithoutChangingHoursOrSourceDecisions(){
+        fixture()
+        val url="https://portal.example.test"
+        val row=JSONObject().put("id","synthetic-cancelled").put("status","cancelled").put("revision",2)
+        val original=WeekStore.load(context)
+        TeamHistoryDismissals.dismiss(context,url,listOf("work" to row))
+        assertTrue(TeamHistoryDismissals.visible(context,url,"work",listOf(row)).isEmpty())
+        val archive=BackupManager.createBackup(context)
+        assertTrue(readZip(archive).keys.any{it.endsWith(TeamHistoryDismissals.FILE)})
+        DataFiles.writeText(context,TeamHistoryDismissals.FILE,"{}")
+        BackupManager.restoreData(context,archive)
+        assertTrue(TeamHistoryDismissals.visible(context,url,"work",listOf(row)).isEmpty())
+        assertEquals(original,WeekStore.load(context))
+    }
+
     @Test fun downloadedWorkInboxIsIncludedInVerifiedBackup(){
         fixture()
         val url="https://portal.example.test"

@@ -70,7 +70,8 @@ internal fun currentTimewaxIds(currentWorkers:Set<String>,users:List<JSONObject>
 /** Permission controls remain visible even when the provider is unavailable.
  * A missing permission or failed connection is never shown as an empty plan. */
 @Composable
-internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean=false,currentWorkers:Set<String>?=null){
+internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean=false,currentWorkers:Set<String>?=null,
+    periodFirst:LocalDate?=null,periodLast:LocalDate?=null){
     var reload by remember(session){mutableStateOf(0)}
     var snapshot by remember(session,reload,currentWorkers){mutableStateOf<TimewaxAccessSnapshot?>(null)}
     var loading by remember(session,reload){mutableStateOf(session!=null)}
@@ -120,9 +121,9 @@ internal fun TeamTimewaxStatusPanel(session:TeamConnection?,showPlanning:Boolean
     }
     snapshot?.let{data->
         if(showPlanning&&session!=null&&data.available.isNotEmpty()){
-            AdmWeekPicker(year,week){y,w->year=y;week=w}
-            val first=mondayOf(year,week)
-            TeamTimewaxCalendar(session,data.available,first,first.plusDays(6))
+            if(periodFirst==null)AdmWeekPicker(year,week){y,w->year=y;week=w}
+            val first=periodFirst?:mondayOf(year,week)
+            TeamTimewaxCalendar(session,data.available,first,periodLast?:first.plusDays(6))
         }
         AdmCard{
             AdmSection("Çalışan erişim durumu",Icons.Default.PersonOutline)

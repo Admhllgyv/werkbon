@@ -45,8 +45,8 @@ jobs:
       - name: Package Hostinger 2.5.1 release candidate
         run: |
           mkdir -p ../release
-          zip -q -r ../release/ADM_Ekip_Hostinger_2_5_1_RC11.zip package.json package-lock.json server.mjs cron.mjs manage.mjs .env.example README_TR.md public scripts src tests
-          unzip -t ../release/ADM_Ekip_Hostinger_2_5_1_RC11.zip
+          zip -q -r ../release/ADM_Ekip_Hostinger_2_5_1_RC12.zip package.json package-lock.json server.mjs cron.mjs manage.mjs .env.example README_TR.md public scripts src tests
+          unzip -t ../release/ADM_Ekip_Hostinger_2_5_1_RC12.zip
       - name: Package exact Timewax reader runtime files
         working-directory: tools/timewax-reader
         run: |
@@ -61,8 +61,8 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: adm-ekip-hostinger-2.5.1-rc11
-          path: release/ADM_Ekip_Hostinger_2_5_1_RC11.zip
+          name: adm-ekip-hostinger-2.5.1-rc12
+          path: release/ADM_Ekip_Hostinger_2_5_1_RC12.zip
           if-no-files-found: error
   portal-layout:
     runs-on: ubuntu-24.04
@@ -152,7 +152,7 @@ jobs:
           path: release
       - uses: actions/download-artifact@v4
         with:
-          name: adm-ekip-hostinger-2.5.1-rc11
+          name: adm-ekip-hostinger-2.5.1-rc12
           path: release
       - uses: actions/download-artifact@v4
         with:
@@ -165,11 +165,11 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -eu
-          mv app-debug.apk Werkbon_2_5_1_RC11.apk
-          test -s Werkbon_2_5_1_RC11.apk
-          test -s ADM_Ekip_Hostinger_2_5_1_RC11.zip
-          unzip -tq Werkbon_2_5_1_RC11.apk
-          unzip -tq ADM_Ekip_Hostinger_2_5_1_RC11.zip
+          mv app-debug.apk Werkbon_2_5_1_RC12.apk
+          test -s Werkbon_2_5_1_RC12.apk
+          test -s ADM_Ekip_Hostinger_2_5_1_RC12.zip
+          unzip -tq Werkbon_2_5_1_RC12.apk
+          unzip -tq ADM_Ekip_Hostinger_2_5_1_RC12.zip
           test -s ADM_Timewax_0_6_0.zip
           unzip -tq ADM_Timewax_0_6_0.zip
           test "$(unzip -p ADM_Timewax_0_6_0.zip manifest.json | node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0,"utf8")).version)')" = "0.6.0"
@@ -180,9 +180,9 @@ jobs:
           VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' ../app/build.gradle.kts)"
           VERSION_CODE="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\).*/\1/p' ../app/build.gradle.kts)"
           SCHEMA_VERSION="$(node --input-type=module -e "import { SCHEMA_VERSION } from '../team-node/src/schema.mjs'; console.log(SCHEMA_VERSION)")"
-          ZIP_SCHEMA_VERSION="$(unzip -p ADM_Ekip_Hostinger_2_5_1_RC11.zip src/schema.mjs | sed -n 's/^export const SCHEMA_VERSION = \([0-9][0-9]*\);$/\1/p')"
-          test "$VERSION_NAME" = "2.5.1-rc11"
-          test "$VERSION_CODE" = "40"
+          ZIP_SCHEMA_VERSION="$(unzip -p ADM_Ekip_Hostinger_2_5_1_RC12.zip src/schema.mjs | sed -n 's/^export const SCHEMA_VERSION = \([0-9][0-9]*\);$/\1/p')"
+          test "$VERSION_NAME" = "2.5.1-rc12"
+          test "$VERSION_CODE" = "41"
           test -n "$ZIP_SCHEMA_VERSION"
           test "$SCHEMA_VERSION" = "$ZIP_SCHEMA_VERSION"
           test "$SCHEMA_VERSION" = "31"
@@ -191,10 +191,10 @@ jobs:
           printf 'Timewax reader: 0.6.0; exact runtime files verified against this source commit. Manual isolated staging recording only.\n' >> BUILD_INFO.txt
           cp ../docs/ADM_2_5_1_PILOT_KONTROL.md PILOT_KONTROL.md
           cp ../docs/TIMEWAX_STAGING_KABUL.md TIMEWAX_STAGING_KABUL.md
-          sha256sum Werkbon_2_5_1_RC11.apk ADM_Ekip_Hostinger_2_5_1_RC11.zip ADM_Timewax_0_6_0.zip > SHA256SUMS.txt
+          sha256sum Werkbon_2_5_1_RC12.apk ADM_Ekip_Hostinger_2_5_1_RC12.zip ADM_Timewax_0_6_0.zip > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: werkbon-2.5.1-rc11-tested-bundle
+          name: werkbon-2.5.1-rc12-tested-bundle
           path: release/
           if-no-files-found: error

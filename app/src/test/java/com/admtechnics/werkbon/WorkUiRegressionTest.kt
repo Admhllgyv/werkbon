@@ -66,6 +66,25 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Günün fişleri",substring=true).performScrollTo().performClick()
     }
 
+    @Test fun teamCalendarTabsAndRecordSheetKeepTheHubMounted(){
+        TeamCredentials.clear(context)
+        compose.setContent {
+            WerkbonTheme(getPrimaryColor("orange")){TeamHubScreen(fixture,{})}
+        }
+        compose.onNodeWithTag("team-calendar-timewax").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertExists()
+        compose.onNodeWithText("Ekip durumu").assertExists()
+        compose.onNodeWithTag("team-records-0").assertExists()
+        compose.onNodeWithTag("team-calendar-actual").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertDoesNotExist()
+        compose.onNodeWithTag("team-records-0").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Kapat").assertIsDisplayed()
+        compose.onNodeWithText("Ekip bağlantısı gerekli").assertExists()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithTag("team-records-0").assertIsDisplayed()
+        compose.onNodeWithText("Ekip durumu").assertExists()
+    }
+
     @Test fun firstOpenAfternoonSelectionKeepsTheExactHourAndMinute(){
         showMonday()
         compose.onNodeWithText(original.worker).performClick()

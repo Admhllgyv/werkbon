@@ -26,7 +26,7 @@ private fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.
 }.orEmpty()
 
 @Composable
-internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false, focusWorker:String?=null,connectionOnly:Boolean=false) {
+internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:Boolean=false, focusWorker:String?=null,connectionOnly:Boolean=false,compactRecords:Boolean=false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val accountMode = initialPage == 4
@@ -41,6 +41,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     var approved by remember { mutableStateOf(JSONObject()) }
     var history by remember { mutableStateOf(JSONObject()) }
     var historyError by remember { mutableStateOf("") }
+    val historyRevision by TeamHistoryDismissals.changes.collectAsState()
+    var dismissRows by remember{mutableStateOf<List<Pair<String,JSONObject>>?>(null)}
     var siteUsers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var workerLinks by remember { mutableStateOf<Map<String,String>>(emptyMap()) }
     var error by remember { mutableStateOf("") }
@@ -135,14 +137,15 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             try { drafts=api.json("/api/admin/entry-drafts").rows("entries");draftsError="" }
             catch(e:Exception) { drafts=emptyList();draftsError=e.message?:"Taslaklar alınamadı." }
             try { history = api.json("/api/admin/entry-review-history"); historyError = "" }
-            catch (e: Exception) { history = JSONObject(); historyError = e.message ?: "Geçmiş alınamadı." }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { historyError = e.message ?: "Geçmiş alınamadı." }
         } catch (e: Exception) { error = e.message ?: "Gelen kayıtlar alınamadı." }
         finally { busy = false }
     }
 
     if(!accountMode&&page==1&&connection==null)TeamLocalApprovedWork(localWorkRows){selectedLocalSource=it}
     if (connection == null && !accountMode) {
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        if(!compactRecords)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             AdmAction("Bekleyen",{page=0},Modifier.weight(1f),primary=page==0)
             AdmAction("Onaylı",{page=1},Modifier.weight(1f),primary=page==1)
         }
@@ -171,7 +174,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             }, icon = Icons.Default.Link, enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotEmpty())
         }
     } else {
-        AdmCard {
+        if(!compactRecords||accountMode)AdmCard {
             AdmSection("${connection?.name.orEmpty()} · Yönetici", Icons.Default.VerifiedUser)
             if(connectionOnly)Text("Bu ekran yalnız portal bağlantısı ve yönetici oturumunu kontrol eder. Toplu aktarım ayrı Senkronizasyon bölümündedir.",style=MaterialTheme.typography.bodySmall)
             Text(connection?.url.orEmpty(), style = MaterialTheme.typography.bodySmall)
@@ -297,6 +300,14 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 }
             }
         }
+        if(compactRecords&&!accountMode){
+            TextButton(onClick={refresh++},enabled=!busy){
+                Icon(Icons.Default.Refresh,null,Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Yenile")
+            }
+            if(TeamRestoreGate.paused(ctx))FinanceNotice(TeamRestoreGate.MESSAGE,true)
+        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (accountMode) {
             // Current employees and their permissions are managed only from their APK cards.
@@ -314,10 +325,17 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             val localSources=localWorkRows.map{it.entry.sourceId}.toSet()
             // Onaylı is the local ledger; unprocessed portal-approved messages
             // also belong to the incoming list, not to the hours already counted.
+            val visibleHistory=remember(history,connection?.url,historyRevision){
+                connection?.let{active->TeamHistoryDismissals.visible(ctx,active.url,"work",history.rows("entries"))}.orEmpty()
+            }
+            val visibleWhatsAppHistory=remember(history,connection?.url,historyRevision){
+                connection?.let{active->TeamHistoryDismissals.visible(ctx,active.url,"whatsapp",history.rows("unmapped"))}.orEmpty()
+            }
             val candidates=when(page){
                 0 -> localInbox.getOrDefault(emptyList())+pending.rows("entries")+
                     approved.rows("entries").filter{it.optString("status")=="approved"}+drafts
                 1 -> if(recoverHistory)approved.rows("entries").filter{it.optString("status")=="imported"} else emptyList()
+                5 -> visibleHistory
                 else -> response.rows("entries")
             }
             val entries=candidates.sortedByDescending{it.optInt("revision",0)}.distinctBy{it.optString("id")}.filter{row->
@@ -335,7 +353,15 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                 if(draftsError.isNotBlank())Text(draftsError,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
             }
             val receipts = response.rows("receipts")
-            val unmapped = response.rows("unmapped")
+            val unmapped = if(page==5)visibleWhatsAppHistory else response.rows("unmapped")
+            if(page==5){
+                val clearable=(entries.map{"work" to it}+unmapped.map{"whatsapp" to it})
+                    .filter{(kind,row)->TeamHistoryDismissals.key(kind,row)!=null}
+                if(clearable.isNotEmpty()){
+                    Text("İade ve iptal geçmişini listeden kaldırabilirsiniz. Çalışma kayıtları ve yeniden aktarım koruması değişmez.",style=MaterialTheme.typography.bodySmall)
+                    AdmAction("Geçmişi temizle",{dismissRows=clearable},icon=Icons.Default.DeleteOutline,primary=false)
+                }
+            }
             if(unmapped.isNotEmpty()) {
                 AdmSection(if(page==5) "İptal edilen WhatsApp kayıtları" else "WhatsApp · Proje eşleştirme",Icons.Default.Chat)
                 unmapped.forEach { row ->
@@ -344,10 +370,12 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                         AdmListRow(row.optString("workerName")+" · "+row.optString("workDate"),
                             row.optString("city")+" · "+row.optString("company")+"\n"+row.optString("start")+"–"+(if(row.isNull("end")) "…" else row.optString("end"))+" · "+status,
                             Icons.Default.Chat,onClick={selectedRequest=row})
+                        if(page==5&&TeamHistoryDismissals.key("whatsapp",row)!=null)
+                            TextButton(onClick={dismissRows=listOf("whatsapp" to row)}){Text("Listeden kaldır",color=MaterialTheme.colorScheme.error)}
                     }
                 }
             }
-            if (entries.isEmpty() && receipts.isEmpty() && unmapped.isEmpty() && !busy && (page!=1||localWorkRows.isEmpty())) AdmCard {
+            if (entries.isEmpty() && receipts.isEmpty() && unmapped.isEmpty() && !busy && (page!=1||localWorkRows.isEmpty())&&(page!=5||pending.rows("correctionRequests").isEmpty())) AdmCard {
                 AdmEmpty(when(page) { 0 -> "Bekleyen kayıt yok"; 5 -> "İade veya iptal yok"; else -> "Aktarılacak kayıt yok" }, "Yeni bir kayıt geldiğinde burada göreceksiniz.", Icons.Default.TaskAlt)
             }
             entries.forEach { row ->
@@ -360,6 +388,8 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     if (page == 5) Text((if (row.optString("status") == "cancelled") "İptal edildi" else "Düzeltme istendi") +
                         " · " + row.optString("rejectionReason"), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.bodySmall)
+                    if(page==5&&TeamHistoryDismissals.key("work",row)!=null)
+                        TextButton(onClick={dismissRows=listOf("work" to row)}){Text("Listeden kaldır",color=MaterialTheme.colorScheme.error)}
                 }
             }
             receipts.forEach { row ->
@@ -391,6 +421,19 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
 
+    dismissRows?.let{records->
+        AdmConfirm(if(records.size==1)"Kayıt listeden kaldırılsın mı?" else "İade / iptal listesi temizlensin mi?",
+            "${records.size} geçmiş kayıt bu APK'daki listeden kaldırılacak. Saatler, fişler, portal işlem geçmişi ve yeniden aktarımı önleyen kayıtlar silinmez. Yeni bir iade veya iptal yeniden görünür.",
+            if(records.size==1)"Kaldır" else "Temizle",onConfirm={
+                val active=connection
+                try{
+                    check(active!=null){"Ekip bağlantısı tanımlı değil."}
+                    TeamHistoryDismissals.dismiss(ctx,active.url,records)
+                    notice="Geçmiş listesi güncellendi."
+                }catch(e:Exception){error=e.message?:"Geçmiş temizlenemedi."}
+                dismissRows=null
+            },onDismiss={dismissRows=null},destructive=true)
+    }
     selectedLocalSource?.let{source->
         localWorkRows.singleOrNull{it.entry.sourceId==source}?.let{row->
             TeamImportedWorkEditor(state,row,{selectedLocalSource=null},{message->

@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,6 +28,7 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
     val workRevision by WeekStore.changes.collectAsState()
     val inboxRevision by TeamWorkInbox.changes.collectAsState()
     val decisionRevision by TeamLocalWorkAuthority.changes.collectAsState()
+    val historyRevision by TeamHistoryDismissals.changes.collectAsState()
     val syncStatus by TeamForegroundSync.status.collectAsState()
     var section by rememberSaveable { mutableStateOf(if(initialSection==5)-1 else initialSection) }
     var plan by rememberSaveable{mutableStateOf(initialSection==5)}
@@ -34,8 +36,8 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
     val session=remember(refresh){runCatching{TeamCredentials.load(ctx)}.getOrNull()}
     var counts by remember(session,refresh){mutableStateOf<TeamOperationCounts?>(null)}
     val scope=rememberCoroutineScope()
-    LaunchedEffect(session,refresh,section,plan,syncStatus.checkedAt){
-        if(session!=null&&section==-1&&!plan)counts=loadTeamCounts(session)
+    LaunchedEffect(session,refresh,syncStatus.checkedAt){
+        if(session!=null)counts=loadTeamCounts(session)
     }
     var monthly by rememberSaveable { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -46,36 +48,10 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
     val last=if(monthly)month.atEndOfMonth() else first.plusDays(6)
     var dateString by rememberSaveable{mutableStateOf(first.toString())}
     val selectedDay=runCatching{LocalDate.parse(dateString)}.getOrDefault(first).let{if(it<first||it>last)first else it}
-    BackHandler(enabled = section != -1||plan) { if(section!=-1){section=-1;refresh++}else plan=false }
-
-    key(section,plan){
+    // The main scroll container stays mounted. Timewax switches only the
+    // calendar region; record categories are opened in a compact bottom sheet.
+    BackHandler(enabled = plan&&section==-1){plan=false}
     AdmScreen {
-        if (section >= 0) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { section = -1;refresh++ }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Ekip ana sayfası", tint = MaterialTheme.colorScheme.primary)
-                }
-                Text(when(section) {
-                    0 -> "Gelen kayıtlar"
-                    3 -> "İzin talepleri"
-                    1 -> "Onaylı kayıtlar"
-                    2 -> "Eksikler"
-                    6 -> "İmzalar"
-                    7 -> "İade / iptal"
-                    5 -> "Ekip takvimi"
-                    else -> "Gelen kayıtlar"
-                }, style = MaterialTheme.typography.titleMedium)
-            }
-            when (section) {
-                5 -> TeamCalendarPanel(state)
-                6 -> TeamSignatureOverview(state,first,last)
-                else -> TeamSettings(state, initialPage = if(section==7)5 else section,initialHistory=false)
-            }
-        } else if(plan){
-            AdmAction("Ekip takvimine dön",{plan=false},icon=Icons.Default.CalendarToday,primary=false)
-            TeamTimewaxStatusPanel(session,showPlanning=true,currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet())
-        } else {
-            // Leaving the server pane disposes this snapshot; reopening shows newly imported work.
             val allWork = remember(state,workRevision) { reportWork(WeekStore.load(ctx)) }
             val work = if (monthly) allWork.filter { YearMonth.from(it.date) == month }
                 else allWork.filter { it.year == year && it.week == week }
@@ -110,10 +86,12 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 else "Otomatik saat kontrolü etkin · 60 saniye",
                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                AdmAction("Ekip takvimi",{plan=false},Modifier.weight(1f).fillMaxHeight(),Icons.Default.CalendarToday,primary=!plan)
-                AdmAction("Timewax",{plan=true},Modifier.weight(1f).fillMaxHeight(),Icons.Default.CalendarMonth,primary=plan)
+                AdmAction("Ekip takvimi",{plan=false},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-actual"),Icons.Default.CalendarToday,primary=!plan)
+                AdmAction("Timewax",{plan=true},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-timewax"),Icons.Default.CalendarMonth,primary=plan)
             }
-            TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
+            if(plan)TeamTimewaxStatusPanel(session,showPlanning=true,
+                currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet(),periodFirst=first,periodLast=last)
+            else TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmSection("Ekip kayıtları",Icons.Default.Groups)
             val countsNow=counts
             val localIncoming=remember(session?.url,inboxRevision,decisionRevision,workRevision){
@@ -121,13 +99,16 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
             }
             val localApproved=allWork.count{it.entry.sourceId.startsWith("team:")}
             val incomingCount=localIncoming?.let{it+(countsNow?.incomingOther?:0)}?:countsNow?.incoming
+            val returned=remember(countsNow,session?.url,historyRevision){
+                session?.let{active->countsNow?.visibleReturned(ctx,active.url)}
+            }
             val tiles=listOf(Triple("Gelen kayıtlar",incomingCount,0),Triple("Onaylı",localApproved+(countsNow?.importedReceipts?:0),1),Triple("Eksikler",countsNow?.missing,2),
-                Triple("İzinler",countsNow?.leaves,3),Triple("İade / iptal",countsNow?.returned,7),
+                Triple("İzinler",countsNow?.leaves,3),Triple("İade / iptal",returned,7),
                 Triple("İmzalar",work.filter{customerForProject(state,it.entry.project)?.workflow?.signatureRequired==true}.map{Triple(it.year,it.week,it.entry.project)}.distinct().size,6))
             repeat(2){r->
                 Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     tiles.drop(r*3).take(3).forEach{(label,count,target)->
-                        Surface(onClick={section=target},modifier=Modifier.weight(1f).fillMaxHeight(),shape=androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
+                        Surface(onClick={section=target},modifier=Modifier.weight(1f).fillMaxHeight().testTag("team-records-$target"),shape=androidx.compose.foundation.shape.RoundedCornerShape(11.dp),
                             color=MaterialTheme.colorScheme.surface,border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
                             Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 Text(count?.toString()?:"—",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
@@ -194,9 +175,23 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                     TeamWorkerHistory(name, first, last)
                 }
             }
-        }
-    }
-
+            if(section>=0){
+                val title=when(section){
+                    0->"Gelen kayıtlar"
+                    1->"Onaylı kayıtlar"
+                    2->"Eksikler"
+                    3->"İzin talepleri"
+                    6->"İmzalar"
+                    7->"İade / iptal"
+                    else->"Ekip kayıtları"
+                }
+                key(section){
+                    AdmSheet(title,{section=-1;refresh++},"Ekip"){
+                        if(section==6)TeamSignatureOverview(state,first,last)
+                        else TeamSettings(state,initialPage=if(section==7)5 else section,initialHistory=false,compactRecords=true)
+                    }
+                }
+            }
     }
 }
 
