@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {encodeObservationRow,decodeObservationRow,saveObservation,readObservations} from '../src/timewax-observation-store.mjs';
 import {hasTestDb,testDatabase} from './helpers.mjs';
 import {nowIso} from '../src/auth.mjs';
+import {SCHEMA_VERSION} from '../src/schema.mjs';
 
 const scope={userId:'a'.repeat(32),sourceHash:'b'.repeat(64)};
 const now=Date.parse('2026-01-05T12:05:00.000Z');
@@ -37,7 +38,7 @@ integ('v30 additive migration leaves existing data and creates v31 table',async 
   await db.execute('DELETE FROM schema_versions WHERE version>=31');
   await db.execute("INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(30,'2026-01-05T12:00:00.000Z')");
   await db.init();
-  assert.equal(Number((await db.one('SELECT MAX(version) AS n FROM schema_versions')).n),31);
+  assert.equal(Number((await db.one('SELECT MAX(version) AS n FROM schema_versions')).n),SCHEMA_VERSION);
   assert.ok(await db.one('SELECT id FROM users WHERE id=?',[own.userId]));
   assert.equal(Number((await db.one('SELECT COUNT(*) AS n FROM timewax_observations')).n),0);
 });

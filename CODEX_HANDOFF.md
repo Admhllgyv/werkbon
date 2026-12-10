@@ -1,3 +1,7 @@
+# RC15 final test correction — 10 December 2026
+
+- Source daa770426378c952304aee158a8145d765304054 run 48564819144: Android test/build, Python team service and portal layout successful; Hostinger Node had exactly one failed test, legacy v30 migration test hardcoded current schema 31 instead of 32 (job149216588074). Replace only current schema expectation with SCHEMA_VERSION; retain original v30 setup and existing data/table assertions. No production code change. Full matched CI required again. Owner wants to install and test ONE complete APK in this conversation before moving to Settings in a new conversation. No intermediate release, live deploy, invoice or message send. Last complete RC14 bundle 16413398423 from 48562968152 is fallback only. RC15 notification still needs approved template and compatible Hostinger deployment after explicit approval and backup. Existing private reminders unchanged. Next verify fresh CI and exact artifact links; phone backup, install over existing APK, test all tabs, then final handoff.
+
 # Current checkpoint — 10 December 2026, RC15 invoice-ready notices
 
 - RC14 source d93df3e32d060b541fb523f7862a1f4570dfb136: Android build/test, team-service, Hostinger and portal layout passed in 48562968152; tested bundle still in progress at preparation. Owner wants ONE complete APK, Settings untouched. RC15 code44, Node schema32 (extends existing workflow event CHECK only), same backup tables and backward-compatible old archive validation.
