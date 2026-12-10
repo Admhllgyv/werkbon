@@ -155,7 +155,8 @@ class MainActivity : ComponentActivity() {
                     kotlinx.coroutines.delay(TeamForegroundSync.INTERVAL_MS)
                 }
             }
-            LaunchedEffect(current!=null,foreground,reload) {
+            val bestellingCustomers=current?.let(BestellingMailMatching::tracked)
+            LaunchedEffect(bestellingCustomers,foreground,reload) {
                 if(current==null||!foreground){BestellingInbox.clear();return@LaunchedEffect}
                 while(true){
                     BestellingInbox.refresh(ctx)

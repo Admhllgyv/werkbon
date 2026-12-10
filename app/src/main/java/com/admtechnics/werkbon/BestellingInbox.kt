@@ -255,7 +255,11 @@ internal object BestellingInbox {
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
             val names=BestellingMailMatching.tracked(Store.load(ctx))
-            if(session==null){clear();lastSession=null;lastNames=emptyList();return@withContext}
+            if(session==null){
+                lastSession=null;lastNames=emptyList()
+                mutable.value=Snapshot(message=if(names.isEmpty())"" else "Bestelling postasını okumak için Ekip portalına bağlanın.")
+                return@withContext
+            }
             val old=if(lastSession==session&&lastNames==names)mutable.value else Snapshot()
             lastSession=session;lastNames=names
             mutable.value=old.copy(busy=true,message="")

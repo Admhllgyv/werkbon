@@ -71,6 +71,22 @@ class BestellingInboxUiTest {
     }
     private fun select()=compose.onNodeWithTag("bestelling-select-"+source.key)
     private fun send()=compose.onNodeWithText("Faturayı Billit'e gönder")
+    @Test fun requiredOrderCannotBeIssuedWithOnlyATypedReference(){
+        val portal=Portal()
+        portal.next=BestellingInbox.Snapshot(configured=true)
+        show(portal)
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
+        compose.onNodeWithText(label).performClick()
+        compose.onNodeWithText("Referans ve açıklama").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("BE26… / E26…")).performTextInput(order.reference)
+        compose.onNodeWithText("Tamam").performScrollTo().performClick()
+        send().performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(order.reference).assertExists()
+        assertTrue(Store.load(ctx).sentInvoices.isEmpty())
+        assertNull(BillitInvoiceJournal.read(ctx))
+    }
+
     @Test fun mailboxRefreshSelectAndExplicitReviewReachInvoiceConfirmationWithoutSending(){
         val portal=Portal()
         show(portal)
@@ -84,6 +100,7 @@ class BestellingInboxUiTest {
         compose.onNodeWithText("Kontrolü tamamla").performScrollTo().performClick()
         send().performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Faturayı kontrol edin").assertExists()
+        compose.onAllNodesWithText(order.reference).onLast().assertExists()
         compose.onNodeWithText("Onayla ve gönder").assertIsEnabled()
         compose.runOnIdle{
             assertEquals(1,portal.refreshes);assertEquals(1,portal.verifies)

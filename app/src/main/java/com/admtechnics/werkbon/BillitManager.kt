@@ -49,6 +49,7 @@ object BillitManager {
         selectedWorkYear: Int? = null,
         selectedWorkWeek: Int? = null,
         expectedExpenses: List<Expense>? = null,
+        bestelling: Bestelling? = null,
         beforeReserve: (suspend () -> Unit)? = null,
         onSuccess: (AppState) -> Unit
     ) {
@@ -74,6 +75,12 @@ object BillitManager {
         val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoiceNumber)
         val workYear = selectedWorkYear ?: period?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val workWeek = selectedWorkWeek ?: period?.groupValues?.get(2)?.toIntOrNull() ?: 0
+        if (customer.workflow.bestellingRequired &&
+            (proj==null||bestelling?.matchesInvoice(state,proj,workYear,workWeek,subtotalAmount,reference)!=true)) {
+            Toast.makeText(ctx, "Doğrulanmış Bestelling referansı olmadan fatura oluşturulamaz.", Toast.LENGTH_LONG).show()
+            onFinished()
+            return
+        }
         if (duplicateWork(state, projectLabel, workYear, workWeek) != null) {
             Toast.makeText(ctx, "Bu çalışma daha önce faturalanmış.", Toast.LENGTH_LONG).show()
             onFinished()

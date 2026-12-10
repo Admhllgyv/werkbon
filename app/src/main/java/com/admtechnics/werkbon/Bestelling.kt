@@ -13,6 +13,12 @@ data class Bestelling(val order: String, val project: String, val week: Int, val
     val reference get() = "$order / $project"
 }
 
+internal fun Bestelling.matchesInvoice(state:AppState, project:Project, year:Int, week:Int, subtotal:Double, reference:String):Boolean =
+    order.matches(Regex("BE[0-9]+"))&&this.project.matches(Regex("E[0-9]+"))&&
+        state.projectsForCode(this.project).singleOrNull()==project&&this.week==week&&
+        (this.year==null||this.year==year)&&amount.isFinite()&&amount>0&&subtotal.isFinite()&&
+        kotlin.math.abs(subtotal-amount)<.005&&reference.trim().equals(this.reference,true)
+
 object BestellingReader {
     private const val MAX_MAIL_PDF = 3 * 1024 * 1024
     fun parse(text: String): Bestelling {

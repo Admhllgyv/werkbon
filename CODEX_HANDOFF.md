@@ -1,3 +1,10 @@
+# RC20 — FVDL Bestelling reference and mailbox follow-up
+
+- A read-only check of the ADM business Gmail account confirmed forwarded Bestelling attachments reach that mailbox. Five recent private PDFs use the documented `BE… / E…` reference and show an explicit week but no explicit work year. The exact values and documents are kept outside the repository. This mailbox connector evidence is independent of the portal server's own Gmail authorization, which remains to be verified in the deployed installation.
+- Closed the missing-order bypass in both Android invoice review and the Billit creation entry point. For an order-required policy, validated PDF metadata must match the unique project, work period, amount and full reference before creation. Retains the existing manual local PDF fallback, the explicit year review for yearless mail, uncached mail preflight and final Billit approval. The full reference is sent in Billit's existing Reference field; existing invoices and templates are preserved. No-order customers are unaffected.
+- Foreground polling refreshes immediately when the tracked customer scope changes, retains the standard five-minute interval and gives a specific missing-portal message. This does not add closed-APK invoice preparation or change any production Gmail/Hostinger settings. Archived local drafts without bound PDF evidence can reopen for editing and require selecting their PDF again before issue.
+- Added UI regression for typed-reference-only rejection and exact reference at invoice confirmation. Local/CI verification and the real deployed read-only mailbox connection must be reported separately. Release candidate versionCode 49, server schema 32. No live invoice or email sent.
+
 # RC19 — project identity and phone acceptance follow-up
 
 - Owner reported on the phone that a Home project opened the full Werkbon list, the project code could not be edited, the first history week remained open, a deleted draft did not return after refresh, and project/finance matching still failed. RC18 baseline for this candidate is source `4fb086e` with the final handoff at `d94f53e`.

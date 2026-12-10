@@ -65,7 +65,6 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     var liveMode by remember { mutableStateOf(false) }
     var liveNumber by remember { mutableStateOf("") }
     var liveApproved by remember { mutableStateOf(false) }
-    var liveExceptionApproved by remember { mutableStateOf(false) }
     var liveSignatureChecked by remember { mutableStateOf(false) }
     var reviewed by remember { mutableStateOf<List<Any?>?>(null) }
     var detailSheet by remember { mutableStateOf(false) }
@@ -194,8 +193,9 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         else source!=null&&source.year==selectedYear&&source.week==selectedWeek&&source.project==selectedProjectInfo&&
             abs(calculatedSubtotal-source.subtotal)<.005
     }==true)
-    val matchesOrder = (order == null || (selectedProjectInfo!=null&&state.projectsForCode(order.project).singleOrNull()==selectedProjectInfo && selectedWeek == order.week &&
-        (order.year==null||order.year==selectedYear)&&abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true)))&&mailValid
+    val matchesOrder = (order==null||selectedProjectInfo?.let {
+        order.matchesInvoice(state,it,selectedYear,selectedWeek,subtotal,reference)
+    }==true)&&mailValid
     val matchingProformas = matchingInvoiceProformas(state, selectedProject, selectedYear, selectedWeek, order?.amount ?: subtotal, reference)
     val matchedProforma = matchingProformas.singleOrNull()
     val bestellingUnverified = customer?.workflow?.bestellingRequired == true && (order == null || !matchesOrder)
@@ -212,7 +212,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         activeOffer.source.label==selectedProject&&activeOffer.source.year==selectedYear&&
         activeOffer.source.week==selectedWeek&&!manual&&abs(subtotal-activeOffer.origin.subtotal)<.005&&
         (activeOffer.match==null||(activeOffer.match==mailMatch&&order!=null&&mailReviewed))
-    val canSend = automaticValid && (!automaticSelection||autoTaxChosen) && (!liveMode || (livePartyId.isNotBlank()&&BillitCreationGate.numberValid(liveNumber.trim())&&state.sentInvoices.none{it.invoiceNumber.equals(liveNumber.trim(),true)})) && !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
+    val canSend = !bestellingUnverified && automaticValid && (!automaticSelection||autoTaxChosen) && (!liveMode || (livePartyId.isNotBlank()&&BillitCreationGate.numberValid(liveNumber.trim())&&state.sentInvoices.none{it.invoiceNumber.equals(liveNumber.trim(),true)})) && !blockedByBillit && !busy && !reading && selectedProject.isNotBlank() && selectedProject in availableProjects && selectedProjectInfo != null && customer != null && subtotal.isFinite() && subtotal > 0 && selectedWeek in 1..LocalDate.of(selectedYear, 12, 28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) && matchesOrder && (mailSourceKey.isBlank()||mailReviewed) && !duplicateOrder && duplicateWork == null
     val finalDescription = description.ifBlank { "Uitgevoerde werken in W$selectedWeek te ${selectedProject.substringAfter(" - ")}" }
     val btwAmount = r2(subtotal * btwRate / 100.0)
     val grandTotal = r2(subtotal + btwAmount)
@@ -220,15 +220,14 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val years = ((minOf(2024, selectedYear - 2))..maxOf(2030, LocalDate.now().year + 3)).map { it.toString() }
     val vatLabel = if (reverseCharge && btwRate == 0.0) "BTW verlegd" else "%${btwRate.toInt()}"
     val vatOptions = listOf("BTW verlegd", "%0", "%6", "%9", "%12", "%21")
-    val productionException=bestellingUnverified
     val productionSignature=customer?.workflow?.signatureRequired==true
     val currentReview=listOf(state,selectedProject,selectedYear,selectedWeek,workRevision,weekEntries,expenseSnapshot,
         subtotal,btwRate,grandTotal,reverseCharge,manual,reference,finalDescription,order,mailReviewed,mailSourceKey,mailProformaId,mailPdfHash,mailMatch,
         liveMode,liveNumber.trim(),livePartyId,openedAutoOrigin,activeOffer,autoTaxChosen)
     val reviewValid=reviewed==currentReview
-    val productionConsent=liveApproved&&(!productionException||liveExceptionApproved)&&(!productionSignature||liveSignatureChecked)
+    val productionConsent=liveApproved&&(!productionSignature||liveSignatureChecked)
     fun openReview(){
-        reviewed=currentReview;confirmRevision=workRevision;liveApproved=false;liveExceptionApproved=false;liveSignatureChecked=false;confirm=true
+        reviewed=currentReview;confirmRevision=workRevision;liveApproved=false;liveSignatureChecked=false;confirm=true
     }
 
     fun openDraft(draft: InvoiceDraft) {
@@ -316,7 +315,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             environment=if(production)InvoiceEnvironment.PRODUCTION else InvoiceEnvironment.SANDBOX,
             approvedProduction=production&&productionConsent,approvedPartyId=if(production)livePartyId else "",
             selectedWorkYear=selectedYear,selectedWorkWeek=selectedWeek,expectedExpenses=expenseSnapshot,
-            beforeReserve=mailPreflight) { responseState ->
+            bestelling=order,beforeReserve=mailPreflight) { responseState ->
             // The journal already persisted and verified the merged ledger and proforma.
             val issuedDraftId = draftId
             latestOnChange(responseState.copy(invoiceDrafts = responseState.invoiceDrafts.filterNot { it.id == issuedDraftId ||
@@ -436,7 +435,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         if (selectedProject.isNotBlank() && customer == null) FinanceNotice("Bu projeye bağlı müşteri bulunamadı veya müşteri adı birden fazla kayıtla eşleşiyor. Projeler ekranında müşteri bağlantısını kontrol edin.", true)
         if(!automaticValid)FinanceNotice("Otomatik taslağın kaynağı veya siparişi değişti ya da kontrolü eksik. Taslağı yeniden açın.",true)
         if(automaticSelection&&!autoTaxChosen)FinanceNotice("Otomatik taslak için BTW rejimini seçin.")
-        if (bestellingUnverified) FinanceNotice("Bu müşteri Bestellung istiyor. Eşleşen PDF henüz doğrulanmadı; gerekirse manuel kontrol ederek devam edebilirsiniz.")
+        if (bestellingUnverified) FinanceNotice("Bu müşteri için Bestelling zorunlu. Postayı yenileyin veya sipariş PDF’sini yükleyin. Referans doğrulanınca fatura gönderilebilir.")
         if (customer?.workflow?.signatureRequired == true) FinanceNotice("Bu müşteri imzalı Werkbon istiyor. Fatura öncesi imzaları kontrol edin.")
         if (order != null && !matchesOrder) FinanceNotice("PDF'teki proje, hafta, referans veya tutar seçilen kayıtla uyuşmuyor. Sipariş ayrıntılarını açarak kontrol edin.", true)
         if (manual && (financeNumber(manualAmount) == null || subtotal <= 0)) FinanceNotice("Manuel tutara sıfırdan büyük bir sayı girin.", true)
@@ -540,7 +539,6 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         Text("$selectedYear · Hafta $selectedWeek", style = MaterialTheme.typography.bodyMedium)
         Text(customer?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium)
         if (reference.isNotBlank()) FinanceNotice(reference)
-        if (bestellingUnverified) FinanceNotice("Bestelling doğrulanmadı. Manuel istisna ile gönderim yapacağınızı kontrol edin.",true)
         if (customer?.workflow?.signatureRequired == true) FinanceNotice("İmzalı Werkbonu kontrol edin.")
         Text(finalDescription, style = MaterialTheme.typography.bodyMedium)
         FinanceAmountRow("Ara toplam", subtotal)
@@ -552,10 +550,6 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             Text("Fatura no: "+liveNumber.trim()+" · Party ID "+livePartyId,style=MaterialTheme.typography.titleSmall)
             Text("Firma: "+state.compName+" · "+state.compBtw,style=MaterialTheme.typography.bodySmall)
             Text("Müşteri BTW: "+customer?.btw.orEmpty(),style=MaterialTheme.typography.bodySmall)
-            if(productionException)Row(verticalAlignment=Alignment.CenterVertically){
-                Checkbox(liveExceptionApproved,{liveExceptionApproved=it},enabled=reviewValid)
-                Text("Eksik Bestellung bilgisini kontrol ettim; bu manuel istisnaya izin veriyorum.",style=MaterialTheme.typography.bodySmall)
-            }
             if(productionSignature)Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(liveSignatureChecked,{liveSignatureChecked=it},enabled=reviewValid)
                 Text("Müşterinin istediği imzalı Werkbonu kontrol ettim.",style=MaterialTheme.typography.bodySmall)
@@ -565,7 +559,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 Text("Canlı firmayı, fatura sırasını, tutarları, önceki faturaları ve Billit otomatik gönderim ayarını kontrol ettim. Bu gerçek faturanın oluşturulmasını onaylıyorum.",style=MaterialTheme.typography.bodySmall)
             }
         }
-        AdmAction(if(liveMode)"Onayla · gerçek fatura oluştur" else if(bestellingUnverified) "Manuel istisna · gönder" else "Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend&&reviewValid&&(!liveMode||productionConsent))
+        AdmAction(if(liveMode)"Onayla · gerçek fatura oluştur" else "Onayla ve gönder", { sendInvoice() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend&&reviewValid&&(!liveMode||productionConsent))
         AdmAction("Geri dön", { confirm = false }, Modifier.fillMaxWidth(), primary = false)
     }
 
