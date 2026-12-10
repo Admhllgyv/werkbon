@@ -157,10 +157,16 @@ class DesignRenderTest {
         compose.onNodeWithText("Timewax erişimleri").assertIsNotEnabled()
         compose.onNodeWithText("Planlanan işler").assertDoesNotExist()
         captureScreenRoboImage("build/outputs/design/27-timewax-not-configured.png")
-        compose.onNodeWithText("Ekip takvimine dön").performClick()
+        // The shared tab row stays mounted; switching the calendar must not
+        // replace the hub or reset the selected week.
+        compose.onNodeWithTag("team-records-0").assertExists()
+        compose.onNodeWithText("Ekip takvimine dön").assertDoesNotExist()
+        compose.onNodeWithTag("team-calendar-actual").performScrollTo().performClick()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").assertDoesNotExist()
+        compose.onNodeWithText("BE · Belçika").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("2026 · Hafta 48").assertExists()
         compose.onNodeWithText("Kayıtlı çalışma").assertExists()
-        compose.onNodeWithText("Timewax").performScrollTo().performClick()
+        compose.onNodeWithTag("team-calendar-timewax").performScrollTo().performClick()
         compose.onNodeWithText("Timewax · Salt okunur planlama").assertIsDisplayed()
     }
     @Test fun teamCalendarOpensFromHub() {
@@ -275,8 +281,13 @@ class DesignRenderTest {
         compose.onNodeWithText("İzin talepleri").assertExists()
         compose.onNodeWithContentDescription("Kapat").performClick()
         compose.onNodeWithText("Ekip").performClick()
-        compose.onNodeWithText("İmzalar").performScrollTo().performClick()
-        compose.onNodeWithText("İmzalar").assertExists()
+        compose.onNodeWithTag("team-records-6").performScrollTo().performClick()
+        // The tile and sheet header intentionally share their label.
+        compose.onNode(hasText("İmzalar") and !hasClickAction()).assertIsDisplayed()
+        compose.onNodeWithText("Yalnız imza isteyen müşterilerin çalışma dönemleri.",substring=true).assertExists()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNode(hasText("İmzalar") and !hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithTag("team-records-6").assertIsDisplayed()
     }
 
     @Test fun homePortalSheetLinksToTheActualConnectionForm() {
@@ -294,12 +305,18 @@ class DesignRenderTest {
         launch(7)
         compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
         compose.onNodeWithText("Düzeltme ve iptal").performScrollTo().performClick()
-        compose.onNodeWithText("İade / iptal").assertExists()
+        compose.onNode(hasText("İade / iptal") and !hasClickAction()).assertIsDisplayed()
+        compose.onNodeWithTag("team-records-7").assertExists()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNode(hasText("İade / iptal") and !hasClickAction()).assertDoesNotExist()
         compose.onNodeWithTag("adm-nav-7",useUnmergedTree=true).performClick()
         compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
         compose.onNodeWithText("İmzalar").performScrollTo().performClick()
-        compose.onNodeWithText("İmzalar").assertExists()
+        compose.onNode(hasText("İmzalar") and !hasClickAction()).assertIsDisplayed()
         compose.onNodeWithText("Yalnız imza isteyen müşterilerin çalışma dönemleri.",substring=true).assertExists()
+        compose.onNodeWithContentDescription("Kapat").performClick()
+        compose.onNode(hasText("İmzalar") and !hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithTag("team-records-6").assertExists()
     }
 
     @Test fun themeControlsAreInsideTheirSectionAndChromeCanBeChanged() {
