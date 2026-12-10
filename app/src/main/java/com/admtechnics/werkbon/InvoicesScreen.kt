@@ -180,12 +180,19 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val totalLabor = r2(totalHours * customerRate)
     val calculatedSubtotal = r2(totalLabor + totalExpenses)
     val subtotal = if (manual) r2(financeNumber(manualAmount) ?: 0.0) else calculatedSubtotal
-    val mailMatch = if(mailSourceKey.isBlank())null else BestellingInbox.reviewMatches(state,mailSnapshot).singleOrNull{
-        it.candidate.source.key==mailSourceKey&&it.proforma?.id==mailProformaId&&it.candidate.order==order&&it.candidate.pdfSha256==mailPdfHash
-    }
-    val mailValid = mailSourceKey.isBlank() || (mailMatch?.proforma?.let{
-        it.year==selectedYear&&it.week==selectedWeek&&resolveProject(state,it.projectName)==selectedProjectInfo&&
-            !manual&&abs(calculatedSubtotal-it.subtotal)<.005
+    val mailMatch = if(mailSourceKey.isBlank())null else
+        (BestellingInbox.reviewMatches(state,mailSnapshot)+automaticOffers.mapNotNull{it.match?.takeIf{m->m.direct!=null}})
+            .singleOrNull{
+                it.candidate.source.key==mailSourceKey&&it.proforma?.id.orEmpty()==mailProformaId&&
+                    it.candidate.order==order&&it.candidate.pdfSha256==mailPdfHash
+            }
+    val mailValid = mailSourceKey.isBlank() || (!manual && mailMatch?.let{ match ->
+        val p=match.proforma
+        val source=match.direct
+        if(p!=null)p.year==selectedYear&&p.week==selectedWeek&&resolveProject(state,p.projectName)==selectedProjectInfo&&
+            abs(calculatedSubtotal-p.subtotal)<.005
+        else source!=null&&source.year==selectedYear&&source.week==selectedWeek&&source.project==selectedProjectInfo&&
+            abs(calculatedSubtotal-source.subtotal)<.005
     }==true)
     val matchesOrder = (order == null || (selectedProjectInfo?.code.equals(order.project, true) && selectedWeek == order.week &&
         (order.year==null||order.year==selectedYear)&&abs(subtotal - order.amount) < .005 && reference.trim().equals(order.reference, true)))&&mailValid
@@ -196,7 +203,10 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
-    val automaticValid=if(!automaticSelection)relatedAuto.isEmpty() else
+    // An explicitly opened, matching local PDF remains a valid review path even
+    // when an older automatic mail draft is waiting for its source to return.
+    val localOrderReview=order!=null&&mailSourceKey.isBlank()&&matchesOrder
+    val automaticValid=if(!automaticSelection)relatedAuto.isEmpty()||localOrderReview else
         activeDraft?.origin?.let{WeeklyFinance.digest(it)==openedAutoOrigin}==true&&
         relatedAuto.singleOrNull()?.id==draftId&&activeOffer!=null&&
         activeOffer.source.label==selectedProject&&activeOffer.source.year==selectedYear&&
@@ -223,7 +233,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
 
     fun openDraft(draft: InvoiceDraft) {
         draftId = draft.id
-        openedAutoOrigin=draft.origin?.let{WeeklyFinance.digest(it)}.orEmpty();autoTaxChosen=false
+        openedAutoOrigin=draft.origin?.let{WeeklyFinance.digest(it)}.orEmpty();autoTaxChosen=draft.vatConfirmed
         selectedProject = WeeklyFinance.projectLabel(latestState,draft.project)
         selectedYear = draft.year
         selectedWeek = draft.week
@@ -247,7 +257,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             if(match!=null&&imported!=null){
                 orderNumber=imported.order;orderProject=imported.project;orderWeek=imported.week
                 orderAmount=imported.amount;orderYear=imported.year?:0
-                mailSourceKey=match.candidate.source.key;mailProformaId=match.proforma!!.id
+                mailSourceKey=match.candidate.source.key;mailProformaId=match.proforma?.id.orEmpty()
                 mailPdfHash=match.candidate.pdfSha256.orEmpty()
                 // Complete, unambiguous exact-year automatic matches do not require a separate approval sheet.
                 // Final Billit confirmation and uncached source revalidation still apply.
@@ -262,8 +272,6 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     fun saveDraft() {
         try{
             DataFiles.withLock{
-                TeamCorrectionSync.requireFinancialStable(ctx)
-                BillitInvoiceJournal.requireClear(ctx)
                 val current=latestState
                 check(Store.load(ctx)==current){"Kayıtlar değişti; yeniden kontrol edin."}
                 val project=resolveProject(current,selectedProject)?:error("Proje bulunamadı.")
@@ -271,13 +279,14 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 check(related.size<=1){"Birden fazla taslak var. Önce kayıtları kontrol edin."}
                 val existing=related.singleOrNull()
                 if(existing?.origin!=null){
-                    check(automaticSelection&&draftId==existing.id&&automaticValid&&autoTaxChosen){"Otomatik taslağı açıp kaynağı ve BTW'yi kontrol edin."}
+                    check(automaticSelection&&draftId==existing.id){"Kayıtlı otomatik taslağı açın."}
+                    check(!manual){"Otomatik taslak tutarı Werkbon ve fişlerden hesaplanır."}
                     check(WeeklyFinance.digest(existing.origin)==openedAutoOrigin)
                 }
                 check(!automaticSelection||existing?.origin!=null){"Otomatik taslak değişti."}
                 val draft=InvoiceDraft(existing?.id?:java.util.UUID.randomUUID().toString(),
                     selectedProject,selectedYear,selectedWeek,reference.trim(),description.trim(),
-                    manualAmount.takeIf{manual},btwRate,reverseCharge,existing?.origin)
+                    manualAmount.takeIf{manual},btwRate,reverseCharge,existing?.origin,autoTaxChosen)
                 latestOnChange(current.copy(invoiceDrafts=if(existing==null)current.invoiceDrafts+draft
                     else current.invoiceDrafts.map{if(it.id==existing.id)draft else it}))
                 draftId=draft.id
@@ -488,9 +497,11 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     }
 
     if (detailSheet) AdmSheet("Referans ve açıklama", { detailSheet = false }, "Faturada kullanılacak bilgiler") {
-        AdmField("Referans (isteğe bağlı)", reference, { reference = it }, icon = Icons.Default.Tag, placeholder = "BE26… / E26…")
+        if(automaticSelection&&activeDraft?.origin?.approvalHash?.isNotBlank()==true)
+            AdmListRow("Bestelling referansı",reference,Icons.Default.Tag)
+        else AdmField("Referans (isteğe bağlı)", reference, { reference = it }, icon = Icons.Default.Tag, placeholder = "BE26… / E26…")
         AdmField("Açıklama (isteğe bağlı)", description, { description = it }, icon = Icons.Default.Notes, multiline = true, placeholder = finalDescription)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if(!automaticSelection)Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Manuel tutar", style = MaterialTheme.typography.titleSmall); Text("BTW hariç toplamı kendiniz girin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Switch(manual, { checked -> manual = checked; if (checked && manualAmount.isBlank()) manualAmount = calculatedSubtotal.toString() })
         }
@@ -506,7 +517,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         FinanceNotice(if(order.year!=null)"PDF çalışma yılı: "+order.year else "PDF'de çalışma yılı yok; çalışma yılını doğrulayın.")
         if(mailSourceKey.isNotBlank()){
             mailMatch?.let{Text("E-posta: "+it.candidate.source.sender,style=MaterialTheme.typography.bodySmall)}
-            FinanceNotice(if(mailValid)"PDF, proforma ve güncel tutar eşleşiyor; gönderimden önce kaynak yeniden doğrulanacak." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
+            FinanceNotice(if(mailValid)"PDF, haftalık kayıt ve güncel tutar eşleşiyor; gönderimden önce kaynak yeniden doğrulanacak." else "Posta adayı artık eşleşmiyor, tarama eksik veya PDF değişti. Yeniden kontrol edin.",!mailValid)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(checked=mailReviewed,onCheckedChange={mailReviewed=it},enabled=mailValid&&!busy,modifier=Modifier.testTag("bestelling-review-confirm"))
                 Text("Orijinal e-posta kaynağını, PDF'yi ve çalışma yılını doğruladım.",style=MaterialTheme.typography.bodySmall)

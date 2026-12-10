@@ -49,7 +49,8 @@ data class InvoiceDraft(
     val manualAmount: String?,
     val vatRate: Double,
     val reverseCharge: Boolean,
-    val origin: InvoiceDraftOrigin? = null
+    val origin: InvoiceDraftOrigin? = null,
+    val vatConfirmed: Boolean = false
 )
 
 data class SentInvoice(
@@ -216,7 +217,7 @@ object Store {
         o.put("sentInvoices", sia)
         val drafts = JSONArray()
         for (draft in s.invoiceDrafts) {
-            drafts.put(JSONObject().put("id", draft.id).put("project", draft.project)
+            drafts.put(JSONObject().put("id", draft.id).put("project", draft.project).put("vatConfirmed",draft.vatConfirmed)
                 .put("year", draft.year).put("week", draft.week).put("reference", draft.reference)
                 .put("description", draft.description).put("manualAmount", draft.manualAmount ?: JSONObject.NULL)
                 .put("vatRate", draft.vatRate).put("reverseCharge", draft.reverseCharge)
@@ -297,7 +298,7 @@ object Store {
                 item.getString("reference"), item.getString("description"),
                 if (item.isNull("manualAmount")) null else item.getString("manualAmount"),
                 item.number("vatRate", 0.0), item.getBoolean("reverseCharge"),
-                item.optJSONObject("origin")?.let{InvoiceDraftOrigin.parse(it)})
+                item.optJSONObject("origin")?.let{InvoiceDraftOrigin.parse(it)},item.optBoolean("vatConfirmed"))
         }
         require(invoiceDrafts.map { it.id }.distinct().size == invoiceDrafts.size) { "Fatura taslak kimliği tekrarlanıyor." }
 

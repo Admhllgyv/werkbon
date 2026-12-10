@@ -115,29 +115,43 @@ class WorkUiRegressionTest {
         assertEquals(listOf(imported),WeekStore.load(context).getValue("2026-W48"))
     }
 
-    @Test fun invoiceDraftCanBeSavedReopenedEditedAndDeleted() {
+    @Test fun automaticInvoiceDraftCanBeSavedReopenedEditedAndDeletedWithoutIssuing() {
         compose.setContent {
             var state by remember { mutableStateOf(Store.load(context)) }
             WerkbonTheme(getPrimaryColor("orange")) {
                 InvoicesScreen(state,{ changed -> Store.save(context,changed);state=Store.load(context) },"Faturalar")
             }
         }
-        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
-        compose.onNodeWithText(projectLabel).performClick()
-        compose.onNodeWithText("Fatura taslağını kaydet").performScrollTo().performClick()
+        compose.waitForIdle()
         val draft=Store.load(context).invoiceDrafts.single()
         assertEquals(projectLabel,draft.project)
+        assertNotNull(draft.origin)
+        assertFalse(draft.vatConfirmed)
         assertTrue(Store.load(context).sentInvoices.isEmpty())
-        compose.onNodeWithText("Yeni fatura taslağı").performScrollTo().performClick()
-        compose.onNodeWithText("2026 · Hafta 48 · Düzenle").performScrollTo().performClick()
+        fun open()=compose.onNodeWithTag("auto-invoice-"+draft.id).performScrollTo().performClick()
+        open()
         compose.onNodeWithText("Referans ve açıklama").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("BE26… / E26…")).performTextInput("SYNTHETIC-REF")
         compose.onNodeWithText("Tamam").performScrollTo().performClick()
         compose.onNodeWithText("Taslak değişikliklerini kaydet").performScrollTo().performClick()
         assertEquals("SYNTHETIC-REF",Store.load(context).invoiceDrafts.single().reference)
-        compose.onNodeWithContentDescription("Fatura taslağını sil").performScrollTo().performClick()
+        assertFalse(Store.load(context).invoiceDrafts.single().vatConfirmed)
+        open()
+        compose.onNodeWithText("SYNTHETIC-REF").assertExists()
+        compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
+        compose.onNodeWithText("%21").performClick()
+        compose.onNodeWithText("Taslak değişikliklerini kaydet").performScrollTo().performClick()
+        open()
+        val saved=Store.load(context).invoiceDrafts.single()
+        assertEquals(draft.id,saved.id)
+        assertEquals(21.0,saved.vatRate,0.0)
+        assertTrue(saved.vatConfirmed)
+        compose.onNodeWithText("%21").assertExists()
+        compose.onNodeWithContentDescription("Otomatik taslağı sil").performScrollTo().performClick()
         compose.onNodeWithText("Sil").performClick()
         assertTrue(Store.load(context).invoiceDrafts.isEmpty())
+        assertTrue(Store.load(context).sentInvoices.isEmpty())
+        assertEquals(listOf(draft.origin!!.key),Store.load(context).suppressedInvoiceDrafts)
     }
 
     @Test fun proformaDraftUpdatesTheActivePdfAndCanBeDeleted() {
@@ -404,6 +418,29 @@ class WorkUiRegressionTest {
         assertEquals(12.34,saved.amount,.001)
         assertTrue(ExpenseStore.load(context)["2026-W48"].orEmpty().isEmpty())
         assertEquals(original,WeekStore.load(context).getValue("2026-W48").single())
+    }
+
+    @Test fun conflictingOcrDoesNotPreventEditingTheReceiptAndUpdatingWeeklyFinance(){
+        val photo=File(receiptsDir(context),"synthetic-conflict.jpg").apply{writeBytes(byteArrayOf(1,2,3))}
+        val expense=Expense("synthetic-receipt",0,projectLabel,"Parking",3.0,photo.name,
+            "2026-11-23","DATUM 23.11.2026\nTOTAAL EUR 10,00",listOf("DATUM 24.11.2026\nTOTAAL EUR 20,00"))
+        val conflict=ReceiptOcrEvidence.resolve(listOf(expense.ocrText)+expense.ocrAlternatives)
+        assertTrue(conflict.amountAmbiguous&&conflict.dateAmbiguous)
+        ExpenseStore.save(context,mapOf("2026-W48" to listOf(expense)))
+        showMonday()
+        openDailyReceipts()
+        compose.onNodeWithText("Parking",substring=true).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performScrollTo().performTextReplacement("12,34")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-date"))).performScrollTo().performTextReplacement("25.11.2026")
+        compose.onNodeWithText("Kaydet").performScrollTo().assertIsEnabled().performClick()
+        val saved=ExpenseStore.load(context).getValue("2026-W48").single()
+        assertEquals(12.34,saved.amount,.001)
+        assertEquals("2026-11-25",saved.receiptDate)
+        assertEquals(expense.ocrAlternatives,saved.ocrAlternatives)
+        assertArrayEquals(byteArrayOf(1,2,3),photo.readBytes())
+        val work=WeekStore.load(context).getValue("2026-W48")
+        assertEquals(listOf(original),work)
+        assertEquals(268.34,WeeklyFinance.plan(fixture,2026,48,work,listOf(saved)).sources.single().subtotal,.001)
     }
 
     @Test fun startTimeUsesCircularPickerAndCancelsWithoutSaving() {

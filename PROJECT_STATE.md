@@ -3,7 +3,11 @@
 Development branch: `werkbon-2.4-calendar-weekly-signatures`.
 The main branch and current Hostinger deployment have not been released from this branch.
 
-## Active branch — Werkbon 2.5.1-rc2
+## Active candidate — 2.5.1-rc18
+
+Development branch `werkbon-2.5.1-codex`. RC17 automation failed on the changed invoice-draft UI path. The follow-up fixes local draft editing and document routing, with targeted OCR and BE/NL regressions. Continue from [CODEX_HANDOFF.md](CODEX_HANDOFF.md). Schema 32 and live Hostinger are unchanged. Only the matched five-stage GitHub artifact is eligible for delivery.
+
+## Earlier baseline — Werkbon 2.5.1-rc2
 
 Development continues on `werkbon-2.5.1-codex`. The branch and title above describe the earlier 2.4 milestone.
 

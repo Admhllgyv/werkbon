@@ -59,6 +59,41 @@ class WeeklyInvoiceDraftsTest{
         assertTrue(ready.proformas.single().reference.isBlank())
         assertTrue(WeeklyInvoiceDrafts.offers(ready,plan(ready),mail.copy(truncated=true)).isEmpty())
     }
+    @Test fun orderRequiredWithoutProformaUsesExactYearAndCustomerEvenWithSharedSender(){
+        val belgium=customer.copy(name="Synthetic BE",country="BE",btw="BE0000000001")
+        val netherlands=customer.copy(name="Synthetic NL",country="NL",btw="NL000000001B01",
+            workflow=CustomerWorkflow(bestellingRequired=true,bestellingMailTracking=true))
+        val site=project.copy(customerName=" synthetic nl ")
+        val company=state.copy(customers=listOf(belgium,netherlands),projects=listOf(site))
+        val work=plan(company)
+        assertEquals(netherlands,work.sources.single().customer)
+        assertTrue(direct(company).isEmpty())
+        fun candidate(names:List<String>,year:Int?=2026)=BestellingMailCandidate(
+            BestellingMailSource("synthetic","1","Bestelling.pdf","2026-12-10T08:00:00Z",
+                "orders@example.test",names,"Synthetic",500),
+            Bestelling("NL000001",project.code,50,320.0,year),pdfSha256="a".repeat(64))
+        fun mail(vararg items:BestellingMailCandidate)=BestellingInbox.Snapshot(configured=true,candidates=items.toList())
+        val valid=candidate(listOf(belgium.name,netherlands.name))
+        val offers=WeeklyInvoiceDrafts.offers(company,work,mail(valid))
+        val offer=offers.single()
+        assertEquals("NL000000001B01",offer.origin.customerVat)
+        assertNull(offer.match!!.proforma)
+        assertNotNull(offer.match.direct)
+        val ready=WeeklyInvoiceDrafts.preparePeriod(company,work,mail(valid))
+        assertTrue(ready.proformas.isEmpty())
+        assertEquals(valid.order!!.reference,ready.invoiceDrafts.single().reference)
+        assertTrue(ready.sentInvoices.isEmpty())
+        assertEquals(offer.match,BestellingInbox.requireMatchingReview(ready,mail(valid),offer.match,work.sources.single()))
+        assertThrows(IllegalStateException::class.java){
+            BestellingInbox.requireMatchingReview(ready,mail(valid),offer.match,null)
+        }
+        assertTrue(WeeklyInvoiceDrafts.offers(company,work,mail(candidate(listOf(belgium.name)))).isEmpty())
+        assertTrue(WeeklyInvoiceDrafts.offers(company,work,mail(candidate(listOf(netherlands.name),year=null))).isEmpty())
+        assertTrue(WeeklyInvoiceDrafts.offers(company,work,mail(valid,valid.copy(pdfSha256="b".repeat(64)))).isEmpty())
+        val ambiguous=company.copy(customers=listOf(netherlands,belgium.copy(name=netherlands.name)))
+        assertTrue(plan(ambiguous).sources.isEmpty())
+    }
+
     @Test fun completedInvoicePreventsAutomaticDraftAndRetainsLedger(){
         val s=WeeklyInvoiceDrafts.reconcile(state,direct())
         val inv=SentInvoice("TEST-INV","10/12/2026",customer.name,label,320.0,

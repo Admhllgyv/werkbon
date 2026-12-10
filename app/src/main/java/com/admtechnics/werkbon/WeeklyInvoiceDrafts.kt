@@ -27,7 +27,9 @@ internal object WeeklyInvoiceDrafts {
                     (record.autoSource.isNotBlank()&&record.autoFingerprint!=source.fingerprint))return@mapNotNull null
                 record
             }else null
-            val match=if(!customer.workflow.bestellingRequired)null else {
+            val match=if(!customer.workflow.bestellingRequired)null
+            else if(!customer.proformaRequired)BestellingInbox.directOrder(state,mail,source)?:return@mapNotNull null
+            else {
                 val required=p?:return@mapNotNull null
                 if(required.customerVat.isBlank()||
                     (!required.exported&&required.reference.isBlank()&&required.autoSource.isBlank()))return@mapNotNull null
@@ -37,8 +39,9 @@ internal object WeeklyInvoiceDrafts {
                 }==true}?:return@mapNotNull null
             }
             val approval=match?.let{m->
-                val p=m.proforma!!
-                WeeklyFinance.digest(p.id,p.pdfId,p.autoFingerprint,p.subtotal,p.customerVat,m.candidate.order,m.candidate.pdfSha256)
+                val p=m.proforma
+                if(p!=null)WeeklyFinance.digest(p.id,p.pdfId,p.autoFingerprint,p.subtotal,p.customerVat,m.candidate.order,m.candidate.pdfSha256)
+                else WeeklyFinance.digest(source.key,source.fingerprint,vat,m.candidate.order,m.candidate.pdfSha256)
             }.orEmpty()
             Offer(source,InvoiceDraftOrigin(source.key,source.fingerprint,vat,source.subtotal,approval),match)
         }
@@ -94,7 +97,9 @@ internal object WeeklyInvoiceDrafts {
         val work=WeekStore.load(ctx)
         val expenses=ExpenseStore.load(ctx)
         val periods=(listOf(today,today.minusWeeks(1)).map{it.get(IsoFields.WEEK_BASED_YEAR) to it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}+
-            BestellingInbox.reviewMatches(state,mail).mapNotNull{it.proforma?.let{p->p.year to p.week}}).distinct()
+            BestellingInbox.reviewMatches(state,mail).mapNotNull{it.proforma?.let{p->p.year to p.week}}+
+            mail.candidates.mapNotNull{it.order?.let{order->order.year?.takeIf{it in 2000..2100&&
+                order.week in 1..LocalDate.of(it,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}?.let{year->year to order.week}}}).distinct()
         var current=state
         for((year,week) in periods){
             val key=year.toString()+"-W"+week

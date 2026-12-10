@@ -36,8 +36,8 @@ internal data class BestellingMailSource(
     }
 }
 internal data class BestellingMailCandidate(val source:BestellingMailSource,val order:Bestelling?,val failure:String="",val pdfSha256:String?=null)
-internal data class BestellingMailMatch(val candidate:BestellingMailCandidate,val proforma:Proforma?,val reason:String) {
-    val ready get()=proforma!=null
+internal data class BestellingMailMatch(val candidate:BestellingMailCandidate,val proforma:Proforma?,val reason:String, val direct:WeeklyFinance.Source?=null) {
+    val ready get()=proforma!=null||direct!=null
 }
 
 /** Pure matcher. Mail sender, year inference and parsed document never authorize a payment by themselves. */
@@ -54,13 +54,14 @@ internal object BestellingMailMatching {
         if(!order.amount.isFinite()||order.amount<=0||order.week !in 1..53)return no("Sipariş tutarı veya haftası geçersiz.")
         val project=state.projects.singleOrNull{it.code.trim().equals(order.project,true)}
             ?:return no("Proje yok veya proje kodu belirsiz.")
-        val customer=state.customers.singleOrNull{it.name==project.customerName}
+        val customer=customerForProject(state,TeamProjectKeys.label(project))
             ?:return no("Kesin müşteri kartı bulunamadı.")
         val customerVat=vat(customer.btw)
         if(customer.name !in tracked(state)||customer.name !in candidate.source.customerNames||customerVat.isBlank())
             return no("Müşteri, gönderici veya BTW eşleşmedi.")
         if(state.sentInvoices.any{orderNumber(it.reference)==order.order.uppercase(Locale.ROOT)})
             return no("Sipariş numarası daha önce faturalandı.")
+        if(!customer.proformaRequired)return no("Proformasız müşteri · Faturalar ekranında siparişin çalışma haftasını açın.")
         val possible=state.proformas.filter{r->
             !r.testArchived&&r.invoiceNumber.isBlank()&&r.week==order.week&&r.year in 2000..2100&&
                 r.week<=LocalDate.of(r.year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)&&
@@ -111,19 +112,42 @@ internal object BestellingInbox {
         }
     }
     fun reviewMatches(state:AppState,current:Snapshot):List<BestellingMailMatch>{
-        return BestellingMailMatching.matches(state,current.candidates).map{m->
-            when{
-                !m.ready->m
-                !current.configured||current.busy||current.truncated||current.message.isNotBlank()->
-                    m.copy(proforma=null,reason="Tam posta taraması doğrulanmadı. Manuel PDF kontrolü gerekli.")
-                m.candidate.pdfSha256?.matches(Regex("[a-f0-9]{64}"))!=true->
-                    m.copy(proforma=null,reason="PDF içeriği doğrulanamadı. Postayı yenileyin.")
-                current.candidates.any{other->other.order==null&&
-                    other.source.customerNames.any{it in m.candidate.source.customerNames}}->
-                    m.copy(proforma=null,reason="Aynı müşteri kapsamında okunamayan sipariş PDF'si var. Önce eki kontrol edin.")
-                else->m
-            }
+        return BestellingMailMatching.matches(state,current.candidates).map { reviewEvidence(current,it) }
+    }
+    private fun reviewEvidence(current:Snapshot,match:BestellingMailMatch):BestellingMailMatch {
+        if(!match.ready)return match
+        val reason=when{
+            !current.configured||current.busy||current.truncated||current.message.isNotBlank()->
+                "Tam posta taraması doğrulanmadı. Manuel PDF kontrolü gerekli."
+            match.candidate.pdfSha256?.matches(Regex("[a-f0-9]{64}"))!=true->
+                "PDF içeriği doğrulanamadı. Postayı yenileyin."
+            current.candidates.any{other->other.order==null&&
+                other.source.customerNames.any{it in match.candidate.source.customerNames}}->
+                "Aynı müşteri kapsamında okunamayan sipariş PDF'si var. Önce eki kontrol edin."
+            else->return match
         }
+        return match.copy(proforma=null,direct=null,reason=reason)
+    }
+    /** A proforma-free customer still needs an exact-year order if its policy requires one. */
+    fun directOrder(state:AppState,current:Snapshot,source:WeeklyFinance.Source):BestellingMailMatch? {
+        val customer=source.customer
+        if(customer.proformaRequired||customer.name !in BestellingMailMatching.tracked(state))return null
+        val scoped=current.candidates.filter{candidate->
+            val order=candidate.order
+            customer.name in candidate.source.customerNames&&order!=null&&
+                order.project.trim().equals(source.project.code.trim(),true)&&order.week==source.week&&
+                (order.year==source.year||order.year==null)&&order.amount.isFinite()&&
+                kotlin.math.abs(order.amount-source.subtotal)<.005
+        }
+        val candidate=scoped.distinctBy{it.order to it.pdfSha256}.singleOrNull()?:return null
+        val order=candidate.order?:return null
+        if(order.year!=source.year)return null
+        fun sameNumber(reference:String)=reference.substringBefore('/').trim().equals(order.order,true)
+        if(state.sentInvoices.any{sameNumber(it.reference)}||state.proformas.any{sameNumber(it.reference)}||
+            current.candidates.any{it.order?.order.equals(order.order,true)&&
+                (it.order!=order||it.pdfSha256!=candidate.pdfSha256)})return null
+        return reviewEvidence(current,BestellingMailMatch(candidate,null,"Bestelling ve haftalık çalışma eşleşti.",source))
+            .takeIf{it.ready}
     }
     /** One reader for ordinary foreground scan and the uncached final review.
      * Provider boundaries are injectable for regression tests, not in production UI. */
@@ -149,10 +173,13 @@ internal object BestellingInbox {
         return Snapshot(configured=true,candidates=candidates,checkedAt=System.currentTimeMillis(),
             truncated=result.getBoolean("truncated"),alertsConfigured=alerts)
     }
-    internal fun requireMatchingReview(state:AppState,current:Snapshot,expected:BestellingMailMatch):BestellingMailMatch =
-        reviewMatches(state,current).singleOrNull{
+    internal fun requireMatchingReview(state:AppState,current:Snapshot,expected:BestellingMailMatch,
+        directSource:WeeklyFinance.Source?=null):BestellingMailMatch {
+        val actual=if(expected.direct==null)reviewMatches(state,current).singleOrNull{
             it.ready&&it.candidate==expected.candidate&&it.proforma==expected.proforma
-        }?:error("Bestelling eki veya proforma değişti; posta ve faturayı yeniden kontrol edin.")
+        }else directSource?.let{directOrder(state,current,it)}
+        return actual?.takeIf{it.candidate==expected.candidate&&it.proforma==expected.proforma&&it.direct==expected.direct}?:error("Bestelling eki veya haftalık belge kaynağı değişti; yeniden kontrol edin.")
+    }
     internal suspend fun verifyFreshUsing(expected:BestellingMailMatch,state:()->AppState,
         current:Snapshot,loadFresh:suspend ()->Snapshot):Snapshot {
         requireMatchingReview(state(),current,expected)
@@ -173,7 +200,17 @@ internal object BestellingInbox {
                 val current=mutable.value
                 val api=TeamApi(session)
                 val namesJson=JSONArray(names)
-                val fresh=verifyFreshUsing(expected,{Store.load(ctx)},current){
+                fun verify(snapshot:Snapshot) {
+                    val state=Store.load(ctx)
+                    val source=expected.direct?.let{prior->
+                        val period="${prior.year}-W${prior.week}"
+                        WeeklyFinance.plan(state,prior.year,prior.week,WeekStore.load(ctx)[period].orEmpty(),
+                            ExpenseStore.load(ctx)[period].orEmpty()).sources.singleOrNull{it.key==prior.key}
+                    }
+                    requireMatchingReview(state,snapshot,expected,source)
+                }
+                verify(current)
+                val fresh=run {
                     val result=api.json("/api/admin/bestelling-mail/scan","POST",JSONObject().put("customerNames",namesJson))
                     readScan(ctx,names,result,alerts=current.alertsConfigured){source->
                         api.bestellingPdf(namesJson,source.messageId,source.partId)
@@ -182,7 +219,7 @@ internal object BestellingInbox {
                 check(TeamCredentials.load(ctx)==session&&BestellingMailMatching.tracked(Store.load(ctx))==names&&mutable.value==current){
                     "Posta bağlantısı değişti. Yeniden kontrol edin."
                 }
-                requireMatchingReview(Store.load(ctx),fresh,expected)
+                verify(fresh)
                 mutable.value=fresh
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
