@@ -15,10 +15,19 @@ test('all seven employee languages include receipt and start-only controls',()=>
   assert.equal(vm.runInContext("st('receipts')",ctx),'Bonurile mele');
   assert.equal(vm.runInContext("st('saveStart')",ctx),'Salvează doar începutul');
 });
-test('rejected and unfinished work cannot inflate employee earnings',()=>{
+test('only APK-confirmed work contributes to employee earnings',()=>{
   const ctx=context('en');
-  assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:2000,status:'approved'},{end:'16:00',minutes:500,rateCents:2000,status:'rejected'},{end:null,minutes:0,rateCents:null,status:'draft'}])",ctx),'160');
-  assert.equal(vm.runInContext("staffEarnings([{end:'15:45',minutes:480,rateCents:null,status:'approved'}])",ctx),'—');
+  const confirmed={end:'15:45',minutes:480,rateCents:2000,status:'imported',kind:'werkbon'};
+  ctx.rows=[confirmed,
+    {end:'16:00',minutes:500,rateCents:2000,status:'submitted',kind:'site'},
+    {end:'16:00',minutes:500,rateCents:2000,status:'approved',kind:'site'},
+    {end:'16:00',minutes:500,rateCents:2000,status:'imported',kind:'site'},
+    {end:'16:00',minutes:500,rateCents:2000,status:'rejected',kind:'site'},
+    {end:null,minutes:0,rateCents:null,status:'draft',kind:'site'}];
+  assert.equal(vm.runInContext('staffEarnings(rows)',ctx),'160');
+  assert.equal(vm.runInContext('staffActualMinutes(rows)',ctx),480);
+  ctx.rows=[{...confirmed,rateCents:null}];
+  assert.equal(vm.runInContext('staffEarnings(rows)',ctx),'—');
 });
 test('calendar day opens the day-scoped receipt renderer and preserves start-only saving',()=>{
   assert.match(app,/api\('\/api\/receipts'\)/);
