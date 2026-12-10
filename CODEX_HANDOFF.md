@@ -1,3 +1,7 @@
+# Current checkpoint — 10 December 2026, automatic weekly Proforma
+
+- RC14 project navigation test correction 35a8921fd6cc6a402ba27b937bcc81c528d53313 CI pending at preparation. Owner wants one final APK, all requested tabs except Settings. Added local weekly source reconciliation, customer-specific automatic Proforma drafts, durable suppression, explicit VAT selection, fresh PDF on demand and preserved exported/approved originals. Bestelling remains only in invoices. Changed tests verify immutable old PDF, revision, suppression, direct customers, conflicts and no duplicate. Existing legacy documents remain visible. No deployment, no real external send. Automatic invoice drafts and notice integration remain next; final build not yet verified.
+
 # RC14 test checkpoint — 10 December 2026
 
 - RC14 project commit e4ab7580bee6221ab7ba2b89770a6e3f59f847c0: CI run 48546444719 had 318/319 Android tests pass, Node, Python and portal layout passed. One project UI assertion expected a unique amount, while the new summary and explanation repeat the amount. Adjusted that assertion to verify both matching nodes; no production code or calculation changed. New CI pending. RC13 APK artifact 16405495793 remains last verified download. Automatic proforma work from conversation has not reached the branch; no claim of completion. No deployment.

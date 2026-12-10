@@ -98,35 +98,33 @@ class FinanceUiRegressionTest {
                 ProformaScreen(current, { current = it; Store.save(context, it) }, "Proforma")
             }
         }
-        compose.onNodeWithText("Proje seçin").performClick()
-        // The modal selector and underlying history both contain the project name.
-        compose.onAllNodesWithText(projectLabel).onLast().performClick()
-        compose.onNodeWithText("Kayıtlı proformayı aç").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
+        compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
+        compose.onNodeWithText("PDF işlemleri").performScrollTo().performClick()
         compose.onNodeWithText("Görüntüle").assertIsDisplayed()
         compose.onNodeWithText("İndir ve kaydet").assertIsDisplayed()
         compose.onNodeWithText("Paylaş").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/13-pdf-actions.png")
         compose.onNodeWithText("Kapat").performClick()
-        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
         compose.onNodeWithText("PDF işlemleri").performScrollTo().performClick()
         compose.onNodeWithText("Görüntüle").assertIsDisplayed()
         assertArrayEquals("Reopening must preserve the exact original PDF", originalBytes, file.readBytes())
         assertEquals(listOf(record), Store.load(context).proformas)
     }
-    @Test fun anOptedOutCustomerShowsWorkStatementAndNoPendingApproval() {
-        fixture = fixture.copy(customers = fixture.customers.map { it.copy(proformaRequired = false) },
-            proformas = listOf(Proforma("legacy-gozen", projectLabel, "03/12/2026", emptyList(), year = 2026, week = 48, subtotal = 256.0)))
-        Store.save(context, fixture)
-        compose.setContent {
-            WerkbonTheme(getPrimaryColor("orange")) { ProformaScreen(fixture, {}, "Proforma") }
+    @Test fun anOptedOutCustomerKeepsLegacyStatementButGetsNoNewProforma(){
+        val legacy=Proforma("legacy-direct",projectLabel,"03/12/2026",emptyList(),year=2026,week=48,subtotal=256.0)
+        fixture=fixture.copy(customers=fixture.customers.map{it.copy(proformaRequired=false)},proformas=listOf(legacy))
+        Store.save(context,fixture)
+        compose.setContent{
+            var current by remember{mutableStateOf(fixture)}
+            WerkbonTheme(getPrimaryColor("orange")){ProformaScreen(current,{current=it;Store.save(context,it)},"Proforma")}
         }
-        compose.onNodeWithText("Onay bekliyor", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Proje seçin").performClick()
-        compose.onAllNodesWithText(projectLabel).onLast().performClick()
-        compose.onNodeWithText("Yeni çalışma dökümü").assertExists()
-        compose.onNodeWithText("Çalışma dökümü oluştur").performScrollTo().assertIsEnabled()
-        compose.onNodeWithText("Onay bekliyor", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("doğrudan fatura akışını kullanın.",substring=true).assertExists()
+        compose.onNodeWithText("Onay bekliyor",substring=true).assertDoesNotExist()
+        compose.onNodeWithText("Bestelling e-postaları").assertDoesNotExist()
+        assertEquals(listOf(legacy),Store.load(context).proformas)
     }
 
 }

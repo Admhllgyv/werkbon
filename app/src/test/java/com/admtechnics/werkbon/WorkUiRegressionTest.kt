@@ -146,7 +146,6 @@ class WorkUiRegressionTest {
             WerkbonTheme(getPrimaryColor("orange")) {
                 ProformaScreen(state,{ changed -> Store.save(context,changed);state=Store.load(context) },"Proforma",
                     writePdf={ _, file ->
-                        // Robolectric exercises the Android Canvas plan separately, but cannot serialize PdfDocument.
                         PDDocument().use { document ->
                             document.addPage(PDPage())
                             document.documentInformation.title=java.util.UUID.randomUUID().toString()
@@ -155,16 +154,22 @@ class WorkUiRegressionTest {
                     })
             }
         }
-        compose.onNodeWithText("Proje seçin").performScrollTo().performClick()
-        compose.onNodeWithText(projectLabel).performClick()
-        compose.onNodeWithText("Proforma oluştur").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(Store.load(context).proformas.single().autoSource.isNotBlank())
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
+        compose.onNodeWithText("Düzenle").performScrollTo().performClick()
+        compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
+        compose.onNodeWithText("%0").performClick()
+        compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.onNodeWithText("PDF hazırla").performScrollTo().performClick()
         compose.onNodeWithText("Kapat").performScrollTo().performClick()
         val draft=Store.load(context).proformas.single()
         assertNotNull(originalProformaPdf(context,draft))
-        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("Düzenle").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("Açıklama (isteğe bağlı)")).performScrollTo().performTextInput("Synthetic revision")
         compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.onNodeWithText("PDF hazırla").performScrollTo().performClick()
         compose.onNodeWithText("Kapat").performScrollTo().performClick()
         val updated=Store.load(context).proformas.single()
         assertEquals(draft.id,updated.id)
@@ -172,11 +177,16 @@ class WorkUiRegressionTest {
         assertNotEquals(draft.pdfId,updated.pdfId)
         assertNotNull(originalProformaPdf(context,draft))
         assertNotNull(originalProformaPdf(context,updated))
-        compose.onAllNodesWithText(projectLabel).onLast().performScrollTo().performClick()
+        compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("Sil").performScrollTo().performClick()
         compose.onNodeWithText("Sil").performClick()
+        compose.waitForIdle()
         assertTrue(Store.load(context).proformas.isEmpty())
         assertNotNull(originalProformaPdf(context,draft))
+        compose.onNodeWithText("Yenile").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1,Store.load(context).proformas.size)
+        assertNotEquals(draft.id,Store.load(context).proformas.single().id)
     }
 
     @Test fun workerManagementAddsPhoneAndRemovesUnusedWorkerWithoutHidingHistory() {

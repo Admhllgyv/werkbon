@@ -69,6 +69,7 @@ fun linkInvoicedProforma(state: AppState, invoice: SentInvoice, subtotal: Double
 
 /** Opens an actually saved original. A later regenerated preview never impersonates that original. */
 fun originalProformaPdf(ctx: Context, record: Proforma): File? {
+    if(record.autoSource.isNotBlank()&&record.pdfId.isBlank())return null
     val safeId = record.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
     if (safeId != record.id || safeId.isBlank()) return null
     // A work report is a different document type even if a legacy record ID collides.

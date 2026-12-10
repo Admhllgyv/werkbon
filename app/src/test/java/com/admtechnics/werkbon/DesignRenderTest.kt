@@ -262,6 +262,8 @@ class DesignRenderTest {
     @Test fun bestellingCenterVisibleEvenBeforeCustomerTrackingIsEnabled(){
         assertTrue(BestellingMailMatching.tracked(fixture).isEmpty())
         launch(4)
+        compose.onNodeWithText("Bestelling e-postaları").assertDoesNotExist()
+        compose.onNodeWithTag("adm-nav-5",useUnmergedTree=true).performClick()
         compose.onNodeWithText("Bestelling e-postaları").performScrollTo().performClick()
         compose.onNodeWithText("Müşteri bazında posta takibi kapalı. Bu durumda e-posta adayları gösterilmez veya tarama başlatılmaz.").assertExists()
         compose.onNodeWithText("Postayı yenile").assertDoesNotExist()

@@ -21,7 +21,7 @@ data class Customer(
 )
 data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "", val archived: Boolean = false, val createdAt: Long = 0L)
 data class ProformaItem(val description: String, val quantity: Double, val price: Double)
-data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false, val vatRate: Double? = null, val pdfId: String = "", val exported: Boolean = false)
+data class Proforma(val id: String, val projectName: String, val date: String, val items: List<ProformaItem>, val note: String = "", val year: Int = 0, val week: Int = 0, val subtotal: Double = 0.0, val reference: String = "", val invoiceNumber: String = "", val approvalRequired: Boolean? = null, val customerVat: String = "", val testArchived: Boolean = false, val vatRate: Double? = null, val pdfId: String = "", val exported: Boolean = false, val autoSource: String = "", val autoFingerprint: String = "")
 
 data class InvoiceDraft(
     val id: String,
@@ -81,7 +81,8 @@ data class AppState(
     val themeTextHex: String = "",
     val themeBorderHex: String = "",
     val themeChromeTextHex: String = "",
-    val invoiceDrafts: List<InvoiceDraft> = emptyList()
+    val invoiceDrafts: List<InvoiceDraft> = emptyList(),
+    val suppressedProformas: List<String> = emptyList()
 )
 
 object Store {
@@ -180,6 +181,7 @@ object Store {
             pr.vatRate?.let { prObj.put("vatRate", it) }
             if (pr.pdfId.isNotBlank()) prObj.put("pdfId", pr.pdfId)
             if (pr.exported) prObj.put("exported", true)
+            if(pr.autoSource.isNotBlank())prObj.put("autoSource",pr.autoSource).put("autoFingerprint",pr.autoFingerprint)
             pr.approvalRequired?.let { prObj.put("approvalRequired", it) }
             if (pr.customerVat.isNotBlank()) prObj.put("customerVat", pr.customerVat)
             val ia = JSONArray()
@@ -202,6 +204,7 @@ object Store {
                 .put("vatRate", draft.vatRate).put("reverseCharge", draft.reverseCharge))
         }
         o.put("invoiceDrafts", drafts)
+        o.put("suppressedProformas",JSONArray(s.suppressedProformas))
 
         return o
     }
@@ -262,7 +265,9 @@ object Store {
                 else pObj.get("approvalRequired").let { require(it is Boolean) { "Belgenin onay ayarı okunamadı." }; it }
             proformas.add(Proforma(pObj.getString("id"), pObj.getString("projectName"), pObj.getString("date"), items, pObj.optString("note", ""), pObj.optInt("year"), pObj.optInt("week"), pObj.number("subtotal", 0.0), pObj.optString("reference"), pObj.optString("invoiceNumber"), approvalRequired, pObj.optString("customerVat", ""), pObj.archiveFlag(),
                 pObj.number("vatRate", 0.0).takeIf { pObj.has("vatRate") },
-                pObj.optString("pdfId", ""), pObj.optBoolean("exported")))
+                pObj.optString("pdfId", ""), pObj.optBoolean("exported"), pObj.optString("autoSource"),pObj.optString("autoFingerprint")))
+            require(proformas.last().let{p->(p.autoSource.isBlank()&&p.autoFingerprint.isBlank())||
+                (p.autoSource.matches(Regex("[a-f0-9]{64}"))&&p.autoFingerprint.matches(Regex("[a-f0-9]{64}")))}){"Otomatik belge kimliği okunamadı."}
         }
 
         val drafts = o.array("invoiceDrafts")
@@ -307,6 +312,9 @@ object Store {
             billitPartyId = o.optString("billitPartyId", ""),
             sentInvoices = sentInvoices,
             invoiceDrafts = invoiceDrafts,
+            suppressedProformas = o.array("suppressedProformas").let{rows->
+                (0 until rows.length()).map{rows.getString(it).also{key->require(key.matches(Regex("[a-f0-9]{64}")))}}.distinct()
+            },
             themeAccentHex = o.optString("themeAccentHex", ""),
             themeChromeHex = o.optString("themeChromeHex", ""),
             themeBackgroundHex = o.optString("themeBackgroundHex", ""),
