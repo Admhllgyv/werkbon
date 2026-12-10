@@ -52,7 +52,13 @@ function differs(row,w,projectId){
 }
 async function reflectEntry(c,db,admin,row,w,projectId,stamp){
   const changed=differs(row,w,projectId);
-  if(!changed&&row.status==='imported')return false;
+  if(!changed&&row.status==='imported'){
+    // A legacy import becomes confirmed when the APK republishes the exact row.
+    const confirmed=await c.one("SELECT 1 FROM audit WHERE entity_id=? AND action IN ('apk_owner_work_received','apk_owner_work_changed') LIMIT 1",[row.id]);
+    if(!confirmed)await db.audit(c,admin.id,'apk_owner_work_received',row.id,{
+      before:original(row),after:{projectId,workDate:w.workDate,start:w.start,end:w.end,breakMinutes:w.breakMinutes}});
+    return false;
+  }
   await c.execute("UPDATE entries SET work_date=?,project_id=?,`start`=?,`end`=?,break_minutes=?,status='imported',rejection_reason='',revision=revision+1,approved_by=COALESCE(approved_by,?),approved_at=COALESCE(approved_at,?),imported_at=COALESCE(imported_at,?),updated_at=? WHERE id=?",
     [w.workDate,projectId,w.start,w.end,w.breakMinutes,admin.id,stamp,stamp,stamp,row.id]);
   await db.audit(c,admin.id,changed?'apk_owner_work_changed':'apk_owner_work_received',row.id,{
@@ -61,15 +67,20 @@ async function reflectEntry(c,db,admin,row,w,projectId,stamp){
   if(row.work_date!==w.workDate)await cancelObsolete(c,row.user_id,w.workDate);
   return true;
 }
+async function ownerRetired(c,id){
+  return Boolean(await c.one("SELECT 1 FROM audit WHERE entity_id=? AND action='apk_owner_work_deleted' LIMIT 1",[id]));
+}
 async function retireEntry(c,db,admin,source,stamp){
   const row=await c.one('SELECT * FROM entries WHERE id=?',[source.slice(5)]);
   if(!row)return false;
   const previous=await c.one('SELECT user_id FROM apk_work WHERE source_id=?',[source]);
   if(previous&&previous.user_id!==row.user_id)fail(409,'Çalışma kaynağı farklı hesaba bağlı.');
   await c.execute('DELETE FROM apk_work WHERE source_id=?',[source]);
-  if(row.status!=='cancelled'){
+  if(!await ownerRetired(c,row.id)){
     const links=(await c.query('SELECT receipt_id FROM entry_receipts WHERE entry_id=?',[row.id])).map(r=>r.receipt_id);
     await db.audit(c,admin.id,'apk_owner_work_deleted',row.id,{before:original(row),receiptIds:links});
+  }
+  if(row.status!=='cancelled'){
     await c.execute("UPDATE entries SET status='cancelled',rejection_reason=?,revision=revision+1,approved_by=NULL,approved_at=NULL,imported_at=NULL,updated_at=? WHERE id=?",
       ["APK'da yönetici tarafından silindi.",stamp,row.id]);
     // The receipt/photo is retained; only the cancelled shift's attachment is released.
@@ -102,9 +113,10 @@ export async function mirrorApkWork(c,db,admin,input){
       if(existing&&existing.user_id!==worker.userId)fail(409,'Çalışma kaynağı farklı hesaba bağlı.');
       const entry=TEAM.test(w.sourceId)?await c.one('SELECT * FROM entries WHERE id=?',[w.sourceId.slice(5)]):null;
       if(TEAM.test(w.sourceId)&&(!entry||entry.user_id!==worker.userId))fail(409,'Gönderimin çalışan kimliği uyuşmuyor.');
+      if(entry&&await ownerRetired(c,entry.id)){skipped.push(w.sourceId);continue;}
       validated.push({w,projectId,existing,entry});
     }
-    const wanted=new Set(work.map(w=>w.sourceId));
+    const wanted=new Set(validated.map(({w})=>w.sourceId));
     for(const old of previous)if(!wanted.has(old.source_id)){
       // Exact deletion decisions are sent separately; don't silently cancel unmatched submissions.
       await c.execute('DELETE FROM apk_work WHERE source_id=? AND user_id=?',[old.source_id,worker.userId]);
@@ -122,7 +134,7 @@ export async function mirrorApkWork(c,db,admin,input){
     for(const w of work){
       const entry=await c.one('SELECT * FROM entries WHERE id=?',[w.sourceId.slice(5)]);
       const projectId=projects.get(w.projectKey);
-      if(!entry||!projectId){skipped.push(w.sourceId);continue;}
+      if(!entry||!projectId||await ownerRetired(c,entry.id)){skipped.push(w.sourceId);continue;}
       const link=await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[entry.user_id]);
       const old=await c.one('SELECT * FROM apk_work WHERE source_id=?',[w.sourceId]);
       if(link&&link.source_worker!==w.workerName||old&&old.user_id!==entry.user_id){skipped.push(w.sourceId);continue;}
