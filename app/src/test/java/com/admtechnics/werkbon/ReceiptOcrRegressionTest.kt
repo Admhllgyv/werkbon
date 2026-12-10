@@ -63,6 +63,34 @@ class ReceiptOcrRegressionTest {
         assertTrue(ExpenseStore.load(context).isEmpty())
     }
 
+    @Test fun localMultiReadEvidenceSurvivesSavingAndNeverOverwritesManualFields(){
+        val raw="DATUM 04.12.2026\nTOTAAL EUR 12,34"
+        val other="DATUM 05.12.2026\nTOTAAL EUR 13,34"
+        val result=ReceiptOcrEvidence.resolve(listOf(raw,other))
+        val initial=Expense("synthetic-conflict",0,label,"Parking",7.25,"","2026-12-03")
+        val edited=autofillNewReceipt(initial,initial,result)
+        assertEquals(7.25,edited.amount,.001)
+        assertEquals("2026-12-03",edited.receiptDate)
+        ExpenseStore.save(context,mapOf("2026-W49" to listOf(edited)))
+        val restored=ExpenseStore.load(context).getValue("2026-W49").single()
+        assertEquals(edited,restored)
+        val reread=ReceiptOcrEvidence.resolve(listOf(restored.ocrText)+restored.ocrAlternatives)
+        assertTrue(reread.amountAmbiguous)
+        assertTrue(reread.dateAmbiguous)
+        assertNull(reread.amount)
+        assertNull(reread.receiptDate)
+    }
+
+    @Test fun bookedUnverifiedPostingDateDoesNotAutofillDraft(){
+        val raw="SYNTHETIC STORE\n9 december 2026\n€ -18,37\nBedrag splitsen\nIk herken deze verrichting niet\nDetails van de verrichting\nDEBITMASTERCARD-BETALING"
+        val result=ReceiptOcrEvidence.resolve(listOf(raw))
+        assertTrue(result.bankPurchaseDateUnverified)
+        val draft=Expense("synthetic-posting",0,label,"Parking",0.0,"")
+        val filled=autofillNewReceipt(draft,draft,result)
+        assertEquals("",filled.receiptDate)
+        assertEquals(18.37,filled.amount,.001)
+    }
+
     @Test fun receiptMetadataRoundTripsWithoutChangingWorkAllocationOrImage() {
         val expense = Expense("team_approved_123", 0, label, "Parking", 12.34, "receipt.jpg", "2026-12-04", ocrText)
         ExpenseStore.save(context, mapOf("2026-W48" to listOf(expense)))

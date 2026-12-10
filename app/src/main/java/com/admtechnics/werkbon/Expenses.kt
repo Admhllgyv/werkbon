@@ -43,23 +43,27 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class Expense(
     val id: String, val day: Int, val project: String, val category: String, val amount: Double, val image: String,
-    val receiptDate: String = "", val ocrText: String = ""
+    val receiptDate: String = "", val ocrText: String = "",
+    val ocrAlternatives: List<String> = emptyList()
 )
 
 internal fun expenseJson(entry: Expense): JSONObject = JSONObject().put("id", entry.id).put("day", entry.day)
     .put("project", entry.project).put("category", entry.category).put("amount", entry.amount).put("image", entry.image)
     .put("receiptDate", entry.receiptDate).put("ocrText", entry.ocrText)
+    .apply { if(entry.ocrAlternatives.isNotEmpty())put("ocrAlternatives",JSONArray(entry.ocrAlternatives)) }
 
 internal fun expenseFromJson(item: JSONObject): Expense = Expense(
     item.getString("id"), item.getInt("day"), item.getString("project"), item.getString("category"),
-    item.optDouble("amount", 0.0), item.optString("image", ""), item.optString("receiptDate", ""), item.optString("ocrText", "")
+    item.optDouble("amount", 0.0), item.optString("image", ""), item.optString("receiptDate", ""), item.optString("ocrText", ""),
+    item.optJSONArray("ocrAlternatives")?.let{rows->(0 until minOf(rows.length(),ReceiptOcrEvidence.MAX_READINGS-1)).map{rows.getString(it).take(ReceiptOcrEvidence.MAX_TEXT)}}.orEmpty()
 )
 
 /** Called only by the explicit proposal-apply button, never by OCR completion. */
 internal fun expenseWithReceiptProposal(expense: Expense, fields: ReceiptFields): Expense = expense.copy(
     amount = fields.amount ?: expense.amount,
     receiptDate = fields.receiptDate?.toString() ?: expense.receiptDate,
-    ocrText = fields.rawText
+    ocrText = fields.rawText,
+    ocrAlternatives = fields.alternativeTexts
 )
 
 internal fun receiptWorkDate(key:String,day:Int):LocalDate =
@@ -75,11 +79,11 @@ internal fun localReceiptAllocation(key:String,expense:Expense,routeByDate:Boole
 internal fun autofillNewReceipt(current:Expense,scanStarted:Expense,fields:ReceiptFields):Expense{
     val amount=fields.amount?.takeIf{it.isFinite()&&it>=0&&!fields.amountAmbiguous&&!fields.usedUnlabelledAmount&&
         !fields.creditOrRefund&&!fields.bankPending&&!fields.bankIncoming&&(fields.currency==null||fields.currency=="EUR")}
-    val date=fields.receiptDate?.takeUnless{fields.dateAmbiguous}
+    val date=fields.receiptDate?.takeUnless{fields.dateAmbiguous||fields.bankPurchaseDateUnverified}
     return current.copy(
         amount=if(current.amount==0.0&&scanStarted.amount==0.0)amount?:current.amount else current.amount,
         receiptDate=if(current.receiptDate.isBlank()&&scanStarted.receiptDate.isBlank())date?.toString()?:current.receiptDate else current.receiptDate,
-        ocrText=fields.rawText)
+        ocrText=fields.rawText,ocrAlternatives=fields.alternativeTexts)
 }
 
 object ExpenseStore {
@@ -206,7 +210,7 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
         ReceiptScanState.Idle -> Unit
         ReceiptScanState.Reading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            Text("Fiş telefonda okunuyor…", style = MaterialTheme.typography.bodyMedium)
+            Text("Fiş telefonda okunuyor ve kontrol ediliyor…", style = MaterialTheme.typography.bodyMedium)
         }
         ReceiptScanState.Failed -> AdmCard {
             Text("Fiş otomatik okunamadı. Fotoğraf korunuyor; tutar ve tarihi elle girebilirsiniz.", style = MaterialTheme.typography.bodySmall)
@@ -222,6 +226,7 @@ internal fun ReceiptReadingPreview(state: ReceiptScanState, workDate: LocalDate?
                     AdmStat(if (fields.bankTransaction) "Gider önerisi" else "Toplam önerisi", fields.amount?.let(::money) ?: "—", Icons.Default.Euro, Modifier.weight(1f))
                     AdmStat(if (fields.bankBookingDate != null) "Alışveriş tarihi" else if (fields.bankTransaction) "İşlem tarihi" else "Fiş tarihi", fields.receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—", Icons.Default.CalendarToday, Modifier.weight(1f))
                 }
+                if(fields.alternativeTexts.isNotEmpty())Text("Birden fazla yerel okuma karşılaştırıldı.",style=MaterialTheme.typography.bodySmall)
                 fields.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 receiptDateMismatchMessage(fields.receiptDate, workDate)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -296,7 +301,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
                     job.sourceUri.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse))
             }
             // Read the latest draft so edits made while preparing the image survive.
-            if (draft?.id == job.expenseId) draft = draft?.copy(image = job.name, ocrText = "")
+            if (draft?.id == job.expenseId) draft = draft?.copy(image = job.name, ocrText = "",ocrAlternatives=emptyList())
             imageImport = null
         } catch (cancelled: CancellationException) {
             // Saved job identity survives recreation. store() serializes any finishing old task
@@ -312,17 +317,17 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
         val target = draft
         when {
             target == null || target.image.isBlank() -> scanState = ReceiptScanState.Idle
-            target.ocrText.isNotBlank() -> scanState = ReceiptScanState.Ready(ReceiptFieldsParser.parse(target.ocrText))
+            target.ocrText.isNotBlank() -> scanState = ReceiptScanState.Ready(ReceiptOcrEvidence.resolve(listOf(target.ocrText)+target.ocrAlternatives))
             else -> {
                 scanState = ReceiptScanState.Reading
                 try {
                     val photo = DataFiles.resolve(ctx, "receipts/${target.image}")
-                    val fields = ReceiptOcr.read(ctx, photo)
+                    val fields = ReceiptOcr.read(ctx, photo,thorough=scanAttempt>0)
                     val current = draft
                     if (current?.id == target.id && current.image == target.image) {
                         // Retain manual edits made while recognition was running.
                         draft=if(weekly&&originalDraft==null)autofillNewReceipt(current,target,fields)
-                            else current.copy(ocrText=fields.rawText)
+                            else current.copy(ocrText=fields.rawText,ocrAlternatives=fields.alternativeTexts)
                         scanState = ReceiptScanState.Ready(fields)
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -446,7 +451,7 @@ fun ExpensesSection(state: AppState, key: String, day: Int, openNew:Boolean=fals
             ExpenseCard(expense, (projects+expense.project).distinct(), cats, { draft = it }, { takePhoto() },
                 { pendingId = expense.id; gallery.launch("image/*") },
                 { pendingId = expense.id; files.launch("*/*") }, { confirmDelete = expense },
-                if(weekly||routeByDate||imported)null else workDate,scanState,{draft=draft?.copy(ocrText="");scanAttempt++},imageBusy,photoLocked=expense.id.startsWith("team_"))
+                if(weekly||routeByDate||imported)null else workDate,scanState,{draft=draft?.copy(ocrText="",ocrAlternatives=emptyList());scanAttempt++},imageBusy,photoLocked=expense.id.startsWith("team_"))
             if(!imported&&parsedReceiptDate!=null&&parsedReceiptDate!=ledgerDate&&!routeByDate){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Checkbox(checked=moveToReceiptDate,onCheckedChange={moveToReceiptDate=it})

@@ -20,7 +20,11 @@ data class ReceiptFields(
     val bankTransaction: Boolean = false,
     val bankPending: Boolean = false,
     val bankIncoming: Boolean = false,
-    val bankBookingDate: LocalDate? = null
+    val bankBookingDate: LocalDate? = null,
+    val bankPurchaseDateExplicit: Boolean = false,
+    val bankPurchaseDateUnverified: Boolean = false,
+    val bankExpenseBlocked: Boolean = false,
+    val alternativeTexts: List<String> = emptyList()
 ) {
     val warnings: List<String> get() = buildList {
         if (bankIncoming) add("Hesaba gelen bir banka işlemi görünüyor. Gelen tutar gider önerisine çevrilmedi.")
@@ -33,6 +37,7 @@ data class ReceiptFields(
         if (bankTransaction && amount != null) add("Banka kartı alışverişi: hesaptan çıkan tutar pozitif gider önerisi olarak gösteriliyor. Kontrol edip uygulayın.")
         if (bankPending) add("Görüntüde işlem beklemede görünüyor (In behandeling). Bu görüntü, işlemin kesinleştiğini göstermiyor.")
         if (bankBookingDate != null) add("Alışveriş tarihi esas alındı. Bankaya işlenme tarihi: ${bankBookingDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}.")
+        if (bankPurchaseDateUnverified && !dateAmbiguous) add("Alışveriş tarihi doğrulanamadı. Üstteki tarih bankaya işlenme tarihi olabilir; fişi kontrol edin.")
         if (dateAmbiguous) add(if (bankTransaction) "İşlem tarihi birden fazla şekilde okunuyor. Tarihi görüntüden kontrol edin." else "Fiş tarihi birden fazla şekilde okunuyor. Tarihi fotoğraftan kontrol edin.")
         else if (receiptDate == null) add(if (bankTransaction) "İşlem tarihi net okunamadı. Tarihi elle girebilirsiniz." else "Fiş tarihi net okunamadı. Tarihi elle girebilirsiniz.")
     }
@@ -96,6 +101,8 @@ object ReceiptFieldsParser {
         }.distinct().toList()
         val currency = when (currencies.size) { 0 -> null; 1 -> currencies.single(); else -> "MIXED" }
         val bankText = lines.joinToString(" ").replace(Regex("\\s+"), " ")
+            .replace(Regex("[\\u2010-\\u2014\\u2212]"), "-")
+            .replace(Regex("[\\u2044\\u2215\\uFF0F]"), "/")
         if (bankUiMarkers.count { bankText.contains(it) } >= 2) {
             // A recognized bank screen never falls through to the ordinary receipt fallback.
             return parseBankTransaction(raw, lines, amountLines, currency, bankText)
@@ -232,13 +239,17 @@ object ReceiptFieldsParser {
         val base = bankDate(lines, bankText)
         val dates = if (!refund && !incoming && !bankNonPurchase.containsMatchIn(bankText) && !bankIncomingLabel.containsMatchIn(bankText))
             bookedPurchaseDate(bankText, base) else BankDateProposal(base.first, base.second)
+        val pending = bankText.contains("IN BEHANDELING")
         return ReceiptFields(amount, dates.date, raw, amountAmbiguous, dates.ambiguous, bankCurrency,
             creditOrRefund = refund, bankTransaction = true,
-            bankPending = bankText.contains("IN BEHANDELING"), bankIncoming = incoming, bankBookingDate = dates.bookingDate)
+            bankPending = pending, bankIncoming = incoming, bankBookingDate = dates.bookingDate,
+            bankPurchaseDateExplicit = dates.explicit,
+            bankPurchaseDateUnverified = !pending && bookedDebit.containsMatchIn(bankText) && !dates.explicit,
+            bankExpenseBlocked = bankNonPurchase.containsMatchIn(bankText) || bankIncomingLabel.containsMatchIn(bankText))
     }
 
-    private data class BankDateProposal(val date: LocalDate?, val ambiguous: Boolean, val bookingDate: LocalDate? = null)
-    private val purchaseDayMonth = Regex("""\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)""")
+    private data class BankDateProposal(val date: LocalDate?, val ambiguous: Boolean, val bookingDate: LocalDate? = null, val explicit: Boolean = false)
+    private val purchaseDayMonth = Regex("""\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s*PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)""")
 
     private fun namedBankHeader(bankText: String): LocalDate? {
         val headerEnd = bankUiMarkers.mapNotNull { marker -> bankText.indexOf(marker).takeIf { it >= 0 } }.minOrNull() ?: bankText.length
@@ -267,7 +278,7 @@ object ReceiptFieldsParser {
         val purchase = listOf(booking.year, booking.year - 1).mapNotNull { date(it, month, day) }
             .filter { !it.isAfter(booking) && !it.isBefore(booking.minusDays(31)) }.singleOrNull()
         return if (purchase == null) BankDateProposal(null, true)
-            else BankDateProposal(purchase, false, booking.takeIf { it != purchase })
+            else BankDateProposal(purchase, false, booking.takeIf { it != purchase }, explicit = true)
     }
 
     /** A named Dutch header may confirm day/month ordering, but never override a conflicting full date. */

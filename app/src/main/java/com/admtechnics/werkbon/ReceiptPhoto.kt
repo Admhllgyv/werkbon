@@ -73,7 +73,8 @@ internal object ReceiptPhoto {
         }
     }
 
-    fun prepare(file: File) {
+    /** Bounded upright decode shared by photo storage and OCR; caller owns bitmap. */
+    internal fun decodeUpright(file: File): Bitmap {
         require(file.isFile && file.length() in 1..MAX_INPUT_BYTES) { "Fotoğraf boş veya 25 MB sınırından büyük." }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
@@ -104,6 +105,16 @@ internal object ReceiptPhoto {
                 val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
                 if (upright !== bitmap) { bitmap.recycle(); bitmap = upright }
             }
+            return bitmap
+        } catch (failure: Throwable) {
+            bitmap.recycle()
+            throw failure
+        }
+    }
+
+    fun prepare(file: File) {
+        val bitmap=decodeUpright(file)
+        try {
             // Keep the source intact if encoding fails or is interrupted.
             val atomic = AtomicFile(file)
             val output = atomic.startWrite()
