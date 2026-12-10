@@ -500,7 +500,7 @@ class WorkUiRegressionTest {
         ExpenseStore.save(context, mapOf("2026-W48" to listOf(Expense("parking", 0, projectLabel, "Parking", 20.0, ""))))
         compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(state) {} } }
         compose.onNodeWithText("G26001 · Antwerpen").performScrollTo().performClick()
-        compose.onNodeWithText("€256,00").assertExists()
+        compose.onAllNodesWithText("€256,00").assertCountEquals(2)
         compose.onAllNodesWithText("€200,00").onFirst().assertExists()
         compose.onNodeWithText("€276,00").assertExists()
         compose.onNodeWithText("Proje kazancı nasıl hesaplanıyor?").assertExists()
