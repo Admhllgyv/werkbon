@@ -1,6 +1,8 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import java.io.File
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -421,7 +423,13 @@ class WorkUiRegressionTest {
     }
 
     @Test fun conflictingOcrDoesNotPreventEditingTheReceiptAndUpdatingWeeklyFinance(){
-        val photo=File(receiptsDir(context),"synthetic-conflict.jpg").apply{writeBytes(byteArrayOf(1,2,3))}
+        val photo=File(receiptsDir(context),"synthetic-conflict.jpg")
+        val bitmap=Bitmap.createBitmap(20,40,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            photo.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG,90,it)) }
+        } finally { bitmap.recycle() }
+        val originalPhoto=photo.readBytes()
         val expense=Expense("synthetic-receipt",0,projectLabel,"Parking",3.0,photo.name,
             "2026-11-23","DATUM 23.11.2026\nTOTAAL EUR 10,00",listOf("DATUM 24.11.2026\nTOTAAL EUR 20,00"))
         val conflict=ReceiptOcrEvidence.resolve(listOf(expense.ocrText)+expense.ocrAlternatives)
@@ -429,7 +437,10 @@ class WorkUiRegressionTest {
         ExpenseStore.save(context,mapOf("2026-W48" to listOf(expense)))
         showMonday()
         openDailyReceipts()
-        compose.onNodeWithText("Parking",substring=true).performScrollTo().performClick()
+        compose.onNode(hasText("Parking") and hasContentDescription("Fişi düzenle") and
+            hasAnyAncestor(hasTestTag("work-day-0"))).performScrollTo().performClick()
+        compose.onNodeWithText("Birden fazla yerel okuma karşılaştırıldı.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Okunan bilgileri kullan").assertIsNotEnabled()
         compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-amount"))).performScrollTo().performTextReplacement("12,34")
         compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("receipt-date"))).performScrollTo().performTextReplacement("25.11.2026")
         compose.onNodeWithText("Kaydet").performScrollTo().assertIsEnabled().performClick()
@@ -437,7 +448,7 @@ class WorkUiRegressionTest {
         assertEquals(12.34,saved.amount,.001)
         assertEquals("2026-11-25",saved.receiptDate)
         assertEquals(expense.ocrAlternatives,saved.ocrAlternatives)
-        assertArrayEquals(byteArrayOf(1,2,3),photo.readBytes())
+        assertArrayEquals(originalPhoto,photo.readBytes())
         val work=WeekStore.load(context).getValue("2026-W48")
         assertEquals(listOf(original),work)
         assertEquals(268.34,WeeklyFinance.plan(fixture,2026,48,work,listOf(saved)).sources.single().subtotal,.001)

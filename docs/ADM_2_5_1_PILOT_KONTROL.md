@@ -1,6 +1,6 @@
-# ADM Technics — 2.5.1-rc7 pilot kontrol listesi
+# ADM Technics — Werkbon 2.5.1 deneme kontrol listesi
 
-Bu test paketidir. APK versionCode 36, portal şeması 31, Timewax okuyucu 0.6.0 ve uygulama kimliği com.admtechnics.werkbon. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
+Bu test paketidir. Uygulama kimliği com.admtechnics.werkbon. APK ve portal sürümlerini birlikte verilen BUILD_INFO.txt dosyasından doğrulayın. Yalnızca aynı GitHub çalıştırmasının tested-bundle arşivini kullanın. BUILD_INFO.txt portal şemasını ve kaynak kaydını, SHA256SUMS.txt ise dosyaların doğrulama özetlerini verir. Telefon ve dış servis onayı ayrıca yapılır.
 
 ## İlk telefon denemesi
 
