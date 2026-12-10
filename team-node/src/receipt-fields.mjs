@@ -70,7 +70,7 @@ function bookedPurchaseDate(text, booking) {
   const flat = text.replace(/\s+/g, ' ');
   const heading = /\bdetails van de verrichting\b/i.exec(flat);
   if (!heading) return {receiptDate:booking,bookingDate:null};
-  const dates = new Set([...flat.slice(heading.index+heading[0].length).matchAll(/\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)/gi)]
+  const dates = new Set([...flat.slice(heading.index+heading[0].length).matchAll(/\bDEBIT[\s-]*MASTERCARD[\s-]*BETALING(?:\s+VIA\s+(?:GOOGLE|APPLE)\s+PAY)?\s+(\d{1,2})\s*\/\s*(\d{1,2})(?!\d)(?!\s*[/.-]\s*\d)/gi)]
     .map(m => Number(m[1])+'/'+Number(m[2])));
   if (!dates.size) return {receiptDate:booking,bookingDate:null};
   const headerEnd=flat.search(/\b(?:bedrag splitsen|ik herken deze verrichting niet|details van de verrichting)\b/i);
