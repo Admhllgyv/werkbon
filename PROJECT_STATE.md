@@ -5,7 +5,7 @@ The main branch and current Hostinger deployment have not been released from thi
 
 ## Active candidate — 2.5.1-rc20
 
-Verified actual mail arrival in the shared ADM Gmail inbox by read-only inspection. The APK now requires a validated Bestelling reference for customers with an order requirement and refreshes mail policy when tracking changes. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md). Portal's independent live Gmail authorization and real Billit delivery remain open.
+Verified actual mail arrival in the shared ADM Gmail inbox by read-only inspection. The APK now requires a validated Bestelling reference for customers with an order requirement and refreshes mail policy when tracking changes. See [CODEX_HANDOFF.md](CODEX_HANDOFF.md). [All five stages](https://github.com/Admhllgyv/werkbon/actions/runs/48645103463) passed on `c5cef79` and produced [matched package 16455998005](https://github.com/Admhllgyv/werkbon/actions/runs/48645103463/artifacts/16455998005). The device reported the portal mailbox was not configured. Live Gmail authorization and real Billit delivery remain open.
 
 ## Earlier candidate — 2.5.1-rc19
 
