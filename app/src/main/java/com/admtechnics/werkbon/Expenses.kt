@@ -161,7 +161,7 @@ fun ExpenseCard(e: Expense, projects: List<String>, cats: List<String>, onChange
     val dateText = receiptDate?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: e.receiptDate
     val bankEvidence = (scanState as? ReceiptScanState.Ready)?.fields?.bankTransaction == true
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth())
+        Picker("Proje", e.project, (projects + e.project).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(project = it)) }, Modifier.fillMaxWidth().testTag("receipt-project-picker"))
         Picker("Kategori", e.category, (cats + e.category).filter { it.isNotBlank() }.distinct(), { onChange(e.copy(category = it)) }, Modifier.fillMaxWidth())
         AdmField("Tutar (€)", amountText, { value ->
             val clean = value.replace(',', '.')

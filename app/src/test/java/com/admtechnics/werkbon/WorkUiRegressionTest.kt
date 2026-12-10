@@ -313,16 +313,32 @@ class WorkUiRegressionTest {
         ProjectActivity.record(context,setOf(recentLabel))
         showMonday()
         compose.onNodeWithText("Çalışma ekle").performScrollTo().performClick()
-        compose.onNodeWithText(recentLabel).assertIsDisplayed()
+        val radio=SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton
+        )
+        fun verifyOrderAndSelectRecent(){
+            val recentChoice=compose.onNode(radio and hasText(recentLabel))
+            val oldChoice=compose.onNode(radio and hasText(projectLabel))
+            recentChoice.assertIsDisplayed()
+            oldChoice.assertIsDisplayed()
+            assertTrue("Most recently used project must be above the older project",
+                recentChoice.fetchSemanticsNode().boundsInRoot.top < oldChoice.fetchSemanticsNode().boundsInRoot.top)
+            recentChoice.performClick()
+            compose.waitForIdle()
+        }
+        compose.onNode(hasTestTag("work-project-picker") and hasText(recentLabel)).assertIsDisplayed()
+        compose.onNodeWithTag("work-project-picker").performClick()
+        verifyOrderAndSelectRecent()
         compose.onNode(hasContentDescription("Kapat") and SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button
         )).performClick()
         openDailyReceipts()
         compose.onNodeWithText("Fiş ekle").performScrollTo().performClick()
-        compose.onNodeWithText(projectLabel).assertIsDisplayed()
-        compose.onNodeWithText("Proje").performClick()
-        compose.onNodeWithText(recentLabel).performClick()
-        compose.onNodeWithText(recentLabel).assertIsDisplayed()
+        // The same old project also appears in the underlying day card. Scope the assertion to the picker.
+        compose.onNode(hasTestTag("receipt-project-picker") and hasText(projectLabel)).assertIsDisplayed()
+        compose.onNodeWithTag("receipt-project-picker").performClick()
+        verifyOrderAndSelectRecent()
+        compose.onNode(hasTestTag("receipt-project-picker") and hasText(recentLabel)).assertIsDisplayed()
         assertTrue(ExpenseStore.load(context).isEmpty())
         assertEquals(original,WeekStore.load(context).getValue("2026-W48").single())
     }

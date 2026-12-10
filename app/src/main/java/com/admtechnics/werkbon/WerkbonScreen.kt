@@ -212,7 +212,7 @@ internal fun WorkEntryEditor(
                 "start" -> WorkTimePickerContent(draft.start) { draft = draft.copy(start = it); editorPage = "entry" }
                 "end" -> WorkTimePickerContent(draft.end) { draft = draft.copy(end = it); editorPage = "entry" }
                 else -> {
-                    Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { if(!busy) draft = draft.copy(project = it) }, Modifier.fillMaxWidth())
+                    Picker("Proje", draft.project, (projects + draft.project).filter { it.isNotBlank() }.distinct(), { if(!busy) draft = draft.copy(project = it) }, Modifier.fillMaxWidth().testTag("work-project-picker"))
                     if(entry.sourceId.startsWith("team:")) AdmListRow("Çalışan",entry.worker,Icons.Default.PersonOutline)
                     else Picker("Çalışan", draft.worker, (workers + draft.worker).filter { it.isNotBlank() }.distinct(), { worker ->
                         val times = defaults(worker)
