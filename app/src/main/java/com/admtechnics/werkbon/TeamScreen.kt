@@ -237,18 +237,33 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                     }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmBinding=false}){Text("Vazgeç")}})
             }else{
             val paused=TeamRestoreGate.paused(ctx)
+            val roster=TeamStaffRoster.current(state.workers)
+            AdmSection("APK çalışanları",Icons.Default.Groups)
+            roster.forEach{person->
+                val account=TeamStaffRoster.currentAccount(person,siteUsers,workerLinks[person.name].orEmpty(),workerLinks[person.name].orEmpty())
+                AdmListRow(person.name,if(account==null)"Etkin çalışan web hesabı yok / doğrulanmadı" else "Portal hesabı bağlı",Icons.Default.PersonOutline)
+            }
+            val retirementPending=TeamStaffRoster.pendingRetirements(state.workers,connection!!.url,siteUsers,
+                TeamWorkerLinks.confirmed(ctx,connection!!.url,state.workers.map{it.name}),workerLinks)
+            if(retirementPending.isNotEmpty())FinanceNotice("${retirementPending.size} eski çalışan hesabının kapatılması / doğrulanması bekliyor. APK çalışan listesi değişti; portal erişimi henüz kapanmış sayılmaz.",true)
+            TeamAccountResetPanel(connection!!,siteUsers,enabled=!busy&&!paused,onDone={notice=it;refresh++})
             var restoreReview by remember{mutableStateOf(false)}
             fun synchronize(approveRestoredSnapshot:Boolean){
                 val active = connection ?: return
                 scope.launch {
                     busy = true; error = ""; notice = ""
                     try {
-                        val snapshot = state.workers.associate { it.name to workerLinks[it.name].orEmpty() }
-                        val answer = withContext(Dispatchers.IO) {
-                            TeamWorkerLinks.saveDraft(ctx,active.url,snapshot)
-                            TeamCatalogSync.synchronizeSelected(ctx,active,snapshot,approveRestoredSnapshot=approveRestoredSnapshot)
+                        if(approveRestoredSnapshot){
+                            val snapshot = state.workers.associate { it.name to workerLinks[it.name].orEmpty() }
+                            val answer = withContext(Dispatchers.IO) {
+                                TeamWorkerLinks.saveDraft(ctx,active.url,snapshot)
+                                TeamCatalogSync.synchronizeSelected(ctx,active,snapshot,approveRestoredSnapshot=true)
+                            }
+                            notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
+                        }else{
+                            notice=withContext(Dispatchers.IO){TeamCatalogSync.synchronize(ctx,Store.load(ctx))}
+                                ?:"Eşitleme başka bir işlem nedeniyle bekliyor."
                         }
-                        notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
                         refresh++
                     } catch (e: Exception) { error = e.message ?: "Site eşitleme başarısız." }
                     finally { busy = false }
@@ -260,7 +275,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             }
             AdmAction(if(busy)"Site eşitleniyor…" else "Projeleri ve saatleri siteye eşitle",{
                 if(paused)restoreReview=true else synchronize(false)
-            },icon=Icons.Default.Sync,enabled=!busy&&siteUsers.isNotEmpty())
+            },icon=Icons.Default.Sync,enabled=!busy)
             if(restoreReview)AlertDialog(onDismissRequest={restoreReview=false},title={Text("Geri yükleme sonrası eşitleme")},
                 text={Text("Telefon yedeği eski olabilir. Tam eşitleme sunucudaki APK çalışma kopyasını ve proje durumlarını değiştirebilir. Telefon ve portal kayıtlarını karşılaştırdınız, sunucu yedeğiniz mevcut ve telefondaki kayıtların esas alınmasını istiyor musunuz?")},
                 confirmButton={TextButton(onClick={restoreReview=false;synchronize(true)}){Text("Kontrol ettim, eşitle")}},dismissButton={TextButton(onClick={restoreReview=false}){Text("Vazgeç")}})

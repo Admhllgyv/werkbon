@@ -46,6 +46,45 @@ class WorkerProfileTest{
         assertThrows(IllegalArgumentException::class.java){WorkerPay.cancelScheduled(fixed,old,today)}
         assertThrows(IllegalArgumentException::class.java){WorkerPay.correct(fixed,old,old.copy(salary=5.0))}
     }
+    @Test fun localRetirementPersistsWithHistoryAndNeverTargetsWrongLogin(){
+        val ctx=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val person=Worker("Synthetic worker",30.0)
+        val url="https://team.example.test"
+        val retired=TeamStaffRoster.retire(person,url)
+        val row=org.json.JSONObject().put("id","account-a").put("role","employee").put("active",true).put("apkSourceWorker",person.name)
+        Store.save(ctx,Store.defaults().copy(workers=listOf(retired)))
+        val saved=Store.load(ctx).workers.single()
+        assertEquals(retired,saved)
+        assertFalse(saved.profile.active)
+        assertEquals(person.rate,saved.rate,0.0)
+        assertEquals(person.payTerms,saved.payTerms)
+        assertTrue(TeamStaffRoster.current(listOf(saved)).isEmpty())
+        assertEquals(row,TeamStaffRoster.retirementTarget(saved,url,listOf(row),"account-a","account-a"))
+        assertNull(TeamStaffRoster.retirementTarget(saved,"https://other.example.test",listOf(row),"account-a","account-a"))
+        assertNull(TeamStaffRoster.retirementTarget(saved,url,listOf(row),"different","different"))
+        val admin=org.json.JSONObject(row.toString()).put("role","admin")
+        assertNull(TeamStaffRoster.retirementTarget(saved,url,listOf(admin),"account-a","account-a"))
+        val unbound=TeamStaffRoster.retire(person,null)
+        assertNull(TeamStaffRoster.retirementTarget(unbound,url,listOf(row),"",""))
+        assertEquals(row,TeamStaffRoster.retirementTarget(unbound,url,listOf(row),"account-a","account-a"))
+        assertEquals(listOf(saved),TeamStaffRoster.pendingRetirements(listOf(saved),url,listOf(row),
+            mapOf(person.name to "account-a"),mapOf(person.name to "account-a")))
+        val disabled=org.json.JSONObject(row.toString()).put("active",false)
+        assertTrue(TeamStaffRoster.pendingRetirements(listOf(saved),url,listOf(disabled),
+            mapOf(person.name to "account-a"),mapOf(person.name to "account-a")).isEmpty())
+    }
+    @Test fun rosterOnlyIncludesLocalActiveExactEmployeeAccounts(){
+        val person=Worker("Synthetic worker",30.0)
+        val real=org.json.JSONObject().put("id","account-a").put("role","employee").put("active",true).put("apkSourceWorker",person.name)
+        val extra=org.json.JSONObject().put("id","test-account").put("role","employee").put("active",true).put("name",person.name)
+        val admin=org.json.JSONObject().put("id","admin").put("role","admin").put("active",true)
+        val users=listOf(real,extra,admin)
+        assertEquals(real,TeamStaffRoster.currentAccount(person,users))
+        assertNull(TeamStaffRoster.currentAccount(person,listOf(extra)))
+        assertNull(TeamStaffRoster.currentAccount(TeamStaffRoster.retire(person,null),users))
+        assertNull(TeamStaffRoster.currentAccount(person,users,"wrong","wrong"))
+        assertEquals(listOf(real,extra),TeamStaffRoster.employeeAccounts(users))
+    }
     @Test fun serverManagementBindingDoesNotTrustDraftOrDisplayName(){
         val person=Worker("Synthetic",30.0)
         val unbound=org.json.JSONObject().put("id","a").put("name",person.name).put("role","employee").put("active",true)

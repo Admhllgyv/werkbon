@@ -1,3 +1,7 @@
+# Active continuation — Settings RC22
+
+[Current handoff](ADM_AYARLAR_DEVIR_2026-12-11.md). Gmail first outstanding, paused until PC; Settings currently active on separate branch. RC21 live-connected branch unchanged. New RC22 test candidate pending CI; no live deployment.
+
 # Werkbon 2.4 development checkpoint
 
 Development branch: `werkbon-2.4-calendar-weekly-signatures`.

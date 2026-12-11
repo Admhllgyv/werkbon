@@ -49,6 +49,9 @@ internal object TeamCatalogSync {
             try{
                 val session=TeamCredentials.load(ctx)?:return@withLock null
                 val api=TeamApi(session)
+                val remote=api.json("/api/admin/users").getJSONArray("users")
+                val users=(0 until remote.length()).map{remote.getJSONObject(it)}
+                val retirementPending=TeamStaffRoster.closeRetired(ctx,session,users)
                 val before=projectBindings(api)
                 try{
                     val outgoing=DataFiles.withLock{catalogPayload(Store.load(ctx),before,automatic=true)}
@@ -57,12 +60,11 @@ internal object TeamCatalogSync {
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(_:Exception){/* Existing verified project keys remain usable. */}
                 val bindings=projectBindings(api)
-                val remote=api.json("/api/admin/users").getJSONArray("users")
-                val users=(0 until remote.length()).map{remote.getJSONObject(it)}
                 val latest=DataFiles.withLock{Store.load(ctx)}
                 val links=TeamWorkerLinks.reconcileVerified(ctx,session.url,latest.workers.map{it.name},users)
                 val answer=sendMirrors(ctx,session,api,latest,users,links,bindings)
-                "${answer.optInt("workers")} çalışan / ${answer.optInt("work")} çalışma · ${answer.optInt("deferred")} yansıma bekliyor"
+                "${answer.optInt("workers")} çalışan / ${answer.optInt("work")} çalışma · ${answer.optInt("deferred")} yansıma bekliyor" +
+                    if(retirementPending>0) " · $retirementPending hesap kapatma bekliyor" else ""
             }finally{TeamRestoreGate.endPublication()}
         }
 

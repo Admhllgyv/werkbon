@@ -370,6 +370,24 @@ class DesignRenderTest {
         compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun workerWithSavedPortalLinkCanBeRetiredWithoutConnection(){
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        val person=fixture.workers.last()
+        TeamWorkerLinks.confirm(ctx,"https://team.example.test",mapOf(person.name to "account-a"))
+        launch(6,persistChanges=true)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText(person.name).performScrollTo().performClick()
+        compose.onNodeWithText("Çalışanı sil").performScrollTo().performClick()
+        compose.onNodeWithText("Sil").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Çalışan ekle").assertExists()
+        compose.onNodeWithText(person.name).assertDoesNotExist()
+        val saved=Store.load(ctx).workers.single{it.name==person.name}
+        assertFalse(saved.profile.active)
+        assertNotNull(saved.profile.portalRetirement)
+        assertEquals(person.payTerms,saved.payTerms)
+    }
+
     @Test fun salarySameDateCanBeSavedReopenedAndReadFromDisk(){
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val today=java.time.LocalDate.now().toString()

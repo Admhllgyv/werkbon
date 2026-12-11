@@ -139,32 +139,14 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             }
         }catch(e:Exception){message=e.message?:"E-posta, telefon ve çalışma saatlerini kontrol edin."}
     },icon=Icons.Default.Check,enabled=!busy)
-    if(worker.profile.active)AdmAction("Çalışanı sil",{confirm=true},icon=Icons.Default.DeleteOutline,primary=false,enabled=!busy&&!loading)
+    if(worker.profile.active)AdmAction("Çalışanı sil",{confirm=true},icon=Icons.Default.DeleteOutline,primary=false,enabled=!busy)
     AdmAction("Hesap durumunu yenile",{reload++},icon=Icons.Default.Refresh,primary=false,enabled=!busy&&!loading)
     if(confirm)AdmConfirm("Çalışanı sil",
-        "Çalışan güncel listeden çıkarılacak. Bağlı portal oturumu kapatılacak ve çalışma geçmişi korunacak.",
+        "Çalışan hemen APK'nın güncel listesinden çıkarılır. Geçmişi korunur. Varsa bağlı web hesabı, bağlantı kurulduğunda kapatılır; o zamana kadar portal erişimi kapatılmış sayılmaz.",
         "Sil",{
             confirm=false
-            scope.launch{
-                busy=true;message=""
-                try{
-                    if(worker.profile.active){
-                        check(!conflicting&&!needsBinding){"Önce mevcut hesap bağlantısını doğrulayın."}
-                        check(account!=null||!TeamWorkerLinks.hasSavedAccount(ctx,worker.name)) {
-                            "Kayıtlı portal hesabı doğrulanamadı. Silmeden önce portal bağlantısını yeniden açın."
-                        }
-                        if(account!=null&&session!=null){
-                            val result=TeamApi(session).json("/api/admin/apk-worker-deactivate","PUT",JSONObject().put("userId",account.getString("id")).put("name",worker.name))
-                            require(result.getBoolean("ok")&&!result.getBoolean("active")&&result.getString("userId")==account.getString("id"))
-                        }
-                    }
-                    onSave(worker.copy(profile=worker.profile.copy(active=false)))
-                    reload++
-                }catch(e:CancellationException){throw e}
-                catch(e:Exception){message=e.message?:"Çalışan durumu doğrulanamadı."}
-                finally{busy=false}
-            }
-        },{confirm=false},destructive=worker.profile.active)
+            onSave(TeamStaffRoster.retire(worker,session?.url))
+        },{confirm=false},destructive=true)
     if(sub.isNotBlank()){
         val title=when(sub){"account"->"Web hesabı";"customer"->"Müşteri yetkileri";"timewax"->"Timewax erişimi";else->"WhatsApp ve hatırlatmalar"}
         if(session==null||account==null)AdmSheet(title,{if(!busy)sub=""},worker.name){

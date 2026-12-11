@@ -112,9 +112,11 @@ private fun scheduleSummary(clocks: List<Int>): String =
         clocks.drop(3).joinToString(" / ", transform = ::reminderClock)
 
 @Composable
-internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
+internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:List<Worker>?=null) {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
+    val people = TeamStaffRoster.current(currentWorkers?:Store.load(ctx).workers)
+    var accounts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var settings by remember { mutableStateOf<ScheduleSettings?>(null) }
     var selected by remember { mutableStateOf<ScheduleView?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -124,7 +126,12 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
     LaunchedEffect(connection, refresh) {
         val session = connection ?: return@LaunchedEffect
         loading = true; error = ""
-        try { settings = ScheduleSettings.from(TeamApi(session).json("/api/admin/reminder-schedules")) }
+        try {
+            val api=TeamApi(session)
+            val rows=api.json("/api/admin/users").getJSONArray("users")
+            accounts=(0 until rows.length()).map{rows.getJSONObject(it)}
+            settings = ScheduleSettings.from(api.json("/api/admin/reminder-schedules"))
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { settings = null; error = e.message ?: "Hatırlatma ayarları alınamadı." }
         finally { loading = false }
@@ -140,7 +147,11 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
     settings?.let { data ->
-        if (connection != null && onlyUserId != null && data.workers.any { it.scopeId == onlyUserId && it.role == "employee" })
+        val names=people.map{it.name}
+        val confirmed=connection?.let{TeamWorkerLinks.confirmed(ctx,it.url,names)}.orEmpty()
+        val selectedLinks=connection?.let{TeamWorkerLinks.selection(ctx,it.url,names)}.orEmpty()
+        val linked=people.associateWith{TeamStaffRoster.currentAccount(it,accounts,confirmed[it.name].orEmpty(),selectedLinks[it.name].orEmpty())}
+        if (connection != null && onlyUserId != null && linked.values.any{it?.optString("id")==onlyUserId} && data.workers.any { it.scopeId == onlyUserId && it.role == "employee" && it.active })
             TeamWhatsAppEventSettings(connection, onlyUserId)
         if(onlyUserId==null)AdmCard(padding = 0.dp) {
             AdmListRow(data.standard.name, data.standard.preview ?: scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
@@ -151,13 +162,18 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null) {
         }
         AdmSection("Kişiye özel saatler", Icons.Default.Groups)
         AdmCard(padding = 0.dp) {
-            val workers=data.workers.filter{onlyUserId==null||it.scopeId==onlyUserId}
-            if (workers.isEmpty()) AdmEmpty("Çalışan hesabı yok", "Önce web hesabı oluşturun.", Icons.Default.Groups)
-            workers.forEachIndexed { index, worker ->
+            val workers=people.filter{onlyUserId==null||linked[it]?.optString("id")==onlyUserId}
+            if (workers.isEmpty()) AdmEmpty("Çalışan hesabı yok", "Önce çalışan kartından web hesabını doğrulayın.", Icons.Default.Groups)
+            workers.forEachIndexed { index, person ->
                 if (index > 0) AdmDivider()
-                AdmListRow(worker.name, (if (!worker.active) "Kapalı hesap · " else "") +
-                    (if (worker.useDefault) "Standart düzen" else "Kişiye özel düzen"), Icons.Default.PersonOutline,
-                    onClick = { if (!loading) selected = worker })
+                val id=linked[person]?.optString("id")
+                val worker=data.workers.singleOrNull{it.scopeId==id&&it.role=="employee"&&it.active}
+                AdmListRow(person.name, when{
+                    worker==null->"Etkin çalışan web hesabı yok / doğrulanmadı"
+                    worker.useDefault->"Standart düzen"
+                    else->"Kişiye özel düzen"
+                }, Icons.Default.PersonOutline,
+                    onClick = { if (!loading&&worker!=null) selected = worker.copy(name=person.name) })
             }
         }
         Text("Bugün: ${data.today} · Belçika / Hollanda saat dilimi", style = MaterialTheme.typography.bodySmall,

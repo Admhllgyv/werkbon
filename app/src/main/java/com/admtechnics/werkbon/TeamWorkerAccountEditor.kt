@@ -70,7 +70,7 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                     Text("Web hesabı etkin", style = MaterialTheme.typography.titleSmall)
                     Text("Kapatılırsa oturum sonlanır; geçmiş kayıtlar silinmez.", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !busy&&allowEnable)
+                Switch(checked = enabled, onCheckedChange = { enabled = it; if(it&&!user.optBoolean("active"))resetPassword=true }, enabled = !busy&&allowEnable)
             }
             if (!enabled) Text("Bu hesap giriş yapamaz ve hatırlatma alamaz. APK çalışan kaydı ayrı yönetilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if(!allowEnable)Text("Önce yerel çalışanı etkinleştirin. Portal erişimi ayrı açılır.",style=MaterialTheme.typography.bodySmall)
@@ -95,6 +95,7 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                         val payload = JSONObject().put("phone", clean).put("preferredLanguage", language)
                             .put("workDays", JSONArray(workDays.sorted())).put("active", enabled)
                         if(withdrawConsent)payload.put("whatsappOptIn",false)
+                        if(enabled&&!user.optBoolean("active"))require(resetPassword&&newPassword.length in 12..200){"Kapalı hesabı açmak için yeni şifre oluşturun."}
                         if(resetPassword){require(newPassword.length>=12&&newPassword.length<=200){"Yeni şifre 12–200 karakter olmalı."};payload.put("password",newPassword)}
                         TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload)
                         newPassword=""

@@ -22,7 +22,7 @@ internal object TeamAutomaticWork {
     fun resolve(ctx:Context,session:TeamConnection,row:JSONObject,state:AppState,bindings:List<TeamProjectKeys.Binding>,allowPaused:Boolean=false):Binding? {
         if(TeamRestoreGate.paused(ctx)&&!allowPaused)return null
         val confirmed=TeamWorkerLinks.confirmed(ctx,session.url,state.workers.map { it.name })
-        val worker=state.workers.singleOrNull { confirmed[it.name]==row.optString("workerId")&&confirmed[it.name]?.isNotBlank()==true }?:return null
+        val worker=state.workers.singleOrNull { it.profile.active&&confirmed[it.name]==row.optString("workerId")&&confirmed[it.name]?.isNotBlank()==true }?:return null
         val selection=TeamWorkerLinks.selection(ctx,session.url,state.workers.map{it.name})
         if(confirmed.values.count{it==row.optString("workerId")}!=1||
             selection[worker.name]!=confirmed[worker.name]||

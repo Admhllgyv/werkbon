@@ -129,18 +129,16 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     if(registrationNotice.isNotBlank())FinanceNotice(registrationNotice)
                     if(registrationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     else WorkerProfileCard(state,person,onSave={updated->
-                        val removable = !updated.profile.active && !TeamWorkerLinks.hasSavedAccount(ctx, person.name) &&
-                            WeekStore.load(ctx).values.none { rows -> rows.any { it.worker == person.name } }
-                        val workers = if (removable) state.workers.filterNot { it.name == person.name }
-                            else state.workers.map { if(it.name==updated.name)updated else it }
+                        // Keep the retired identity and all pay/history; only current lists hide it.
+                        val workers = state.workers.map { if(it.name==updated.name)updated else it }
                         onChange(state.copy(workers=workers))
                         if(!updated.profile.active){profileName=null;section=5}
                     },onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17})
                 }?:AdmEmpty("Çalışan bulunamadı","Çalışan listesine dönerek yeniden seçin.",Icons.Default.PersonOutline)
-                17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it)}?:AdmEmpty("Hesap seçilmedi","Çalışan kartına dönerek yeniden seçin.",Icons.Default.Schedule)
+                17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it,currentWorkers=state.workers)}?:AdmEmpty("Hesap seçilmedi","Çalışan kartına dönerek yeniden seçin.",Icons.Default.Schedule)
                 18 -> TeamSettings(state,initialPage=4,connectionOnly=true)
                 9 -> TeamSettings(state, initialPage = 4,focusWorker=profileName)
-                10 -> TeamReminderSchedulePanel()
+                10 -> TeamReminderSchedulePanel(currentWorkers=state.workers)
                 11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
                 1 -> {

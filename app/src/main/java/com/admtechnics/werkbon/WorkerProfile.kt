@@ -9,7 +9,9 @@ import java.time.LocalDate
  */
 data class WorkerProfile(
     val active:Boolean=true,val fieldOverride:Boolean?=null,val email:String="",
-    val start:Int?=null,val pause:Int?=null,val end:Int?=null,val phone:String=""
+    val start:Int?=null,val pause:Int?=null,val end:Int?=null,val phone:String="",
+    // null: no explicit retirement; empty: retired without a configured portal.
+    val portalRetirement:String?=null
 ){
     init{
         require(email.length<=254&&email.none{it.isISOControl()}&&
@@ -20,13 +22,15 @@ data class WorkerProfile(
     }
     fun json()=JSONObject().put("active",active).put("fieldOverride",fieldOverride?:JSONObject.NULL).put("email",email)
         .put("start",start?:JSONObject.NULL).put("pause",pause?:JSONObject.NULL).put("end",end?:JSONObject.NULL).put("phone",phone)
+        .put("portalRetirement",portalRetirement?:JSONObject.NULL)
     companion object{
         fun parse(j:JSONObject?):WorkerProfile{
             if(j==null)return WorkerProfile()
             fun minute(key:String)=if(j.isNull(key))null else j.getInt(key)
             return WorkerProfile(if(j.has("active"))j.getBoolean("active") else true,
                 if(j.isNull("fieldOverride"))null else j.getBoolean("fieldOverride"),j.optString("email",""),
-                minute("start"),minute("pause"),minute("end"),j.optString("phone",""))
+                minute("start"),minute("pause"),minute("end"),j.optString("phone",""),
+                j.optString("portalRetirement").takeUnless{j.isNull("portalRetirement")})
         }
     }
 }
