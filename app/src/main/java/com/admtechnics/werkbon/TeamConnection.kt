@@ -25,6 +25,21 @@ internal data class TeamConnection(val url: String, val token: String, val name:
 internal object TeamCredentials {
     private const val ALIAS = "adm_team_session_v1"
     private fun file(ctx: Context) = File(ctx.noBackupFilesDir, "team_session_v1.json")
+    private fun portalAddress(ctx: Context) = AtomicFile(File(ctx.noBackupFilesDir, "team_portal_address"))
+    fun lastUrl(ctx: Context): String = runCatching {
+        TeamApi.normalizeUrl(portalAddress(ctx).openRead().bufferedReader().use { it.readText() })
+    }.getOrDefault("")
+
+    private fun rememberUrl(ctx: Context, url: String) {
+        runCatching {
+            val address = TeamApi.normalizeUrl(url)
+            val target = portalAddress(ctx)
+            val stream = target.startWrite()
+            try { stream.write(address.toByteArray(Charsets.UTF_8)); target.finishWrite(stream) }
+            catch (e: Exception) { target.failWrite(stream); throw e }
+        }
+    }
+
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
@@ -42,6 +57,7 @@ internal object TeamCredentials {
         val stream = target.startWrite()
         try { stream.write(payload.toByteArray()); target.finishWrite(stream) }
         catch (e: Exception) { target.failWrite(stream); throw e }
+        rememberUrl(ctx, value.url)
     }
     fun load(ctx: Context): TeamConnection? {
         if (!file(ctx).exists()) return null
@@ -54,7 +70,10 @@ internal object TeamCredentials {
             TeamConnection(raw.getString("url"), raw.getString("token"), raw.getString("name"))
         } catch (_: Exception) { null } // A restored phone must sign in again; no fallback to plaintext.
     }
-    fun clear(ctx: Context) { AtomicFile(file(ctx)).delete() }
+    fun clear(ctx: Context) {
+        load(ctx)?.let { rememberUrl(ctx, it.url) }
+        AtomicFile(file(ctx)).delete()
+    }
 }
 
 internal class TeamApi(private val connection: TeamConnection) {
@@ -77,7 +96,13 @@ internal class TeamApi(private val connection: TeamConnection) {
         }
         suspend fun login(url: String, username: String, password: String): TeamConnection {
             val clean = normalizeUrl(url)
-            val response = TeamApi(TeamConnection(clean, "", "")).json("/api/login", "POST", JSONObject().put("username", username.trim()).put("password", password))
+            val response = try {
+                TeamApi(TeamConnection(clean, "", "")).json("/api/login", "POST",
+                    JSONObject().put("username", username.trim()).put("password", password))
+            } catch (e: HttpFailure) {
+                if (e.status == 401) throw HttpFailure(401, null, "Yönetici kullanıcı adı veya şifre kabul edilmedi.")
+                throw e
+            }
             val user = response.getJSONObject("user")
             require(user.getString("role") == "admin") { "APK bağlantısı için yönetici hesabıyla giriş yapın." }
             return TeamConnection(clean, response.getString("token"), user.getString("name"))

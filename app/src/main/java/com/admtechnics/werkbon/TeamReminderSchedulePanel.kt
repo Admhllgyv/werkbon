@@ -112,7 +112,7 @@ private fun scheduleSummary(clocks: List<Int>): String =
         clocks.drop(3).joinToString(" / ", transform = ::reminderClock)
 
 @Composable
-internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:List<Worker>?=null) {
+internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:List<Worker>?=null,onConnect:(()->Unit)?=null) {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
     val people = TeamStaffRoster.current(currentWorkers?:Store.load(ctx).workers)
@@ -140,7 +140,10 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:Li
         AdmSection("Hatırlatma düzeni", Icons.Default.Schedule)
         Text("Açık olan sorular çalışma başlangıcında ve bitişinde gider. Ayarlar ertesi gün uygulanır.",
             style = MaterialTheme.typography.bodySmall)
-        if (connection == null) Text("Önce Hesaplar ve senkronizasyon bölümünden bağlanın.", color = MaterialTheme.colorScheme.error)
+        if (connection == null) {
+            Text("Hatırlatma ayarları için portal bağlantısı gerekiyor.", color = MaterialTheme.colorScheme.error)
+            if (onConnect != null) AdmAction("Portal bağlantısını aç", onConnect, icon = Icons.Default.Link, primary = false)
+        }
         else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)

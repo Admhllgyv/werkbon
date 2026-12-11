@@ -483,11 +483,29 @@ class WorkUiRegressionTest {
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
     }
 
+    @Test fun werkbonShowsWorkerTotalsOnlyForTheSelectedWeek() {
+        WeekStore.save(context, mapOf(
+            "2026-W48" to listOf(original, original.copy(day = 1, pause = 0, end = 660),
+                original.copy(day = 1, worker = "Worker B", pause = 30, end = 570)),
+            "2026-W47" to listOf(original.copy(worker = "Other week"))
+        ))
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { WerkbonScreen(fixture, "Werkbon") } }
+        compose.onNodeWithText("Çalışanların haftalık saatleri").assertIsDisplayed()
+        compose.onNodeWithText(original.worker).assertExists()
+        compose.onNodeWithText("Worker B").assertExists()
+        compose.onNodeWithText("12 sa").assertExists()
+        compose.onNodeWithText("Other week").assertDoesNotExist()
+    }
+
     @Test fun summaryStartsWeeklyAndSeparatesEmployeeEarningsFromCompanyRevenue() {
         val tuesday = original.copy(day = 1, pause = 0, end = 660)
         WeekStore.save(context, mapOf("2026-W48" to listOf(original, tuesday), "2026-W47" to listOf(original.copy(pause = 0, end = 480))))
         compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { OzetScreen(fixture, "Özet") } }
-        compose.onNodeWithText("Günlük çalışma").assertExists()
+        compose.onNodeWithText("Günlük çalışma").assertDoesNotExist()
+        compose.onNodeWithText("Maaş hedefi").assertDoesNotExist()
+        compose.onNodeWithText("Sabit maaş karşılığı").assertDoesNotExist()
+        compose.onNodeWithText("Kazanç").assertExists()
+        compose.onNodeWithText("ADM katkısı").assertExists()
         compose.onNodeWithText("€384,00").assertExists()
         compose.onNodeWithText("Çalışanların haftalık ücretleri").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("12 sa · €25,00 / saat").assertExists()

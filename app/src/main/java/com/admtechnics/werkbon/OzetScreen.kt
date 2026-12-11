@@ -49,13 +49,8 @@ fun OzetScreen(state: AppState, title: String) {
     var payDetail by remember { mutableStateOf<String?>(null) }
     val expenses = if (monthly) allExpenses.filter { YearMonth.from(it.date) == month } else allExpenses.filter { it.date >= monday && it.date < monday.plusWeeks(1) }
     val invoiceCount = state.visibleInvoices.count { invoice -> invoiceDate(invoice)?.let { date -> if (monthly) YearMonth.from(date) == month else date >= monday && date < monday.plusWeeks(1) } ?: false }
-    val missing = reportMissing(state, work)
     val chartMondays = generateSequence(month.atDay(1).minusDays((month.atDay(1).dayOfWeek.value - 1).toLong())) { it.plusWeeks(1) }
         .takeWhile { it <= month.atEndOfMonth() }.filter { it.plusDays(6) >= month.atDay(1) }.toList()
-    val dailyLabels = listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").take(if (work.any { it.entry.day == 6 }) 7 else 6)
-    val chartLabels = if (monthly) chartMondays.map { "H${it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}" } else dailyLabels
-    val chartValues = if (monthly) chartMondays.map { start -> work.filter { it.date >= start && it.date < start.plusWeeks(1) }.sumOf { it.entry.hours() } }
-        else dailyLabels.indices.map { day -> work.filter { it.entry.day == day }.sumOf { it.entry.hours() } }
     val dateFormat = DateTimeFormatter.ofPattern("dd MMM", Locale("tr", "TR"))
 
     AdmScreen {
@@ -73,23 +68,10 @@ fun OzetScreen(state: AppState, title: String) {
                 HorizontalDivider(color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.18f))
                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     AdmHeroMetric("İşçilik cirosu",money(finance.revenue),Modifier.weight(1f))
-                    AdmHeroMetric("Toplam çalışma",hoursText(finance.hours)+" sa",Modifier.weight(1f))
-                }
-                Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     AdmHeroMetric("Saatlik çalışan ödemesi",money(finance.hourly),Modifier.weight(1f))
-                    AdmHeroMetric(if(monthly)"Sabit maaşlar" else "Sabit maaş karşılığı",money(finance.fixed),Modifier.weight(1f))
                 }
+                AdmHeroMetric("Toplam çalışma",hoursText(finance.hours)+" sa")
             }
-        }
-        AdmCard{
-            AdmSection("Maaş hedefi",Icons.Default.Payments)
-            val fraction=if(finance.fixed>0&&finance.complete)(finance.contribution/finance.fixed).coerceIn(0.0,1.0).toFloat() else 0f
-            FinanceAmountRow("ADM katkısı / hedef",finance.contribution)
-            if(finance.fixed>0&&finance.complete){
-                LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
-                Text(money(finance.contribution)+" / "+money(finance.fixed)+" · "+if(finance.contribution>=finance.fixed)"Maaş bütçesi karşılandı" else money((finance.fixed-finance.contribution).coerceAtLeast(0.0))+" daha gerekli",style=MaterialTheme.typography.bodySmall)
-            }else Text(if(finance.fixed==0.0)"Sabit maaş hedefi tanımlı değil." else "Eksik ücret veya proje nedeniyle hedef doğrulanamadı.",style=MaterialTheme.typography.bodySmall)
-            finance.lines.filter{it.fixed>0}.forEach{FinanceAmountRow(it.name,it.fixed)}
         }
         Text("Net maaş bütçesi üzerinden çalışma performansı. BTW, fişler, diğer giderler ve vergiler bu kazanç hesabına dahil değildir. Muhasebesel net kâr değildir.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(!finance.complete)FinanceNotice("Eksik müşteri veya çalışan ücreti var. Kalan tutar doğrulanamadı.",true)
@@ -103,16 +85,22 @@ fun OzetScreen(state: AppState, title: String) {
                 val role=line.role?.label.orEmpty()
                 val isOwner=line.role==WorkerPayKind.OWNER
                 val isOffice=line.role==WorkerPayKind.OFFICE
-                val payment=if(isOwner||isOffice)"Net ödeme karşılığı: "+money(line.fixed)
-                    else "Çalışan alacağı: "+(line.hourly?.let(::money)?:"—")
-                AdmListRow(line.name,hoursText(line.hours)+" sa · "+role+"\n"+payment,
-                    Icons.Default.PersonOutline,trailing={
-                        Column(horizontalAlignment=Alignment.End){
-                            Text(if(isOffice)money(line.fixed) else if(line.revenue!=null&&line.hourly!=null)
-                                money(line.revenue-line.hourly-line.fixed) else "—",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-                            Text(if(isOffice)"Net ödeme" else "ADM katkısı",style=MaterialTheme.typography.labelSmall)
+                val payment = if (isOwner || isOffice) money(line.fixed) else line.hourly?.let(::money) ?: "—"
+                val contribution = if (!isOffice && line.revenue != null && line.hourly != null)
+                    money(line.revenue - line.hourly - line.fixed) else "—"
+                AdmListRow(line.name, role, Icons.Default.PersonOutline, onClick = { payDetail = line.name })
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((label, value) in listOf("Saat" to (hoursText(line.hours) + " sa"),
+                        "Kazanç" to payment, "ADM katkısı" to contribution)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(value, style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
-                    },onClick={payDetail=line.name})
+                    }
+                }
                 if(index<lines.lastIndex)AdmDivider()
             }
         }
@@ -128,10 +116,6 @@ fun OzetScreen(state: AppState, title: String) {
                 AdmListRow(label,hoursText(rows.sumOf{it.entry.hours()})+" sa · "+money(revenue)+" ciro",Icons.Default.FolderOpen,
                     trailing={Text(if(cost.missingWorkers.isEmpty()&&reportMissing(state,contributionRows).isEmpty())money(revenue-cost.total) else "—",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)},onClick={detailsProject=label})
             }
-        }
-        AdmCard {
-            AdmSection(if (monthly) "Haftalık çalışma · "+reportMonths[month.monthValue - 1] else "Günlük çalışma", Icons.Default.BarChart)
-            AdmBarChart(chartLabels, chartValues)
         }
         if (monthly) {
             AdmSection("Aylık hafta dökümü", Icons.Default.CalendarMonth)

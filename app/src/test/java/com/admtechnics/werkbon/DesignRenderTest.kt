@@ -295,8 +295,12 @@ class DesignRenderTest {
 
     @Test fun approvedHomeActionsAndOperationsAreReachable(){
         launch(7)
+        compose.onNodeWithText("Çalışma ekle").assertDoesNotExist()
+        compose.onNodeWithText("Fiş ekle").assertDoesNotExist()
+        compose.onNodeWithText("Werkbon PDF").assertExists()
         compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()
         compose.onNodeWithText("İzin talepleri").assertExists()
+        compose.onNodeWithText("Kapatılan Bestelling kayıtları").assertDoesNotExist()
         compose.onNodeWithContentDescription("Kapat").performClick()
         compose.onNodeWithText("Ekip").performClick()
         compose.onNodeWithTag("team-records-6").performScrollTo().performClick()
@@ -397,6 +401,8 @@ class DesignRenderTest {
         compose.onNodeWithText("Kişiye özel saatler").assertExists()
         compose.onNodeWithText(fixture.workers.first().name).assertExists()
         compose.onNodeWithText(retired.name).assertDoesNotExist()
+        compose.onNodeWithText("Portal bağlantısını aç").performScrollTo().performClick()
+        compose.onNodeWithText("Güvenli bağlantı kur").assertExists()
     }
 
     @Test fun workerWithSavedPortalLinkCanBeRetiredWithoutConnection(){
@@ -417,21 +423,20 @@ class DesignRenderTest {
         assertEquals(person.payTerms,saved.payTerms)
     }
 
-    @Test fun archivedWorkerCanBeReopenedFromSettingsWithSameHistory(){
+    @Test fun retiredWorkersStayHiddenAndKeepTheirHistoricalPay(){
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         TeamCredentials.clear(ctx)
         val old=fixture.workers.last()
-        fixture=fixture.copy(workers=fixture.workers.dropLast(1)+TeamStaffRoster.retire(old,null))
+        val retired=TeamStaffRoster.retire(old,null)
+        fixture=fixture.copy(workers=fixture.workers.dropLast(1)+retired)
         Store.save(ctx,fixture)
         launch(6,persistChanges=true)
         compose.onNodeWithText("Çalışanlar").performClick()
         compose.onNodeWithText(old.name).assertDoesNotExist()
-        compose.onNodeWithText("Eski çalışanı geri aç").performScrollTo().performClick()
-        compose.onNodeWithText(old.name).performScrollTo().performClick()
-        compose.onNodeWithText("Geri aç").performClick()
-        compose.waitForIdle()
-        assertEquals(old,Store.load(ctx).workers.single{it.name==old.name})
-        compose.onNodeWithText("Kişisel bilgiler").assertExists()
+        compose.onNodeWithText("Eski çalışanı geri aç").assertDoesNotExist()
+        compose.onNodeWithText("Çalışan ekle").assertExists()
+        assertEquals(retired,Store.load(ctx).workers.single{it.name==old.name})
+        assertEquals(old.payTerms,retired.payTerms)
     }
     @Test fun salarySameDateCanBeSavedReopenedAndReadFromDisk(){
         val ctx=ApplicationProvider.getApplicationContext<Context>()

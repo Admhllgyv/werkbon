@@ -85,13 +85,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 else if(syncStatus.waiting>0)"${syncStatus.waiting} kayıt eşleştirme bekliyor."
                 else "Otomatik saat kontrolü etkin · 60 saniye",
                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                AdmAction("Ekip takvimi",{plan=false},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-actual"),Icons.Default.CalendarToday,primary=!plan)
-                AdmAction("Timewax",{plan=true},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-timewax"),Icons.Default.CalendarMonth,primary=plan)
-            }
-            if(plan)TeamTimewaxStatusPanel(session,showPlanning=true,
-                currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet(),periodFirst=first,periodLast=last)
-            else TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmSection("Ekip kayıtları",Icons.Default.Groups)
             val countsNow=counts
             val localIncoming=remember(session?.url,inboxRevision,decisionRevision,workRevision){
@@ -119,6 +112,13 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                 }
             }
             Text("Gelen saatler ve kayıtlı ekip saatleri telefondan sayılır. Fişler ve diğer portal bildirimleri bağlantı varsa eklenir. İmzalar: seçili dönem. — doğrulanmadı.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                AdmAction("Ekip takvimi",{plan=false},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-actual"),Icons.Default.CalendarToday,primary=!plan)
+                AdmAction("Timewax",{plan=true},Modifier.weight(1f).fillMaxHeight().testTag("team-calendar-timewax"),Icons.Default.CalendarMonth,primary=plan)
+            }
+            if(plan)TeamTimewaxStatusPanel(session,showPlanning=true,
+                currentWorkers=state.workers.filter{it.profile.active}.map{it.name}.toSet(),periodFirst=first,periodLast=last)
+            else TeamActualPeriodCalendar(state,work,first,last,monthly,selectedDay,{dateString=it.toString()},refresh)
             AdmAction("Çalışma ekle",{onQuickWork(selectedDay)},icon=Icons.Default.Add,enabled=state.projects.any{!it.archived}&&state.workers.any{it.isField(selectedDay)})
             AdmSection("Son hareketler",Icons.Default.History)
             AdmCard(padding=0.dp){

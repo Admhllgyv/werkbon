@@ -87,7 +87,6 @@ internal fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,I
     val pros=state.visibleProformas.filter{it.year==year&&it.week==week}
     val invs=state.visibleInvoices.filter{it.workYear==year&&it.workWeek==week}
     val approvals=orders?.pending.orEmpty().filterNot{it.decision.closed}
-    val closedOrders=orders?.pending.orEmpty().filter{it.decision.closed}
     val readyMail=orders?.readyMail.orEmpty()
     var documentProject by rememberSaveable{mutableStateOf<String?>(null)}
     var sheet by remember{mutableStateOf("")}
@@ -141,10 +140,6 @@ internal fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,I
         AdmSection("Hızlı işlemler",Icons.Default.Assignment)
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
             HomeTile("Bekleyen onaylar",Icons.Default.TaskAlt,Modifier.weight(1f),orders?.let{(approvals.size+sync.waiting).toString()}){sheet="approvals"}
-            HomeTile("Çalışma ekle",Icons.Default.Add,Modifier.weight(1f)){sheet="work"}
-        }
-        Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            HomeTile("Fiş ekle",Icons.Default.ReceiptLong,Modifier.weight(1f)){sheet="receipt"}
             HomeTile("Werkbon PDF",Icons.Default.PictureAsPdf,Modifier.weight(1f),labels.size.toString()){documentProject=null;sheet="pdf"}
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -178,13 +173,9 @@ internal fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,I
             },icon=Icons.Default.Language)
             if(portalError.isNotBlank()) FinanceNotice(portalError,true)
         }
-    }else if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"work"->"Çalışma ekle";"receipt"->"Fiş ekle";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
+    }else if(sheet.isNotBlank())AdmSheet(when(sheet){"approvals"->"Bekleyen onaylar";"pdf"->"Werkbon PDF";"pro"->"Proformalar";else->"Faturalar"},
         {if(!pdfBusy)sheet=""},if(sheet=="approvals")"Tüm dönemler" else if(sheet in setOf("pdf","pro","inv")&&documentProject!=null)documentProject.orEmpty() else "$year · Hafta $week"){
         when(sheet){
-            "work","receipt"->{
-                val action=sheet
-                (0..6).forEach{d->AdmListRow(dayTr[d],start.plusDays(d.toLong()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),Icons.Default.CalendarToday,onClick={goQuick(action,d)})}
-            }
             "approvals"->{
                 if(orders==null)Text("Bekleyen kayıtlar yükleniyor…")
                 else if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
@@ -192,10 +183,6 @@ internal fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,I
                     PendingBestellingRow(r,onOpen={chooseWeek(r.source.year,r.source.week);go(5)}){note,closed->
                         onChange(WeeklyInvoiceDrafts.changePending(state,r,note,closed))
                     }
-                }
-                if(closedOrders.isNotEmpty()){
-                    AdmSection("Kapatılan Bestelling kayıtları",Icons.Default.History)
-                    closedOrders.forEach{r->PendingBestellingRow(r){note,closed->onChange(WeeklyInvoiceDrafts.changePending(state,r,note,closed))}}
                 }
                 if(readyMail.isNotEmpty())AdmListRow("Bestelling e-postaları",readyMail.size.toString()+" eşleşen aday · kaynak kontrolü",Icons.Default.Mail,onClick={go(5)})
                 AdmListRow("Gelen ekip kayıtları",if(sync.checkedAt>0L)sync.waiting.toString()+" eşleşme bekliyor" else "Sunucu bağlantısı kontrol edilmeli",Icons.Default.Groups,onClick={goQuick("pending")})

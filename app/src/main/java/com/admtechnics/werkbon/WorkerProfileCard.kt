@@ -18,7 +18,7 @@ import java.time.LocalDate
 /** One person's card. All remote controls require the same verified immutable account link. */
 @Composable
 internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Unit,onPay:()->Unit,
-    onLink:()->Unit,onReminders:(String)->Unit,onRestoreArchived:(Worker)->Unit={}){
+    onLink:()->Unit,onReminders:(String)->Unit){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
     val today=LocalDate.now()
     var reload by remember{mutableStateOf(0)}
@@ -34,7 +34,6 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     var username by remember(worker.name){mutableStateOf("")}
     var password by remember(worker.name){mutableStateOf("")}
     var newAdmin by remember(worker.name){mutableStateOf(false)}
-    var recoverConfirm by remember{mutableStateOf<JSONObject?>(null)}
     var field by remember(worker.profile,worker.payTerms){mutableStateOf(worker.profile.fieldOverride?:WorkerPay.kind(worker,today).field)}
     val defaults=worker.workDefaults()
     var start by remember(worker.profile){mutableStateOf(hm(defaults[0]))}
@@ -49,6 +48,11 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             TeamWorkerLinks.reconcileVerified(ctx,session.url,state.workers.map{it.name},verified)
             users=verified
         }catch(e:CancellationException){throw e}
+        catch(e:TeamApi.HttpFailure){
+            users=null
+            message=if(e.status==401) "Yönetici oturumu sona erdi. Portal bağlantısından çıkış yapıp yeniden giriş yapın."
+                else "Web hesabı doğrulanamadı. Yerel kayıtlar korunuyor."
+        }
         catch(_:Exception){users=null;message="Web hesabı doğrulanamadı. Yerel kayıtlar korunuyor."}
         finally{loading=false}
     }
@@ -57,9 +61,9 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     val bound=users?.singleOrNull{it.optString("apkSourceWorker")==worker.name}
     val account=users?.let{WorkerAccountResolution.bound(worker.name,localId,selectedId,it)}
     val conflicting=(localId.isNotBlank()||selectedId.isNotBlank()&&bound!=null)&&account==null
-    val needsBinding=bound!=null&&account==null
+    val needsBinding=account==null&&(bound!=null||selectedId.isNotBlank())
     val selectedAccount=users?.singleOrNull{it.optString("id")==selectedId}
-    var confirmLink by remember{mutableStateOf(false)}
+    var confirmLink by remember{mutableStateOf<JSONObject?>(null)}
     val canLink=worker.profile.active&&users?.let{rows->
         val names=state.workers.map{it.name}
         session!=null&&runCatching{WorkerAccountResolution.validateChoice(worker,selectedId,
@@ -99,7 +103,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
         AdmListRow("Web hesabı",when{account!=null->account.optString("username")+" · "+if(account.optBoolean("active"))"Etkin" else "Kapalı"
             needsBinding->"Mevcut sunucu hesabı · eşleştirme gerekli";conflicting->"Bağlantı doğrulanmadı";session==null->"Portal bağlı değil";else->"Henüz portal hesabı yok"},
             Icons.Default.Language,onClick={if(!busy)sub="account"})
-        if(account==null)Text("Bu karttan çalışan için kullanıcı adı ve şifre oluşturabilirsiniz.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(12.dp))
+
         AdmDivider()
         AdmListRow("Müşteri yetkileri","BE / NL ayrı · kesin hesap bağlantısı",Icons.Default.Business,onClick={if(!busy)sub="customer"})
         AdmDivider()
@@ -161,14 +165,15 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             selectedAccount?.let{AdmListRow(it.optString("name"),it.optString("username")+" · seçili hesap",Icons.Default.PersonOutline)}
             if(message.isNotBlank())FinanceNotice(message,true)
             if(session==null)AdmAction("Portal bağlantısını aç",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy)
+            else if(users==null&&!loading)AdmAction("Portal bağlantısını aç",{sub="";onLink()},icon=Icons.Default.Link,primary=false,enabled=!busy)
             else if(conflicting||needsBinding){
-                if(canLink)AdmAction("Mevcut hesabı doğrula",{confirmLink=true},icon=Icons.Default.Link,enabled=!busy&&!loading)
+                if(canLink)AdmAction("Mevcut hesabı doğrula",{confirmLink=selectedAccount},icon=Icons.Default.Link,enabled=!busy&&!loading)
                 else AdmAction("Hesap sorununu incele",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
             }else if(sub=="account"&&worker.profile.active){
                 AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
                 AdmField("Şifre (en az 8 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
                 val existing=WorkerAccountResolution.loginCandidate(username,users.orEmpty())
-                val bindableAdmin=existing?.takeIf{it.optString("role")=="admin"&&it.optBoolean("active")}?.takeIf{row->
+                val bindable=existing?.takeIf{it.optBoolean("active")}?.takeIf{row->
                     val names=state.workers.map{it.name}
                     val selected=TeamWorkerLinks.selection(ctx,session.url,names)
                     selected[worker.name].orEmpty() in listOf("",row.optString("id"))&&runCatching{
@@ -180,33 +185,12 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                     Switch(newAdmin,{newAdmin=it},enabled=!busy)
                     Text("Yönetici",modifier=Modifier.padding(start=10.dp))
                 }
-                val oldSource=existing?.optString("apkSourceWorker").orEmpty()
-                val archived=state.workers.singleOrNull{!it.profile.active&&it.name==oldSource&&it.name!=worker.name}
-                val recoverable=existing!=null&&runCatching{
-                    val names=state.workers.map{it.name}
-                    WorkerAccountResolution.validateRecovery(worker,existing.getString("id"),username,
-                        TeamWorkerLinks.confirmed(ctx,session.url,names),TeamWorkerLinks.selection(ctx,session.url,names),users.orEmpty())
-                }.isSuccess
                 if(existing!=null){
                     AdmListRow(existing.optString("name"),existing.optString("username")+" · "+if(existing.optBoolean("active"))"Mevcut hesap" else "Kapalı hesap",Icons.Default.PersonOutline)
                     when{
-                        archived!=null->{
-                            Text("Bu giriş eski çalışan kaydına bağlı. Geçmişini koruyarak eski kaydı geri açın.",style=MaterialTheme.typography.bodySmall)
-                            AdmAction("Eski kaydı geri aç",{password="";sub="";onRestoreArchived(archived)},icon=Icons.Default.History,primary=false)
-                        }
-                        bindableAdmin!=null->AdmAction("Mevcut yönetici hesabını bağla",{
-                            scope.launch{
-                                busy=true
-                                try{
-                                    TeamCatalogSync.bindForManagement(ctx,session,worker.name,bindableAdmin.getString("id"))
-                                    password="";sub="";message="Mevcut yönetici hesabı bağlandı.";reload++
-                                }catch(e:CancellationException){throw e}
-                                catch(e:Exception){message=e.message.orEmpty()}
-                                finally{busy=false}
-                            }
-                        },icon=Icons.Default.Link,enabled=!busy&&!loading)
-                        recoverable->AdmAction("Mevcut hesabı yeni şifreyle aç",{recoverConfirm=existing},icon=Icons.Default.Lock,enabled=!busy&&!loading&&WorkerAccountResolution.validPassword(password))
-                        else->FinanceNotice("Bu kullanıcı adı başka bir hesaba bağlı. Yeni hesap oluşturulmadı.",true)
+                        bindable!=null->AdmAction("Mevcut hesabı bağla",{password="";confirmLink=bindable},
+                            icon=Icons.Default.Link,enabled=!busy&&!loading)
+                        else->FinanceNotice("Bu kullanıcı adı kullanılıyor. Yeni hesap için farklı bir kullanıcı adı girin.",true)
                     }
                 }else AdmAction("Portal hesabı oluştur",{
                     scope.launch{
@@ -218,7 +202,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                         catch(e:Exception){message=e.message?:"Portal hesabı bekliyor. Hesap durumunu yenileyin.";reload++}
                         finally{busy=false}
                     }
-                },icon=Icons.Default.PersonAdd,enabled=!busy&&!loading&&users!=null&&username.isNotBlank()&&WorkerAccountResolution.validPassword(password))
+                },icon=Icons.Default.PersonAdd,enabled=!busy&&!loading&&users!=null&&WorkerAccountResolution.validUsername(username)&&WorkerAccountResolution.validPassword(password))
             }
         }else{
             val done:(String)->Unit={notice->sub="";message=notice;reload++}
@@ -235,32 +219,18 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
             }
         }
     }
-    recoverConfirm?.let{existing->
-        AlertDialog(onDismissRequest={recoverConfirm=null},title={Text("Mevcut çalışan hesabını geri aç")},
-            text={Text(worker.name+" → "+existing.optString("username")+"\n\nAynı kişiye ait olduğunu doğrulayın. Eski hesap kimliği, geçmişi ve kayıtlı telefon korunur. Şifre değişir ve eski oturumlar kapanır.")},
-            confirmButton={TextButton(onClick={
-                recoverConfirm=null
-                if(session!=null)scope.launch{
-                    busy=true;message=""
-                    try{
-                        TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,existing.getString("username"),password,phone,existing.getString("id"))
-                        password="";sub="";message="Mevcut hesap yeni şifreyle açıldı.";reload++
-                    }catch(e:CancellationException){throw e}
-                    catch(e:Exception){message=e.message?:"Hesap geri açılamadı."}
-                    finally{busy=false}
-                }
-            }){Text("Hesabı geri aç")}},dismissButton={TextButton(onClick={recoverConfirm=null}){Text("Vazgeç")}})
-    }
-    if(confirmLink)AlertDialog(onDismissRequest={confirmLink=false},title={Text("Web hesabını doğrula")},
-        text={Text(worker.name+" → "+selectedAccount?.optString("username").orEmpty()+"\n\nYalnız hesap kimliği ve mevcut saatlik ücret sunucuda eşleştirilir. Proje ve çalışma geçmişi gönderilmez.")},
+    confirmLink?.let { target ->
+    AlertDialog(onDismissRequest={confirmLink=null},title={Text("Web hesabını doğrula")},
+        text={Text(worker.name+" → "+target.optString("username")+"\n\nYalnız hesap kimliği ve mevcut saatlik ücret sunucuda eşleştirilir. Proje ve çalışma geçmişi gönderilmez.")},
         confirmButton={TextButton(onClick={
-            confirmLink=false
-            if(session!=null&&canLink)scope.launch{
+            confirmLink=null
+            if(session!=null)scope.launch{
                 busy=true;message=""
-                try{TeamCatalogSync.bindForManagement(ctx,session,worker.name,selectedId);message="Hesap doğrulandı. Toplu eşitleme ayrı işlemdir.";reload++}
+                try{TeamCatalogSync.bindForManagement(ctx,session,worker.name,target.getString("id"));sub="";message="Hesap bağlandı. Kullanıcı adı ve şifreyi Web hesabı bölümünden düzenleyin.";reload++}
                 catch(e:CancellationException){throw e}
                 catch(e:Exception){message=e.message?:"Hesap doğrulanamadı."}
                 finally{busy=false}
             }
-        }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmLink=false}){Text("Vazgeç")}})
+        }){Text("Hesabı bağla")}},dismissButton={TextButton(onClick={confirmLink=null}){Text("Vazgeç")}})
+    }
 }

@@ -49,9 +49,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var section by rememberSaveable { mutableStateOf(if(portalConnection)18 else -1) }
     var editingCustomer by remember { mutableStateOf<Int?>(null) }
     var editingWorker by remember { mutableStateOf<Int?>(null) }
-    var restoreWorkers by remember{mutableStateOf(false)}
-    var restoreWorker by remember{mutableStateOf<Worker?>(null)}
-    var rosterError by remember{mutableStateOf("")}
     var profileName by rememberSaveable{mutableStateOf<String?>(null)}
     var reminderUser by rememberSaveable{mutableStateOf<String?>(null)}
     var editingCategory by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -140,13 +137,12 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                         else state.workers.map { if(it.name==updated.name)updated else it }
                         onChange(state.copy(workers=workers))
                         if(!updated.profile.active){profileName=null;section=5}
-                    },onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17},
-                        onRestoreArchived={old->restoreWorker=old})
+                    },onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17})
                 }?:AdmEmpty("Çalışan bulunamadı","Çalışan listesine dönerek yeniden seçin.",Icons.Default.PersonOutline)
                 17 -> reminderUser?.let{TeamReminderSchedulePanel(onlyUserId=it,currentWorkers=state.workers)}?:AdmEmpty("Hesap seçilmedi","Çalışan kartına dönerek yeniden seçin.",Icons.Default.Schedule)
                 18 -> TeamSettings(state,initialPage=4,connectionOnly=true)
                 9 -> TeamSettings(state, initialPage = 4,focusWorker=profileName)
-                10 -> TeamReminderSchedulePanel(currentWorkers=state.workers)
+                10 -> TeamReminderSchedulePanel(currentWorkers=state.workers, onConnect={fromConnections=false;section=9})
                 11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
                 1 -> {
@@ -183,8 +179,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 }
                 5 -> {
                     AdmAction("Çalışan ekle", { editingWorker = -1 }, Modifier.fillMaxWidth(), Icons.Default.PersonAdd)
-                    if(state.workers.any{!it.profile.active})AdmAction("Eski çalışanı geri aç",{restoreWorkers=true;rosterError=""},icon=Icons.Default.History,primary=false)
-                    if(rosterError.isNotBlank())FinanceNotice(rosterError,true)
                     AdmCard(padding = 0.dp) {
                         val people=state.workers.filter{it.profile.active}
                         if (people.isEmpty()) AdmEmpty("Henüz çalışan yok", "İlk çalışanınızı ekleyin.", Icons.Default.Groups)
@@ -235,28 +229,6 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 } else state.projects
             onChange(state.copy(customers = updated, projects = projects)); editingCustomer = null
         }, onDelete = if (original != null) ({ editingCustomer = null; deletingCustomer = index }) else null)
-    }
-    if(restoreWorkers)AdmSheet("Eski çalışanı geri aç",{restoreWorkers=false},"Geçmiş kayıtlar korunur"){
-        Text("Aynı kişi yeniden çalışıyorsa eski kaydını kullanın. Yeni bir isimle ikinci hesap açmak gerekmez. Portal hesabı kapalıysa çalışan kartından yeni şifreyle açın.",style=MaterialTheme.typography.bodySmall)
-        state.workers.filter{!it.profile.active}.forEach{old->
-            AdmListRow(old.name,WorkerPay.kind(old,java.time.LocalDate.now()).label,Icons.Default.PersonOutline,onClick={restoreWorker=old;restoreWorkers=false})
-        }
-    }
-    restoreWorker?.let{old->
-        val duplicate=state.workers.singleOrNull{it.name==profileName&&it.profile.active&&it.name!=old.name}
-        val canDiscard=duplicate!=null&&TeamStaffRoster.canRemoveUnused(ctx,TeamStaffRoster.retire(duplicate,null))
-        AdmConfirm("Eski çalışanı geri aç",
-            old.name+" geçmişiyle yeniden etkinleştirilecek. Portal şifresi ayrı açılır."+
-                if(canDiscard)" Kullanılmamış yeni çalışan kaydı kaldırılacak." else " Diğer çalışan kayıtları değişmeyecek.",
-            "Geri aç",{
-                try{
-                    val latest=state.workers.singleOrNull{it.name==old.name&&!it.profile.active}?:error("Çalışan kaydı değişti.")
-                    val list=if(canDiscard)state.workers.filterNot{it.name==duplicate?.name}else state.workers
-                    onChange(state.copy(workers=WorkerPay.updateCurrentWorker(list,TeamStaffRoster.reactivate(latest),java.time.LocalDate.now())))
-                    profileName=latest.name;section=16;registrationNotice="Eski çalışan geri açıldı. Portal hesabını kontrol edin."
-                }catch(e:Exception){rosterError=e.message?:"Çalışan geri açılamadı.";registrationNotice=rosterError;section=5;profileName=null}
-                restoreWorker=null
-            },{restoreWorker=null})
     }
     editingWorker?.let { index ->
         fun saveWorker(worker:Worker){

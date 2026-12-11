@@ -391,6 +391,29 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     AdmScreen {
         AdmWeekPicker(year, week) { y, w -> year = y; week = w; WeekNav.year = y; WeekNav.week = w }
         AdmHero("Haftalık toplam", "${hoursText(entries.sumOf { it.hours() })} saat", "${entries.map { it.project }.distinct().size} proje · ${entries.map { it.worker }.distinct().size} çalışan", Icons.Default.CalendarMonth)
+        val workerHours = remember(entries) {
+            entries.groupBy { it.worker }.mapValues { (_, rows) -> rows.sumOf { it.hours() } }
+        }
+        if (workerHours.isNotEmpty()) AdmSummaryBand(expandToContent = true) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(13.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(Icons.Default.Groups, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.inversePrimary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Çalışanların haftalık saatleri", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .8f))
+                    workerHours.forEach { (worker, hours) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(worker, Modifier.weight(1f), color = MaterialTheme.colorScheme.inverseOnSurface)
+                            Text("${hoursText(hours)} sa", color = MaterialTheme.colorScheme.inverseOnSurface,
+                                fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
         if(receiptPending){
             val receiptSaved=remember(receiptCorrectionRevision,expenseLedgerRevision){!TeamReceiptCorrection.hasUnappliedChange(ctx)}
             FinanceNotice(if(receiptSaved)"Fiş telefona kaydedildi. Portal eşitlemesi bekliyor." else "Fiş düzeltmesi bekliyor.")

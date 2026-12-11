@@ -1,3 +1,12 @@
+# RC27 — Android layout and staff connection
+
+Focused continuation of RC26 on `werkbon-2.5.1-rc27-layout-staff`. Android versionCode 56, compatible portal schema 33.
+
+- Home keeps open Bestelling items in approvals and removes the two duplicate entry shortcuts. Closed decisions remain available from the invoice flow.
+- Werkbon shows per-worker net weekly hours. Weekly and monthly summaries show hours, earnings and ADM contribution together and remove the salary target and work chart. The underlying calculations and project details are preserved. Team records appear ahead of the calendar.
+- Staff Settings displays active profiles only. Retired identities are retained for historical records and access retirement. Binding uses an explicit account choice, and a verified current account can change its username and password from the staff card. The APK remembers the last confirmed HTTPS address outside the backup. No credentials, account changes or deployments were performed on the live portal.
+- Device acceptance remains open. The owner's existing administrator login is required to verify the four accounts and live synchronization. CI is the release gate for the matched package.
+
 # RC26 — sandbox correction, WhatsApp diagnostics and PDF responsiveness
 
 Isolated from RC25 `3dcd404`. Android versionCode 55 and portal schema 33. RC25 navigation changes are included. No live deployment, invoice reversal or messages performed.

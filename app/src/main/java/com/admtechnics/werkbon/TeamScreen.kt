@@ -31,7 +31,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
     val scope = rememberCoroutineScope()
     val accountMode = initialPage == 4
     var connection by remember { mutableStateOf(TeamCredentials.load(ctx)) }
-    var url by remember { mutableStateOf(connection?.url.orEmpty()) }
+    var url by remember { mutableStateOf(connection?.url ?: TeamCredentials.lastUrl(ctx)) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(JSONObject()) }
@@ -157,7 +157,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
         AdmCard {
             AdmSection("Ekip bağlantısı", Icons.Default.Groups)
             Text("Eşleşen tamamlanmış saatler otomatik aktarılır. Fişler ve istisnalar ayrı kontrol edilir.")
-            Text("Bu bölüm için ekip sunucusu kurulmuş olmalıdır. Bağlantı kurulana kadar mevcut kayıtlarınızı kullanmaya devam edebilirsiniz.", style = MaterialTheme.typography.bodySmall)
+            Text("Ekip portalında kullandığınız yönetici hesabıyla giriş yapın. Çalışan hesapları bu ekranı bağlayamaz.", style = MaterialTheme.typography.bodySmall)
             AdmField("Ekip sunucusu", url, { url = it }, icon = Icons.Default.Language, keyboardType = KeyboardType.Uri, placeholder = "https://ekip.firmaniz.be")
             AdmField("Yönetici kullanıcı adı", username, { username = it }, icon = Icons.Default.Person)
             AdmField("Şifre", password, { password = it }, icon = Icons.Default.Lock, secret = true, keyboardType = KeyboardType.Password)
@@ -168,7 +168,9 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                         val session = TeamApi.login(url, username, password)
                         withContext(Dispatchers.IO) { TeamCredentials.save(ctx, session) }
                         password = ""; connection = session
-                    } catch (e: Exception) { error = e.message ?: "Bağlantı kurulamadı." }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: java.io.IOException) { error = "Ekip portalına ulaşılamadı. Adresi ve internet bağlantısını kontrol edin." }
+                    catch (e: Exception) { error = e.message ?: "Bağlantı kurulamadı." }
                     finally { busy = false }
                 }
             }, icon = Icons.Default.Link, enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotEmpty())
