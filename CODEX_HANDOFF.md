@@ -1,3 +1,10 @@
+## RC22 follow-up — compile and APK work status notices
+- First RC22 run [48797270706](https://github.com/Admhllgyv/werkbon/actions/runs/48797270706): Hostinger Node, portal layout and team service passed; Android app compiled, new test compilation failed on missing assertFalse/assertNotNull imports. Corrected the imports; no test assertion removed.
+- Found the APK work mirror did not call the existing transactional notification outbox. The scoped server change now queues the exact imported/changed/cancelled result, only when source revision changes. Existing approved/cancelled event IDs and templates retained; seven-locale message labels distinguish saved/updated/deleted based on exact audit revision. Replays are not new events. Older queue notices retain existing eligibility and stale-revision cancellation. No separate approval introduced; no opt-in bypass, no Meta calls in tests. Tests exercise actual mirror endpoints and mocked delivery, replay and opt-out. Schema 32 unchanged.
+- This server change requires a matching tested portal package before the notification fix can work on live Hostinger. No deployment, real account closure, real messages or configuration changes performed. WhatsApp conversation confirmation and provider permissions remain distinct; do not remove identity, consent or ambiguity checks. Actual phone/portal acceptance, account reset/reopen and template verification remain open. Gmail is still first deferred item; Timewax frozen.
+
+---
+
 # 11 December — Settings RC22, isolated workstream
 
 ## Outstanding priority 1: Bestelling Gmail (paused)

@@ -2,11 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createApp} from '../src/app.mjs';
+import {deliverWorkflowNotifications} from '../src/workflow-notifications.mjs';
 import {hasTestDb,testDatabase} from './helpers.mjs';
 
 test('APK mirror changes or removes an exact received source without an account link; unrelated workers and submissions stay intact',
   {skip:!hasTestDb},async t=>{
-  const {db,config}=await testDatabase(t);
+  const phone='+32470000001';
+  const {db,config}=await testDatabase(t,{outboundEnabled:true,whatsappWorkflowEnabled:true,
+    whatsappToken:'synthetic-test-token',whatsappPhoneId:'123456789',whatsappGraphVersion:'v23.0',
+    whatsappAppSecret:'synthetic-app-secret',whatsappVerifyToken:'synthetic-verify-token',
+    whatsappPilotPhone:phone,whatsappPilotPhones:phone,publicUrl:'https://team.example.test',
+    whatsappWorkflowTemplates:{tr:{name:'synthetic_work_status',language:'tr'}}});
+  const sent=[];
+  const deliver=()=>deliverWorkflowNotifications(db,{instant:new Date(new Date().toISOString().slice(0,10)+'T12:00:00Z'),
+    fetchImpl:async(_url,options)=>{
+      sent.push(JSON.parse(options.body));
+      return {ok:true,json:async()=>({messages:[{id:'synthetic-mirror-'+sent.length}]})};
+    }});
+  async function expectNotice(label){
+    const count=sent.length;
+    const result=await deliver();
+    assert.equal(result.accepted,1);
+    assert.equal(sent.length,count+1);
+    assert.equal(sent.at(-1).to,phone.slice(1));
+    assert.equal(sent.at(-1).template.components[0].parameters[1].text,label);
+  }
   const password='Synthetic-password-123!';
   await db.createAdmin('mirror-owner','Synthetic owner',password);
   const server=createApp({db,config}).listen(0,'127.0.0.1');
@@ -25,8 +45,10 @@ test('APK mirror changes or removes an exact received source without an account 
   const admin=(await ok('POST','/api/login',{username:'mirror-owner',password})).token;
   const project=(await ok('POST','/api/admin/projects',{code:'MIRROR',name:'Synthetic site',city:'Synthetic city'},admin)).project;
   const key='a'.repeat(64);
-  const catalog={strictProjectIdentity:true,catalogComplete:true,automatic:false,customerWorkflows:[],
-    projects:[{sourceKey:key,code:project.code,name:project.name,city:project.city,customerName:''}]};
+  const customerName='Synthetic contractor';
+  const catalog={strictProjectIdentity:true,catalogComplete:true,automatic:false,
+    customerWorkflows:[{customerName,signatureRequired:false,signatureReminder:false,whatsappUpdates:true}],
+    projects:[{sourceKey:key,code:project.code,name:project.name,city:project.city,customerName}]};
   const link=await ok('PUT','/api/admin/apk-project-catalog',catalog,admin);
   const pid=link.projectLinks[0].id;
   async function employee(username,name){
@@ -34,6 +56,7 @@ test('APK mirror changes or removes an exact received source without an account 
     return {id:u.id,token:(await ok('POST','/api/login',{username,password})).token};
   }
   const a=await employee('mirror-a','Synthetic A'),b=await employee('mirror-b','Synthetic B');
+  await db.execute('UPDATE users SET phone=?,whatsapp_opt_in=1,preferred_language=? WHERE id=?',[phone,'tr',a.id]);
   const submission=(clientId,workDate)=>({clientId,workDate,projectId:pid,start:'07:00',end:'15:45',breakMinutes:45,receiptIds:[],note:'',status:'submitted'});
   const e=(await ok('POST','/api/entries',submission('source-a','2026-01-05'),a.token)).entry;
   const pending=(await ok('POST','/api/entries',submission('source-pending','2026-01-06'),a.token)).entry;
@@ -52,7 +75,9 @@ test('APK mirror changes or removes an exact received source without an account 
   const recorded=(await report(a)).find(r=>r.sourceId===decision.sourceId);
   assert.equal(recorded.kind,'werkbon');
   assert.equal(recorded.end,'15:45');
+  await expectNotice('Saatler Werkbon’a kaydedildi');
   await ok('PUT',path,exact,admin);
+  await expectNotice('Çalışma kaydınız güncellendi');
   const corrected=(await report(a)).find(r=>r.sourceId===decision.sourceId);
   assert.equal(corrected.kind,'werkbon');assert.equal(corrected.end,'16:45');assert.equal(corrected.status,'imported');assert.equal(corrected.apkAdjusted,true);
   assert.equal(corrected.rateCents,null);
@@ -61,11 +86,14 @@ test('APK mirror changes or removes an exact received source without an account 
   const revision=(await db.one('SELECT revision FROM entries WHERE id=?',[e.id])).revision;
   await ok('PUT',path,exact,admin);
   assert.equal((await db.one('SELECT revision FROM entries WHERE id=?',[e.id])).revision,revision);
+  assert.equal((await deliver()).accepted,0);
+  assert.equal(sent.length,2);
   assert.equal((await req('PUT','/api/admin/apk-sync',{workers:[],projects:[],work:[]},admin)).status,409);
   assert.equal((await req('PUT',path,{...second,work:[{...decision,workerName:'Synthetic B',rateCents:2400}]},admin)).status,409);
   assert.equal((await report(b)).length,1);
   await ok('PUT',path,{version:1,worker:null,work:[],retired:[decision.sourceId]},admin);
   assert.equal((await report(a)).find(r=>r.sourceId===decision.sourceId).status,'cancelled');
+  await expectNotice('Çalışma kaydınız silindi');
   assert.deepEqual((await ok('PUT',path,exact,admin)).skipped,[decision.sourceId]);
   await ok('PUT','/api/admin/apk-worker-rates',{workers:[{name:'Synthetic A',userId:a.id,rateCents:1600}]},admin);
   const staleSnapshot={version:1,worker:{userId:a.id,name:'Synthetic A',rateCents:1600},work:[{...decision,rateCents:1600}],retired:[]};
@@ -74,4 +102,10 @@ test('APK mirror changes or removes an exact received source without an account 
   assert.equal((await report(b)).length,1);
   assert.equal((await db.one('SELECT status FROM entries WHERE id=?',[pending.id])).status,'submitted');
   assert.equal(Number((await db.one("SELECT COUNT(*) AS n FROM audit WHERE entity_id=? AND action='apk_owner_work_changed'",[e.id])).n),1);
+  // A repeat deletion, and an opted-out worker's new reflection, must not send anything.
+  await ok('PUT',path,{version:1,worker:null,work:[],retired:[decision.sourceId]},admin);
+  await db.execute('UPDATE users SET whatsapp_opt_in=0 WHERE id=?',[a.id]);
+  await ok('PUT',path,{version:1,worker:null,work:[{...decision,sourceId:'team:'+pending.id,workDate:'2026-01-06'}],retired:[]},admin);
+  assert.equal((await deliver()).accepted,0);
+  assert.equal(sent.length,3);
 });

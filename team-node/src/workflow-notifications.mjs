@@ -26,6 +26,30 @@ const AUTO_COPY=Object.freeze({
   tr:'Saatler Werkbon’a aktarıldı',nl:'Uren overgezet naar Werkbon',ro:'Orele au fost transferate în Werkbon',
   en:'Hours transferred to Werkbon',fr:'Heures transférées dans Werkbon',de:'Stunden in Werkbon übernommen',bg:'Часовете са прехвърлени в Werkbon'
 });
+// Reuse the already configured status template, with a truthful APK outcome.
+const OWNER_COPY=Object.freeze({
+  tr:['Saatler Werkbon’a kaydedildi','Çalışma kaydınız güncellendi','Çalışma kaydınız silindi'],
+  nl:['Uren opgeslagen in Werkbon','Uw urenregistratie is bijgewerkt','Uw urenregistratie is verwijderd'],
+  ro:['Orele au fost salvate în Werkbon','Înregistrarea dvs. a fost actualizată','Înregistrarea dvs. a fost ștearsă'],
+  en:['Hours saved in Werkbon','Your work entry was updated','Your work entry was deleted'],
+  fr:['Heures enregistrées dans Werkbon','Votre saisie a été mise à jour','Votre saisie a été supprimée'],
+  de:['Stunden in Werkbon gespeichert','Ihre Arbeitszeit wurde aktualisiert','Ihre Arbeitszeit wurde gelöscht'],
+  bg:['Часовете са записани в Werkbon','Работният ви запис е актуализиран','Работният ви запис е изтрит'],
+});
+async function ownerOutcome(c,row,event){
+  const audit=await c.one("SELECT action,details FROM audit WHERE entity_id=? AND action IN ('apk_owner_work_received','apk_owner_work_changed','apk_owner_work_deleted') ORDER BY id DESC LIMIT 1",[row.id]);
+  if(!audit)return null;
+  let before;
+  try{before=JSON.parse(audit.details).before;}catch{return null;}
+  // A prior audit record must never relabel a newer legacy status decision.
+  if(!Number.isInteger(before?.revision)||before.revision+1!==Number(row.revision))return null;
+  if(event==='approved'&&row.status==='imported'){
+    if(audit.action==='apk_owner_work_received')return 0;
+    if(audit.action==='apk_owner_work_changed')return 1;
+  }
+  if(event==='cancelled'&&row.status==='cancelled'&&audit.action==='apk_owner_work_deleted')return 2;
+  return null;
+}
 const LEAVE_COPY=Object.freeze({
   tr:['İzin talebiniz onaylandı','İzin talebiniz reddedildi'],
   nl:['Uw verlofaanvraag is goedgekeurd','Uw verlofaanvraag is afgewezen'],
@@ -348,7 +372,7 @@ function buildManagerRequestTemplate(config,user,template,requestId,kind,copy){
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
       [copy[user.preferred_language||'tr'],managerRequestLink(config,kind,requestId)].map(text=>({type:'text',text}))}]}};
 }
-export function buildWorkflowTemplate(config,user,row,projectCode,event){
+export function buildWorkflowTemplate(config,user,row,projectCode,event,owner=null){
   if(!workflowReady(config)||!Number(user.active)||!Number(user.whatsapp_opt_in)||user.role!=='employee'||
     !pilotPhoneAllowed(config,user.phone)||!validEvent(row,event))throw new Error('Durum bildirimi etkin değil.');
   const template=workflowTemplate(config,user),locale=user.preferred_language||'tr';
@@ -357,9 +381,11 @@ export function buildWorkflowTemplate(config,user,row,projectCode,event){
   // The exact reason is displayed after authentication on the worker's portal.
   const label=String(projectCode||'').replace(/[\x00-\x1f\x7f\s]+/g,' ').trim().slice(0,80);
   const reference=[row.work_date,label].filter(Boolean).join(' · ');
+  const outcome=owner!==null&&Number.isInteger(owner)&&owner>=0&&owner<=2?OWNER_COPY[locale][owner]:
+    event==='approved'&&automaticImport(row)?AUTO_COPY[locale]:COPY[locale][EVENTS.indexOf(event)];
   return {messaging_product:'whatsapp',to:user.phone.slice(1),type:'template',
     template:{name:template.name,language:{code:template.language},components:[{type:'body',parameters:
-      [reference,event==='approved'&&automaticImport(row)?AUTO_COPY[locale]:COPY[locale][EVENTS.indexOf(event)],config.publicUrl].map(text=>({type:'text',text}))}]}};
+      [reference,outcome,config.publicUrl].map(text=>({type:'text',text}))}]}};
 }
 async function send(config,payload,fetchImpl){
   const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
@@ -563,7 +589,7 @@ export async function deliverWorkflowNotifications(db,{instant,fetchImpl=globalT
       if(!workflowReady(config)||!workflowTemplate(config,user)){await setStatus('waiting_setup');return null;}
       const project=await c.one('SELECT code FROM projects WHERE id=?',[row.project_id]);
       if(!project){await setStatus('cancelled');return null;}
-      const payload=buildWorkflowTemplate(config,user,row,project.code,n.event);
+      const payload=buildWorkflowTemplate(config,user,row,project.code,n.event,await ownerOutcome(c,row,n.event));
       await setStatus('dispatching');
       return {id:n.id,payload};
     });

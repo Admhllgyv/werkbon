@@ -1,6 +1,7 @@
 import {fail,validDate,minute} from './api-support.mjs';
 import {nowIso} from './auth.mjs';
 import {cancelObsolete} from './reminders.mjs';
+import {cancelPendingWorkNotices,enqueueWorkflowNotification} from './workflow-notifications.mjs';
 import {parseWorkerDefaults,publishWorkerDefaults} from './worker-defaults.mjs';
 
 // Versioned APK -> portal projection. Portal input is evidence, never authority over local work.
@@ -50,7 +51,7 @@ function differs(row,w,projectId){
   return row.work_date!==w.workDate||row.project_id!==projectId||row.start!==w.start||row.end!==w.end||
     Number(row.break_minutes)!==w.breakMinutes;
 }
-async function reflectEntry(c,db,admin,row,w,projectId,stamp){
+async function reflectEntry(c,db,admin,row,w,projectId,stamp,config){
   const changed=differs(row,w,projectId);
   if(!changed&&row.status==='imported'){
     // A legacy import becomes confirmed when the APK republishes the exact row.
@@ -65,12 +66,16 @@ async function reflectEntry(c,db,admin,row,w,projectId,stamp){
     before:original(row),after:{projectId,workDate:w.workDate,start:w.start,end:w.end,breakMinutes:w.breakMinutes}});
   await cancelObsolete(c,row.user_id,row.work_date);
   if(row.work_date!==w.workDate)await cancelObsolete(c,row.user_id,w.workDate);
+  // Publish the actual local outcome once per changed source revision. No separate approval.
+  await cancelPendingWorkNotices(c,row.id,stamp);
+  const saved=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+  await enqueueWorkflowNotification(c,config,saved,'approved',stamp);
   return true;
 }
 async function ownerRetired(c,id){
   return Boolean(await c.one("SELECT 1 FROM audit WHERE entity_id=? AND action='apk_owner_work_deleted' LIMIT 1",[id]));
 }
-async function retireEntry(c,db,admin,source,stamp){
+async function retireEntry(c,db,admin,source,stamp,config){
   const row=await c.one('SELECT * FROM entries WHERE id=?',[source.slice(5)]);
   if(!row)return false;
   const previous=await c.one('SELECT user_id FROM apk_work WHERE source_id=?',[source]);
@@ -86,6 +91,9 @@ async function retireEntry(c,db,admin,source,stamp){
     // The receipt/photo is retained; only the cancelled shift's attachment is released.
     await c.execute('DELETE FROM entry_receipts WHERE entry_id=?',[row.id]);
     await cancelObsolete(c,row.user_id,row.work_date);
+    await cancelPendingWorkNotices(c,row.id,stamp);
+    const saved=await c.one('SELECT * FROM entries WHERE id=?',[row.id]);
+    await enqueueWorkflowNotification(c,config,saved,'cancelled',stamp);
   }
   return true;
 }
@@ -93,7 +101,7 @@ async function upsertCopy(c,w,userId,projectId,historicalRate,stamp){
   await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE project_id=VALUES(project_id),work_date=VALUES(work_date),`start`=VALUES(`start`),`end`=VALUES(`end`),break_minutes=VALUES(break_minutes),updated_at=VALUES(updated_at)',
     [w.sourceId,userId,projectId,w.workDate,w.start,w.end,w.breakMinutes,historicalRate,stamp]);
 }
-export async function mirrorApkWork(c,db,admin,input){
+export async function mirrorApkWork(c,db,admin,input,config=db.config??{}){
   const {worker,work,retired}=input,stamp=nowIso();
   const projects=new Map((await c.query('SELECT source_key,project_id FROM apk_project_links')).map(p=>[p.source_key,p.project_id]));
   const skipped=[];
@@ -125,7 +133,7 @@ export async function mirrorApkWork(c,db,admin,input){
     await publishWorkerDefaults(c,worker.userId,worker.workDefaults,stamp);
     for(const {w,projectId,existing,entry} of validated){
       if(!existing||differs(existing,w,projectId))await upsertCopy(c,w,worker.userId,projectId,existing?.rate_cents??w.rateCents,stamp);
-      if(entry)await reflectEntry(c,db,admin,entry,w,projectId,stamp);
+      if(entry)await reflectEntry(c,db,admin,entry,w,projectId,stamp,config);
       reflected++;
     }
   }else{
@@ -139,11 +147,11 @@ export async function mirrorApkWork(c,db,admin,input){
       const old=await c.one('SELECT * FROM apk_work WHERE source_id=?',[w.sourceId]);
       if(link&&link.source_worker!==w.workerName||old&&old.user_id!==entry.user_id){skipped.push(w.sourceId);continue;}
       if(old&&differs(old,w,projectId))await upsertCopy(c,w,entry.user_id,projectId,old.rate_cents,stamp);
-      await reflectEntry(c,db,admin,entry,w,projectId,stamp);
+      await reflectEntry(c,db,admin,entry,w,projectId,stamp,config);
       reflected++;
     }
     for(const source of retired){
-      if(await retireEntry(c,db,admin,source,stamp))deleted++;
+      if(await retireEntry(c,db,admin,source,stamp,config))deleted++;
       else skipped.push(source);
     }
   }

@@ -15,11 +15,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val eventTitles = mapOf(
-    "work_approved" to "Çalışma onayı veya aktarımı",
+    "work_approved" to "Çalışma kaydedildi / güncellendi",
     "work_received" to "Çalışma kaydı alındı",
     "weekly_missing" to "Haftalık eksik çalışma kaydı",
     "work_returned" to "Düzeltme için iade",
-    "work_cancelled" to "Çalışma iptali",
+    "work_cancelled" to "Çalışma silindi / iptal edildi",
     "signature_missing" to "Eksik müşteri imzası",
     "bestelling_received" to "Yeni sipariş belgesi",
     "leave_decision" to "İzin kararı",

@@ -693,7 +693,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   app.put('/api/admin/apk-work-mirror',async(req,res)=>{
     await getUser(req,db,true);
     const input=parseWorkMirror(req.body);
-    res.json(await mutate(req,true,(c,admin)=>mirrorApkWork(c,db,admin,input)));
+    res.json(await mutate(req,true,(c,admin)=>mirrorApkWork(c,db,admin,input,config)));
   });
   app.put('/api/admin/apk-sync', async (req, res) => {
     await getUser(req, db, true);

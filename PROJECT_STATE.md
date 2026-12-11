@@ -1,3 +1,7 @@
+# RC22 follow-up
+
+First RC22 build failed only at new Android test imports, three server jobs green. Imports fixed and exact APK work outcome notification integration added; fresh CI required. See [handoff](CODEX_HANDOFF.md). Live-connected codex branch unchanged.
+
 # Active continuation — Settings RC22
 
 [Current handoff](ADM_AYARLAR_DEVIR_2026-12-11.md). Gmail first outstanding, paused until PC; Settings currently active on separate branch. RC21 live-connected branch unchanged. New RC22 test candidate pending CI; no live deployment.
