@@ -505,11 +505,11 @@ class DesignRenderTest {
         compose.onNodeWithText("Kişisel bilgiler").performScrollTo()
         captureScreenRoboImage("build/outputs/design/25-worker-card.png")
     }
-    @Test fun existingCustomerCanOptOutOfApproval() {
+    @Test fun existingCustomerCanDisableProformaRequirement() {
         launch(6)
         compose.onNodeWithText("Müşteri firmaları").performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
-        compose.onNodeWithText("Proforma onayı gerekli").performScrollTo().performClick()
+        compose.onNodeWithText("Proforma gerekli").performScrollTo().performClick()
         compose.onNodeWithText("Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Müşteriyi kaydet").performScrollTo().performClick()
         compose.onNodeWithText(fixture.customers.first().name).performClick()
