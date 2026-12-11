@@ -105,9 +105,11 @@ internal fun ProformaScreen(
                 val snapshot=withContext(Dispatchers.IO){
                     val file=createProformaPdfFile(ctx,current,source.label,source.year,source.week,source.hours,source.rate,
                         r2(source.hours*source.rate),source.expenses,source.subtotal,vat,tax,r2(source.subtotal+tax),record.note,writePdf)
-                    val archive=DocumentStore.record(ctx,DocumentType.PROFORMA,source.project.code,source.label,
-                        source.year,source.week,file,record.id)
-                    archive to (DocumentStore.file(ctx,archive)?:error("PDF doğrulanamadı."))
+                    try{
+                        val archive=DocumentStore.record(ctx,DocumentType.PROFORMA,source.project.code,source.label,
+                            source.year,source.week,file,record.id)
+                        archive to (DocumentStore.file(ctx,archive)?:error("PDF doğrulanamadı."))
+                    }finally{file.delete()}
                 }
                 if(selected!=record.id||year!=source.year||week!=source.week)return@launch
                 val updated=record.copy(pdfId=snapshot.first.id)
@@ -273,12 +275,16 @@ internal fun createProformaPdfFile(
     note: String = "",
     writePdf: ((AdmPdfPages, File) -> Unit)? = null
 ): File {
-    val safeName = projectFullName.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(90)
-    val file = File(ctx.filesDir, "Proforma_"+safeName+"_"+year+"_W"+week+".pdf")
-    AdmProformaPdf.pages(ctx,state,projectFullName,year,week,totalHours,rate,totalLabor,totalExpenses,
-        subtotal,btwRate,btwAmount,grandTotal,note).use { plan ->
-        if (writePdf == null) DataFiles.write(ctx,file.name) { output -> plan.write(output) }
-        else writePdf(plan, file)
+    val file=File.createTempFile("proforma_",".pdf",ctx.cacheDir)
+    try{
+        AdmProformaPdf.pages(ctx,state,projectFullName,year,week,totalHours,rate,totalLabor,totalExpenses,
+            subtotal,btwRate,btwAmount,grandTotal,note).use { plan ->
+            if(writePdf==null)file.outputStream().use{output->plan.write(output)}
+            else writePdf(plan,file)
+        }
+    }catch(e:Exception){
+        file.delete()
+        throw e
     }
     return file
 }
