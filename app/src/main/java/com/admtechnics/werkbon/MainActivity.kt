@@ -273,6 +273,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
     var target by rememberSaveable { mutableStateOf("") }
     var requestOrderPdf by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf(0) }
+    var historicalWork by remember { mutableStateOf<ReportWork?>(null) }
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     BackHandler(enabled = tab != 7) { focus.clearFocus(); target=""; tab = 7 }
@@ -284,10 +285,14 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
         Crossfade(targetState = tab, animationSpec = tween(160), label = "Sayfa geçişi",
             modifier = Modifier.fillMaxSize().padding(padding).imePadding()) { visibleTab ->
             when (visibleTab) {
-                0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day)
+                0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day,
+                    historicalWork=historicalWork,onHistoricalWorkOpened={historicalWork=null})
                 1 -> OzetScreen(state, "Özet")
                 2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;"signatures"->6;"corrections"->7;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
-                3 -> ProjectsScreen(state, onChange)
+                3 -> ProjectsScreen(state,onEditWork={row->
+                    WeekNav.year=row.year;WeekNav.week=row.week
+                    historicalWork=row;target="";tab=0
+                },onChange=onChange)
                 4 -> ProformaScreen(state, onChange, "Proforma", onOrderPdf = { requestOrderPdf = true; tab = 5 },
                     onProjects={focus.clearFocus();target="";tab=3})
                 5 -> InvoicesScreen(state, onChange, "Faturalar", requestOrderPdf) { requestOrderPdf = false }

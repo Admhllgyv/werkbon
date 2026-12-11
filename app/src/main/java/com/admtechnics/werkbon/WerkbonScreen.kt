@@ -269,7 +269,8 @@ private fun EntryCard(e: WorkEntry,onEdit:()->Unit) {
 
 @Composable
 internal fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initialDay:Int=0,
-    correctImported:suspend (Context,TeamCorrectionSync.Located,WorkEntry?)->Unit=TeamCorrectionSync::changeFromWerkbon) {
+    correctImported:suspend (Context,TeamCorrectionSync.Located,WorkEntry?)->Unit=TeamCorrectionSync::changeFromWerkbon,
+    historicalWork:ReportWork?=null,onHistoricalWorkOpened:()->Unit={}) {
     val ctx = LocalContext.current
     val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
@@ -284,6 +285,14 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     var editing by rememberSaveable(stateSaver = OptionalWorkDraftSaver) { mutableStateOf<WorkEntry?>(null) }
     var workBusy by remember { mutableStateOf(false) }
     var workError by remember { mutableStateOf("") }
+    LaunchedEffect(historicalWork){
+        val row=historicalWork?:return@LaunchedEffect
+        val current=WeekStore.load(ctx)
+        year=row.year;week=row.week;weeks=current
+        if(current["${row.year}-W${row.week}"].orEmpty().count{it==row.entry}==1)editing=row.entry
+        else Toast.makeText(ctx,"Çalışma değişmiş. Güncel kaydı açın.",Toast.LENGTH_LONG).show()
+        onHistoricalWorkOpened()
+    }
     val correctionRevision by TeamCorrectionSync.changes.collectAsState()
     var recoveryPending by remember { mutableStateOf(runCatching{TeamCorrectionSync.pending(ctx)}.getOrDefault(false)) }
     LaunchedEffect(correctionRevision,workRevision){

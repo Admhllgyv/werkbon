@@ -623,7 +623,7 @@ class WorkUiRegressionTest {
     }
 
     @Test fun projectHistoryOpensTheRecordedWorkerAndExactWorkHours() {
-        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { ProjectsScreen(fixture) {} } }
+        compose.setContent { WerkbonTheme(getPrimaryColor("orange")) { WerkbonApp(fixture,initialTab=3) {} } }
         compose.onNodeWithText("G26001 · Antwerpen").performScrollTo().performClick()
         compose.onAllNodesWithText(original.worker).onFirst().performScrollTo().performClick()
         compose.onNodeWithText("Toplam çalışma").assertIsDisplayed()
@@ -635,6 +635,12 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("€200,00").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/28-project-history-work.png")
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
+        TeamCredentials.clear(context)
+        compose.onNodeWithText("Werkbon’da düzenle / sil").performScrollTo().performClick()
+        compose.onNodeWithText("Mola").performClick()
+        chooseClock("00","30")
+        compose.onNodeWithText("Kaydet").performScrollTo().performClick()
+        assertEquals(original.copy(pause=30),WeekStore.load(context).getValue("2026-W48").single())
     }
 
 

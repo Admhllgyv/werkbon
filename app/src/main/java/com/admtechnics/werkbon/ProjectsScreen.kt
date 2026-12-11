@@ -22,7 +22,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 @Composable
-fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
+internal fun ProjectsScreen(state: AppState, onEditWork: ((ReportWork) -> Unit)? = null, onChange: (AppState) -> Unit) {
     val ctx = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var newName by rememberSaveable { mutableStateOf("") }
@@ -97,7 +97,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
                 onChange(state.copy(projects = state.projects.toMutableList().also { it.removeAt(index) })); selectedIndex = null
             }, onExportProforma = { id ->
                 onChange(state.copy(proformas = state.proformas.map { if (it.id == id) it.copy(exported = true) else it }))
-            },initialEdit=selectedEdit)
+            },initialEdit=selectedEdit,onEditWork=onEditWork)
         }
     }
 }
@@ -106,7 +106,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
 private fun ProjectDetails(
     project: Project, state: AppState, weeks: Map<String, List<WorkEntry>>, expenses: Map<String, List<Expense>>,
     onDismiss: () -> Unit, onSave: (Project) -> Unit, onDelete: () -> Unit, onExportProforma: (String) -> Unit,
-    initialEdit:Boolean=false
+    initialEdit:Boolean=false,onEditWork:((ReportWork)->Unit)?=null
 ) {
     val ctx = LocalContext.current
     var edit by rememberSaveable(project) { mutableStateOf(initialEdit) }
@@ -280,6 +280,8 @@ private fun ProjectDetails(
                     }
                 }
             }
+            if(onEditWork!=null)AdmAction("Werkbon’da düzenle / sil",{onEditWork(row)},icon=Icons.Default.Edit)
+
         }
     }
 
