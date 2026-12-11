@@ -5,7 +5,7 @@ The owner reported slower tab transitions on RC24. Isolated branch `werkbon-2.5.
 - The RC24 Home screen rebuilt all historic Bestelling periods synchronously when the user returned to the tab, and repeated the same mail-evidence matching per week. Compute the summary off the UI thread, share verified mail matching for the batch, and retain the result across tab navigation while the input is unchanged.
 - Invoice pending-order review and foreground automatic draft preparation also compute off the UI thread. The latter rechecks the state, work and expense revisions, mail and invoice journal before publishing updates. Invoice protections and order-matching rules remain in force.
 - Show a single destination immediately instead of running the two full tab screens in a crossfade. Existing layout and edit routes remain in place. Added a regression that changes tabs with the UI animation clock frozen.
-- Five-stage CI and physical-phone timing comparison are separate. No change to Node code or production.
+- Source `953ed8904f70051826958c8f84caafe43fea9866` passed [all five GitHub jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48823552010) on the rerun after Maven Central temporarily returned HTTP 429. Local Android suite: 357 passed and APK signature matches RC24. [APK download](https://github.com/Admhllgyv/werkbon/actions/runs/48823552010/artifacts/16541984466) verified. [Matched package](https://github.com/Admhllgyv/werkbon/actions/runs/48823552010/artifacts/16543329057). Physical-phone timing remains open. RC24 portal is compatible. Node code and production were unchanged.
 
 # RC24 — isolated revision
 
