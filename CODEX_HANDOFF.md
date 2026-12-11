@@ -1,6 +1,6 @@
 # RC24 — isolated revision
 
-See [RC24 continuation](ADM_RC24_DEVIR_2026-12-11.md). Account, owner pay, pending Bestelling, local invoice visibility and portal earnings fixes. Schema 33. Same-source candidate verification and actual-device acceptance are separate. No live deployment.
+See [RC24 continuation](ADM_RC24_DEVIR_2026-12-11.md). Account, owner pay, pending Bestelling, local invoice visibility and portal earnings fixes. Schema 33. All five [GitHub jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48819327019) passed on `7dacb75afa5105fcbff98bdff4c2df9b2ad19209`. Download the [matched APK and Hostinger package](https://github.com/Admhllgyv/werkbon/actions/runs/48819327019/artifacts/16543485103). Local browser and isolated MariaDB confirmed replay-safe work, APK earnings projection and RC23 schema upgrade/restore. Physical phone upgrade, actual Hostinger setup, deferred Gmail and the remaining CRUD items in the RC24 handoff stay open. No live deployment.
 
 # 11 December — RC23 recovery after RC22 device acceptance
 
