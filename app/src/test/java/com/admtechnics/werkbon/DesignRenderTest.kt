@@ -193,7 +193,7 @@ class DesignRenderTest {
     @Test fun workEntryEditor() {
         launch(0)
         compose.onNodeWithText("Pazartesi").performClick()
-        compose.onNodeWithText(fixture.workers.first().name).performClick()
+        compose.onNode(hasText(fixture.workers.first().name) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
         captureScreenRoboImage("build/outputs/design/12-work-editor.png")
     }
@@ -216,6 +216,10 @@ class DesignRenderTest {
         compose.onNodeWithText("ADM'ye kalan").assertIsDisplayed()
         compose.onNodeWithText("Werkbon").performClick();compose.waitForIdle()
         val work=bounds("weekly-summary")
+        val workers=bounds("werkbon-worker-hours")
+        assertEquals(work.left,workers.left,0.01f)
+        assertEquals(work.right,workers.right,0.01f)
+        assertTrue("Worker totals are below the main hours band",workers.top>=work.bottom)
         assertEquals("Common header is identical across pages",header,bounds("adm-app-header"))
         assertEquals("Common navigation is identical across pages",nav,bounds("adm-app-nav"))
         assertTrue("Approved Home hero has revenue rows; Werkbon has a compact hours hero",home.height>work.height)

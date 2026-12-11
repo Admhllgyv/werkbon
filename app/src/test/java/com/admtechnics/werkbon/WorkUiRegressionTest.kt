@@ -89,7 +89,7 @@ class WorkUiRegressionTest {
 
     @Test fun firstOpenAfternoonSelectionKeepsTheExactHourAndMinute(){
         showMonday()
-        compose.onNodeWithText(original.worker).performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Bitiş").performClick()
         compose.onNodeWithContentDescription("17 saat").performClick()
         compose.onNodeWithText("Tamam").performScrollTo().performClick()
@@ -252,7 +252,7 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Kaydet").performScrollTo().performClick()
         val initial=WeekStore.load(context).getValue("2026-W48").single()
         assertEquals(6,initial.day)
-        compose.onNodeWithText(initial.worker).performScrollTo().performClick()
+        compose.onNode(hasText(initial.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Çalışan").performClick()
         compose.onNodeWithText(second.name).performClick()
         compose.onNodeWithText("Proje").performClick()
@@ -263,7 +263,7 @@ class WorkUiRegressionTest {
         val changed=WeekStore.load(context).getValue("2026-W48").single()
         assertEquals(initial.copy(worker=second.name,project=TeamProjectKeys.label(other),
             start=420,pause=30,end=945),changed)
-        compose.onNodeWithText(second.name).performScrollTo().performClick()
+        compose.onNode(hasText(second.name) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Çalışma kaydını sil").performScrollTo().performClick()
         compose.onNodeWithText("Sil").performClick()
         assertTrue(WeekStore.load(context).getValue("2026-W48").isEmpty())
@@ -281,7 +281,7 @@ class WorkUiRegressionTest {
             })
         } }
         compose.onNodeWithText("Pazartesi").performClick()
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Başlangıç").performClick()
         chooseClock("05","30")
         compose.onNodeWithText("Bitiş").performClick()
@@ -295,7 +295,7 @@ class WorkUiRegressionTest {
         compose.waitForIdle()
         val corrected=imported.copy(start=330,end=1020,pause=60)
         assertEquals(setOf(manual,corrected),WeekStore.load(context).getValue("2026-W48").toSet())
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Çalışma kaydını sil").performScrollTo().performClick()
         compose.onNodeWithText("Sil").performClick()
         compose.waitForIdle()
@@ -319,7 +319,7 @@ class WorkUiRegressionTest {
             })
         }}
         compose.onNodeWithText("Pazartesi").performClick()
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Mola").performClick()
         chooseClock("01","45")
         compose.onNodeWithText("Kaydet").performScrollTo().performClick()
@@ -335,7 +335,7 @@ class WorkUiRegressionTest {
 
     @Test fun changingPauseOnlyPersistsAfterSavingTheWorkSheet() {
         showMonday()
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Mola").performClick()
         compose.onNodeWithTag("work-clock").assertIsDisplayed()
         compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()
@@ -350,7 +350,7 @@ class WorkUiRegressionTest {
         val stored = WeekStore.load(context).getValue("2026-W48").single()
         assertEquals(original.copy(pause = 30), stored)
         assertEquals(8.25, stored.hours(), .001)
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("00:30").assertIsDisplayed()
     }
 
@@ -460,7 +460,7 @@ class WorkUiRegressionTest {
 
     @Test fun startTimeUsesCircularPickerAndCancelsWithoutSaving() {
         showMonday()
-        compose.onNodeWithText("Adem").performClick()
+        compose.onNode(hasText(original.worker) and hasContentDescription("Düzenle")).performScrollTo().performClick()
         compose.onNodeWithText("Başlangıç").performClick()
         compose.onNodeWithTag("work-clock").assertIsDisplayed()
         compose.onNodeWithText("Çalışmayı düzenle").assertDoesNotExist()

@@ -394,7 +394,7 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
         val workerHours = remember(entries) {
             entries.groupBy { it.worker }.mapValues { (_, rows) -> rows.sumOf { it.hours() } }
         }
-        if (workerHours.isNotEmpty()) AdmSummaryBand(expandToContent = true) {
+        if (workerHours.isNotEmpty()) AdmSummaryBand(expandToContent = true, semanticsTag = "werkbon-worker-hours") {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),

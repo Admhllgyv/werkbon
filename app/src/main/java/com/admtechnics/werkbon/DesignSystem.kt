@@ -386,13 +386,13 @@ fun admChromeBrush(): Brush = Brush.linearGradient(listOf(
 
 /** Both weekly overview pages reserve exactly the same band, including at larger text sizes. */
 @Composable
-fun AdmSummaryBand(modifier: Modifier = Modifier, expandToContent: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun AdmSummaryBand(modifier: Modifier = Modifier, expandToContent: Boolean = false, semanticsTag: String = "weekly-summary", content: @Composable BoxScope.() -> Unit) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val height = 92.dp * fontScale
     // Keep the existing one-row Werkbon/Home band identical. Multi-row team totals
     // need a minimum, not a fixed height, so larger font settings never hide costs.
     val sizing = if (expandToContent) Modifier.heightIn(min = height) else Modifier.height(height)
-    Box(modifier.fillMaxWidth().then(sizing).testTag("weekly-summary")
+    Box(modifier.fillMaxWidth().then(sizing).testTag(semanticsTag)
         .clip(RoundedCornerShape(16.dp)).background(admChromeBrush()),
         contentAlignment = Alignment.Center, content = content)
 }
