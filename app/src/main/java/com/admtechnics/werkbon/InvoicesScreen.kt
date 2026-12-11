@@ -153,9 +153,16 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val weeklyPlan=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot){
         WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot)
     }
-    val pendingOrders=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot,mailSnapshot){
-        val historyPlan=WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot,includeInvoiceHistory=true)
-        WeeklyInvoiceDrafts.pendingOrders(state,historyPlan,mailSnapshot)
+    var pendingOrders by remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot,mailSnapshot){
+        mutableStateOf(emptyList<PendingBestelling>())
+    }
+    LaunchedEffect(state,selectedYear,selectedWeek,weekData,expenseSnapshot,mailSnapshot){
+        val year=selectedYear
+        val week=selectedWeek
+        pendingOrders=withContext(Dispatchers.Default){
+            val historyPlan=WeeklyFinance.plan(state,year,week,weekData,expenseSnapshot,includeInvoiceHistory=true)
+            WeeklyInvoiceDrafts.pendingOrders(state,historyPlan,mailSnapshot)
+        }
     }
     val automaticOffers=remember(state,weeklyPlan,mailSnapshot){WeeklyInvoiceDrafts.offers(state,weeklyPlan,mailSnapshot)}
     val activeDraft=state.invoiceDrafts.singleOrNull{it.id==draftId}

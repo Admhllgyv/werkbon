@@ -280,6 +280,19 @@ class DesignRenderTest {
         compose.onNodeWithText("Bestelling PDF seç").assertIsEnabled()
     }
 
+    @Test fun leavingHomeShowsOnlyTheSelectedScreenWithoutWaitingForAnAnimation(){
+        launch(7)
+        compose.onNodeWithText("Hızlı işlemler").assertExists()
+        compose.mainClock.autoAdvance=false
+        try{
+            compose.onNodeWithTag("adm-nav-3",useUnmergedTree=true).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Hızlı işlemler").assertDoesNotExist()
+            compose.onNodeWithText("Yeni proje ekle").assertExists()
+        }finally{compose.mainClock.autoAdvance=true}
+    }
+
     @Test fun approvedHomeActionsAndOperationsAreReachable(){
         launch(7)
         compose.onNodeWithText("Bekleyen onaylar").performScrollTo().performClick()

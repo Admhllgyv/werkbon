@@ -1,3 +1,12 @@
+# RC25 — Android navigation performance
+
+The owner reported slower tab transitions on RC24. Isolated branch `werkbon-2.5.1-rc25-performance` starts at `9a710f5`. RC24 and the live branches stay unchanged. APK versionCode 54, portal schema 33.
+
+- The RC24 Home screen rebuilt all historic Bestelling periods synchronously when the user returned to the tab, and repeated the same mail-evidence matching per week. Compute the summary off the UI thread, share verified mail matching for the batch, and retain the result across tab navigation while the input is unchanged.
+- Invoice pending-order review and foreground automatic draft preparation also compute off the UI thread. The latter rechecks the state, work and expense revisions, mail and invoice journal before publishing updates. Invoice protections and order-matching rules remain in force.
+- Show a single destination immediately instead of running the two full tab screens in a crossfade. Existing layout and edit routes remain in place. Added a regression that changes tabs with the UI animation clock frozen.
+- Five-stage CI and physical-phone timing comparison are separate. No change to Node code or production.
+
 # RC24 — isolated revision
 
 See [RC24 continuation](ADM_RC24_DEVIR_2026-12-11.md). Account, owner pay, pending Bestelling, local invoice visibility and portal earnings fixes. Schema 33. All five [GitHub jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48819327019) passed on `7dacb75afa5105fcbff98bdff4c2df9b2ad19209`. Download the [matched APK and Hostinger package](https://github.com/Admhllgyv/werkbon/actions/runs/48819327019/artifacts/16543485103). Local browser and isolated MariaDB confirmed replay-safe work, APK earnings projection and RC23 schema upgrade/restore. Physical phone upgrade, actual Hostinger setup, deferred Gmail and the remaining CRUD items in the RC24 handoff stay open. No live deployment.

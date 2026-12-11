@@ -13,8 +13,9 @@ internal object WeeklyInvoiceDrafts {
         fun create()=InvoiceDraft(UUID.randomUUID().toString(),source.label,source.year,source.week,
             reference,"",null,0.0,false,origin)
     }
-    fun offers(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<Offer>{
-        val matches=BestellingInbox.reviewMatches(state,mail).filter{it.ready}
+    fun offers(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot,
+        reviewed:List<BestellingMailMatch> = BestellingInbox.reviewMatches(state,mail)):List<Offer>{
+        val matches=reviewed.filter{it.ready}
         return plan.sources.mapNotNull{source->
             val customer=source.customer
             val vat=WeeklyFinance.vatId(customer)
@@ -46,10 +47,11 @@ internal object WeeklyInvoiceDrafts {
             Offer(source,InvoiceDraftOrigin(source.key,source.fingerprint,vat,source.subtotal,approval),match)
         }
     }
-    fun pendingOrders(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<PendingBestelling>{
+    fun pendingOrders(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot,
+        reviewed:List<BestellingMailMatch> = BestellingInbox.reviewMatches(state,mail)):List<PendingBestelling>{
         val sources=plan.sources.filter{it.customer.workflow.bestellingRequired&&!fullyInvoiced(state,it)}
         val eligible=sources.filter{BillitManager.duplicateWork(state,it.label,it.year,it.week)==null}
-        val ready=offers(state,WeeklyFinance.Plan(eligible,emptyList()),mail).map{it.source.key}.toSet()
+        val ready=offers(state,WeeklyFinance.Plan(eligible,emptyList()),mail,reviewed).map{it.source.key}.toSet()
         return sources.filter{it.key !in ready}.map{source->
             val keys=WeeklyFinance.keys(state,source).map{WeeklyFinance.digest(it,WeeklyFinance.vatId(source.customer))}
             val key=WeeklyFinance.digest(source.key,WeeklyFinance.vatId(source.customer))

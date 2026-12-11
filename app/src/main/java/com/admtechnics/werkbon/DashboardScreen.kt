@@ -22,11 +22,42 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+internal data class DashboardOrders(val pending:List<PendingBestelling>,val readyMail:List<BestellingMailMatch>)
+
+@Composable
+internal fun rememberDashboardOrders(state:AppState):DashboardOrders? {
+    val context=LocalContext.current
+    val workRevision by WeekStore.changes.collectAsState()
+    val expenseRevision by ExpenseStore.changes.collectAsState()
+    val mail by BestellingInbox.snapshot.collectAsState()
+    var result by remember(context,state,workRevision,expenseRevision,mail){mutableStateOf<DashboardOrders?>(null)}
+    LaunchedEffect(context,state,workRevision,expenseRevision,mail){
+        result=withContext(Dispatchers.IO){
+            val matching=BestellingInbox.reviewMatches(state,mail)
+            val readyMail=matching.filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
+            if(state.customers.none{it.workflow.bestellingRequired})return@withContext DashboardOrders(emptyList(),readyMail)
+            val work=WeekStore.load(context)
+            val costs=ExpenseStore.load(context)
+            val sources=work.flatMap{(key,rows)->
+                coroutineContext.ensureActive()
+                val year=key.substringBefore("-W").toIntOrNull()?:return@flatMap emptyList()
+                val week=key.substringAfter("-W").toIntOrNull()?:return@flatMap emptyList()
+                if(year !in 1900..9999||week !in 1..LocalDate.of(year,12,28).get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+                    return@flatMap emptyList()
+                WeeklyFinance.plan(state,year,week,rows,costs[key].orEmpty(),includeInvoiceHistory=true).sources
+            }
+            DashboardOrders(WeeklyInvoiceDrafts.pendingOrders(state,WeeklyFinance.Plan(sources,emptyList()),mail,matching),readyMail)
+        }
+    }
+    return result
+}
 
 @Composable
 internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier){
@@ -37,12 +68,11 @@ internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier)
 }
 
 @Composable
-fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit={_,_->navigate(0)},onChange:(AppState)->Unit={}){
+internal fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit={_,_->navigate(0)},onChange:(AppState)->Unit={},orders:DashboardOrders?=null){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val backup by remember(ctx){BackupManager.observe(ctx)}.collectAsState()
     val sync by TeamForegroundSync.status.collectAsState()
-    val mail by BestellingInbox.snapshot.collectAsState()
     var year by rememberSaveable{mutableStateOf(WeekNav.year)}
     var week by rememberSaveable{mutableStateOf(WeekNav.week)}
     val workRevision by WeekStore.changes.collectAsState()
@@ -56,21 +86,9 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
     val docs=remember(year,week,state,workRevision){DocumentStore.load(ctx).filter{it.year==year&&it.week==week}}
     val pros=state.visibleProformas.filter{it.year==year&&it.week==week}
     val invs=state.visibleInvoices.filter{it.workYear==year&&it.workWeek==week}
-    val pendingOrders=remember(state,workRevision,expenseRevision,mail){
-        if(state.customers.none{it.workflow.bestellingRequired})return@remember emptyList()
-        val allWork=WeekStore.load(ctx)
-        val allCosts=ExpenseStore.load(ctx)
-        allWork.flatMap{(key,rows)->
-            val y=key.substringBefore("-W").toIntOrNull()?:return@flatMap emptyList()
-            val w=key.substringAfter("-W").toIntOrNull()?:return@flatMap emptyList()
-            if(y !in 1900..9999||w !in 1..LocalDate.of(y,12,28).get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))
-                return@flatMap emptyList()
-            WeeklyInvoiceDrafts.pendingOrders(state,WeeklyFinance.plan(state,y,w,rows,allCosts[key].orEmpty(),includeInvoiceHistory=true),mail)
-        }
-    }
-    val approvals=pendingOrders.filterNot{it.decision.closed}
-    val closedOrders=pendingOrders.filter{it.decision.closed}
-    val readyMail=BestellingInbox.reviewMatches(state,mail).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
+    val approvals=orders?.pending.orEmpty().filterNot{it.decision.closed}
+    val closedOrders=orders?.pending.orEmpty().filter{it.decision.closed}
+    val readyMail=orders?.readyMail.orEmpty()
     var documentProject by rememberSaveable{mutableStateOf<String?>(null)}
     var sheet by remember{mutableStateOf("")}
     var activePdf by remember{mutableStateOf<File?>(null)}
@@ -122,7 +140,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
         }
         AdmSection("Hızlı işlemler",Icons.Default.Assignment)
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            HomeTile("Bekleyen onaylar",Icons.Default.TaskAlt,Modifier.weight(1f),(approvals.size+sync.waiting).toString()){sheet="approvals"}
+            HomeTile("Bekleyen onaylar",Icons.Default.TaskAlt,Modifier.weight(1f),orders?.let{(approvals.size+sync.waiting).toString()}){sheet="approvals"}
             HomeTile("Çalışma ekle",Icons.Default.Add,Modifier.weight(1f)){sheet="work"}
         }
         Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -168,7 +186,8 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
                 (0..6).forEach{d->AdmListRow(dayTr[d],start.plusDays(d.toLong()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),Icons.Default.CalendarToday,onClick={goQuick(action,d)})}
             }
             "approvals"->{
-                if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
+                if(orders==null)Text("Bekleyen kayıtlar yükleniyor…")
+                else if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
                 approvals.forEach{r->
                     PendingBestellingRow(r,onOpen={chooseWeek(r.source.year,r.source.week);go(5)}){note,closed->
                         onChange(WeeklyInvoiceDrafts.changePending(state,r,note,closed))

@@ -5,8 +5,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -139,14 +137,25 @@ class MainActivity : ComponentActivity() {
             val financeJournalRevision by BillitInvoiceJournal.changes.collectAsState()
             LaunchedEffect(current,foreground,reload,financeWorkRevision,financeExpenseRevision,financeMail,financeJournalRevision,saveError){
                 if(current==null||!foreground||saveError!=null)return@LaunchedEffect
-                runCatching{DataFiles.withLock{
-                    TeamCorrectionSync.requireLocalDraftStable(ctx)
-                    BillitInvoiceJournal.requireClear(ctx)
-                    if(Store.load(ctx)==current&&state==current){
-                        val next=WeeklyInvoiceDrafts.prepareForeground(ctx,current,financeMail)
-                        if(next!=current){Store.save(ctx,next);state=next}
+                try {
+                    val workRevision=financeWorkRevision
+                    val expenseRevision=financeExpenseRevision
+                    val journalRevision=financeJournalRevision
+                    val mail=financeMail
+                    val next=withContext(Dispatchers.IO){WeeklyInvoiceDrafts.prepareForeground(ctx,current,mail)}
+                    if(next==current)return@LaunchedEffect
+                    DataFiles.withLock{
+                        TeamCorrectionSync.requireLocalDraftStable(ctx)
+                        BillitInvoiceJournal.requireClear(ctx)
+                        if(state==current&&WeekStore.changes.value==workRevision&&
+                            ExpenseStore.changes.value==expenseRevision&&BillitInvoiceJournal.changes.value==journalRevision&&
+                            BestellingInbox.snapshot.value==mail&&Store.load(ctx)==current){
+                            Store.save(ctx,next)
+                            state=next
+                        }
                     }
-                }}.onFailure{android.util.Log.w("ADM-Finance","Automatic draft preparation deferred")}
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){android.util.Log.w("ADM-Finance","Automatic draft preparation deferred")}
             }
             LaunchedEffect(current!=null,foreground,reload) {
                 if(current==null||!foreground)return@LaunchedEffect
@@ -277,30 +286,32 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     BackHandler(enabled = tab != 7) { focus.clearFocus(); target=""; tab = 7 }
+    val dashboardOrders=rememberDashboardOrders(state)
     val heading = appTabs.firstOrNull { it.id == tab }?.heading ?: "İş Yönetimi"
     Scaffold(containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { AdmAppHeader(heading) },
         bottomBar = { AdmNavigation(tab) { focus.clearFocus(); target=""; tab = it } }) { padding ->
-        Crossfade(targetState = tab, animationSpec = tween(160), label = "Sayfa geçişi",
-            modifier = Modifier.fillMaxSize().padding(padding).imePadding()) { visibleTab ->
-            when (visibleTab) {
-                0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day,
-                    historicalWork=historicalWork,onHistoricalWorkOpened={historicalWork=null})
-                1 -> OzetScreen(state, "Özet")
-                2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;"signatures"->6;"corrections"->7;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
-                3 -> ProjectsScreen(state,onEditWork={row->
-                    WeekNav.year=row.year;WeekNav.week=row.week
-                    historicalWork=row;target="";tab=0
-                },onChange=onChange)
-                4 -> ProformaScreen(state, onChange, "Proforma", onOrderPdf = { requestOrderPdf = true; tab = 5 },
-                    onProjects={focus.clearFocus();target="";tab=3})
-                5 -> InvoicesScreen(state, onChange, "Faturalar", requestOrderPdf) { requestOrderPdf = false }
-                6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored, portalConnection = target == "portal-settings")
-                else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->
-                    focus.clearFocus();target=action;day=selectedDay
-                    tab=when(action){"timewax","pending","leave","missing","signatures","corrections"->2;"portal-settings"->6;else->0}
-                },onChange=onChange)
+        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            key(tab) {
+                when (tab) {
+                    0 -> WerkbonScreen(state, "Werkbon", initialAction=target,initialDay=day,
+                        historicalWork=historicalWork,onHistoricalWorkOpened={historicalWork=null})
+                    1 -> OzetScreen(state, "Özet")
+                    2 -> TeamHubScreen(state, onChange,initialSection=when(target){"timewax"->5;"pending"->0;"leave"->3;"missing"->2;"signatures"->6;"corrections"->7;else->-1},onQuickWork={date->WeekNav.year=date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR);WeekNav.week=date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);target="work";day=date.dayOfWeek.value-1;tab=0})
+                    3 -> ProjectsScreen(state,onEditWork={row->
+                        WeekNav.year=row.year;WeekNav.week=row.week
+                        historicalWork=row;target="";tab=0
+                    },onChange=onChange)
+                    4 -> ProformaScreen(state, onChange, "Proforma", onOrderPdf = { requestOrderPdf = true; tab = 5 },
+                        onProjects={focus.clearFocus();target="";tab=3})
+                    5 -> InvoicesScreen(state, onChange, "Faturalar", requestOrderPdf) { requestOrderPdf = false }
+                    6 -> SettingsScreen(state, onChange, "Ayarlar", onRestored, portalConnection = target == "portal-settings")
+                    else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->
+                        focus.clearFocus();target=action;day=selectedDay
+                        tab=when(action){"timewax","pending","leave","missing","signatures","corrections"->2;"portal-settings"->6;else->0}
+                    },onChange=onChange,orders=dashboardOrders)
+                }
             }
         }
     }
