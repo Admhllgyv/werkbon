@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Read-only pilot diagnostics; keys, phone and reply content never enter the response. */
@@ -20,6 +21,9 @@ internal fun TeamWhatsAppPanel() {
     var result by remember(refresh) { mutableStateOf<JSONObject?>(null) }
     var loading by remember(refresh) { mutableStateOf(connection != null) }
     var error by remember(refresh) { mutableStateOf("") }
+    val scope=rememberCoroutineScope()
+    var checking by remember{mutableStateOf(false)}
+    var checkResult by remember{mutableStateOf("")}
     LaunchedEffect(connection, refresh) {
         if (connection == null) return@LaunchedEffect
         try {
@@ -35,6 +39,24 @@ internal fun TeamWhatsAppPanel() {
         Text("Bağlantı durumunu ve işlenen bildirimleri gösterir.", style = MaterialTheme.typography.bodySmall)
         if (connection == null) Text("Önce Ekip → Hesaplar ve senkronizasyon bölümünden sunucuya bağlanın.", color = MaterialTheme.colorScheme.error)
         else AdmAction("Yenile", { refresh++ }, icon = Icons.Default.Refresh, primary = false, enabled = !loading)
+        if(connection!=null)AdmAction("Meta bağlantısını dene",{
+            checking=true
+            checkResult=""
+            scope.launch {
+                try{
+                    checkResult=when(TeamApi(connection).json("/api/admin/whatsapp-connection-check").optString("status")){
+                        "verified"->"Meta, gönderici hesabına erişimi doğruladı. Mesaj teslimi ayrı denenir."
+                        "not_configured"->"Meta bağlantı ayarları eksik."
+                        "rejected"->"Meta erişimi reddetti. Anahtarı ve gönderici ayarını kontrol edin."
+                        "rate_limited"->"Meta geçici istek sınırına ulaştı."
+                        else->"Meta bağlantısı doğrulanamadı."
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){checkResult="Bağlantı denemesi için uyumlu portal sürümü gerekli."}
+                finally{checking=false}
+            }
+        },icon=Icons.Default.VerifiedUser,primary=false,enabled=!checking)
+        if(checkResult.isNotBlank())Text(checkResult,style=MaterialTheme.typography.bodySmall)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }

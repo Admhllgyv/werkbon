@@ -157,6 +157,7 @@ class FinanceUiRegressionTest {
         }
         compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("PDF işlemleri").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("PDF işlemleri").performScrollTo().performClick()
         compose.onNodeWithText("Görüntüle").assertIsDisplayed()
         compose.onNodeWithText("İndir ve kaydet").assertIsDisplayed()
@@ -165,6 +166,7 @@ class FinanceUiRegressionTest {
         compose.onNodeWithText("Kapat").performClick()
         compose.onNodeWithText(projectLabel).performScrollTo().performClick()
         compose.onNodeWithText("Proforma ayrıntıları").assertIsDisplayed()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("PDF işlemleri").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("PDF işlemleri").performScrollTo().performClick()
         compose.onNodeWithText("Görüntüle").assertIsDisplayed()
         assertArrayEquals("Reopening must preserve the exact original PDF", originalBytes, file.readBytes())

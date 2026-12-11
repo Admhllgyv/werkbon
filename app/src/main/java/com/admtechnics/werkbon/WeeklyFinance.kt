@@ -83,7 +83,7 @@ internal object WeeklyFinance {
         val records=state.proformas.toMutableList()
         val warnings=plan.warnings.toMutableList()
         for(source in plan.sources.filter{it.customer.proformaRequired}){
-            val existing=records.filter{samePeriod(state,it,source)}
+            val existing=records.filter{!state.isReleasedSandboxProforma(it)&&samePeriod(state,it,source)}
             if(existing.isEmpty()){
                 if(keys(state,source).none{it in state.suppressedProformas})records.add(source.proforma(vat=previousVat(state,source)))
                 continue
@@ -109,13 +109,13 @@ internal object WeeklyFinance {
     fun sourceFor(state:AppState,plan:Plan,record:Proforma):Source? =
         plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
             proformaMatchesCustomer(record,source.customer)&&requiresProforma(state,record)&&
-            state.proformas.count{samePeriod(state,it,source)}==1}
+            state.billingProformas.count{samePeriod(state,it,source)}==1}
     /** An unsent draft can be repaired from a unique current work source even when its old VAT snapshot differs.
      * A caller must explicitly confirm that change; exported/referenced/invoiced originals never qualify. */
     fun sourceForEdit(state:AppState,plan:Plan,record:Proforma):Source? =
         if(!record.canEditLocally()||state.proformas.singleOrNull{it.id==record.id}!=record)null
         else plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
-            requiresProforma(state,record)&&state.proformas.count{samePeriod(state,it,source)}==1}
+            requiresProforma(state,record)&&state.billingProformas.count{samePeriod(state,it,source)}==1}
     fun edit(state:AppState,record:Proforma,source:Source,note:String,vat:Double,rebindCustomer:Boolean=false):AppState{
         require(state.proformas.singleOrNull{it.id==record.id}==record&&record.canEditLocally())
         require(sourceForEdit(state,Plan(listOf(source),emptyList()),record)==source)

@@ -1,3 +1,12 @@
+# RC26 — sandbox correction, WhatsApp diagnostics and PDF responsiveness
+
+Isolated from RC25 `3dcd404`. Android versionCode 55 and portal schema 33. RC25 navigation changes are included. No live deployment, invoice reversal or messages performed.
+
+- One verified sandbox-only release retains the original invoice and its documents. The owner removes the document in Billit Sandbox first. APK uses the original bound sandbox account and requires both exact order-number and external-key queries to return empty before unlocking the related work. A separate deterministic sandbox replacement key preserves retry safety. Official invoices retain their current restrictions.
+- The APK WhatsApp screen can request an authenticated read-only Meta sender check from the matching portal. This measures account access. Actual message delivery and inbound webhook acceptance remain separate.
+- Proforma original checks and rendering and PDF Downloads writes run off the UI thread. The existing designs and stale document checks remain.
+- Five-stage CI and device acceptance pending.
+
 # RC25 — Android navigation performance
 
 The owner reported slower tab transitions on RC24. Isolated branch `werkbon-2.5.1-rc25-performance` starts at `9a710f5`. RC24 and the live branches stay unchanged. APK versionCode 54, portal schema 33.

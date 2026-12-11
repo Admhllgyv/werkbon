@@ -46,7 +46,7 @@ fun matchingInvoiceProformas(
     val selectedProject = resolveProject(state, projectLabel) ?: return emptyList()
     if (state.projects.count { it.code.trim().equals(selectedProject.code.trim(), true) } != 1) return emptyList()
     val selectedCustomer = customerForProject(state, projectLabel) ?: return emptyList()
-    return state.proformas.filter { record ->
+    return state.billingProformas.filter { record ->
         val project = resolveProject(state, record.projectName)
         val customer = customerForProject(state, record.projectName)
         !record.testArchived && project == selectedProject && customer == selectedCustomer && proformaMatchesCustomer(record, selectedCustomer) && record.year == year && record.week == week &&

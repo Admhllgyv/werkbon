@@ -27,6 +27,36 @@ class BillitInvoiceJournalTest{
             projects=listOf(Project("P001","Site","Synthetic")),sentInvoices=emptyList(),proformas=emptyList(),
             billitApiKey="synthetic-key",billitPartyId="12"))
     }
+    @Test fun verifiedSandboxWithdrawalReopensOnlyThatPeriodAndKeepsEvidence() {
+        val original=invoice.copy(billitOrderId=5,billitExternalKey=pending().key)
+        val state=Store.load(ctx).copy(sentInvoices=listOf(original))
+        val connection=BillitLiveConnection("test-key","12")
+        val response=JSONObject().put("Items",org.json.JSONArray())
+        var calls=0
+        SandboxInvoiceWithdrawal.verifyAbsent(connection,state,original){_,_,environment->
+            assertEquals(InvoiceEnvironment.SANDBOX,environment)
+            calls++
+            response
+        }
+        assertEquals(2,calls)
+        assertThrows(IllegalArgumentException::class.java){
+            SandboxInvoiceWithdrawal.verifyAbsent(BillitLiveConnection("test-key","13"),state,original){_,_,_->error("Unexpected request")}
+        }
+        assertThrows(IllegalStateException::class.java){
+            SandboxInvoiceWithdrawal.verifyAbsent(connection,state,original){_,_,_->
+                JSONObject().put("Items",org.json.JSONArray().put(order(pending())))
+            }
+        }
+        val released=SandboxInvoiceWithdrawal.release(state,original)
+        Store.save(ctx,released)
+        assertEquals(listOf(original),Store.load(ctx).sentInvoices)
+        assertNull(BillitManager.duplicateWork(Store.load(ctx),original.projectName,2026,48))
+        TeamImport.checkInvoice(Store.load(ctx),original.projectName,java.time.LocalDate.of(2026,11,23))
+        assertFalse(SandboxInvoiceWithdrawal.available(released,original))
+        assertFalse(SandboxInvoiceWithdrawal.available(state,original.copy(environment=InvoiceEnvironment.PRODUCTION)))
+        assertNotEquals(pending().key,PendingBillitInvoice.key(invoice.copy(sandboxReplacement=true),"12"))
+    }
+
     @Test fun reservationSurvivesProcessBoundaryAndCannotBeReplaced(){
         val p=pending();BillitInvoiceJournal.reserve(ctx,p)
         assertEquals(p,BillitInvoiceJournal.read(ctx))

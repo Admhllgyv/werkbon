@@ -19,7 +19,7 @@ internal data class PendingBillitInvoice(val invoice:SentInvoice,val partyId:Str
         fun key(invoice:SentInvoice,partyId:String):String= "ADM"+digest(JSONArray(listOf(
             "weekly-invoice-v1",invoice.environment.name,partyId,
             invoice.workCustomerVat.uppercase(Locale.ROOT),invoice.workProjectCode.trim().uppercase(Locale.ROOT),
-            invoice.workYear,invoice.workWeek)).toString())
+            invoice.workYear,invoice.workWeek)+if(invoice.sandboxReplacement)listOf("sandbox-replacement") else emptyList()).toString())
         fun create(invoice:SentInvoice,partyId:String,subtotal:Double):PendingBillitInvoice =
             PendingBillitInvoice(invoice,partyId,subtotal,key(invoice,partyId)).also{it.validate()}
         fun parse(j:JSONObject):PendingBillitInvoice {
@@ -27,7 +27,7 @@ internal data class PendingBillitInvoice(val invoice:SentInvoice,val partyId:Str
             val row=j.getJSONObject("invoice")
             val invoice=SentInvoice(row.getString("number"),row.getString("date"),row.getString("customer"),row.getString("project"),
                 row.getDouble("total"),row.getString("reference"),row.getInt("year"),row.getInt("week"),row.getString("projectCode"),
-                row.getString("customerVat"),InvoiceEnvironment.valueOf(row.getString("environment")))
+                row.getString("customerVat"),InvoiceEnvironment.valueOf(row.getString("environment")),sandboxReplacement=row.optBoolean("sandboxReplacement"))
             return PendingBillitInvoice(invoice,j.getString("partyId"),j.getDouble("subtotal"),j.getString("key"),j.getLong("orderId")).also{it.validate()}
         }
     }
@@ -38,6 +38,7 @@ internal data class PendingBillitInvoice(val invoice:SentInvoice,val partyId:Str
             invoice.workWeek in 1..LocalDate.of(invoice.workYear,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
         require(invoice.workProjectCode.isNotBlank()&&invoice.workCustomerVat.isNotBlank()&&invoice.customerName.isNotBlank()&&invoice.projectName.isNotBlank())
         require(listOf(invoice.invoiceNumber,invoice.date,invoice.customerName,invoice.projectName,invoice.reference,invoice.workProjectCode,invoice.workCustomerVat).all{it.length<=500&&it.none{c->c.isISOControl()}})
+        require(!invoice.sandboxReplacement||invoice.environment==InvoiceEnvironment.SANDBOX)
         require(subtotal.isFinite()&&subtotal>0&&invoice.amount.isFinite()&&invoice.amount>=subtotal-.005&&invoice.amount>0)
         require(invoice.billitOrderId==0L&&invoice.billitExternalKey.isEmpty()&&!invoice.testArchived&&orderId in 0..Int.MAX_VALUE.toLong()&&key==key(invoice,partyId))
     }
@@ -45,7 +46,7 @@ internal data class PendingBillitInvoice(val invoice:SentInvoice,val partyId:Str
         .put("invoice",JSONObject().put("number",invoice.invoiceNumber).put("date",invoice.date).put("customer",invoice.customerName)
             .put("project",invoice.projectName).put("total",invoice.amount).put("reference",invoice.reference)
             .put("year",invoice.workYear).put("week",invoice.workWeek).put("projectCode",invoice.workProjectCode)
-            .put("customerVat",invoice.workCustomerVat).put("environment",invoice.environment.name))
+            .put("customerVat",invoice.workCustomerVat).put("environment",invoice.environment.name).put("sandboxReplacement",invoice.sandboxReplacement))
     /** Verify the full returned order, not merely an HTTP status or an invoice number. */
     fun verifiedId(row:JSONObject):Long{
         validate()
@@ -81,7 +82,7 @@ internal object BillitInvoiceJournal{
         check(current.sentInvoices.none{it.invoiceNumber.equals(p.invoice.invoiceNumber,true)}){"Fatura numarası zaten kayıtlı."}
         check(BillitManager.duplicateWork(current,p.invoice.projectName,p.invoice.workYear,p.invoice.workWeek)==null){"Bu çalışma daha önce faturalanmış."}
         val reference=p.invoice.reference.substringBefore('/').trim()
-        check(reference.isBlank()||current.sentInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş numarası zaten kayıtlı."}
+        check(reference.isBlank()||current.billingInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş numarası zaten kayıtlı."}
         write(ctx,p)
     }
     fun acknowledge(ctx:Context,p:PendingBillitInvoice,id:Long):PendingBillitInvoice=DataFiles.withLock{
@@ -105,7 +106,7 @@ internal object BillitInvoiceJournal{
         if(byNumber.isEmpty()){
             check(BillitManager.duplicateWork(current,confirmed.projectName,confirmed.workYear,confirmed.workWeek)==null){"Yerel çalışma başka faturaya bağlı; kayıtlar korunuyor."}
             val reference=confirmed.reference.substringBefore('/').trim()
-            check(reference.isBlank()||current.sentInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş başka faturaya bağlı."}
+            check(reference.isBlank()||current.billingInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş başka faturaya bağlı."}
             val merged=current.copy(sentInvoices=current.sentInvoices+confirmed)
             Store.save(ctx,linkInvoicedProforma(merged,confirmed,p.subtotal))
         }

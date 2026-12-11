@@ -32,7 +32,7 @@ internal object TeamImport {
         val year = date.get(IsoFields.WEEK_BASED_YEAR)
         val week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         // Historical invoice identity still matters if its customer was later renamed or removed.
-        val historicalMatch = state.sentInvoices.any { invoice ->
+        val historicalMatch = state.billingInvoices.any { invoice ->
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoice.invoiceNumber)
             val invoiceYear = invoice.workYear.takeIf { it > 0 } ?: period?.groupValues?.get(1)?.toIntOrNull()
             val invoiceWeek = invoice.workWeek.takeIf { it > 0 } ?: period?.groupValues?.get(2)?.toIntOrNull()

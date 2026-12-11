@@ -9,6 +9,7 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminde
 import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {checkWhatsAppConnection} from './whatsapp-connection-check.mjs';
 import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
@@ -59,7 +60,7 @@ function sessionToken(req) {
   return sessionCookie(req);
 }
 
-export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch, timewaxFetch=globalThis.fetch }) {
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch, timewaxFetch=globalThis.fetch,whatsappCheckFetch=globalThis.fetch }) {
   const app = express();
   app.disable('x-powered-by');
   // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
@@ -1024,6 +1025,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   // Read-only readiness and actual pilot processing counts. Never return tokens,
   // phone numbers, confirmation codes, raw messages or reply bodies.
+  read('get','/api/admin/whatsapp-connection-check',true,()=>checkWhatsAppConnection(config,whatsappCheckFetch));
   read('get','/api/admin/whatsapp-status',true,async()=>{
     const phones=pilotPhones(config);
     const checks={

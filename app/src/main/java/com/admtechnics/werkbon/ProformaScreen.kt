@@ -14,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -33,6 +36,8 @@ internal fun ProformaScreen(
     onProjects: (() -> Unit)? = null
 ) {
     val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var generatingPdf by remember{mutableStateOf(false)}
     var year by rememberSaveable{mutableStateOf(WeekNav.year)}
     var week by rememberSaveable{mutableStateOf(WeekNav.week)}
     val weekKey=year.toString()+"-W"+week
@@ -78,33 +83,44 @@ internal fun ProformaScreen(
         val source=WeeklyFinance.sourceForEdit(state,plan,record)
         vatChoice=record.vatRate?.takeIf{source!=null&&proformaMatchesCustomer(record,source.customer)}?.let{"%"+it.toInt()}.orEmpty()
     }
-    fun openPdf(record:Proforma){
+    fun openPdf(record:Proforma,verifiedOriginal:File?=null){
         if(record.canEditLocally()&&record.autoSource.isNotBlank()){
             val source=WeeklyFinance.sourceFor(state,plan,record)
             if(source==null||source.fingerprint!=record.autoFingerprint){
                 notice="Güncel Werkbon ile belge eşleşmiyor. Önce haftayı yenileyin.";failed=true;return
             }
         }
-        val original=runCatching{originalProformaPdf(ctx,record)}.getOrNull()
+        val original=verifiedOriginal
         if(original!=null){selected="";pdfRecord=record;activePdf=original;return}
         if(!record.canEditLocally()){notice="Bu belgenin orijinal PDF dosyası bulunamadı.";failed=true;return}
         if(record.vatRate==null||record.autoSource.isBlank()){startEdit(record);return}
-        var prepared:Pair<Proforma,File>?=null
-        if(mutate{current,sourcePlan->
-            val row=current.proformas.singleOrNull{it.id==record.id}?:error("Belge bulunamadı.")
-            check(row==record&&row.canEditLocally()){"Belge değişti; yeniden açın."}
-            val source=WeeklyFinance.sourceFor(current,sourcePlan,row)?:error("Güncel çalışma kaydıyla eşleşmedi.")
-            check(row.autoSource==source.key&&row.autoFingerprint==source.fingerprint){"Önce belgeyi güncelleyin."}
-            val vat=row.vatRate?:error("BTW seçin.")
-            val tax=r2(source.subtotal*vat/100.0)
-            val file=createProformaPdfFile(ctx,current,source.label,year,week,source.hours,source.rate,
-                r2(source.hours*source.rate),source.expenses,source.subtotal,vat,tax,r2(source.subtotal+tax),row.note,writePdf)
-            val snapshot=DocumentStore.record(ctx,DocumentType.PROFORMA,source.project.code,source.label,year,week,file,row.id)
-            val saved=DocumentStore.file(ctx,snapshot)?:error("PDF doğrulanamadı.")
-            val updated=row.copy(pdfId=snapshot.id)
-            prepared=updated to saved
-            current.copy(proformas=current.proformas.map{if(it.id==row.id)updated else it})
-        })prepared?.let{(updated,file)->selected="";pdfRecord=updated;activePdf=file}
+        if(generatingPdf)return
+        val current=latestState
+        val source=WeeklyFinance.sourceFor(current,plan,record)?:return
+        val vat=record.vatRate?:return
+        val tax=r2(source.subtotal*vat/100.0)
+        generatingPdf=true
+        scope.launch{
+            try{
+                val snapshot=withContext(Dispatchers.IO){
+                    val file=createProformaPdfFile(ctx,current,source.label,source.year,source.week,source.hours,source.rate,
+                        r2(source.hours*source.rate),source.expenses,source.subtotal,vat,tax,r2(source.subtotal+tax),record.note,writePdf)
+                    val archive=DocumentStore.record(ctx,DocumentType.PROFORMA,source.project.code,source.label,
+                        source.year,source.week,file,record.id)
+                    archive to (DocumentStore.file(ctx,archive)?:error("PDF doğrulanamadı."))
+                }
+                if(selected!=record.id||year!=source.year||week!=source.week)return@launch
+                val updated=record.copy(pdfId=snapshot.first.id)
+                val saved=mutate{fresh,sourcePlan->
+                    check(fresh.proformas.singleOrNull{it.id==record.id}==record&&record.canEditLocally()&&
+                        WeeklyFinance.sourceFor(fresh,sourcePlan,record)==source){"Belge değişti; yeniden açın."}
+                    fresh.copy(proformas=fresh.proformas.map{if(it.id==record.id)updated else it})
+                }
+                if(saved){selected="";pdfRecord=updated;activePdf=snapshot.second}
+            }catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){notice=e.message?:"PDF oluşturulamadı.";failed=true}
+            finally{generatingPdf=false}
+        }
     }
     fun status(record:Proforma,source:WeeklyFinance.Source?):String = when {
         record.invoiceNumber.isNotBlank() -> "Faturalandı"
@@ -140,7 +156,12 @@ internal fun ProformaScreen(
     }
     state.proformas.singleOrNull{it.id==selected}?.let{record->
         val source=WeeklyFinance.sourceFor(state,plan,record)
-        val original=runCatching{originalProformaPdf(ctx,record)}.getOrNull()
+        var original by remember(record){mutableStateOf<File?>(null)}
+        var checkingOriginal by remember(record){mutableStateOf(true)}
+        LaunchedEffect(record){
+            original=withContext(Dispatchers.IO){runCatching{originalProformaPdf(ctx,record)}.getOrNull()}
+            checkingOriginal=false
+        }
         val stale=record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint&&record.invoiceNumber.isBlank()
         AdmSheet(proformaDocumentLabel(state,record)+" ayrıntıları",{selected=""},year.toString()+" · Hafta "+week){
             Text(record.projectName,style=MaterialTheme.typography.titleMedium)
@@ -152,8 +173,10 @@ internal fun ProformaScreen(
             if(record.reference.isNotBlank())FinanceNotice("Referans: "+record.reference)
             if(record.invoiceNumber.isNotBlank())FinanceNotice("Fatura: "+record.invoiceNumber)
             if(stale)FinanceNotice("Güncel Werkbon ile kayıtlı belge farklı. Gönderilmiş kopya korunur.",true)
-            if(original!=null)AdmAction("PDF işlemleri",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale||!record.canEditLocally())
-            else if(record.canEditLocally()&&source!=null)AdmAction("PDF hazırla",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!stale)
+            if(generatingPdf)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(checkingOriginal)Text("PDF denetleniyor…",style=MaterialTheme.typography.bodySmall)
+            else if(original!=null)AdmAction("PDF işlemleri",{openPdf(record,original)},icon=Icons.Default.PictureAsPdf,enabled=!generatingPdf&&(!stale||!record.canEditLocally()))
+            else if(record.canEditLocally()&&source!=null)AdmAction("PDF hazırla",{openPdf(record)},icon=Icons.Default.PictureAsPdf,enabled=!generatingPdf&&!stale)
             else FinanceNotice("Kayıtlı orijinal PDF bulunamadı veya güncel kaynak eşleşmiyor.")
             if(record.canEditLocally()){
                 AdmAction("Düzenle",{startEdit(record)},icon=Icons.Default.Edit,primary=false)

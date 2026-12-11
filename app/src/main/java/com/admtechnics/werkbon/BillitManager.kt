@@ -17,7 +17,7 @@ object BillitManager {
         val project = resolveProject(state,projectLabel) ?: return null
         val customer = customerForProject(state,projectLabel)
         val vat = customer?.let(WeeklyFinance::vatId)
-        return state.sentInvoices.firstOrNull { inv ->
+        return state.billingInvoices.firstOrNull { inv ->
             if(inv.workCustomerVat.isNotBlank()&&vat!=null&&!inv.workCustomerVat.equals(vat,true))return@firstOrNull false
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(inv.invoiceNumber)
             val oldYear = if (inv.workYear > 0) inv.workYear else period?.groupValues?.get(1)?.toIntOrNull()
@@ -100,7 +100,11 @@ object BillitManager {
                 val invoice=SentInvoice(invoiceNumber,
                     java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),
                     customer.name,projectLabel,totalAmount,invoiceReference,workYear,workWeek,proj?.code.orEmpty(),
-                    customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),environment)
+                    customer.btw.filter{it.isLetterOrDigit()}.uppercase(java.util.Locale.ROOT),environment,
+                    sandboxReplacement=environment==InvoiceEnvironment.SANDBOX&&state.sentInvoices.any{old->
+                        state.isReleasedSandboxInvoice(old)&&old.workYear==workYear&&old.workWeek==workWeek&&
+                            resolveProject(state,old.projectName)==proj
+                    })
                 val connection=withContext(Dispatchers.IO){
                     BillitInvoiceTransport.credentials(ctx,state,environment).also{c->
                         BillitCreationGate.validate(environment,invoiceNumber,workYear,workWeek,approvedProduction,c.partyId,approvedPartyId)

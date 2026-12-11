@@ -72,6 +72,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     var message by rememberSaveable { mutableStateOf("") }
     var messageError by rememberSaveable { mutableStateOf(false) }
     var historyQuery by rememberSaveable { mutableStateOf("") }
+    var withdrawing by remember { mutableStateOf(false) }
+    var withdrawalError by remember { mutableStateOf("") }
     var historyRecord by remember { mutableStateOf<SentInvoice?>(null) }
     var closedHistory by rememberSaveable { mutableStateOf(false) }
     var invoiceNote by remember(historyRecord){mutableStateOf(historyRecord?.localNote.orEmpty())}
@@ -214,7 +216,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val matchedProforma = matchingProformas.singleOrNull()
     val bestellingUnverified = customer?.workflow?.bestellingRequired == true && (order == null || !matchesOrder)
     val orderKey = reference.substringBefore('/').trim()
-    val duplicateOrder = state.sentInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
+    val duplicateOrder = state.billingInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
     val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
     // An explicitly opened, matching local PDF remains a valid review path even
@@ -619,6 +621,33 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
                 editProjectName = inv.projectName; editAmount = inv.amount.toString()
             }, Modifier.fillMaxWidth(), Icons.Default.Edit, primary = false)
+            if(SandboxInvoiceWithdrawal.available(state,inv)){
+                Text("Billit Sandbox’ta bu faturayı kaldırdıktan sonra burada doğrulayın. İşlem bir kez kullanılabilir.",
+                    style=MaterialTheme.typography.bodySmall)
+                if(withdrawalError.isNotBlank())FinanceNotice(withdrawalError,true)
+                AdmAction("Sandbox kaydını doğrula ve saatleri aç",{
+                    withdrawing=true
+                    withdrawalError=""
+                    val snapshot=latestState
+                    scope.launch{
+                        try{
+                            val connection=BillitInvoiceTransport.credentials(ctx,snapshot,InvoiceEnvironment.SANDBOX)
+                            withContext(Dispatchers.IO){SandboxInvoiceWithdrawal.verifyAbsent(connection,snapshot,inv)}
+                            DataFiles.withLock{
+                                BillitInvoiceJournal.requireClear(ctx)
+                                val current=latestState
+                                check(current.billitApiKey==snapshot.billitApiKey&&current.billitPartyId==snapshot.billitPartyId){
+                                    "Sandbox bağlantısı değişti. Tekrar deneyin."
+                                }
+                                latestOnChange(SandboxInvoiceWithdrawal.release(current,inv))
+                            }
+                            historyRecord=null
+                        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception){withdrawalError=e.message?:"Sandbox kaydı doğrulanamadı."}
+                        finally{withdrawing=false}
+                    }
+                },icon=Icons.Default.LockOpen,primary=false,enabled=!withdrawing)
+            }
             AdmField("Yerel not",invoiceNote,{invoiceNote=it.take(500)})
             fun saveLocalHistory(hidden:Boolean){
                 val latest=latestState

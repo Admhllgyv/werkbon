@@ -59,10 +59,10 @@ internal object BestellingMailMatching {
         val customerVat=vat(customer.btw)
         if(customer.name !in tracked(state)||customer.name !in candidate.source.customerNames||customerVat.isBlank())
             return no("Müşteri, gönderici veya BTW eşleşmedi.")
-        if(state.sentInvoices.any{orderNumber(it.reference)==order.order.uppercase(Locale.ROOT)})
+        if(state.billingInvoices.any{orderNumber(it.reference)==order.order.uppercase(Locale.ROOT)})
             return no("Sipariş numarası daha önce faturalandı.")
         if(!customer.proformaRequired)return no("Proformasız müşteri · Faturalar ekranında siparişin çalışma haftasını açın.")
-        val possible=state.proformas.filter{r->
+        val possible=state.billingProformas.filter{r->
             !r.testArchived&&r.invoiceNumber.isBlank()&&r.week==order.week&&r.year in 2000..2100&&
                 r.week<=LocalDate.of(r.year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)&&
                 (order.year==null||r.year==order.year)&&resolveProject(state,r.projectName)==project&&
@@ -72,7 +72,7 @@ internal object BestellingMailMatching {
         }
         val record=possible.singleOrNull()?:return no(if(possible.isEmpty())"Proje, hafta, yıl, BTW ve tutara uyan açık proforma yok." else "Birden fazla proforma eşleşti; manuel kontrol gerekli.")
         if(state.proformas.count{it.id==record.id}!=1)return no("Proforma kimliği belirsiz.")
-        if(state.proformas.any{it.id!=record.id&&orderNumber(it.reference)==order.order.uppercase(Locale.ROOT)})
+        if(state.billingProformas.any{it.id!=record.id&&orderNumber(it.reference)==order.order.uppercase(Locale.ROOT)})
             return no("Sipariş numarası başka bir belgede kayıtlı.")
         if(BillitManager.duplicateWork(state,TeamProjectKeys.label(project),record.year,record.week)!=null)
             return no("Bu çalışma dönemi daha önce faturalandı.")
@@ -143,7 +143,7 @@ internal object BestellingInbox {
         val order=candidate.order?:return null
         if(order.year!=source.year)return null
         fun sameNumber(reference:String)=reference.substringBefore('/').trim().equals(order.order,true)
-        if(state.sentInvoices.any{sameNumber(it.reference)}||state.proformas.any{sameNumber(it.reference)}||
+        if(state.billingInvoices.any{sameNumber(it.reference)}||state.billingProformas.any{sameNumber(it.reference)}||
             current.candidates.any{it.order?.order.equals(order.order,true)&&
                 (it.order!=order||it.pdfSha256!=candidate.pdfSha256)})return null
         return reviewEvidence(current,BestellingMailMatch(candidate,null,"Bestelling ve haftalık çalışma eşleşti.",source))

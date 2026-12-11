@@ -547,19 +547,36 @@ fun viewPdf(ctx: Context, file: File) {
     } catch (e: Exception) { Toast.makeText(ctx, "PDF açıcı bulunamadı.", Toast.LENGTH_SHORT).show() }
 }
 fun savePdfToDownloads(ctx: Context, file: File) {
-    try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = ctx.contentResolver
-            val contentValues = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, file.name); put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf"); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-            if (uri != null) { resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { input -> input.copyTo(out) } }; Toast.makeText(ctx, "İndirilenler'e kaydedildi.", Toast.LENGTH_LONG).show() }
-        } else {
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            file.copyTo(File(downloadsDir, file.name), overwrite = true)
-            Toast.makeText(ctx, "İndirilenler'e kaydedildi.", Toast.LENGTH_LONG).show()
-        }
-    } catch (e: Exception) { Toast.makeText(ctx, "Kaydetme hatası: ${e.message}", Toast.LENGTH_LONG).show() }
+    val context=ctx.applicationContext
+    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+        try {
+            withContext(Dispatchers.IO){
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver=context.contentResolver
+                    val values=ContentValues().apply{
+                        put(MediaStore.MediaColumns.DISPLAY_NAME,file.name)
+                        put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.MediaColumns.IS_PENDING,1)
+                    }
+                    val uri=checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values))
+                    try{
+                        checkNotNull(resolver.openOutputStream(uri)).use{out->file.inputStream().use{it.copyTo(out)}}
+                        resolver.update(uri,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)
+                    }catch(e:Exception){
+                        runCatching{resolver.delete(uri,null,null)}
+                        throw e
+                    }
+                } else {
+                    val downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    file.copyTo(File(downloads,file.name),overwrite=true)
+                }
+            }
+            Toast.makeText(context,"İndirilenler'e kaydedildi.",Toast.LENGTH_LONG).show()
+        }catch(e:Exception){Toast.makeText(context,"PDF kaydedilemedi.",Toast.LENGTH_LONG).show()}
+    }
 }
+
 fun sharePdf(ctx: Context, file: File) {
     try {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)

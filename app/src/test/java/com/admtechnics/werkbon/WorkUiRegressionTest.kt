@@ -177,7 +177,9 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("BTW seçin").performScrollTo().performClick()
         compose.onNodeWithText("%0").performClick()
         compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("PDF hazırla").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("PDF hazırla").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("Görüntüle").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Kapat").performScrollTo().performClick()
         val draft=Store.load(context).proformas.single()
         assertNotNull(originalProformaPdf(context,draft))
@@ -185,7 +187,9 @@ class WorkUiRegressionTest {
         compose.onNodeWithText("Düzenle").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("Açıklama (isteğe bağlı)")).performScrollTo().performTextInput("Synthetic revision")
         compose.onNodeWithText("Değişiklikleri kaydet").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("PDF hazırla").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("PDF hazırla").performScrollTo().performClick()
+        compose.waitUntil(5_000){compose.onAllNodesWithText("Görüntüle").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Kapat").performScrollTo().performClick()
         val updated=Store.load(context).proformas.single()
         assertEquals(draft.id,updated.id)

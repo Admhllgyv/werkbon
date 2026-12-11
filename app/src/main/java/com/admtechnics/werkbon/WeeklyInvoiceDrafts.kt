@@ -21,7 +21,7 @@ internal object WeeklyInvoiceDrafts {
             val vat=WeeklyFinance.vatId(customer)
             // Proforma creation and the customer's Bestellung requirement are independent.
             val p=if(customer.proformaRequired){
-                val related=state.proformas.filter{WeeklyFinance.samePeriod(state,it,source)}
+                val related=state.billingProformas.filter{WeeklyFinance.samePeriod(state,it,source)}
                 val record=related.singleOrNull()?:return@mapNotNull null
                 if(record.testArchived||record.invoiceNumber.isNotBlank()||!requiresProforma(state,record)||
                     !proformaMatchesCustomer(record,customer)||abs(record.subtotal-source.subtotal)>=.005||
