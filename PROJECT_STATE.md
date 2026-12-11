@@ -5,7 +5,7 @@ Isolated from RC25 `3dcd404`. Android versionCode 55 and portal schema 33. RC25 
 - One verified sandbox-only release retains the original invoice and its documents. The owner removes the document in Billit Sandbox first. APK uses the original bound sandbox account and requires both exact order-number and external-key queries to return empty before unlocking the related work. A separate deterministic sandbox replacement key preserves retry safety. Official invoices retain their current restrictions.
 - The APK WhatsApp screen can request an authenticated read-only Meta sender check from the matching portal. This measures account access. Actual message delivery and inbound webhook acceptance remain separate.
 - Proforma original checks and rendering and PDF Downloads writes run off the UI thread. The existing designs and stale document checks remain.
-- Five-stage CI and device acceptance pending.
+- All five [GitHub jobs](https://github.com/Admhllgyv/werkbon/actions/runs/48829059202) passed on `d126c3603904274eca2ebb57ca3f7fbda6e9f830`. [Matched package](https://github.com/Admhllgyv/werkbon/actions/runs/48829059202/artifacts/16547362021) download verified. [APK](https://github.com/Admhllgyv/werkbon/actions/runs/48829059202/artifacts/16547475066) and [Hostinger](https://github.com/Admhllgyv/werkbon/actions/runs/48829059202/artifacts/16547515046). Proforma renders now use unique temporary files and preserve archived copies during parallel renders. Sandbox removal still requires the account holder; actual Meta delivery and device timing remain open.
 
 # RC25 — Android navigation performance
 
