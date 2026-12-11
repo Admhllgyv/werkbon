@@ -1217,7 +1217,7 @@ integration('user assignments roll back atomically and invalid profiles stay unc
   assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { name: 'Wrong', projectIds: ['missing-project'] }, f.admin)).status, 422);
   assert.equal((await f.db.one('SELECT name FROM users WHERE id=?', [f.uid])).name, 'Çalışan');
   for (const changes of [{ role: 'superuser' }, { phone: '0400000000' }, { workDays: [0, 0] }, { active: 'false' }, { password: 'short' }, { name: ' ' }]) assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, changes, f.admin)).status, 422);
-  assert.equal((await f.request('POST', '/api/admin/users', { username: 'bad user', name: 'Bad', password: PASSWORD }, f.admin)).status, 422);
+  assert.equal((await f.request('POST', '/api/admin/users', { username: 'bad/user', name: 'Bad', password: PASSWORD }, f.admin)).status, 422);
 });
 
 integration('auth, unknown fields, malformed JSON and private-path isolation', async t => {
@@ -2580,7 +2580,7 @@ integration('shared optional phone permits independent Turkish user names and ma
   assert.equal(first.status,200,JSON.stringify(first.data));
   assert.equal(second.status,200,JSON.stringify(second.data));
   assert.notEqual(first.data.user.id,second.data.user.id);
-  const firstToken=await f.login('Örnek İşçi',common.password);
+  const firstToken=await f.login('örnek işçi',common.password);
   const secondToken=await f.login('Ornek Isci',common.password);
   assert.equal((await f.request('GET','/api/admin/users',undefined,firstToken)).status,403);
   assert.equal((await f.request('GET','/api/admin/users',undefined,secondToken)).status,200);

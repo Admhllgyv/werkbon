@@ -32,7 +32,7 @@ fun ProjectsScreen(state: AppState, onChange: (AppState) -> Unit) {
     var selectedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var selectedEdit by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val customerNames = state.customers.map { it.name }.distinct()
+    val customerNames = state.customers.filterNot{it.archived}.map{it.name}.distinct()
     val workRevision by WeekStore.changes.collectAsState()
     val weeks = remember(workRevision) { WeekStore.load(ctx) }
     val activityRevision by ProjectActivity.changes.collectAsState()
@@ -173,7 +173,7 @@ private fun ProjectDetails(
             AdmField("Proje kodu", code, { code = it; error = "" }, icon = Icons.Default.Tag)
             AdmField("Proje şehri", city, { city = it }, icon = Icons.Default.LocationOn, placeholder = "Örn. Groningen")
             Text("Şehir arama ve alfabetik seçimlerde kullanılır. Projeler listesi son kayıt işlemine göre sıralanır.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Picker("Firma / müşteri", customer.ifBlank { "Müşteri seçin" }, state.customers.map { it.name }.distinct(), { customer = it }, Modifier.fillMaxWidth())
+            Picker("Firma / müşteri", customer.ifBlank { "Müşteri seçin" }, state.customers.filter{!it.archived||it.name==project.customerName}.map{it.name}.distinct(), { customer = it }, Modifier.fillMaxWidth())
 
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AdmAction("Değişiklikleri kaydet", {

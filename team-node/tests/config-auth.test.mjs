@@ -32,7 +32,8 @@ test('password verification is scrypt, salted, bounded and compatible with padde
   const padded=first.split('$').map((p,i)=>i?Buffer.from(p,'base64url').toString('base64url').padEnd(i===1?24:44,'='):p).join('$');
   assert.equal(await passwordValid(password,padded),true);
   for(const value of ['bad','scrypt$x$x','scrypt$'+ 'A'.repeat(100)+'$xx']) assert.equal(await passwordValid(password,value),false);
-  await assert.rejects(passwordHash('too-short'));
+  await assert.rejects(passwordHash('seven77'));
+  assert.equal(await passwordValid('abcdefgh',await passwordHash('abcdefgh')),true);
   assert.equal(await passwordValid('x'.repeat(257),first),false);
   assert.match(tokenHash('token'),/^[a-f0-9]{64}$/);
 });

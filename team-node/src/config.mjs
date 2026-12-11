@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {normalizeUsername} from './auth.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
 import {parseMailSenders} from './bestelling-mail.mjs';
 import {parseTimewaxMappings} from './timewax.mjs';
@@ -117,7 +118,7 @@ export function configFromEnv(env = process.env) {
     timewaxMappings: parseTimewaxMappings(env.ADM_TIMEWAX_MAPPINGS||''),
     bestellingMailEnabled: flag(env.ADM_BESTELLING_MAIL_ENABLED),
     bestellingAlertsEnabled: flag(env.ADM_BESTELLING_ALERTS_ENABLED),
-    bestellingOwnerUsername: (env.ADM_BESTELLING_OWNER_USERNAME||'').trim().toLowerCase(),
+    bestellingOwnerUsername: normalizeUsername(env.ADM_BESTELLING_OWNER_USERNAME),
     bestellingNotifyFrom: env.ADM_BESTELLING_NOTIFY_FROM||'',
     bestellingAlertTemplate: env.WHATSAPP_BESTELLING_TEMPLATE||'',
     bestellingAlertLanguage: env.WHATSAPP_BESTELLING_LANGUAGE||'',

@@ -8,7 +8,7 @@ import java.util.Locale
 internal object WorkerAccountResolution{
     private val usernameCharacters=Regex("[\\p{L}\\p{M}\\p{N} ._-]+")
     fun normalizeUsername(value:String):String =
-        Normalizer.normalize(Normalizer.normalize(value.trim(),Normalizer.Form.NFC).lowercase(Locale.ROOT),Normalizer.Form.NFC)
+        Normalizer.normalize(Normalizer.normalize(value.trim(),Normalizer.Form.NFC).replace('İ','i').lowercase(Locale.ROOT),Normalizer.Form.NFC)
     fun validUsername(value:String):Boolean {
         val login=normalizeUsername(value)
         return login.codePointCount(0,login.length) in 2..64&&login.matches(usernameCharacters)

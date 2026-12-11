@@ -5,7 +5,7 @@ const derive = promisify(scryptCallback);
 export const nowIso = () => new Date().toISOString();
 export const newId = () => randomBytes(16).toString('hex');
 export const tokenHash = token => createHash('sha256').update(token).digest('hex');
-export const normalizeUsername = value => String(value ?? '').trim().normalize('NFC').toLowerCase().normalize('NFC');
+export const normalizeUsername = value => String(value ?? '').trim().normalize('NFC').replaceAll('İ','i').toLowerCase().normalize('NFC');
 export function validUsername(value) {
   return [...value].length >= 2 && [...value].length <= 64 && /^[\p{L}\p{M}\p{N} ._-]+$/u.test(value);
 }

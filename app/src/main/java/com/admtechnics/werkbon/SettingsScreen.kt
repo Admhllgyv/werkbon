@@ -56,6 +56,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     var reminderUser by rememberSaveable{mutableStateOf<String?>(null)}
     var editingCategory by rememberSaveable { mutableStateOf<Int?>(null) }
     var deletingCustomer by remember { mutableStateOf<Int?>(null) }
+    var showArchivedCustomers by rememberSaveable { mutableStateOf(false) }
     var deletingCategory by remember { mutableStateOf<Int?>(null) }
     var customerSearch by remember { mutableStateOf("") }
     var fromConnections by rememberSaveable{mutableStateOf(false)}
@@ -161,9 +162,13 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 4 -> {
                     AdmAction("Yeni müşteri ekle", { editingCustomer = -1 }, Modifier.fillMaxWidth(), Icons.Default.Add)
                     AdmField("", customerSearch, { customerSearch = it }, icon = Icons.Default.Search, placeholder = "Firma adı veya BTW ara…")
+                    if(state.customers.any{it.archived})AdmAction(
+                        if(showArchivedCustomers)"Etkin müşterileri göster" else "Kaldırılan müşteriler",
+                        {showArchivedCustomers=!showArchivedCustomers},icon=Icons.Default.History,primary=false)
                     AdmCard(padding = 0.dp) {
                         val filtered = state.customers.withIndex().filter {
-                            it.value.name.contains(customerSearch, true) || it.value.btw.contains(customerSearch, true) || it.value.city.contains(customerSearch, true)
+                            it.value.archived==showArchivedCustomers&&(it.value.name.contains(customerSearch, true) ||
+                                it.value.btw.contains(customerSearch, true) || it.value.city.contains(customerSearch, true))
                         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.value.name })
                         if (filtered.isEmpty()) AdmEmpty("Müşteri bulunamadı", "Yeni bir müşteri ekleyebilir veya aramanızı değiştirebilirsiniz.", Icons.Default.Business)
                         filtered.forEachIndexed { index, item ->
@@ -224,7 +229,10 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
             val updated = state.customers.toMutableList()
             if (index in updated.indices) updated[index] = customer else updated.add(customer)
             val projects = if (original != null && original.name != customer.name)
-                state.projects.map { if (it.customerName == original.name) it.copy(customerName = customer.name) else it } else state.projects
+                state.projects.map { project ->
+                    if(customerForProject(state,TeamProjectKeys.label(project))!=original)project
+                    else editProject(state,project,project.copy(customerName=customer.name))
+                } else state.projects
             onChange(state.copy(customers = updated, projects = projects)); editingCustomer = null
         }, onDelete = if (original != null) ({ editingCustomer = null; deletingCustomer = index }) else null)
     }
@@ -296,12 +304,16 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
     deletingCustomer?.let { index ->
         val item = state.customers.getOrNull(index)
         if (item != null) {
-            val used = state.projects.any { it.customerName == item.name }
-            AdmConfirm(if (used) "Müşteri projelere bağlı" else "Müşteriyi sil", if (used) "${item.name} için kayıtlı projeler var. Önce bu projelerin müşteri bağlantısını güncelleyin." else "${item.name} müşteri listesinden kaldırılacak. Geçmiş faturalar korunur.",
-                if (used) "Tamam" else "Sil", {
-                    if (!used) onChange(state.copy(customers = state.customers.filterIndexed { i, _ -> i != index }))
-                    deletingCustomer = null
-                }, { deletingCustomer = null }, destructive = !used)
+            val restoring=item.archived
+            AdmConfirm(if(restoring)"Müşteriyi geri aç" else "Müşteriyi listeden kaldır",
+                if(restoring)"${item.name} yeni proje seçimlerinde tekrar görünür." else
+                    "${item.name} yeni proje seçimlerinden kaldırılır. Mevcut proje bağlantıları ve belgeler korunur.",
+                if(restoring)"Geri aç" else "Kaldır",{
+                    onChange(state.copy(customers=state.customers.mapIndexed{i,customer->
+                        if(i==index)customer.copy(archived=!restoring) else customer
+                    }))
+                    deletingCustomer=null
+                },{deletingCustomer=null},destructive=!restoring)
         }
     }
     deletingCategory?.let { index ->
@@ -446,8 +458,8 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Checkbox(checked = draft.proformaRequired, onCheckedChange = null)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Proforma onayı gerekli", style = MaterialTheme.typography.titleSmall)
-                    Text(if (draft.proformaRequired) "Bu müşterinin proformaları onay bekler." else "Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.",
+                    Text("Proforma gerekli", style = MaterialTheme.typography.titleSmall)
+                    Text(if (draft.proformaRequired) "Saatler ve fişlerden proforma taslağı hazırlanır." else "Proforma gerekmez. Fatura gönderim kontrolü sizde kalır.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -456,7 +468,7 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                 draft=draft.copy(workflow=draft.workflow.copy(signatureRequired=it))
             }
             AdmDivider()
-            CustomerWorkflowOption("Bestelling gerekli","Fatura öncesi sipariş referansını ve tutarını kontrol edin. Manuel istisna mümkündür.",draft.workflow.bestellingRequired){
+            CustomerWorkflowOption("Bestelling gerekli","Fatura öncesi sipariş PDF’sindeki referans ve tutar doğrulanır.",draft.workflow.bestellingRequired){
                 draft=draft.copy(workflow=draft.workflow.copy(bestellingRequired=it))
             }
             AdmDivider()
@@ -494,7 +506,7 @@ private fun CustomerEditor(original: Customer?, others: List<Customer>, onDismis
                 }
             }
         }, Modifier.fillMaxWidth(), Icons.Default.Check)
-        if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Müşteriyi sil", color = MaterialTheme.colorScheme.error) }
+        if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text(if(original?.archived==true)"Müşteriyi geri aç" else "Müşteriyi listeden kaldır", color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -507,31 +519,6 @@ private fun CustomerWorkflowOption(title:String,detail:String,checked:Boolean,on
             Text(title,style=MaterialTheme.typography.titleSmall)
             Text(detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-}
-
-@Composable
-internal fun WorkerEditor(original: Worker?, others: List<Worker>, onDismiss: () -> Unit, onSave: (Worker) -> Unit, onDelete: (() -> Unit)?) {
-    var name by remember { mutableStateOf(original?.name.orEmpty()) }
-    var rate by remember { mutableStateOf(original?.rate?.let { fmt(it) } ?: "20") }
-    var error by remember { mutableStateOf("") }
-    AdmSheet(if (original == null) "Çalışan ekle" else "Çalışan düzenle", onDismiss) {
-        if (original == null) AdmField("Çalışan adı", name, { name = it; error = "" }, icon = Icons.Default.PersonOutline)
-        else AdmListRow(original.name, "Kayıtlı çalışan", Icons.Default.PersonOutline)
-        AdmField("Saatlik ücret (€)", rate, { rate = it; error = "" }, icon = Icons.Default.Payments, keyboardType = KeyboardType.Decimal)
-        if (original != null) Text("Geçmiş kayıtlarla bağlantıyı korumak için çalışan adı sabittir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        AdmAction("Kaydet", {
-            val parsed = rate.trim().replace(',', '.').toDoubleOrNull()
-            error = when {
-                name.isBlank() -> "Çalışan adını girin."
-                others.any { it.name.equals(name.trim(), true) } -> "Bu çalışan adı zaten var."
-                parsed == null || !parsed.isFinite() || parsed < 0 -> "Geçerli bir saatlik ücret girin."
-                else -> ""
-            }
-            if (error.isBlank()) onSave(Worker(name.trim(), parsed!!))
-        }, Modifier.fillMaxWidth(), Icons.Default.Check)
-        if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text("Çalışanı sil", color = MaterialTheme.colorScheme.error) }
     }
 }
 

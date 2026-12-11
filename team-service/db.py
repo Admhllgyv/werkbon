@@ -16,7 +16,7 @@ def new_id():
     return secrets.token_hex(16)
 
 def normalize_username(value: str) -> str:
-    return unicodedata.normalize('NFC', unicodedata.normalize('NFC', value.strip()).lower())
+    return unicodedata.normalize('NFC', unicodedata.normalize('NFC', value.strip()).replace('İ','i').lower())
 
 
 def valid_username(value: str) -> bool:

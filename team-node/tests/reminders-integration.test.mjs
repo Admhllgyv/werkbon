@@ -239,7 +239,9 @@ test('yesterday unsent questions are cancelled instead of sent at startup', opti
 test('bounded cron batch leaves remaining pending work for the next run', options, async t => {
   const f = await fixture(t);
   const old = await f.db.one('SELECT * FROM users WHERE id=?', [f.uid]);
-  for (const name of ['test2', 'test3']) await f.db.execute('INSERT INTO users(id,username,name,password_hash,role,phone,whatsapp_opt_in,work_days,created_at) VALUES(?,?,?,?,?,?,?,?,?)', [newId(), name, name, old.password_hash, 'employee', '+32470000002', 1, '[0,1,2,3,4]', nowIso()]);
+  for (const [name,phone] of [['test2','+32470000002'],['test3','+32470000003']])
+    await f.db.execute('INSERT INTO users(id,username,name,password_hash,role,phone,whatsapp_opt_in,work_days,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+      [newId(),name,name,old.password_hash,'employee',phone,1,'[0,1,2,3,4]',nowIso()]);
   await tick(f.db, { instant: when(6, 30), sender: f.sender, maxDeliveries: 1 });
   assert.equal(f.sent.length, 1);
   assert.equal((await f.rows()).filter(row => row.status === 'pending').length, 2);

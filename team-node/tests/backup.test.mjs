@@ -710,3 +710,23 @@ integration('partial Timewax observations survive encrypted backup and old v30 a
   assert.equal(Number((await oldTarget.db.one('SELECT COUNT(*) AS n FROM timewax_observations')).n),0);
   assert.equal((await oldTarget.db.one('SELECT status FROM entries WHERE id=?',[f.eid])).status,'imported');
 });
+
+integration('APK earnings survive encrypted restore and schema 32 work remains readable',async t=>{
+  const f=await seed(t),source='a'.repeat(64);
+  await f.db.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at,earned_cents) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    [source,f.uid,f.pid,'2026-12-06','07:00','16:00',60,2000,nowIso(),15995]);
+  const report=await backupDatabase(f.db);
+  const target=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(target.db,report.path);
+  assert.equal((await target.db.one('SELECT earned_cents FROM apk_work WHERE source_id=?',[source])).earned_cents,15995);
+  const old=readSyntheticRecords(await fs.readFile(report.path));
+  old[0].schemaVersion=32;
+  old.find(row=>row.table==='apk_work').values.pop();
+  const oldPath=path.join(f.dir,'apk-earnings-legacy.admbak');
+  await fs.writeFile(oldPath,encryptSyntheticRecords(old));
+  const legacy=await testDatabase(t,{backupPassphrase:SECRET});
+  await restoreBackup(legacy.db,oldPath);
+  const historic=await legacy.db.one('SELECT rate_cents,earned_cents FROM apk_work WHERE source_id=?',[source]);
+  assert.equal(historic.rate_cents,2000);
+  assert.equal(historic.earned_cents,null);
+});

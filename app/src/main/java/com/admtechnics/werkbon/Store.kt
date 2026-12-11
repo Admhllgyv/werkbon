@@ -17,7 +17,8 @@ data class Customer(
     val rate: Double = 46.61,
     val proformaRequired: Boolean = true,
     val agreements: List<CustomerAgreement> = legacyCustomerAgreements(name),
-    val workflow: CustomerWorkflow = CustomerWorkflow()
+    val workflow: CustomerWorkflow = CustomerWorkflow(),
+    val archived:Boolean = false
 )
 data class ProjectIdentity(val code: String, val name: String, val customerName: String)
 data class Project(val code: String, val name: String, val customerName: String = "", val city: String = "",
@@ -199,6 +200,7 @@ object Store {
                 .put("proformaRequired", c.proformaRequired)
                 .put("agreements", customerAgreementsJson(c.agreements))
                 .put("workflow", c.workflow.toJson())
+                .put("archived",c.archived)
             )
         }
         o.put("customers", cua)
@@ -287,7 +289,8 @@ object Store {
                 } else true,
                 agreements = if (x.has("agreements")) parseCustomerAgreements(x.getJSONArray("agreements"))
                     else legacyCustomerAgreements(x.getString("name")),
-                workflow = if (x.has("workflow")) CustomerWorkflow.fromJson(x.getJSONObject("workflow")) else CustomerWorkflow()
+                workflow = if (x.has("workflow")) CustomerWorkflow.fromJson(x.getJSONObject("workflow")) else CustomerWorkflow(),
+                archived=x.optBoolean("archived")
             ))
         }
 

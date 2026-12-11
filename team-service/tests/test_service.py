@@ -35,6 +35,13 @@ class API(unittest.TestCase):
   b={'clientId':'client-id-001','workDate':'2026-12-07','projectId':self.pid,'start':'07:00','end':'17:00','breakMinutes':30,'receiptIds':[],'note':'','status':'submitted'};b.update(changes);return b
  def make(self,**kw):
   r=self.req('post','/api/entries',self.body(**kw));self.assertEqual(r.status_code,200,r.text);return r.json()['entry']
+ def test_shared_phone_unicode_username_and_simple_password(self):
+  added=self.req('post','/api/admin/users',{'username':'Örnek İşçi','name':'Synthetic account','password':'abcdefgh','phone':'+32470000001'},True)
+  self.assertEqual(added.status_code,200,added.text)
+  self.assertNotEqual(added.json()['user']['id'],self.uid)
+  logged=self.c.post('/api/login',json={'username':'örnek işçi','password':'abcdefgh'})
+  self.assertEqual(logged.status_code,200,logged.text)
+
  def test_approval_export_ack_recovery(self):
   e=self.make();self.assertEqual(self.req('get','/api/admin/export',admin=True).json()['entries'],[])
   self.assertEqual(self.req('post',f"/api/admin/entries/{e['id']}/approve",{'revision':1}).status_code,403)

@@ -16,6 +16,18 @@ class CustomerWorkflowPersistenceTest {
     private val customer = Customer("GÖZEN", btw = "BE0123456789", proformaRequired = false)
     private val project = Project("G26001", "Antwerpen", customer.name)
 
+    @Test fun archivedCustomerRetainsHistoricProjectRatesAcrossBackupAndRestore() {
+        val missing=Store.defaults().copy(customers=emptyList(),projects=emptyList())
+        val archive=missing.copy(customers=listOf(customer.copy(archived=true)),projects=listOf(project))
+        Store.save(context,archive)
+        val export=BackupManager.createBackup(context)
+        Store.save(context,missing)
+        BackupManager.restoreData(context,export)
+        val restored=Store.load(context)
+        assertTrue(restored.customers.single().archived)
+        assertEquals(customer.rate,customerForProject(restored,TeamProjectKeys.label(project))!!.rate,0.0)
+    }
+
     @Test fun customerPreferenceAndNewDocumentCreationModeSurviveSaveAndReload() {
         val statement = Proforma("new-statement", "G26001 - Antwerpen", "04/12/2026", emptyList(),
             year = 2026, week = 48, subtotal = 256.0, approvalRequired = false, customerVat = "BE0123456789")
