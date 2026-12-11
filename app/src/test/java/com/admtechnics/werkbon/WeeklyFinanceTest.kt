@@ -51,9 +51,37 @@ class WeeklyFinanceTest {
 
     @Test fun pendingOrdersDoNotCountAProformaForADirectBillingCustomer(){
         val prepared=WeeklyFinance.reconcile(state,plan()).state
-        assertTrue(homeLocalApprovals(prepared,plan(prepared),BestellingInbox.Snapshot()).isEmpty())
+        assertTrue(WeeklyInvoiceDrafts.pendingOrders(prepared,plan(prepared),BestellingInbox.Snapshot()).isEmpty())
         val needsOrder=prepared.copy(customers=listOf(customer.copy(workflow=CustomerWorkflow(bestellingRequired=true)),direct))
-        assertEquals(listOf("Bestelling bekleniyor"),homeLocalApprovals(needsOrder,plan(needsOrder),BestellingInbox.Snapshot()).map{it.title})
+        assertEquals(1,WeeklyInvoiceDrafts.pendingOrders(needsOrder,plan(needsOrder),BestellingInbox.Snapshot()).size)
+    }
+
+    @Test fun pendingUsesExactCompletedProductionAndRetainsManualDecision(){
+        val needsOrder=state.copy(customers=listOf(customer.copy(workflow=CustomerWorkflow(bestellingRequired=true)),direct))
+        fun pending(value:AppState)=WeeklyInvoiceDrafts.pendingOrders(value,
+            WeeklyFinance.plan(value,2026,50,rows,emptyList(),includeInvoiceHistory=true),BestellingInbox.Snapshot())
+        val initial=pending(needsOrder).single()
+        val source=initial.source
+        val production=SentInvoice("SYNTH-50","2026-12-10",source.customer.name,source.label,source.subtotal,
+            workYear=2026,workWeek=50,workProjectCode=project.code,workCustomerVat=WeeklyFinance.vatId(source.customer),
+            environment=InvoiceEnvironment.PRODUCTION,billitOrderId=100,workSubtotal=source.subtotal)
+        assertTrue(pending(needsOrder.copy(sentInvoices=listOf(production))).isEmpty())
+        assertTrue(pending(needsOrder.copy(sentInvoices=listOf(production.copy(localHidden=true)))).isEmpty())
+        for(invoice in listOf(production.copy(environment=InvoiceEnvironment.SANDBOX),
+            production.copy(workSubtotal=source.subtotal-10.0),production.copy(workCustomerVat="NL000000000B01"),
+            production.copy(workYear=2025),production.copy(workWeek=49),production.copy(billitOrderId=0))){
+            assertEquals(1,pending(needsOrder.copy(sentInvoices=listOf(invoice))).size)
+        }
+        val closed=WeeklyInvoiceDrafts.changePending(needsOrder,initial,"Synthetic note",closed=true)
+        val closedRow=pending(closed).single()
+        assertTrue(closedRow.decision.closed)
+        assertEquals("Synthetic note",closedRow.decision.note)
+        val reopened=WeeklyInvoiceDrafts.changePending(closed,closedRow,closed=false)
+        assertFalse(pending(reopened).single().decision.closed)
+        assertEquals(needsOrder.copy(bestellingDecisions=reopened.bestellingDecisions),reopened)
+        val hidden=needsOrder.copy(sentInvoices=listOf(production.copy(localHidden=true)))
+        assertTrue(hidden.visibleInvoices.isEmpty())
+        assertNotNull(BillitManager.duplicateWork(hidden,source.label,2026,50))
     }
 
     @Test fun automaticDraftIsUniqueAndDirectCustomerNeverGetsProforma(){

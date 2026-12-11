@@ -47,7 +47,7 @@ const COLUMNS = Object.freeze({
   audit: ['id','actor_id','action','entity_id','created_at','details'],
   apk_worker_links: ['user_id','source_worker','rate_cents','updated_at'],
   apk_project_links: ['source_key','project_id','customer_name','updated_at'],
-  apk_work: ['source_id','user_id','project_id','work_date','start','end','break_minutes','rate_cents','updated_at'],
+  apk_work: ['source_id','user_id','project_id','work_date','start','end','break_minutes','rate_cents','updated_at','earned_cents'],
   leave_requests: ['id','client_id','user_id','start_date','end_date','kind','note','status','revision','source','decision_note','decided_by','decided_at','created_at','updated_at'],
   week_signatures: ['id','user_id','project_id','week_start','signer_name','signature_png','image_sha256','work_hash','revision','signed_at'],
   whatsapp_incoming: ['message_id','user_id','state','reply_text','created_at'],
@@ -121,7 +121,8 @@ async function privateDestination(destination, config) {
 
 function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
   if (!validObject(record, ['type','table','values']) || record.type !== 'row' || !Object.hasOwn(COLUMNS, record.table) || !Array.isArray(record.values)) bad('Yedekte geçersiz kayıt veya tablo var.');
-  const columns = COLUMNS[record.table];
+  const legacyWork=record.table==='apk_work'&&archiveVersion<33;
+  const columns=legacyWork?COLUMNS.apk_work.slice(0,-1):COLUMNS[record.table];
   if (record.values.length !== columns.length) bad('Yedek kayıt alanları sürümle uyuşmuyor.');
   const row = {};
   for (let i = 0; i < columns.length; i++) {
@@ -129,6 +130,11 @@ function decodeRow(record, archiveVersion = SCHEMA_VERSION) {
     if (value !== null && typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) bad('Yedekte geçersiz alan türü var.');
     if (typeof value === 'string' && value.length > MAX_LINE) bad();
     row[columns[i]] = value;
+  }
+  if(record.table==='apk_work'){
+    if(legacyWork)row.earned_cents=null;
+    if(row.earned_cents!==null&&(!Number.isSafeInteger(row.earned_cents)||row.earned_cents<0||row.earned_cents>240000000))
+      bad('Yedekte APK çalışan kazancı geçersiz.');
   }
   for (const key of PRIMARY_KEYS[record.table]) {
     if (row[key] === null || row[key] === '' || !['string','number'].includes(typeof row[key])) bad('Yedek kayıt kimliği eksik.');

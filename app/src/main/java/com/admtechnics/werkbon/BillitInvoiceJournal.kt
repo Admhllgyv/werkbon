@@ -92,9 +92,13 @@ internal object BillitInvoiceJournal{
     fun complete(ctx:Context,p:PendingBillitInvoice,body:JSONObject):AppState=DataFiles.withLock{
         check(read(ctx)==p){"Billit işlem kaydı değişti."}
         val id=p.verifiedId(body)
-        val confirmed=p.invoice.copy(billitOrderId=id,billitExternalKey=p.key)
+        val result=p.invoice.copy(billitOrderId=id,billitExternalKey=p.key,workSubtotal=p.subtotal)
         val current=Store.load(ctx)
-        val byNumber=current.sentInvoices.filter{it.invoiceNumber.equals(confirmed.invoiceNumber,true)}
+        val byNumber=current.sentInvoices.filter{it.invoiceNumber.equals(result.invoiceNumber,true)}
+        val confirmed=byNumber.singleOrNull()?.takeIf{prior->
+            val source=prior.copy(localHidden=false,localNote="")
+            source==result||source==result.copy(workSubtotal=null)
+        }?:result
         check(byNumber.isEmpty()||byNumber==listOf(confirmed)){"Yerel fatura numarası çelişiyor; kayıtlar korunuyor."}
         check(current.sentInvoices.none{it!=confirmed&&(it.billitOrderId==id&&it.environment==confirmed.environment||
             it.billitExternalKey==p.key)}){"Billit kimliği başka yerel faturaya bağlı."}

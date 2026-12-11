@@ -28,15 +28,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class HomeApproval(val title:String,val detail:String,val year:Int,val week:Int)
-internal fun homeLocalApprovals(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<HomeApproval> {
-    val ready=WeeklyInvoiceDrafts.offers(state,plan,mail).map{it.source.key}.toSet()
-    return plan.sources.filter{source->
-        source.customer.workflow.bestellingRequired&&source.key !in ready&&
-            state.visibleProformas.none{WeeklyFinance.samePeriod(state,it,source)&&it.reference.isNotBlank()}
-    }.map{source->HomeApproval("Bestelling bekleniyor","${source.label} · ${source.year} / W${source.week}",source.year,source.week)}
-}
-
 @Composable
 internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier){
     Column(modifier,verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -46,7 +37,7 @@ internal fun AdmHeroMetric(label:String,value:String,modifier:Modifier=Modifier)
 }
 
 @Composable
-fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit={_,_->navigate(0)}){
+fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit={_,_->navigate(0)},onChange:(AppState)->Unit={}){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val backup by remember(ctx){BackupManager.observe(ctx)}.collectAsState()
@@ -65,7 +56,7 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
     val docs=remember(year,week,state,workRevision){DocumentStore.load(ctx).filter{it.year==year&&it.week==week}}
     val pros=state.visibleProformas.filter{it.year==year&&it.week==week}
     val invs=state.visibleInvoices.filter{it.workYear==year&&it.workWeek==week}
-    val approvals=remember(state,workRevision,expenseRevision,mail){
+    val pendingOrders=remember(state,workRevision,expenseRevision,mail){
         if(state.customers.none{it.workflow.bestellingRequired})return@remember emptyList()
         val allWork=WeekStore.load(ctx)
         val allCosts=ExpenseStore.load(ctx)
@@ -74,9 +65,11 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
             val w=key.substringAfter("-W").toIntOrNull()?:return@flatMap emptyList()
             if(y !in 1900..9999||w !in 1..LocalDate.of(y,12,28).get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))
                 return@flatMap emptyList()
-            homeLocalApprovals(state,WeeklyFinance.plan(state,y,w,rows,allCosts[key].orEmpty()),mail)
+            WeeklyInvoiceDrafts.pendingOrders(state,WeeklyFinance.plan(state,y,w,rows,allCosts[key].orEmpty(),includeInvoiceHistory=true),mail)
         }
     }
+    val approvals=pendingOrders.filterNot{it.decision.closed}
+    val closedOrders=pendingOrders.filter{it.decision.closed}
     val readyMail=BestellingInbox.reviewMatches(state,mail).filter{it.ready&&it.proforma?.reference.isNullOrBlank()}
     var documentProject by rememberSaveable{mutableStateOf<String?>(null)}
     var sheet by remember{mutableStateOf("")}
@@ -176,7 +169,15 @@ fun DashboardScreen(state:AppState,navigate:(Int)->Unit,quick:(String,Int)->Unit
             }
             "approvals"->{
                 if(approvals.isEmpty()&&sync.waiting==0)AdmEmpty("Yerel onay kaydı yok","Sunucu kayıtlarını ilgili ekip bölümünden kontrol edin.",Icons.Default.TaskAlt)
-                approvals.forEach{r->AdmListRow(r.title,r.detail,Icons.Default.Assignment,onClick={chooseWeek(r.year,r.week);go(5)})}
+                approvals.forEach{r->
+                    PendingBestellingRow(r,onOpen={chooseWeek(r.source.year,r.source.week);go(5)}){note,closed->
+                        onChange(WeeklyInvoiceDrafts.changePending(state,r,note,closed))
+                    }
+                }
+                if(closedOrders.isNotEmpty()){
+                    AdmSection("Kapatılan Bestelling kayıtları",Icons.Default.History)
+                    closedOrders.forEach{r->PendingBestellingRow(r){note,closed->onChange(WeeklyInvoiceDrafts.changePending(state,r,note,closed))}}
+                }
                 if(readyMail.isNotEmpty())AdmListRow("Bestelling e-postaları",readyMail.size.toString()+" eşleşen aday · kaynak kontrolü",Icons.Default.Mail,onClick={go(5)})
                 AdmListRow("Gelen ekip kayıtları",if(sync.checkedAt>0L)sync.waiting.toString()+" eşleşme bekliyor" else "Sunucu bağlantısı kontrol edilmeli",Icons.Default.Groups,onClick={goQuick("pending")})
                 AdmListRow("İzin talepleri","Sunucu kayıtlarını incele",Icons.Default.CalendarMonth,onClick={goQuick("leave")})

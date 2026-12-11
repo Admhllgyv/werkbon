@@ -229,8 +229,6 @@ function projectOptions(existing=null,customer=null) {
   return [{value:'',label:st('chooseProject')},...options];
 }
 function findProject(id) { return state.projects.find(p=>p.id===id); }
-function projectForEntry(e) { return findProject(e.projectId) || {name:e.projectName,code:e.projectCode,city:e.projectCity}; }
-function ownEntries() { return state.entries.filter(e=>e.workerId===state.user.id); }
 function ownReceipts() { return state.receipts.filter(r=>r.workerId===state.user.id); }
 function ownDayReceipts(day=null) {
   return ownReceipts().filter(r=>!day||r.receiptDate===day||(!r.receiptDate&&r.createdAt?.slice(0,10)===day))
@@ -355,10 +353,9 @@ function render() {
   const tabs=[['calendar',st('calendar'),'calendar'],['weekly',st('weekly'),'list'],['monthly',st('monthly'),'calendar']];
   if(state.settings.timewaxAvailable===true)tabs.unshift(['timewax','Timewax','calendar']);
   const nav=el('nav',{class:'bottom-nav','aria-label':st('mainMenu')},el('div',{class:'nav-inner'+(tabs.length===4?' timewax-nav':'')},tabs.map(([id,label,symbol])=>{
-    const count=id==='admin'?(state.pending.entries?.length||0)+(state.pending.receipts?.length||0):0;
     const active=state.page===id||(state.page==='receipts'&&id==='calendar');
     return el('button',{type:'button',class:'nav-item'+(active?' active':''),'data-tab':id,'aria-current':active?'page':null,onClick:()=>{state.page=id;render();app.querySelector('.staff-page').scrollTop=0;}},
-      icon(symbol),el('span',{},label,count?el('b',{class:'nav-count'},count>99?'99+':count):null));
+      icon(symbol),el('span',{},label));
   })));
   app.classList.add('staff-layout');
   app.replaceChildren(header,main,nav);
@@ -367,60 +364,6 @@ function render() {
 function pageHeading(title,subtitle,actionNode) {
   return el('div',{class:'page-heading'},el('div',{},el('p',{class:'eyebrow'},'ADM TECHNICS'),el('h1',{},title),subtitle?el('p',{},subtitle):null),actionNode);
 }
-async function changeDate(date) {
-  state.date=date;state.day=await api('/api/day-status?date='+encodeURIComponent(date));render();
-}
-function dateNavigation() {
-  return el('div',{class:'date-nav'},iconButton('back','Önceki gün',()=>changeDate(addDays(state.date,-1))),
-    el('button',{type:'button',class:'text-button day-label',onClick:e=>action(e.currentTarget,()=>changeDate(todayISO()))},state.date===todayISO()?'Bugün':dateLabel(state.date,{day:'numeric',month:'short'})),
-    iconButton('chevron','Sonraki gün',()=>changeDate(addDays(state.date,1))));
-}
-function renderToday(main) {
-  const entries=ownEntries().filter(e=>e.workDate===state.date);
-  const completed=entries.filter(e=>e.end);const open=entries.filter(e=>!e.end);
-  const total=completed.reduce((sum,e)=>sum+workMinutes(e),0);
-  main.append(pageHeading(state.date===todayISO()?'Merhaba, '+state.user.name.split(' ')[0]:dateLabel(state.date,{day:'numeric',month:'long'}),dateLabel(state.date),dateNavigation()));
-  const hero=el('section',{class:'card hero'},el('div',{class:'hero-top'},el('div',{},el('p',{class:'eyebrow'},'KAYITLI ÇALIŞMA'),el('div',{class:'hero-value'},duration(total))),el('span',{class:'hero-icon'},icon('clock'))),
-    el('div',{class:'hero-foot'},el('span',{},el('strong',{},entries.length), ' çalışma kaydı'),el('span',{class:'status outline'},state.day.off?'Çalışılmayan gün':open.length?'Çalışma açık':entries.length?'Gün tamamlandı':'Saatini bildirebilirsin')));
-  const left=el('div',{class:'stack'},hero);
-  left.append(button('Çalışma ekle',()=>entryDialog(null,state.date),'primary full','plus'));
-  const entriesCard=el('section',{class:'card'},heading('Günün çalışmaları',null,'folder'));
-  if(entries.length) entries.forEach(e=>entriesCard.append(entryCard(e)));
-  else entriesCard.append(empty('Henüz kayıt yok','Projeni ve başlangıç saatini kaydet. İşin bitince aynı kaydı tamamlayabilirsin.','clock'));
-  left.append(entriesCard);
-  const latest = (state.report.records||[]).filter(r=>r.workDate===state.date);
-  const ownMinutes = latest.reduce((sum,r)=>sum+workMinutes(r),0);
-  const card=el('section',{class:'card card-pad'},heading('Günlük özetim',null,'clock'));
-  card.append(el('div',{class:'stats-strip'},stat('Toplam süre',duration(ownMinutes)),
-    stat('Saatlik ücret',state.report.rateCents===null?'Henüz eşitlenmedi':money(state.report.rateCents/100)),
-    stat('Tahmini hakediş',latest.every(r=>r.rateCents!==null)?money(latest.reduce((v,r)=>v+workMinutes(r)*r.rateCents/6000,0)):'Ücret bekleniyor')));
-  main.append(el('div',{class:'grid grid-main'},left,card));
-}
-function quickButton(label,symbol,fn) {
-  const b=el('button',{type:'button',class:'quick-button'},icon(symbol),label);b.addEventListener('click',()=>action(b,fn));return b;
-}
-function reminderRow(title,subtitle,symbol,value) {
-  return el('div',{class:'reminder-row'},el('span',{class:'reminder-symbol'},icon(symbol)),el('div',{},el('strong',{},title),el('p',{},subtitle)),el('span',{class:'reminder-time'},value));
-}
-function entryCard(e,admin=false) {
-  const p=projectForEntry(e);
-  const row=el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-    el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},p.city?p.city+' · '+p.name:p.name || 'Proje'),
-      el('p',{},admin?(e.workerName+' · '+dateLabel(e.workDate,{day:'numeric',month:'short'})):(p.code || 'Çalışma kaydı')))),badge(e.status)));
-  row.append(el('div',{class:'entry-time'},el('strong',{},e.start || '—'),'–',el('strong',{},e.end || 'Açık'),el('span',{class:'dot'},'·'),(e.breakMinutes||0)+' dk mola',
-    e.end?el('strong',{},duration(workMinutes(e))):null));
-  if(e.note)row.append(el('div',{class:'entry-note'},e.note));
-  if(e.rejectionReason||e.rejectReason||e.reason)row.append(notice(e.rejectionReason||e.rejectReason||e.reason,'amber'));
-  const actions=el('div',{class:'entry-actions'});
-  if(admin&&e.status==='submitted') {
-    actions.append(button('Düzelt',()=>entryDialog(e,e.workDate,true),'','edit'),button('İade et',()=>rejectDialog(e),'','back'),
-      button('Onayla',async()=>{await api('/api/admin/entries/'+encodeURIComponent(e.id)+'/approve','POST',{revision:e.revision});await refresh();toast('Çalışma onaylandı. Werkbon aktarımı bekleniyor.');},'primary','check'));
-  } else if(['draft','rejected'].includes(e.status)) actions.append(button(e.end?'Düzenle':'Bitişi gir',()=>entryDialog(e,e.workDate),'soft',e.end?'edit':'check'));
-  if(e.receiptIds?.length)actions.prepend(el('span',{class:'small muted push-left'},e.receiptIds.length+' fiş bağlı'));
-  if(actions.childNodes.length)row.append(actions);
-  return row;
-}
-
 function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
   if(!state.projects.length&&!entry?.projectId){toast(st('noProject'),true);return;}
   showModal(entry?(entry.end?st('editWork'):st('finishWork')):st('newWork'),(body)=>{
@@ -508,57 +451,6 @@ function entryDialog(entry=null,date=state.date,admin=false,returnToDay=false) {
       } catch(e){formError(error,e);}finally{save.disabled=false;submit.disabled=false;}
     });body.append(form);
   },false,returnToDay?staffSheetDate(date):'');
-}
-function snoozeDialog(phase) {
-  showModal(phase==='start'?'Henüz başlamadım':'Çalışmam devam ediyor',body=>{
-    body.append(el('p',{class:'muted'},'Ne kadar sonra tekrar hatırlatalım? Bu süre içinde tekrar mesajı gönderilmez.'));
-    const actions=el('div',{class:'stack mt-18'});
-    for(const n of [30,60,120])actions.append(button(n===30?'30 dakika sonra':(n/60)+' saat sonra',async()=>{
-      await api('/api/snooze','POST',{workDate:state.date,phase,minutes:n});closeModal();await refresh();toast('Hatırlatma '+n+' dakika ertelendi.');
-    },n===60?'primary':'','clock'));
-    body.append(actions);
-  });
-}
-
-function renderHistory(main) {
-  main.append(pageHeading('Saatlerim','APK ile eşitlenen bütün çalışmaların ve site üzerinden gönderdiğin saatlerin.'));
-  const start=field('İlk gün','rangeStart','date',state.rangeStart);
-  const end=field('Son gün','rangeEnd','date',state.rangeEnd);
-  start.input.addEventListener('change',()=>{state.rangeStart=start.input.value;render();});
-  end.input.addEventListener('change',()=>{state.rangeEnd=end.input.value;render();});
-  main.append(el('div',{class:'filter-row'},start.wrap,end.wrap,
-    button('Bu hafta',()=>{state.rangeStart=mondayOf(todayISO());state.rangeEnd=addDays(state.rangeStart,6);render();},'small','calendar'),
-    button('Tümü',()=>{state.rangeStart='';state.rangeEnd='';render();},'small','list')));
-  const rows=(state.report?.records||[]).filter(e=>
-    (!state.rangeStart||e.workDate>=state.rangeStart)&&(!state.rangeEnd||e.workDate<=state.rangeEnd));
-  const pending=rows.filter(e=>e.status==='submitted').length;
-  const approved=rows.filter(e=>['approved','imported'].includes(e.status)).length;
-  main.append(el('div',{class:'stats-strip'},
-    stat('Toplam süre',duration(rows.reduce((sum,e)=>sum+workMinutes(e),0))),
-    stat('Kontrol bekleyen',pending),stat('Onaylı/İşlenmiş',approved)));
-  if(!rows.length){
-    main.append(el('section',{class:'card mt-18'},
-      empty('Bu aralıkta kayıt yok','Başka bir tarih aralığı seçebilir veya yeni çalışma ekleyebilirsin.','calendar')));
-    return;
-  }
-  for(const date of [...new Set(rows.map(e=>e.workDate))].sort().reverse()){
-    const items=rows.filter(e=>e.workDate===date).sort((a,b)=>a.start.localeCompare(b.start));
-    main.append(el('div',{class:'section-label'},dateLabel(date),
-      el('small',{},duration(items.reduce((sum,e)=>sum+workMinutes(e),0)))));
-    const box=el('section',{class:'card'});
-    for(const entry of items){
-      const item=el('article',{class:'entry'});
-      item.append(el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-        el('span',{class:'entry-icon'},icon('folder')),
-        el('div',{},el('h3',{},(entry.projectCity||entry.projectName)+' · '+entry.projectName),
-          el('p',{},entry.projectCode+' · '+entry.start+'–'+entry.end+
-            ' · '+entry.breakMinutes+' dk mola'))),badge(entry.status)));
-      item.append(el('div',{class:'entry-actions'},
-        el('strong',{},duration(workMinutes(entry)))));
-      box.append(item);
-    }
-    main.append(box);
-  }
 }
 function stat(label,value) { return el('div',{class:'stat'},el('p',{},label),el('strong',{},value)); }
 
@@ -658,133 +550,6 @@ function receiptDialog(receipt,admin=false,day=null,newlyUploaded=false) {
   },false,dayEditor?staffSheetDate(day):'');
 }
 
-function renderAdmin(main) {
-  if(state.user.role!=='admin'){state.page='today';renderToday(main);return;}
-  main.append(pageHeading('Ekip yönetimi','Gelen kayıtları kontrol et, onayladıklarını Werkbon’a aktar.'));
-  main.append(el('div',{class:'segmented','aria-label':'Yönetim bölümleri'},[['pending','Onaylar'],['users','Ekip'],['projects','Projeler'],['reminders','Hatırlatma']].map(([id,label])=>
-    el('button',{type:'button',class:state.adminView===id?'active':'','aria-pressed':state.adminView===id,onClick:()=>{state.adminView=id;render();}},label))));
-  if(state.adminView==='pending')renderApprovals(main);
-  if(state.adminView==='users')renderUsers(main);
-  if(state.adminView==='projects')renderProjects(main);
-  if(state.adminView==='reminders')renderReminders(main);
-}
-function renderApprovals(main) {
-  const entries=state.pending.entries||[],receipts=state.pending.receipts||[];
-  main.append(el('div',{class:'section-label'},'Çalışma saatleri',el('small',{},entries.length+' kayıt')));
-  main.append(el('section',{class:'card'},entries.length?entries.map(e=>entryCard(e,true)):empty('Saat kayıtları kontrol edildi','Yeni gönderilen çalışmalar burada görünecek.','check')));
-  main.append(el('div',{class:'section-label'},'Fişler ve masraflar',el('small',{},receipts.length+' belge')));
-  main.append(receipts.length?el('div',{class:'receipt-grid'},receipts.map(r=>receiptTile(r,true))):el('section',{class:'card'},empty('Bekleyen fiş yok','Çalışanlar fiş bilgilerini doğruladığında burada görünecek.','receipt')));
-}
-function rejectDialog(entry) {
-  showModal('Düzeltme iste',body=>{
-    const reason=field('Çalışan neyi düzeltmeli?','reason','textarea','',{required:true,attrs:{maxlength:500,placeholder:'Örneğin: Bitiş saatini kontrol eder misin?'}});
-    const error=el('div',{}),submit=el('button',{type:'submit',class:'button primary'},'Düzeltme için geri gönder');
-    const form=el('form',{},reason.wrap,error,el('div',{class:'modal-actions'},submit));
-    form.addEventListener('submit',async e=>{
-      e.preventDefault();if(!form.reportValidity())return;submit.disabled=true;
-      try{await api('/api/admin/entries/'+encodeURIComponent(entry.id)+'/reject','POST',{revision:entry.revision,reason:reason.input.value.trim()});closeModal();await refresh();toast('Kayıt açıklamanla birlikte iade edildi.');}
-      catch(e){formError(error,e);}finally{submit.disabled=false;}
-    });body.append(form);
-  });
-}
-function renderUsers(main) {
-  main.append(el('div',{class:'admin-title'},el('h2',{},'Çalışan hesapları'),button('Hesap ekle',()=>userDialog(),'small primary','plus')));
-  main.append(el('section',{class:'card'},state.users.map(u=>el('article',{class:'entry'},
-    el('div',{class:'entry-head'},el('div',{class:'entry-title'},el('span',{class:'user-avatar'},initials(u.name)),el('div',{},el('h3',{},u.name),el('p',{},u.username+' · '+(u.role==='admin'?'Yönetici ve çalışan':'Çalışan')))),badge(u.active?'approved':'draft',u.active?'Etkin':'Pasif')),
-    el('p',{class:'entry-note'},(u.projectIds?.length||0)+' proje · '+(u.workDays||[0,1,2,3,4]).map(d=>DAY_LABELS[d]).join(', ')),
-    el('p',{class:'small muted mt-6'},u.whatsappOptIn?'WhatsApp hatırlatmalarını kabul etti':'WhatsApp hatırlatma tercihi kapalı'),
-    el('div',{class:'entry-actions'},button('Düzenle',()=>userDialog(u),'','edit'))))));
-}
-function userDialog(user=null) {
-  showModal(user?'Hesabı düzenle':'Yeni çalışan hesabı',(body)=>{
-    const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
-    const name=field('Ad soyad','name','text',user?.name||'',{required:true,wide:true,attrs:{maxlength:100,autocomplete:'off'}});
-    const username=field('Kullanıcı adı','username','text',user?.username||'',{required:true,attrs:{minlength:2,maxlength:64,autocomplete:'off',autocapitalize:'none',spellcheck:'false',readOnly:!!user}});
-    const role=field('Yetki','role','select',user?.role||'employee',{options:[{value:'employee',label:'Çalışan'},{value:'admin',label:'Yönetici'}]});
-    const password=field(user?'Yeni şifre (boşsa değişmez)':'İlk giriş şifresi','password','password','',{required:!user,wide:true,hint:'En az 8 karakter. Şifreyi yalnızca ilgili kişiye ilet.',attrs:{minlength:8,autocomplete:'new-password'}});
-    const phone=field('WhatsApp numarası','phone','tel',user?.phone||'',{wide:true,hint:'Ülke koduyla: +32… veya +31…',attrs:{autocomplete:'off',placeholder:'+32'}});
-    grid.append(name.wrap,username.wrap,role.wrap,password.wrap,phone.wrap);
-    const selectedDays=new Set(user?.workDays||[0,1,2,3,4]);
-    const dayInputs=DAY_LABELS.map((label,i)=>{const input=el('input',{type:'checkbox',checked:selectedDays.has(i),value:i});return {input,wrap:el('label',{class:'day-choice'},label,input)};});
-    grid.append(el('div',{class:'field wide'},el('span',{class:'field-label'},'Hatırlatma günleri'),el('div',{class:'day-picker'},dayInputs.map(d=>d.wrap))));
-    const selected=new Set(user?.projectIds||[]);
-    const projects=sortedProjects(state.projects).map(p=>{const box=checkbox(projectLabel(p),selected.has(p.id));return {id:p.id,...box};});
-    grid.append(el('div',{class:'field wide'},el('span',{class:'field-label'},'Görebileceği projeler'),
-      projects.length?el('div',{class:'project-select-list'},projects.map(x=>x.wrap)):el('p',{class:'hint'},'Henüz proje yok. Projeyi oluşturduktan sonra bu hesaba atayabilirsin.')));
-    const active=checkbox('Hesap etkin',user?.active??true,'Pasif hesap giriş yapamaz ve hatırlatma almaz.');
-    if(user)grid.append(el('div',{class:'wide'},active.wrap));
-    form.append(grid,el('p',{class:'inline-meta'},'WhatsApp hatırlatma iznini çalışan kendi hesabından verir.'),error);
-    const submit=el('button',{class:'button primary',type:'submit'},icon('check'),user?'Değişiklikleri kaydet':'Hesabı oluştur');
-    form.append(el('div',{class:'modal-actions'},submit));
-    form.addEventListener('submit',async e=>{
-      e.preventDefault();if(!form.reportValidity())return;
-    const payload={name:name.input.value.trim(),role:role.input.value,phone:phone.input.value.trim(),projectIds:projects.filter(p=>p.input.checked).map(p=>p.id),workDays:dayInputs.filter(x=>x.input.checked).map(x=>Number(x.input.value))};
-      if(user)payload.active=active.input.checked;else payload.username=username.input.value.trim();
-      if(password.input.value)payload.password=password.input.value;
-      submit.disabled=true;
-      try{await api('/api/admin/users'+(user?'/'+encodeURIComponent(user.id):''),user?'PUT':'POST',payload);password.input.value='';closeModal();await refresh();toast(user?'Hesap güncellendi.':'Çalışan hesabı oluşturuldu.');}
-      catch(e){formError(error,e);}finally{submit.disabled=false;}
-    });body.append(form);
-  },true);
-}
-function renderProjects(main) {
-  main.append(el('div',{class:'admin-title'},el('h2',{},'Projeler'),button('Proje ekle',()=>projectDialog(),'small primary','plus')));
-  main.append(el('section',{class:'card'},state.projects.length?sortedProjects(state.projects).map(p=>el('article',{class:'entry'},
-    el('div',{class:'entry-head'},el('div',{class:'entry-title'},el('span',{class:'entry-icon'},icon('folder')),el('div',{},el('h3',{},p.city||p.name),el('p',{},p.name+' · '+p.code)))),
-    el('div',{class:'entry-actions'},button('Düzenle',()=>projectDialog(p),'','edit')))):empty('İlk projeyi ekle','Şehir, proje adı ve kodu yeterli. Sonra çalışanlara atayabilirsin.','folder')));
-}
-function projectDialog(project=null) {
-  showModal(project?'Projeyi düzenle':'Yeni proje',body=>{
-    const city=field('Şehir','city','text',project?.city||'',{required:true,wide:true,attrs:{maxlength:100}});
-    const name=field('Proje adı','name','text',project?.name||'',{required:true,wide:true,attrs:{maxlength:150}});
-    const code=field('Proje kodu','code','text',project?.code||'',{required:true,wide:true,attrs:{maxlength:80}});
-    const error=el('div',{class:'modal-form-error'}),submit=el('button',{type:'submit',class:'button primary'},icon('check'),'Projeyi kaydet');
-    const form=el('form',{},el('div',{class:'form-grid'},city.wrap,name.wrap,code.wrap),error,el('div',{class:'modal-actions'},submit));
-    form.addEventListener('submit',async e=>{
-      e.preventDefault();if(!form.reportValidity())return;submit.disabled=true;
-      try{await api('/api/admin/projects'+(project?'/'+encodeURIComponent(project.id):''),project?'PUT':'POST',{city:city.input.value.trim(),name:name.input.value.trim(),code:code.input.value.trim()});closeModal();await refresh();toast('Proje kaydedildi. Ekip bölümünden çalışanlara atayabilirsin.');}
-      catch(e){formError(error,e);}finally{submit.disabled=false;}
-    });body.append(form);
-  });
-}
-function renderReminders(main) {
-  const alerts=(state.reminders.alerts||[]).filter(a=>!a.resolved&&!a.resolvedAt&&a.status!=='resolved');
-  const info=state.settings.whatsappConfigured?
-    'WhatsApp hatırlatması, çalışanın saatini bildireceği güvenli sayfayı açar. Kayıt girildiğinde bekleyen hatırlatma iptal olur.':
-    'WhatsApp bağlantısı kurulmadı. Aşağıdaki kayıtlar gönderilmiş mesaj anlamına gelmez; canlı gönderim kapalıdır.';
-  main.append(notice(info,state.settings.whatsappConfigured?'':'amber'));
-  const reminderTimes=phase=>{
-    const preview=state.settings.reminderPreview?.[phase];
-    if(Array.isArray(preview))return preview.map(event=>event.time).join(' / ')||'Gönderim aralığı dışında';
-    const values=state.settings.reminderSchedule?.[phase];
-    return Array.isArray(values)&&values.length===3&&values.every(value=>typeof value==='string'&&/^\d{2}:\d{2}$/.test(value))
-      ? values.join(' / ') : 'Sunucu sürümünü güncelleyin';
-  };
-  const rules=el('section',{class:'card card-pad mt-16'},el('h2',{},'Hatırlatma düzeni'),
-    reminderRow('Sabah',state.settings.reminderPreview?'Ön bildirim · soru · yanıt yoksa tekrar':'İlk mesaj · tekrar · yönetici uyarısı','clock',reminderTimes('start')),
-    reminderRow('Akşam',state.settings.reminderPreview?'Ön bildirim · soru · yanıt yoksa tekrar':'İlk mesaj · tekrar · yönetici uyarısı','calendar',reminderTimes('end')),
-    el('p',{class:'inline-meta'},'Saat dilimi: Belçika / Hollanda. Çalışılmayan günlerde ve erteleme süresince mesaj gönderilmez.'));
-  main.append(rules,el('div',{class:'section-label'},'İlgilenmeni bekleyen kayıtlar',el('small',{},alerts.length+' uyarı')));
-  const alertCard=el('section',{class:'card'});
-  if(!alerts.length)alertCard.append(empty('Açık uyarı yok','İkinci hatırlatmadan sonra hâlâ eksik kalan saatler burada görünür.','check'));
-  for(const a of alerts) {
-    const user=state.users.find(u=>u.id===(a.workerId||a.userId))||{};
-    const phone=telephoneHref(a.phone||user.phone);
-    const deliveryIssue=['uncertain','failed'].includes(a.status);
-    const description=deliveryIssue?(a.detail||'Hatırlatma iletimi kontrol edilmeli.'):(a.phase==='start'?'Başlangıç bilgisi eksik':a.phase==='end'?'Bitiş bilgisi eksik':a.message||'Kayıt kontrolü gerekiyor');
-    alertCard.append(el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{},el('h3',{},a.workerName||user.name||'Çalışan'),
-      el('p',{},(a.workDate?dateLabel(a.workDate,{day:'numeric',month:'long'})+' · ':'')+description)),badge('rejected',deliveryIssue?'İletim kontrolü':'Kontrol gerekli')),
-      el('div',{class:'entry-actions'},phone?el('a',{class:'button small',href:phone},icon('phone'),'Ara'):null,
-        button('İlgilenildi',async()=>{await api('/api/admin/reminders/'+encodeURIComponent(a.id)+'/resolve','POST',{});await refresh();toast('Uyarı kapatıldı.');},'small','check'))));
-  }
-  main.append(alertCard,el('div',{class:'section-label'},'Hatırlatma geçmişi'));
-  const records=(state.reminders.reminders||[]).slice().reverse().slice(0,40);
-  main.append(el('section',{class:'card'},records.length?records.map(r=>{
-    const user=state.users.find(u=>u.id===(r.workerId||r.userId))||{};
-    return el('article',{class:'entry'},el('div',{class:'entry-head'},el('div',{},el('h3',{},r.workerName||user.name||'Çalışan'),
-      el('p',{},(r.workDate||'')+' · '+(r.phase==='start'?'Başlangıç':'Bitiş')+(r.stage?' · '+r.stage:''))),badge(r.status)));
-  }):empty('Henüz hatırlatma kaydı yok','Yalnızca eksik saatler için, çalışma günlerinde hatırlatma planlanır.','bell')));
-}
 function legalLinks() {
   const language=staffLocale();
   const labels=({tr:['Gizlilik politikası','Veri silme'],nl:['Privacyverklaring','Gegevens verwijderen'],ro:['Politică de confidențialitate','Ștergerea datelor'],en:['Privacy policy','Data deletion'],fr:['Politique de confidentialité','Suppression des données'],de:['Datenschutz','Datenlöschung'],bg:['Политика за поверителност','Изтриване на данни']})[language] || ['Privacy policy','Data deletion'];
@@ -824,81 +589,6 @@ function profileDialog() {
 
   });
 }
-function renderWorkerProjects(main) {
-  main.append(pageHeading('Projeler','ADM TECHNICS tarafından APK üzerinden paylaşılan bütün projeler.'));
-  const search=field('Şehir, proje kodu veya adla ara','q','search','',{wide:true,attrs:{placeholder:'Örnek: Groningen, E260315'}});
-  const result=el('section',{class:'card'});
-  const show=()=>{
-    const q=search.input.value.toLocaleLowerCase('tr').trim();
-    const matches=sortedProjects(state.projects).filter(p=>
-      [p.code,p.name,p.city].some(x=>String(x||'').toLocaleLowerCase('tr').includes(q)));
-    const nodes=matches.map(p=>el('article',{class:'entry'},
-      el('div',{class:'entry-head'},el('div',{class:'entry-title'},
-        el('span',{class:'entry-icon'},icon('folder')),
-        el('div',{},el('h3',{},p.city||p.name),el('p',{},p.code+' · '+p.name))))));
-    result.replaceChildren(...(nodes.length?nodes:[empty('Proje bulunamadı','Arama kelimesini kontrol et.','folder')]));
-  };
-  search.input.addEventListener('input',show);
-  main.append(search.wrap,result);show();
-}
-function renderEarnings(main) {
-  main.append(pageHeading('Saatlerim ve kazancım','Haftalık ve aylık çalışma dökümün. Başka çalışanların ücretleri gösterilmez.'));
-  const records=state.report?.records||[];
-  const valid=records.filter(r=>r.end && !['rejected','cancelled'].includes(r.status));
-  if(state.report?.rateCents==null)main.append(notice('APK saatlik ücretin henüz eşitlenmedi; çalışma saatlerin görünür ama kazanç hesaplanmaz.','amber'));
-  const current=todayISO(),week=mondayOf(current),month=current.slice(0,7);
-  const sumMinutes=items=>items.reduce((total,row)=>total+workMinutes(row),0);
-  const earnings=items=>items.some(row=>row.rateCents==null)?'Ücret bekleniyor':
-    money(items.reduce((total,row)=>total+Math.round(workMinutes(row)*row.rateCents/60)/100,0));
-  const summary=(name,items)=>{
-    const card=el('section',{class:'card card-pad'});
-    card.append(heading(name,null,'calendar'));
-    card.append(el('div',{class:'stats-strip'},stat('Saat',duration(sumMinutes(items))),
-      stat('Tahmini kazanç',earnings(items)),stat('Kayıt',items.length)));
-    return card;
-  };
-  main.append(el('div',{class:'grid grid-main'},
-    summary('Bu hafta',valid.filter(r=>r.workDate>=week && r.workDate<=addDays(week,6))),
-    summary('Bu ay',valid.filter(r=>r.workDate.slice(0,7)===month))));
-  let period='weekly';
-  const selector=el('div',{class:'segmented','aria-label':'Dönem'});
-  const output=el('div',{class:'stack'});
-  const draw=()=>{
-    [...selector.children].forEach((btn,i)=>btn.className===(i===(period==='weekly'?0:1)?'active':''));
-    const groups=new Map();
-    for(const row of valid){
-      const key=period==='weekly'?mondayOf(row.workDate):row.workDate.slice(0,7);
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key).push(row);
-    }
-    output.replaceChildren();
-    for(const [key,items] of [...groups.entries()].sort(([a],[b])=>b.localeCompare(a))){
-      const title=period==='weekly'?dateLabel(key,{day:'numeric',month:'short'})+' haftası':key;
-      const card=el('section',{class:'card card-pad'});
-      card.append(heading(title,duration(sumMinutes(items))+' · '+earnings(items),'calendar'));
-      for(const row of items){
-        const detail=el('div',{},
-          el('h3',{},(row.projectCity||row.projectName)+' · '+row.projectName),
-          el('p',{},row.projectCode+' · '+dateLabel(row.workDate,{day:'numeric',month:'short'})+
-            ' · '+row.start+'–'+row.end+' · '+row.breakMinutes+' dk mola'));
-        const titleRow=el('div',{class:'entry-title'},
-          el('span',{class:'entry-icon'},icon('clock')),detail);
-        const item=el('article',{class:'entry'},
-          el('div',{class:'entry-head'},titleRow),
-          el('div',{class:'entry-actions'},badge(row.status),el('strong',{},duration(workMinutes(row)))));
-        card.append(item);
-      }
-      output.append(card);
-    }
-    if(!groups.size)output.append(empty('Henüz kayıt yok','Saatlerin girildikçe burada görünür.','clock'));
-  };
-  for(const [id,title] of [['weekly','Haftalık'],['monthly','Aylık']]){
-    selector.append(el('button',{type:'button',onClick:()=>{period=id;draw();}},title));
-  }
-  main.append(selector,output);
-  draw();
-}
-
 window.addEventListener('online',()=>{if(state.user&&!closeCurrentModal)refresh().catch(e=>toast(e.message,true));});
 setInterval(()=>{if(state.user&&!document.hidden&&!closeCurrentModal)refresh().catch(()=>{});},60000);
 boot();

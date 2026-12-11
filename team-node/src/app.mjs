@@ -816,7 +816,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   // Logged-in employees can read only their own rate, hours and earnings.
   read('get', '/api/worker-report', false, async (_req, user) => {
     const link = await db.one('SELECT rate_cents FROM apk_worker_links WHERE user_id=?', [user.id]);
-    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
+    const snapshot = await db.query('SELECT a.source_id,a.work_date,a.`start`,a.`end`,a.break_minutes,a.rate_cents,a.earned_cents,a.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM apk_work a JOIN projects p ON p.id=a.project_id WHERE a.user_id=? ORDER BY a.work_date DESC,a.`start` DESC LIMIT 10000', [user.id]);
     const site = await db.query('SELECT e.id,e.work_date,e.`start`,e.`end`,e.break_minutes,e.status,e.approved_by,e.approved_at,e.rejection_reason,e.project_id,p.code AS project_code,p.name AS project_name,p.city AS project_city FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.user_id=? ORDER BY e.work_date DESC,e.`start` DESC LIMIT 2000', [user.id]);
     const reflected=new Map();
     for(const a of await db.query("SELECT DISTINCT a.entity_id,a.action FROM audit a JOIN entries e ON e.id=a.entity_id WHERE e.user_id=? AND a.action IN ('apk_owner_work_received','apk_owner_work_changed')",[user.id])){
@@ -825,7 +825,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const importedIds = new Set(snapshot.map(r => r.source_id).filter(id => id.startsWith('team:')).map(id => id.slice(5)));
     const matchingWork = new Set(snapshot.map(r => [r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')));
     const records = snapshot.map(r => ({ sourceId:r.source_id,workDate:r.work_date,start:r.start,end:r.end,
-      breakMinutes:r.break_minutes,rateCents:r.rate_cents,projectCode:r.project_code,projectName:r.project_name,
+      breakMinutes:r.break_minutes,rateCents:r.rate_cents,earnedCents:r.earned_cents,projectCode:r.project_code,projectName:r.project_name,
       projectCity:r.project_city,projectId:r.project_id,status:'imported',kind:'werkbon' }));
     for (const r of site) if (r.status==='cancelled'||(!importedIds.has(r.id) && !matchingWork.has([r.work_date,r.project_id,r.start,r.end,r.break_minutes].join('|')))) records.push({
       sourceId:'team:' + r.id,workDate:r.work_date,start:r.start,end:r.end,breakMinutes:r.break_minutes,

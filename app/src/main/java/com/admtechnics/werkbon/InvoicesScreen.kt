@@ -73,6 +73,9 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     var messageError by rememberSaveable { mutableStateOf(false) }
     var historyQuery by rememberSaveable { mutableStateOf("") }
     var historyRecord by remember { mutableStateOf<SentInvoice?>(null) }
+    var closedHistory by rememberSaveable { mutableStateOf(false) }
+    var invoiceNote by remember(historyRecord){mutableStateOf(historyRecord?.localNote.orEmpty())}
+    val hiddenInvoices=state.sentInvoices.filter{it.localHidden&&!it.testArchived}
     var editingInvoice by remember { mutableStateOf<SentInvoice?>(null) }
     var editInvNumber by remember { mutableStateOf("") }
     var editCustomerName by remember { mutableStateOf("") }
@@ -149,6 +152,10 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val weekExpenses = expenseSnapshot.filter { WeeklyFinance.projectLabel(state,it.project) == selectedProject }
     val weeklyPlan=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot){
         WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot)
+    }
+    val pendingOrders=remember(state,selectedYear,selectedWeek,weekData,expenseSnapshot,mailSnapshot){
+        val historyPlan=WeeklyFinance.plan(state,selectedYear,selectedWeek,weekData,expenseSnapshot,includeInvoiceHistory=true)
+        WeeklyInvoiceDrafts.pendingOrders(state,historyPlan,mailSnapshot)
     }
     val automaticOffers=remember(state,weeklyPlan,mailSnapshot){WeeklyInvoiceDrafts.offers(state,weeklyPlan,mailSnapshot)}
     val activeDraft=state.invoiceDrafts.singleOrNull{it.id==draftId}
@@ -351,12 +358,15 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                         IconButton({deletingDraft=draft},enabled=!busy&&!reading){Icon(Icons.Default.DeleteOutline,"Otomatik taslağı sil")}
                     })
             }
-            val waiting=weeklyPlan.sources.filter{source->
-                source.customer.workflow.bestellingRequired&&automaticOffers.none{it.source.key==source.key}
-            }
+            val waiting=pendingOrders.filterNot{it.decision.closed}
+            val closed=pendingOrders.filter{it.decision.closed}
             if(waiting.isNotEmpty()){
                 AdmSection("Bestelling bekleyenler",Icons.Default.HourglassEmpty)
-                waiting.forEach{source->AdmListRow(source.label,"Bestelling numarası / eşleşen posta bekleniyor · "+money(source.subtotal),Icons.Default.Schedule)}
+                waiting.forEach{row->PendingBestellingRow(row){note,done->onChange(WeeklyInvoiceDrafts.changePending(state,row,note,done))}}
+            }
+            if(closed.isNotEmpty()){
+                AdmSection("Kapatılan Bestelling kayıtları",Icons.Default.History)
+                closed.forEach{row->PendingBestellingRow(row){note,done->onChange(WeeklyInvoiceDrafts.changePending(state,row,note,done))}}
             }
             val unresolved=weeklyPlan.sources.filter{source->!source.customer.workflow.bestellingRequired&&automaticOffers.none{it.source.key==source.key}}
             if(staleDrafts.isNotEmpty()||unresolved.isNotEmpty()||weeklyPlan.warnings.isNotEmpty()){
@@ -479,6 +489,8 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         AdmSection("Fatura geçmişi", Icons.Default.History)
         if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(hiddenInvoices.isNotEmpty())AdmListRow("Kaldırılan yerel fatura kayıtları",hiddenInvoices.size.toString(),
+            Icons.Default.History,onClick={closedHistory=true})
         if (state.visibleInvoices.isEmpty()) AdmEmpty("Henüz fatura yok", "Billit'e aktardığınız faturalar burada listelenir.", Icons.Default.ReceiptLong)
         else {
             AdmField("", historyQuery, { historyQuery = it }, icon = Icons.Default.Search, placeholder = "Fatura, proje veya müşteri ara")
@@ -578,6 +590,11 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             })
     }
 
+    if(closedHistory&&historyRecord==null)AdmSheet("Kaldırılan yerel faturalar",{closedHistory=false}){
+        hiddenInvoices.forEach{inv->
+            AdmListRow(inv.invoiceNumber,inv.projectName,Icons.Default.ReceiptLong,onClick={historyRecord=inv})
+        }
+    }
     historyRecord?.let { inv ->
         AdmSheet("Fatura kaydı", { historyRecord = null }, inv.invoiceNumber) {
             FinanceStatus(if(inv.environment==InvoiceEnvironment.PRODUCTION)"Billit'te oluşturuldu" else "Billit'e aktarıldı", completed = true)
@@ -595,6 +612,20 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
                 editProjectName = inv.projectName; editAmount = inv.amount.toString()
             }, Modifier.fillMaxWidth(), Icons.Default.Edit, primary = false)
+            AdmField("Yerel not",invoiceNote,{invoiceNote=it.take(500)})
+            fun saveLocalHistory(hidden:Boolean){
+                val latest=latestState
+                if(latest.sentInvoices.count{it==inv}==1){
+                    latestOnChange(latest.copy(sentInvoices=latest.sentInvoices.map{
+                        if(it==inv)it.copy(localHidden=hidden,localNote=invoiceNote.trim()) else it
+                    }))
+                    historyRecord=null
+                }
+            }
+            AdmAction("Yerel notu kaydet",{saveLocalHistory(inv.localHidden)},primary=false)
+            AdmAction(if(inv.localHidden)"Geçmişe geri al" else "Yerel listeden kaldır",{
+                saveLocalHistory(!inv.localHidden)
+            },primary=false)
             AdmAction("Kapat", { historyRecord = null }, Modifier.fillMaxWidth())
         }
     }

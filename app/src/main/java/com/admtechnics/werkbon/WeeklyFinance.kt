@@ -30,7 +30,7 @@ internal object WeeklyFinance {
     fun projectLabel(state:AppState,label:String):String {
         return resolveProject(state,label)?.let(TeamProjectKeys::label) ?: label
     }
-    fun plan(state:AppState,year:Int,week:Int,work:List<WorkEntry>,expenses:List<Expense>):Plan{
+    fun plan(state:AppState,year:Int,week:Int,work:List<WorkEntry>,expenses:List<Expense>,includeInvoiceHistory:Boolean=false):Plan{
         require(year in 1900..9999&&week in 1..LocalDate.of(year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
         val sources=mutableListOf<Source>()
         val warnings=mutableListOf<String>()
@@ -46,7 +46,7 @@ internal object WeeklyFinance {
                 warnings.add(label+" · Projeler ekranındaki müşteri bağlantısı eksik veya birden fazla müşteriyle eşleşiyor.")
                 continue
             }
-            if(BillitManager.duplicateWork(state,TeamProjectKeys.label(project),year,week)!=null)continue
+            if(!includeInvoiceHistory&&BillitManager.duplicateWork(state,TeamProjectKeys.label(project),year,week)!=null)continue
             val rate=billingRate(customer,year)
             val hours=r2(rows.sumOf{it.hours()})
             val costs=costsByProject[label].orEmpty()

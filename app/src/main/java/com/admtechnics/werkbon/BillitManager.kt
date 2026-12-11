@@ -18,6 +18,7 @@ object BillitManager {
         val customer = customerForProject(state,projectLabel)
         val vat = customer?.let(WeeklyFinance::vatId)
         return state.sentInvoices.firstOrNull { inv ->
+            if(inv.workCustomerVat.isNotBlank()&&vat!=null&&!inv.workCustomerVat.equals(vat,true))return@firstOrNull false
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(inv.invoiceNumber)
             val oldYear = if (inv.workYear > 0) inv.workYear else period?.groupValues?.get(1)?.toIntOrNull()
             val oldWeek = if (inv.workWeek > 0) inv.workWeek else period?.groupValues?.get(2)?.toIntOrNull()

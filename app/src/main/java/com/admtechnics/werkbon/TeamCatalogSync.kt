@@ -195,7 +195,7 @@ internal object TeamCatalogSync {
                 .put("workDate",date).put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause)
             if(includeRate){
                 val pay=worker?.let{WorkerPay.hourly(it,LocalDate.parse(date))}?:return null
-                row.put("rateCents",cents(pay))
+                row.put("rateCents",cents(pay)).put("earnedCents",Math.round(pay*e.netMinutes()*100/60.0))
             }
             return row
         }

@@ -17,7 +17,7 @@ test('all seven employee languages include receipt and start-only controls',()=>
 });
 test('only APK-confirmed work contributes to employee earnings',()=>{
   const ctx=context('en');
-  const confirmed={end:'15:45',minutes:480,rateCents:2000,status:'imported',kind:'werkbon'};
+  const confirmed={end:'15:45',minutes:480,rateCents:2400,earnedCents:16000,status:'imported',kind:'werkbon'};
   ctx.rows=[confirmed,
     {end:'16:00',minutes:500,rateCents:2000,status:'submitted',kind:'site'},
     {end:'16:00',minutes:500,rateCents:2000,status:'approved',kind:'site'},
@@ -26,7 +26,7 @@ test('only APK-confirmed work contributes to employee earnings',()=>{
     {end:null,minutes:0,rateCents:null,status:'draft',kind:'site'}];
   assert.equal(vm.runInContext('staffEarnings(rows)',ctx),'160');
   assert.equal(vm.runInContext('staffActualMinutes(rows)',ctx),480);
-  ctx.rows=[{...confirmed,rateCents:null}];
+  ctx.rows=[{...confirmed,earnedCents:null}];
   assert.equal(vm.runInContext('staffEarnings(rows)',ctx),'—');
 });
 test('calendar day opens the day-scoped receipt renderer and preserves start-only saving',()=>{

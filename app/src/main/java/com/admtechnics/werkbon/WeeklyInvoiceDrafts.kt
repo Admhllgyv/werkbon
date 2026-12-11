@@ -46,6 +46,44 @@ internal object WeeklyInvoiceDrafts {
             Offer(source,InvoiceDraftOrigin(source.key,source.fingerprint,vat,source.subtotal,approval),match)
         }
     }
+    fun pendingOrders(state:AppState,plan:WeeklyFinance.Plan,mail:BestellingInbox.Snapshot):List<PendingBestelling>{
+        val sources=plan.sources.filter{it.customer.workflow.bestellingRequired&&!fullyInvoiced(state,it)}
+        val eligible=sources.filter{BillitManager.duplicateWork(state,it.label,it.year,it.week)==null}
+        val ready=offers(state,WeeklyFinance.Plan(eligible,emptyList()),mail).map{it.source.key}.toSet()
+        return sources.filter{it.key !in ready}.map{source->
+            val keys=WeeklyFinance.keys(state,source).map{WeeklyFinance.digest(it,WeeklyFinance.vatId(source.customer))}
+            val key=WeeklyFinance.digest(source.key,WeeklyFinance.vatId(source.customer))
+            PendingBestelling(source,key,keys.toSet(),state.bestellingDecisions[key]
+                ?:keys.firstNotNullOfOrNull(state.bestellingDecisions::get)?:BestellingDecision(false,""))
+        }
+    }
+
+    private fun fullyInvoiced(state:AppState,source:WeeklyFinance.Source):Boolean {
+        val vat=WeeklyFinance.vatId(source.customer)
+        return state.sentInvoices.any{invoice->
+            if(invoice.environment!=InvoiceEnvironment.PRODUCTION||invoice.testArchived||invoice.billitOrderId<=0||
+                invoice.workYear!=source.year||invoice.workWeek!=source.week||
+                !invoice.workCustomerVat.equals(vat,true)||resolveProject(state,invoice.projectName)!=source.project)
+                return@any false
+            val subtotal=invoice.workSubtotal
+            if(subtotal!=null)return@any abs(subtotal-source.subtotal)<.005
+            // Older verified invoices can be recovered from their exact, tax-confirmed linked proforma.
+            state.proformas.singleOrNull{p->p.invoiceNumber==invoice.invoiceNumber&&sameInvoiceSource(state,p,source)}?.let{p->
+                val rate=p.vatRate?:return@let false
+                abs(p.subtotal-source.subtotal)<.005&&abs(r2(p.subtotal*(1+rate/100))-invoice.amount)<.005
+            }==true
+        }
+    }
+
+    private fun sameInvoiceSource(state:AppState,record:Proforma,source:WeeklyFinance.Source):Boolean =
+        WeeklyFinance.samePeriod(state,record,source)&&!record.testArchived&&proformaMatchesCustomer(record,source.customer)
+
+    fun changePending(state:AppState,row:PendingBestelling,note:String=row.decision.note,closed:Boolean=row.decision.closed):AppState{
+        val next=BestellingDecision(closed,note.trim())
+        val retained=state.bestellingDecisions-row.keys
+        return state.copy(bestellingDecisions=if(!next.closed&&next.note.isBlank())retained else retained+(row.key to next))
+    }
+
     fun samePeriod(state:AppState,draft:InvoiceDraft,source:WeeklyFinance.Source):Boolean =
         draft.year==source.year&&draft.week==source.week&&
             resolveProject(state,draft.project)==source.project

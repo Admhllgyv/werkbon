@@ -429,3 +429,16 @@ test('already synchronized APK hours suppress both reminders',options,async t=>{
   assert.equal(f.sent.length,0);
   assert.deepEqual(await f.rows(),[]);
 });
+
+test('shared phone accounts do not receive private reminders',options,async t=>{
+  const f=await fixture(t);
+  const other=newId();
+  await f.db.execute("INSERT INTO users(id,username,name,password_hash,role,phone,created_at) VALUES(?,?,?,?,'employee',?,?)",
+    [other,'shared-test','Another test worker','fixture-no-login','+32470000001',nowIso()]);
+  await tick(f.db,{instant:when(6,30),sender:f.sender});
+  assert.deepEqual(f.sent,[]);
+  assert.equal((await f.rows()).find(row=>row.user_id===f.uid).status,'no_consent');
+  await f.db.execute('UPDATE users SET phone=? WHERE id=?',['',other]);
+  await tick(f.db,{instant:when(6,30),sender:f.sender});
+  assert.deepEqual(f.sent,[{user:f.uid,phase:'start'}]);
+});

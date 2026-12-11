@@ -64,7 +64,7 @@ test('APK mirror changes or removes an exact received source without an account 
   const path='/api/admin/apk-work-mirror';
   const decision={sourceId:'team:'+e.id,workerName:'Synthetic A',projectKey:key,workDate:'2026-01-05',start:'07:00',end:'16:45',breakMinutes:45};
   const exact={version:1,worker:null,work:[decision],retired:[]};
-  const secondWork={sourceId:'b'.repeat(64),workerName:'Synthetic B',projectKey:key,workDate:'2026-01-05',start:'08:00',end:'16:00',breakMinutes:30,rateCents:2400};
+  const secondWork={sourceId:'b'.repeat(64),workerName:'Synthetic B',projectKey:key,workDate:'2026-01-05',start:'08:00',end:'16:00',breakMinutes:30,rateCents:2400,earnedCents:17995};
   const second={version:1,worker:{userId:b.id,name:'Synthetic B',rateCents:2400},work:[secondWork],retired:[]};
   assert.equal((await req('PUT',path,exact,a.token)).status,403);
   await ok('PUT',path,second,admin);
@@ -82,6 +82,7 @@ test('APK mirror changes or removes an exact received source without an account 
   assert.equal(corrected.kind,'werkbon');assert.equal(corrected.end,'16:45');assert.equal(corrected.status,'imported');assert.equal(corrected.apkAdjusted,true);
   assert.equal(corrected.rateCents,null);
   assert.equal((await report(b)).length,1);
+  assert.equal((await report(b))[0].earnedCents,17995);
   assert.equal((await db.one('SELECT status FROM entries WHERE id=?',[pending.id])).status,'submitted');
   const revision=(await db.one('SELECT revision FROM entries WHERE id=?',[e.id])).revision;
   await ok('PUT',path,exact,admin);

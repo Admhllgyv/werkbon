@@ -916,8 +916,8 @@ function staffLeaveDialog(leave=null,day=state.date){
 }
 function staffEarnings(rows){
   rows=rows.filter(staffRecordedWork);
-  if(rows.some(r=>r.rateCents===null||r.rateCents===undefined))return '—';
-  return money(rows.reduce((n,r)=>n+Math.round(workMinutes(r)*r.rateCents/60)/100,0));
+  if(rows.some(r=>!Number.isSafeInteger(r.earnedCents)))return '—';
+  return money(rows.reduce((n,r)=>n+r.earnedCents,0)/100);
 }
 const intakeCopy={
   tr:['WhatsApp kayıtları','Bitiş bekleniyor','Proje eşleştirmesi bekleniyor'],

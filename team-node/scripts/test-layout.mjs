@@ -6,9 +6,9 @@ const root=new URL('../public/',import.meta.url);
 const screenshotDir=new URL('../layout-screenshots/',import.meta.url);await mkdir(screenshotDir,{recursive:true});
 const fixtureProjects=[{id:'one',code:'E260001',city:'Groningen',name:'Kruidvat Groningen',customerName:'Synthetic customer',signatureRequired:true},{id:'two',code:'E260002',city:'Antwerpen',name:'Antwerpen IPXL',customerName:'Synthetic optional customer',signatureRequired:false}];
 const fixtureRows=[
-  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'imported',rateCents:1600,kind:'werkbon',sourceId:'a'},
+  {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-12',start:'07:00',end:'15:45',breakMinutes:45,status:'imported',rateCents:1600,earnedCents:12800,kind:'werkbon',sourceId:'a'},
   {projectId:'one',projectCode:'E260001',projectCity:'Groningen',projectName:'Kruidvat Groningen',projectCustomerName:'Synthetic customer',signatureRequired:true,workDate:'2026-08-13',start:'07:00',end:'16:00',breakMinutes:45,status:'submitted',rateCents:1600,kind:'site',sourceId:'team:b'},
-  {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'Antwerpen IPXL',projectCustomerName:'Synthetic optional customer',signatureRequired:false,workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'imported',rateCents:1600,kind:'werkbon',sourceId:'c'}
+  {projectId:'two',projectCode:'E260001',projectCity:'Antwerpen',projectName:'Antwerpen IPXL',projectCustomerName:'Synthetic optional customer',signatureRequired:false,workDate:'2026-08-05',start:'07:00',end:'15:45',breakMinutes:45,status:'imported',rateCents:1600,earnedCents:12800,kind:'werkbon',sourceId:'c'}
 ];
 const fixtureReceipts=[
   {id:'receipt-day',workerId:'fixture',projectId:'one',receiptDate:'2026-08-13',createdAt:'2026-08-13T10:00:00Z',amount:12.50,confirmed:true,status:'approved'},

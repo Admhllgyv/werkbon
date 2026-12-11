@@ -295,7 +295,7 @@ fun WerkbonApp(state: AppState, initialTab: Int = 7, onRestored: () -> Unit = {}
                 else -> DashboardScreen(state,{focus.clearFocus();target="";tab=it},{action,selectedDay->
                     focus.clearFocus();target=action;day=selectedDay
                     tab=when(action){"timewax","pending","leave","missing","signatures","corrections"->2;"portal-settings"->6;else->0}
-                })
+                },onChange=onChange)
             }
         }
     }

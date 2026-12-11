@@ -20,8 +20,10 @@ function readRow(row,scoped){
   requireValue(Number.isInteger(row.breakMinutes)&&row.breakMinutes>=0&&row.breakMinutes<=720);
   const day=validDate(row.workDate),start=minute(row.start),end=minute(row.end);
   requireValue(end-start>row.breakMinutes);
+  const earnedCents=row.earnedCents;
+  requireValue(earnedCents===undefined||scoped&&Number.isSafeInteger(earnedCents)&&earnedCents>=0&&earnedCents<=240000000);
   return {sourceId:row.sourceId,workerName:name(row.workerName),projectKey:row.projectKey,workDate:day,
-    start:row.start,end:row.end,breakMinutes:row.breakMinutes,rateCents:scoped?rate(row.rateCents):null};
+    start:row.start,end:row.end,breakMinutes:row.breakMinutes,rateCents:scoped?rate(row.rateCents):null,earnedCents:earnedCents??null};
 }
 export function parseWorkMirror(input){
   requireValue(object(input)&&input.version===1&&Array.isArray(input.work)&&Array.isArray(input.retired)&&
@@ -98,8 +100,8 @@ async function retireEntry(c,db,admin,source,stamp,config){
   return true;
 }
 async function upsertCopy(c,w,userId,projectId,historicalRate,stamp){
-  await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE project_id=VALUES(project_id),work_date=VALUES(work_date),`start`=VALUES(`start`),`end`=VALUES(`end`),break_minutes=VALUES(break_minutes),updated_at=VALUES(updated_at)',
-    [w.sourceId,userId,projectId,w.workDate,w.start,w.end,w.breakMinutes,historicalRate,stamp]);
+  await c.execute('INSERT INTO apk_work(source_id,user_id,project_id,work_date,`start`,`end`,break_minutes,rate_cents,updated_at,earned_cents) VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE project_id=VALUES(project_id),work_date=VALUES(work_date),`start`=VALUES(`start`),`end`=VALUES(`end`),break_minutes=VALUES(break_minutes),updated_at=VALUES(updated_at),earned_cents=VALUES(earned_cents)',
+    [w.sourceId,userId,projectId,w.workDate,w.start,w.end,w.breakMinutes,historicalRate,stamp,w.earnedCents]);
 }
 export async function mirrorApkWork(c,db,admin,input,config=db.config??{}){
   const {worker,work,retired}=input,stamp=nowIso();
@@ -132,7 +134,7 @@ export async function mirrorApkWork(c,db,admin,input,config=db.config??{}){
     await c.execute('UPDATE apk_worker_links SET rate_cents=?,updated_at=? WHERE user_id=?',[worker.rateCents,stamp,worker.userId]);
     await publishWorkerDefaults(c,worker.userId,worker.workDefaults,stamp);
     for(const {w,projectId,existing,entry} of validated){
-      if(!existing||differs(existing,w,projectId))await upsertCopy(c,w,worker.userId,projectId,existing?.rate_cents??w.rateCents,stamp);
+      if(!existing||differs(existing,w,projectId)||(w.earnedCents!==null&&existing.earned_cents!==w.earnedCents))await upsertCopy(c,w,worker.userId,projectId,existing?.rate_cents??w.rateCents,stamp);
       if(entry)await reflectEntry(c,db,admin,entry,w,projectId,stamp,config);
       reflected++;
     }

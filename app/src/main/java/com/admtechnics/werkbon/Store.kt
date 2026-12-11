@@ -69,7 +69,10 @@ data class SentInvoice(
     val environment: InvoiceEnvironment = InvoiceEnvironment.UNKNOWN,
     val testArchived: Boolean = false,
     val billitOrderId: Long = 0,
-    val billitExternalKey: String = ""
+    val billitExternalKey: String = "",
+    val workSubtotal: Double? = null,
+    val localHidden:Boolean = false,
+    val localNote:String = ""
 )
 
 data class AppState(
@@ -103,7 +106,8 @@ data class AppState(
     val themeChromeTextHex: String = "",
     val invoiceDrafts: List<InvoiceDraft> = emptyList(),
     val suppressedProformas: List<String> = emptyList(),
-    val suppressedInvoiceDrafts: List<String> = emptyList()
+    val suppressedInvoiceDrafts: List<String> = emptyList(),
+    val bestellingDecisions: Map<String, BestellingDecision> = emptyMap()
 )
 
 object Store {
@@ -218,7 +222,7 @@ object Store {
 
         val sia = JSONArray()
         for (inv in s.sentInvoices) {
-            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat).put("environment", inv.environment.name).put("testArchived", inv.testArchived).put("billitOrderId",inv.billitOrderId).put("billitExternalKey",inv.billitExternalKey))
+            sia.put(JSONObject().put("invoiceNumber", inv.invoiceNumber).put("date", inv.date).put("customerName", inv.customerName).put("projectName", inv.projectName).put("amount", inv.amount).put("reference", inv.reference).put("workYear", inv.workYear).put("workWeek", inv.workWeek).put("workProjectCode", inv.workProjectCode).put("workCustomerVat", inv.workCustomerVat).put("environment", inv.environment.name).put("testArchived", inv.testArchived).put("billitOrderId",inv.billitOrderId).put("billitExternalKey",inv.billitExternalKey).put("workSubtotal",inv.workSubtotal ?: JSONObject.NULL).put("localHidden",inv.localHidden).put("localNote",inv.localNote))
         }
         o.put("sentInvoices", sia)
         val drafts = JSONArray()
@@ -232,6 +236,9 @@ object Store {
         o.put("invoiceDrafts", drafts)
         o.put("suppressedProformas",JSONArray(s.suppressedProformas))
         o.put("suppressedInvoiceDrafts",JSONArray(s.suppressedInvoiceDrafts))
+        o.put("bestellingDecisions",JSONObject(s.bestellingDecisions.mapValues { (_,entry)->
+            JSONObject().put("closed",entry.closed).put("note",entry.note)
+        }))
 
         return o
     }
@@ -320,7 +327,8 @@ object Store {
             val x = sia.getJSONObject(i)
             sentInvoices.add(SentInvoice(x.getString("invoiceNumber"), x.getString("date"), x.getString("customerName"), x.getString("projectName"), x.number("amount", 0.0), x.optString("reference", ""), x.optInt("workYear"), x.optInt("workWeek"), x.optString("workProjectCode"), x.optString("workCustomerVat"),
                 if (x.has("environment")) InvoiceEnvironment.valueOf(x.getString("environment")) else InvoiceEnvironment.UNKNOWN,
-                x.archiveFlag(), x.optLong("billitOrderId",0), x.optString("billitExternalKey","")))
+                x.archiveFlag(), x.optLong("billitOrderId",0), x.optString("billitExternalKey",""),
+                x.optDouble("workSubtotal").takeIf{it.isFinite()&&it>0},x.optBoolean("localHidden"),x.optString("localNote")))
         }
 
         return AppState(
@@ -352,6 +360,13 @@ object Store {
             suppressedInvoiceDrafts = o.array("suppressedInvoiceDrafts").let{rows->
                 (0 until rows.length()).map{rows.getString(it).also{key->require(key.matches(Regex("[a-f0-9]{64}")))}}.distinct()
             },
+            bestellingDecisions = o.optJSONObject("bestellingDecisions")?.let{data->
+                data.keys().asSequence().associateWith{key->
+                    require(key.matches(Regex("[a-f0-9]{64}")))
+                    val row=data.getJSONObject(key)
+                    BestellingDecision(row.getBoolean("closed"),row.getString("note"))
+                }
+            }.orEmpty(),
             themeAccentHex = o.optString("themeAccentHex", ""),
             themeChromeHex = o.optString("themeChromeHex", ""),
             themeBackgroundHex = o.optString("themeBackgroundHex", ""),

@@ -99,6 +99,9 @@ export class Database {
           "SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='username'");
         if (usernameColumn[0]?.COLLATION_NAME !== 'utf8mb4_bin')
           await conn.query('ALTER TABLE users MODIFY username VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
+        const [earningsColumn] = await conn.execute(
+          "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='apk_work' AND COLUMN_NAME='earned_cents'");
+        if (!earningsColumn.length) await conn.query('ALTER TABLE apk_work ADD COLUMN earned_cents INT DEFAULT NULL');
         const [eventSettingsColumns] = await conn.execute("SELECT CHARACTER_MAXIMUM_LENGTH AS length FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='whatsapp_event_settings' AND COLUMN_NAME='disabled_json'");
         if (Number(eventSettingsColumns[0]?.length) < 512)
           await conn.query('ALTER TABLE whatsapp_event_settings MODIFY disabled_json VARCHAR(512) NOT NULL');

@@ -1,3 +1,7 @@
+# RC24 — isolated revision
+
+See [RC24 continuation](ADM_RC24_DEVIR_2026-12-11.md). Account, owner pay, pending Bestelling, local invoice visibility and portal earnings fixes. Schema 33. Same-source candidate verification and actual-device acceptance are separate. No live deployment.
+
 # 11 December — RC23 recovery after RC22 device acceptance
 
 RC22 commit `79c34b1d16a8c3afbddd29d04a715a8bc6f8fd48` passed all five jobs [48799407903](https://github.com/Admhllgyv/werkbon/actions/runs/48799407903), but actual device testing found two remaining defects: owner could not assign new current owner because an archived owner was still counted; employee recreation collided with a retained legacy portal username and login failed. Screenshots contained private credentials; never copy them to code, logs, or handoff. Rotate exposed password privately. Exact live deployed revision and account mappings remain unverified.

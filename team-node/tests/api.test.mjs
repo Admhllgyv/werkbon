@@ -2594,3 +2594,18 @@ integration('shared optional phone permits independent Turkish user names and ma
   assert.equal(noPhone.status,200,JSON.stringify(noPhone.data));
   assert.equal(noPhone.data.user.phone,'');
 });
+
+integration('schema 32 upgrades the username comparison without changing legacy IDs or login',async t=>{
+  const f=await fixture(t);
+  await f.db.execute('ALTER TABLE users MODIFY username VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
+  await f.db.execute('ALTER TABLE apk_work DROP COLUMN earned_cents');
+  await f.db.execute('DELETE FROM schema_versions WHERE version=33');
+  await f.db.execute('INSERT IGNORE INTO schema_versions(version,applied_at) VALUES(32,?)',[new Date().toISOString()]);
+  await f.db.init();
+  const token=await f.login('EMPLOYEE',PASSWORD);
+  const account=(await f.request('GET','/api/me',undefined,token)).data.user;
+  assert.equal(account.id,f.uid);
+  assert.equal(account.phone,'+32470000001');
+  assert.equal(Number((await f.db.one('SELECT MAX(version) AS version FROM schema_versions')).version),33);
+  assert.ok(await f.db.one("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='apk_work' AND COLUMN_NAME='earned_cents'"));
+});

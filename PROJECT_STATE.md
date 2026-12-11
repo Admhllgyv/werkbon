@@ -1,3 +1,7 @@
+# RC24 — isolated revision
+
+See [RC24 continuation](ADM_RC24_DEVIR_2026-12-11.md). Account, owner pay, pending Bestelling, local invoice visibility and portal earnings fixes. Schema 33. Same-source candidate verification and actual-device acceptance are separate. No live deployment.
+
 # Current continuation — RC23 recovery
 
 RC22 five-stage CI green, but actual worker recreation and current owner assignment failed. Isolated RC23 recovery branch, pending CI. See [handoff](CODEX_HANDOFF.md). Exact live revision unverified; no live changes. Gmail remains first deferred integration.

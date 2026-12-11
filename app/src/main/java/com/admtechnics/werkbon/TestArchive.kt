@@ -5,7 +5,7 @@ package com.admtechnics.werkbon
  * An archive flag never changes the original amount, identifier, or approval linkage. */
 enum class InvoiceEnvironment { UNKNOWN, SANDBOX, PRODUCTION }
 
-internal val AppState.visibleInvoices: List<SentInvoice> get() = sentInvoices.filterNot { it.testArchived }
+internal val AppState.visibleInvoices: List<SentInvoice> get() = sentInvoices.filterNot { it.testArchived || it.localHidden }
 internal val AppState.visibleProformas: List<Proforma> get() = proformas.filterNot { it.testArchived }
 
 internal fun invoiceEnvironmentLabel(environment: InvoiceEnvironment): String = when(environment) {

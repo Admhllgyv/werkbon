@@ -93,7 +93,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS apk_work (
     source_id VARCHAR(128) PRIMARY KEY, user_id VARCHAR(32) NOT NULL, project_id VARCHAR(32) NOT NULL,
     work_date CHAR(10) NOT NULL, \`start\` CHAR(5) NOT NULL, \`end\` CHAR(5) NOT NULL,
-    break_minutes INT NOT NULL, rate_cents INT NOT NULL, updated_at VARCHAR(32) NOT NULL,
+    break_minutes INT NOT NULL, rate_cents INT NOT NULL, updated_at VARCHAR(32) NOT NULL, earned_cents INT DEFAULT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(project_id) REFERENCES projects(id),
     INDEX apk_work_worker_date(user_id,work_date))`,
   `CREATE TABLE IF NOT EXISTS leave_requests (
