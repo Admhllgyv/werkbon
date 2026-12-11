@@ -73,6 +73,24 @@ class WorkerProfileTest{
         assertTrue(TeamStaffRoster.pendingRetirements(listOf(saved),url,listOf(disabled),
             mapOf(person.name to "account-a"),mapOf(person.name to "account-a")).isEmpty())
     }
+    @Test fun archivedWorkerRestoresExactIdentityAndCancelsRetirement(){
+        val person=Worker("Synthetic employee",25.0)
+        val retired=TeamStaffRoster.retire(person,"https://team.example.test")
+        val restored=TeamStaffRoster.reactivate(retired)
+        assertEquals(person,restored)
+        assertNull(restored.profile.portalRetirement)
+    }
+    @Test fun recoveryRequiresExactLoginAndNeverRebindsAnotherWorkerOrAdmin(){
+        val person=Worker("Synthetic employee",25.0)
+        val row=org.json.JSONObject().put("id","account-a").put("username","employee").put("role","employee").put("active",false)
+        assertEquals(row,WorkerAccountResolution.validateRecovery(person,"account-a","Employee",emptyMap(),emptyMap(),listOf(row)))
+        val linked=org.json.JSONObject(row.toString()).put("apkSourceWorker","Other archived employee")
+        assertThrows(IllegalArgumentException::class.java){WorkerAccountResolution.validateRecovery(person,"account-a","employee",emptyMap(),emptyMap(),listOf(linked))}
+        assertThrows(IllegalArgumentException::class.java){WorkerAccountResolution.validateRecovery(person,"account-a","employee",mapOf("Other" to "account-a"),emptyMap(),listOf(row))}
+        val admin=org.json.JSONObject(row.toString()).put("role","admin")
+        assertNull(TeamStaffRoster.retirementTarget(TeamStaffRoster.retire(person,"https://team.example.test"),"https://team.example.test",listOf(admin),"account-a","account-a"))
+        assertThrows(IllegalStateException::class.java){WorkerAccountResolution.validateRecovery(person,"account-a","employee",emptyMap(),emptyMap(),listOf(admin))}
+    }
     @Test fun unusedLocalWorkerCanBeRemovedButHistoricalOrLinkedIdentityCannot(){
         val ctx=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val person=Worker("Synthetic unused",30.0)

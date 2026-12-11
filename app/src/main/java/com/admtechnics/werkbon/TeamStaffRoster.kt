@@ -10,6 +10,7 @@ internal object TeamStaffRoster {
     fun current(workers:List<Worker>)=workers.filter{it.profile.active}
     fun retire(worker:Worker,url:String?)=worker.copy(profile=worker.profile.copy(
         active=false,portalRetirement=url.orEmpty()))
+    fun reactivate(worker:Worker):Worker=worker.copy(profile=worker.profile.copy(active=true,portalRetirement=null))
     fun canRemoveUnused(ctx:Context,worker:Worker):Boolean =
         !worker.profile.active&&worker.profile.portalRetirement==""&&
             !TeamWorkerLinks.hasSavedAccount(ctx,worker.name)&&
@@ -39,6 +40,8 @@ internal object TeamStaffRoster {
         workers.filter{w->
             val target=w.profile.portalRetirement
             if(w.profile.active||target==null)return@filter false
+            // The management login is not an employee login and is never retired.
+            if(WorkerAccountResolution.bound(w.name,confirmed[w.name].orEmpty(),selected[w.name].orEmpty(),users)?.optString("role")=="admin")return@filter false
             val row=retirementTarget(w,url,users,confirmed[w.name].orEmpty(),selected[w.name].orEmpty())
             if(row!=null)return@filter row.optBoolean("active")
             confirmed[w.name].orEmpty().isNotBlank()||selected[w.name].orEmpty().isNotBlank()||

@@ -2451,6 +2451,32 @@ integration('APK owner can provision a portal account and rate together and reco
 });
 
 
+integration('explicit recovery reopens the same legacy employee account, rotates password and preserves history',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-worker-account';
+  const entry=await f.entry();
+  const nextPassword='Synthetic-recovery-password-42';
+  const payload={name:'Synthetic recovered worker',username:'employee',password:nextPassword,
+    phone:'+32470000001',rateCents:2500,recoverUserId:f.uid};
+  assert.equal((await f.request('POST',url,payload,f.employee)).status,403);
+  assert.equal((await f.request('POST',url,{...payload,recoverUserId:f.ownerId},f.admin)).status,409);
+  assert.equal((await f.request('POST',url,{...payload,username:'owner',recoverUserId:f.ownerId,phone:''},f.admin)).status,409);
+  assert.equal((await f.request('PUT','/api/admin/users/'+f.uid,{active:false},f.admin)).status,200);
+  assert.equal((await f.request('POST',url,{...payload,phone:'+32470000002'},f.admin)).status,409);
+  const reopened=await f.request('POST',url,payload,f.admin);
+  assert.equal(reopened.status,200,JSON.stringify(reopened.data));
+  assert.equal(reopened.data.user.id,f.uid);
+  assert.equal(reopened.data.user.active,true);
+  assert.equal((await f.request('POST','/api/login',{username:'employee',password:PASSWORD})).status,401);
+  const token=await f.login('employee',nextPassword);
+  assert.equal((await f.request('GET','/api/me',undefined,token)).data.user.id,f.uid);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).status,401);
+  assert.equal((await f.db.one('SELECT user_id FROM entries WHERE id=?',[entry.id])).user_id,f.uid);
+  assert.equal((await f.db.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[f.uid])).source_worker,payload.name);
+  assert.equal((await f.request('POST',url,{...payload,name:'Different local worker'},f.admin)).status,409);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-deactivate',{name:payload.name,userId:f.uid},f.admin)).status,200);
+  assert.equal((await f.request('POST',url,payload,f.admin)).data.user.id,f.uid);
+});
+
 integration('explicit archived project stays linked and retains history on every full catalog sync',async t=>{
   const f=await fixture(t),url='/api/admin/apk-project-catalog';
   const a={sourceKey:'a'.repeat(64),code:'TEST',name:'Test Project',city:'Groningen',customerName:'Synthetic'};

@@ -11,7 +11,9 @@ data class WorkerProfile(
     val active:Boolean=true,val fieldOverride:Boolean?=null,val email:String="",
     val start:Int?=null,val pause:Int?=null,val end:Int?=null,val phone:String="",
     // null: no explicit retirement; empty: retired without a configured portal.
-    val portalRetirement:String?=null
+    val portalRetirement:String?=null,
+    // A genuinely new owner replacing a historical owner cannot inherit pre-start salary days.
+    val ownerPayStartsHere:Boolean=false
 ){
     init{
         require(email.length<=254&&email.none{it.isISOControl()}&&
@@ -22,7 +24,7 @@ data class WorkerProfile(
     }
     fun json()=JSONObject().put("active",active).put("fieldOverride",fieldOverride?:JSONObject.NULL).put("email",email)
         .put("start",start?:JSONObject.NULL).put("pause",pause?:JSONObject.NULL).put("end",end?:JSONObject.NULL).put("phone",phone)
-        .put("portalRetirement",portalRetirement?:JSONObject.NULL)
+        .put("portalRetirement",portalRetirement?:JSONObject.NULL).put("ownerPayStartsHere",ownerPayStartsHere)
     companion object{
         fun parse(j:JSONObject?):WorkerProfile{
             if(j==null)return WorkerProfile()
@@ -30,7 +32,7 @@ data class WorkerProfile(
             return WorkerProfile(if(j.has("active"))j.getBoolean("active") else true,
                 if(j.isNull("fieldOverride"))null else j.getBoolean("fieldOverride"),j.optString("email",""),
                 minute("start"),minute("pause"),minute("end"),j.optString("phone",""),
-                j.optString("portalRetirement").takeUnless{j.isNull("portalRetirement")})
+                j.optString("portalRetirement").takeUnless{j.isNull("portalRetirement")},j.optBoolean("ownerPayStartsHere",false))
         }
     }
 }

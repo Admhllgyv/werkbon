@@ -9,6 +9,22 @@ internal object WorkerAccountResolution{
         val id=row.optString("id")
         return row.takeIf{id.isNotBlank()&&(confirmed.isBlank()||confirmed==id)&&(selected.isBlank()||selected==id)&&users.count{it.optString("id")==id}==1}
     }
+    fun loginCandidate(username:String,users:List<JSONObject>):JSONObject?{
+        val login=username.trim().lowercase(java.util.Locale.ROOT)
+        if(login.isBlank())return null
+        return users.singleOrNull{it.optString("username").lowercase(java.util.Locale.ROOT)==login}
+    }
+    fun validateRecovery(worker:Worker,id:String,username:String,confirmed:Map<String,String>,selected:Map<String,String>,users:List<JSONObject>):JSONObject{
+        require(worker.profile.active){"Önce eski çalışanı geri açın."}
+        val account=loginCandidate(username,users)?.takeIf{it.optString("id")==id&&id.isNotBlank()&&it.optString("role")=="employee"&&users.count{u->u.optString("id")==id}==1}
+            ?:error("Mevcut çalışan hesabı doğrulanamadı.")
+        val source=account.optString("apkSourceWorker")
+        require(source.isBlank()||source==worker.name){"Bu hesap başka bir çalışan kaydına bağlı. Eski çalışanı geri açın."}
+        require(confirmed[worker.name].orEmpty() in listOf("",id)&&selected[worker.name].orEmpty() in listOf("",id)&&
+            confirmed.none{(name,v)->name!=worker.name&&v==id}&&selected.none{(name,v)->name!=worker.name&&v==id}&&
+            users.none{it.optString("apkSourceWorker")==worker.name&&it.optString("id")!=id}){"Hesap başka bir çalışanla eşleşmiş."}
+        return account
+    }
     fun validateChoice(worker:Worker,id:String,confirmed:Map<String,String>,selected:Map<String,String>,users:List<JSONObject>){
         require(id.isNotBlank()&&selected[worker.name]==id){"Önce bu kişinin web hesabını açıkça seçin."}
         require(confirmed[worker.name].orEmpty() in listOf("",id)&&confirmed.none{(name,v)->name!=worker.name&&v==id}&&selected.none{(name,v)->name!=worker.name&&v==id}){"Hesap başka bir çalışanla eşleşmiş."}

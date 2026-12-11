@@ -119,7 +119,7 @@ internal object TeamCatalogSync {
         }
 
     /** Create the login only for a saved employee. Never persist the password. */
-    suspend fun createEmployeeAccount(ctx:Context,session:TeamConnection,name:String,username:String,password:String,phone:String):String =
+    suspend fun createEmployeeAccount(ctx:Context,session:TeamConnection,name:String,username:String,password:String,phone:String,recoverId:String?=null):String =
         synchronizationLock.withLock {
             check(TeamRestoreGate.tryBeginPublication(ctx,allowPaused=true)){"Başka bir portal işlemi devam ediyor."}
             try {
@@ -130,9 +130,18 @@ internal object TeamCatalogSync {
                 require(login.matches(Regex("[a-z0-9._-]{2,64}"))){"Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli."}
                 require(password.length in 12..200){"Şifre 12–200 karakter olmalı."}
                 val api=TeamApi(session)
-                val result=api.json("/api/admin/apk-worker-account","POST",JSONObject().put("name",worker.name)
-                    .put("username",login).put("password",password).put("phone",workerPhone(phone,state.compCountry))
-                    .put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))).getJSONObject("user")
+                val payload=JSONObject().put("name",worker.name).put("username",login).put("password",password)
+                    .put("phone",workerPhone(phone,state.compCountry))
+                    .put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))
+                if(recoverId!=null){
+                    val remote=api.json("/api/admin/users").getJSONArray("users")
+                    val existing=(0 until remote.length()).map{remote.getJSONObject(it)}
+                    val names=state.workers.map{it.name}
+                    val account=WorkerAccountResolution.validateRecovery(worker,recoverId,login,
+                        TeamWorkerLinks.confirmed(ctx,session.url,names),TeamWorkerLinks.selection(ctx,session.url,names),existing)
+                    payload.put("recoverUserId",recoverId).put("phone",account.optString("phone"))
+                }
+                val result=api.json("/api/admin/apk-worker-account","POST",payload).getJSONObject("user")
                 val id=TeamApi.id(result.getString("id"))
                 val rows=api.json("/api/admin/users").getJSONArray("users")
                 val users=(0 until rows.length()).map{rows.getJSONObject(it)}

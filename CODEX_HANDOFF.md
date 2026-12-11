@@ -1,3 +1,15 @@
+# 11 December — RC23 recovery after RC22 device acceptance
+
+RC22 commit `79c34b1d16a8c3afbddd29d04a715a8bc6f8fd48` passed all five jobs [48799407903](https://github.com/Admhllgyv/werkbon/actions/runs/48799407903), but actual device testing found two remaining defects: owner could not assign new current owner because an archived owner was still counted; employee recreation collided with a retained legacy portal username and login failed. Screenshots contained private credentials; never copy them to code, logs, or handoff. Rotate exposed password privately. Exact live deployed revision and account mappings remain unverified.
+
+New isolated branch `werkbon-2.5.1-rc23-recovery`, versionCode 52 / RC23, schema 32 unchanged. RC22 and codex branches left untouched because actual live branch is unknown.
+- Employee settings: explicit recovery sheet for archived profiles; restore exact old identity, not guess by display name. Preserve historical work/pay and same portal ID. From the new worker's account form, an existing login linked to archived local identity offers restoration; unused new local-only profile can be removed only in explicit confirmation under existing unused-profile checks. No automatic history merges.
+- Existing legacy employee login can be explicitly reopened with new password only against exact selected username/account ID and same or unbound APK identity. Server repeats the identity check, keeps records and phone, resets sessions and messaging permission; rejects admin and cross-worker rebinding. Account creation's existing retry semantics unchanged. No real account actions.
+- Active-only owner role conflict; when a current owner takes over from retired owner, close old fixed deduction starting today using dated salary term, retaining earlier terms and audit. New identity does not backfill salary days belonging to old owner. No change to daily amount formula or earlier dates. Restoring same owner without another active owner retains history. Admin login does not count as a pending employee closure.
+- Tests: archived restore UI, exact account recovery, old/new owner date and double-deduction regression, actual API login/password/previous history. CI pending. Physical acceptance and matched portal rollout required before claims of fixed live login. No live deploy or real sends. First deferred priority still Gmail Bestelling (PC loopback), Timewax frozen.
+
+---
+
 ## RC22 follow-up 2 — regression and employee communication permission
 - Run [48798289748](https://github.com/Admhllgyv/werkbon/actions/runs/48798289748): Hostinger Node, portal-layout, team-service green; Android compiled and ran 348 tests, 347 passed. Existing unused employee removal regression failed because all retired identities were retained. Restored actual removal for unused local-only hourly staff with no portal session marker, saved account, work history or salary/pay revision history. Keep archived identity when linked/historical. No existing test weakened.
 - Reminder roster also visible offline from active local staff, showing unverified schedule status without offering false edit access. Added regression tests.

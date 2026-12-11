@@ -404,6 +404,22 @@ class DesignRenderTest {
         assertEquals(person.payTerms,saved.payTerms)
     }
 
+    @Test fun archivedWorkerCanBeReopenedFromSettingsWithSameHistory(){
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        TeamCredentials.clear(ctx)
+        val old=fixture.workers.last()
+        fixture=fixture.copy(workers=fixture.workers.dropLast(1)+TeamStaffRoster.retire(old,null))
+        Store.save(ctx,fixture)
+        launch(6,persistChanges=true)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText(old.name).assertDoesNotExist()
+        compose.onNodeWithText("Eski çalışanı geri aç").performScrollTo().performClick()
+        compose.onNodeWithText(old.name).performScrollTo().performClick()
+        compose.onNodeWithText("Geri aç").performClick()
+        compose.waitForIdle()
+        assertEquals(old,Store.load(ctx).workers.single{it.name==old.name})
+        compose.onNodeWithText("Kişisel bilgiler").assertExists()
+    }
     @Test fun salarySameDateCanBeSavedReopenedAndReadFromDisk(){
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val today=java.time.LocalDate.now().toString()

@@ -1,3 +1,7 @@
+# Current continuation — RC23 recovery
+
+RC22 five-stage CI green, but actual worker recreation and current owner assignment failed. Isolated RC23 recovery branch, pending CI. See [handoff](CODEX_HANDOFF.md). Exact live revision unverified; no live changes. Gmail remains first deferred integration.
+
 # RC22 — follow-up 2
 
 347/348 Android tests passed on prior commit; restored unused local-only worker removal and added local offline roster / manager-recorded permission changes. Fresh CI pending. See [handoff](ADM_AYARLAR_DEVIR_2026-12-11.md). Live-connected branch unchanged.

@@ -639,11 +639,26 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     name:{type:'string',min:1,max:100},username:{type:'string',min:2,max:64},
     password:{type:'string',min:12,max:256},phone:{type:'string',min:0,max:30},
     rateCents:{type:'integer',min:0,max:10000000},
+    recoverUserId:{type:'string',min:1,max:100,optional:true},
   },true,async(_req,p,c,admin)=>{
     const name=nonBlank(p.name),username=p.username.trim().toLowerCase(),phone=requirePhone(p.phone);
     if(!/^[a-z0-9._-]{2,64}$/.test(username))fail(422,'Kullanıcı adı geçersiz.');
     const existing=await c.one('SELECT * FROM users WHERE username=?',[username]);
     const link=await c.one('SELECT user_id,source_worker FROM apk_worker_links WHERE source_worker=?',[name]);
+    if(p.recoverUserId!==undefined){
+      if(!existing||existing.id!==p.recoverUserId||existing.role!=='employee'||(link&&link.user_id!==existing.id))
+        fail(409,'Mevcut çalışan hesabı doğrulanamadı.');
+      const old=await c.one('SELECT source_worker FROM apk_worker_links WHERE user_id=?',[existing.id]);
+      if(old&&old.source_worker!==name)fail(409,'Bu hesap eski çalışan kaydına bağlı. Önce eski çalışanı geri açın.');
+      if(phone!==existing.phone)fail(409,'Kayıtlı telefon değişti. Hesap bilgilerini yenileyin.');
+      const stamp=nowIso();
+      await c.execute('UPDATE users SET active=1,password_hash=?,whatsapp_opt_in=0 WHERE id=?',[await passwordHash(p.password),existing.id]);
+      await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE rate_cents=VALUES(rate_cents),updated_at=VALUES(updated_at)',[existing.id,name,p.rateCents,stamp]);
+      await c.execute('DELETE FROM sessions WHERE user_id=?',[existing.id]);
+      await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[existing.id]);
+      await db.audit(c,admin.id,'apk_worker_account_recovered',existing.id);
+      return {user:await userJson(c,await c.one('SELECT * FROM users WHERE id=?',[existing.id]))};
+    }
     if(existing||link){
       if(existing?.role==='employee'&&Number(existing.active)===1&&link?.user_id===existing.id&&link.source_worker===name&&
         existing.phone===phone&&await passwordValid(p.password,existing.password_hash))
