@@ -499,8 +499,18 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       if (old.role === 'admin' && old.active && (role !== 'admin' || !active)) {
         if (Number((await c.one("SELECT COUNT(*) AS count FROM users WHERE role='admin' AND active=1")).count) <= 1) fail(409, 'Son etkin yönetici kaldırılamaz.');
       }
-      if (p.whatsappOptIn === true && old.id !== admin.id) fail(403, 'Çalışan kendi bildirim tercihini hesabından açmalı.');
       const phone = requirePhone(p.phone ?? old.phone);
+      const recordedConsent=p.whatsappConsentPhone!==undefined;
+      if(recordedConsent){
+        // The manager records real permission already obtained, only for the
+        // exact saved number of an APK-linked employee. Not a blanket opt-in.
+        if(p.whatsappOptIn!==true||old.role!=='employee'||role!=='employee'||!active||
+           !phone||phone!==old.phone||p.whatsappConsentPhone!==phone||
+           !await c.one('SELECT 1 FROM apk_worker_links WHERE user_id=?',[old.id]))
+          fail(422,'İletişim izni için bağlı çalışanı ve kayıtlı telefon numarasını doğrulayın.');
+      }
+      if(p.whatsappOptIn===true&&old.id!==admin.id&&!recordedConsent)
+        fail(403,'Çalışan izni doğrulanmadan bildirim açılamaz.');
       if (phone && await c.one('SELECT id FROM users WHERE phone=? AND id<>? LIMIT 1',[phone,old.id])) fail(409,'Bu telefon başka bir hesaba bağlı.');
       const language = p.preferredLanguage ?? old.preferred_language ?? 'tr';
       if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422,'Dil seçimi geçersiz.');
@@ -510,6 +520,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       if (!consent || !active || phone !== old.phone || role !== old.role || language !== old.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
       if (p.projectIds) await assign(c, old.id, p.projectIds);
       if (preparedHash || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
+      if(recordedConsent&&consent)
+        await db.audit(c,admin.id,'whatsapp_consent_recorded',old.id,{method:'employee_permission_recorded_by_manager',phoneHash:tokenHash(phone)});
       await db.audit(c, admin.id, 'user_updated', old.id);
       return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [old.id])) };
     }));

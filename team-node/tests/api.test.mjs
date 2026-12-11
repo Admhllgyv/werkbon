@@ -1559,6 +1559,28 @@ integration('manager can edit employee language and workdays but cannot grant co
 });
 
 
+integration('manager can record actual employee WhatsApp permission for the exact APK-linked phone, and employee can revoke it',async t=>{
+  const f=await fixture(t),url='/api/admin/users/'+f.uid,phone='+32470000001';
+  const consent={whatsappOptIn:true,whatsappConsentPhone:phone};
+  assert.equal((await f.request('PUT',url,consent,f.employee)).status,403);
+  assert.equal((await f.request('PUT',url,consent,f.admin)).status,422);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',{workers:[{name:'Synthetic worker',userId:f.uid,rateCents:1600}]},f.admin)).status,200);
+  assert.equal((await f.request('PUT',url,{whatsappOptIn:true},f.admin)).status,403);
+  assert.equal((await f.request('PUT',url,{...consent,whatsappConsentPhone:'+32470000002'},f.admin)).status,422);
+  const recorded=await f.request('PUT',url,consent,f.admin);
+  assert.equal(recorded.status,200,JSON.stringify(recorded.data));
+  assert.equal(recorded.data.user.whatsappOptIn,true);
+  const audit=await f.db.one("SELECT details FROM audit WHERE action='whatsapp_consent_recorded' AND entity_id=?",[f.uid]);
+  assert.ok(audit);
+  assert.equal(JSON.parse(audit.details).method,'employee_permission_recorded_by_manager');
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:false},f.employee)).status,200);
+  assert.equal((await f.request('PUT',url,{preferredLanguage:'nl'},f.admin)).data.user.whatsappOptIn,false);
+  assert.equal((await f.request('PUT',url,{...consent,phone:'+32470000002'},f.admin)).status,422);
+  assert.equal((await f.request('PUT',url,{phone:'+32470000002'},f.admin)).data.user.whatsappOptIn,false);
+  assert.equal((await f.request('PUT',url,consent,f.admin)).status,422);
+  assert.equal((await f.request('GET','/api/me',undefined,f.employee)).data.user.whatsappOptIn,false);
+});
+
 integration('manager edits pending work without approval and stale edits are rejected',async t=>{
   const f=await fixture(t),entry=await f.entry();
   const url='/api/admin/entries/'+entry.id;

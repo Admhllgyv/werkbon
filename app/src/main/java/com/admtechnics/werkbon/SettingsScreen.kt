@@ -129,8 +129,11 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     if(registrationNotice.isNotBlank())FinanceNotice(registrationNotice)
                     if(registrationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     else WorkerProfileCard(state,person,onSave={updated->
-                        // Keep the retired identity and all pay/history; only current lists hide it.
-                        val workers = state.workers.map { if(it.name==updated.name)updated else it }
+                        // Unused local-only profiles can be removed. Linked or historical
+                        // identities remain hidden in the archive for history and revocation.
+                        val workers = if(TeamStaffRoster.canRemoveUnused(ctx,updated))
+                            state.workers.filterNot{it.name==updated.name}
+                        else state.workers.map { if(it.name==updated.name)updated else it }
                         onChange(state.copy(workers=workers))
                         if(!updated.profile.active){profileName=null;section=5}
                     },onPay={editingWorker=state.workers.indexOf(person)},onLink={fromConnections=false;section=9},onReminders={id->reminderUser=id;section=17})

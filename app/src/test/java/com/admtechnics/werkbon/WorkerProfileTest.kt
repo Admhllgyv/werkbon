@@ -73,6 +73,18 @@ class WorkerProfileTest{
         assertTrue(TeamStaffRoster.pendingRetirements(listOf(saved),url,listOf(disabled),
             mapOf(person.name to "account-a"),mapOf(person.name to "account-a")).isEmpty())
     }
+    @Test fun unusedLocalWorkerCanBeRemovedButHistoricalOrLinkedIdentityCannot(){
+        val ctx=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val person=Worker("Synthetic unused",30.0)
+        WeekStore.save(ctx,emptyMap())
+        val retired=TeamStaffRoster.retire(person,null)
+        assertTrue(TeamStaffRoster.canRemoveUnused(ctx,retired))
+        assertFalse(TeamStaffRoster.canRemoveUnused(ctx,TeamStaffRoster.retire(person,"https://team.example.test")))
+        val historical=retired.copy(payTerms=listOf(WorkerPayTerm("2026-12-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=100.0)))
+        assertFalse(TeamStaffRoster.canRemoveUnused(ctx,historical))
+        TeamWorkerLinks.confirm(ctx,"https://team.example.test",mapOf(person.name to "account-a"))
+        assertFalse(TeamStaffRoster.canRemoveUnused(ctx,retired))
+    }
     @Test fun rosterOnlyIncludesLocalActiveExactEmployeeAccounts(){
         val person=Worker("Synthetic worker",30.0)
         val real=org.json.JSONObject().put("id","account-a").put("role","employee").put("active",true).put("apkSourceWorker",person.name)

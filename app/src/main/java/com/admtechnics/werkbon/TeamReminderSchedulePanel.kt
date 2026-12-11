@@ -179,6 +179,17 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:Li
         Text("Bugün: ${data.today} · Belçika / Hollanda saat dilimi", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    // The roster is local, even when remote schedule values are unavailable.
+    if(settings==null&&onlyUserId==null){
+        AdmSection("Kişiye özel saatler",Icons.Default.Groups)
+        AdmCard(padding=0.dp){
+            if(people.isEmpty())AdmEmpty("Çalışan yok","Çalışanlar bölümünden ekleyin.",Icons.Default.Groups)
+            people.forEachIndexed{index,person->
+                if(index>0)AdmDivider()
+                AdmListRow(person.name,"Hatırlatma ayarları henüz doğrulanmadı",Icons.Default.PersonOutline)
+            }
+        }
+    }
     val session = connection
     val current = selected
     val data = settings

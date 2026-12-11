@@ -35,18 +35,26 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
     var newPassword by remember(id){mutableStateOf("")}
     var resetPassword by remember(id){mutableStateOf(false)}
     var withdrawConsent by remember(id){mutableStateOf(false)}
+    var recordConsent by remember(id){mutableStateOf(false)}
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     AdmSheet("Çalışan web hesabı", { if (!busy) onDismiss() }, user.optString("name")) {
         AdmCard {
             AdmListRow(user.optString("username"), "Web kullanıcı adı", Icons.Default.PersonOutline)
-            AdmField("Telefon (+32… / +31…)", phone, { phone = it; error = "" }, icon = Icons.Default.Phone, keyboardType = KeyboardType.Phone)
+            AdmField("Telefon (+32… / +31…)", phone, { phone = it; error = ""; recordConsent=false }, icon = Icons.Default.Phone, keyboardType = KeyboardType.Phone)
             Picker("İletişim dili", accountLanguages[language].orEmpty(), accountLanguages.values.toList(), { label ->
                 language = accountLanguages.entries.first { it.value == label }.key
             })
             Text(if (user.optBoolean("whatsappOptIn")) "Çalışan WhatsApp izni vermiş." else "Çalışan WhatsApp izni vermemiş.",
                 style = MaterialTheme.typography.bodySmall)
-            Text("Numara değiştiğinde izin sıfırlanır. Çalışan iznini kendi hesabından verir.", style = MaterialTheme.typography.bodySmall)
+            Text("İzni aldıktan sonra burada kaydedebilirsiniz. Numara değişirse önce numarayı kaydedin. Çalışan portalda mesajları kapatabilir.", style = MaterialTheme.typography.bodySmall)
+            if(!user.optBoolean("whatsappOptIn")&&user.optString("role")=="employee"&&phone.isNotBlank()&&phone.trim()==user.optString("phone")){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(recordConsent,{recordConsent=it},enabled=!busy&&enabled)
+                    Text("Çalışanın WhatsApp iletişim iznini aldım")
+                }
+                Text("Yalnız çalışan gerçekten kabul ettiyse işaretleyin. Portala ayrıca giriş yapması gerekmez.",style=MaterialTheme.typography.bodySmall)
+            }
             if(user.optBoolean("whatsappOptIn"))Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(withdrawConsent,{withdrawConsent=it},enabled=!busy)
                 Text("WhatsApp iletişim iznini kapat")
@@ -95,9 +103,14 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                         val payload = JSONObject().put("phone", clean).put("preferredLanguage", language)
                             .put("workDays", JSONArray(workDays.sorted())).put("active", enabled)
                         if(withdrawConsent)payload.put("whatsappOptIn",false)
+                        if(recordConsent){
+                            require(enabled&&clean.isNotBlank()&&clean==user.optString("phone")){"Önce telefon ve hesap durumunu kaydedin."}
+                            payload.put("whatsappOptIn",true).put("whatsappConsentPhone",clean)
+                        }
                         if(enabled&&!user.optBoolean("active"))require(resetPassword&&newPassword.length in 12..200){"Kapalı hesabı açmak için yeni şifre oluşturun."}
                         if(resetPassword){require(newPassword.length>=12&&newPassword.length<=200){"Yeni şifre 12–200 karakter olmalı."};payload.put("password",newPassword)}
-                        TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload)
+                        val saved=TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload).getJSONObject("user")
+                        if(recordConsent)require(saved.optBoolean("whatsappOptIn")){"İletişim izni sunucuda doğrulanamadı."}
                         newPassword=""
                         onSaved(if (enabled) "Çalışan hesabı güncellendi." else "Web hesabı kapatıldı. Geçmiş kayıtlar korundu.")
                     } catch (e: CancellationException) { throw e }

@@ -1,3 +1,7 @@
+# RC22 — follow-up 2
+
+347/348 Android tests passed on prior commit; restored unused local-only worker removal and added local offline roster / manager-recorded permission changes. Fresh CI pending. See [handoff](ADM_AYARLAR_DEVIR_2026-12-11.md). Live-connected branch unchanged.
+
 # RC22 follow-up
 
 First RC22 build failed only at new Android test imports, three server jobs green. Imports fixed and exact APK work outcome notification integration added; fresh CI required. See [handoff](CODEX_HANDOFF.md). Live-connected codex branch unchanged.

@@ -27,7 +27,7 @@ export const schemas = {
   receipt: { revision, amount: { type: 'number' }, receiptDate: text(10, 10), projectId: id, category: text(1, 100) },
   project: { code: text(1, 80), name: text(1, 200), city: text(0, 100, { default: '' }) },
   user: { username: text(2, 64), name: text(1, 100), password: text(12, 256), role: text(1, 20, { default: 'employee' }), phone: text(0, 30, { default: '' }), projectIds: array(500, { default: [], items: id }), workDays: array(7, { default: [0, 1, 2, 3, 4], items: integer(0, 6) }) },
-  userUpdate: { preferredLanguage: optional(text(2, 8)), name: optional(text(1, 100)), password: optional(text(12, 256)), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), projectIds: optional(array(500, { items: id })) },
+  userUpdate: { preferredLanguage: optional(text(2, 8)), name: optional(text(1, 100)), password: optional(text(12, 256)), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), whatsappConsentPhone: optional(text(1,30)), projectIds: optional(array(500, { items: id })) },
   assignments: { workerId: id, projectIds: array(500, { items: id }) },
   reminderSchedule: { revision: integer(0,2147483646), useDefault: {type:'boolean'}, start: optional(array(3,{items:text(5,5)})), end: optional(array(3,{items:text(5,5)})),
     timing:optional({type:'object',schema:{advanceStartMinutes:integer(5,240,{nullable:true}),advanceEndMinutes:integer(5,240,{nullable:true}),

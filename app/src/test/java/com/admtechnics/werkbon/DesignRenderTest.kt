@@ -372,6 +372,20 @@ class DesignRenderTest {
         compose.onNodeWithText("Gelen kayıtlar").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun reminderRosterIsVisibleWithoutPortalConnection(){
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        TeamCredentials.clear(ctx)
+        val retired=fixture.workers.last()
+        fixture=fixture.copy(workers=fixture.workers.dropLast(1)+TeamStaffRoster.retire(retired,null))
+        Store.save(ctx,fixture)
+        launch(6)
+        compose.onNodeWithText("Çalışanlar").performClick()
+        compose.onNodeWithText("WhatsApp hatırlatma saatleri").performScrollTo().performClick()
+        compose.onNodeWithText("Kişiye özel saatler").assertExists()
+        compose.onNodeWithText(fixture.workers.first().name).assertExists()
+        compose.onNodeWithText(retired.name).assertDoesNotExist()
+    }
+
     @Test fun workerWithSavedPortalLinkCanBeRetiredWithoutConnection(){
         val ctx=ApplicationProvider.getApplicationContext<Context>()
         val person=fixture.workers.last()

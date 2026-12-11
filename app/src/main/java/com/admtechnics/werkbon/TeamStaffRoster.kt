@@ -10,6 +10,11 @@ internal object TeamStaffRoster {
     fun current(workers:List<Worker>)=workers.filter{it.profile.active}
     fun retire(worker:Worker,url:String?)=worker.copy(profile=worker.profile.copy(
         active=false,portalRetirement=url.orEmpty()))
+    fun canRemoveUnused(ctx:Context,worker:Worker):Boolean =
+        !worker.profile.active&&worker.profile.portalRetirement==""&&
+            !TeamWorkerLinks.hasSavedAccount(ctx,worker.name)&&
+            worker.payRevisions.isEmpty()&&worker.payTerms.none{!it.kind.hourly}&&
+            WeekStore.load(ctx).values.none{rows->rows.any{it.worker==worker.name}}
     fun employeeAccounts(users:List<JSONObject>)=users.filter{row->
         row.optString("role")=="employee"&&row.optString("id").isNotBlank()&&
             users.count{it.optString("id")==row.optString("id")}==1
