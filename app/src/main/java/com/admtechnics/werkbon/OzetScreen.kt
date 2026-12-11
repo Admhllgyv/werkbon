@@ -96,19 +96,21 @@ fun OzetScreen(state: AppState, title: String) {
         AdmSection("Çalışanlar ve firma kazancı",Icons.Default.Groups)
         Picker("Çalışan",selectedWorker.ifBlank{"Tümü"},listOf("Tümü")+workers.filter{it!="Tümü"},{workerFilter=if(it=="Tümü")"" else it})
         AdmCard(padding=0.dp){
-            val owner=finance.lines.filter{it.role==WorkerPayKind.OWNER}.singleOrNull()
-            val lines=finance.lines.filter{it.name in workers&&(selectedWorker.isBlank()||it.name==selectedWorker)}.sortedBy{if(it.name==owner?.name)0 else 1}
+            val lines=finance.lines.filter{it.name in workers&&(selectedWorker.isBlank()||it.name==selectedWorker)}
+                .sortedBy{if(it.role==WorkerPayKind.OWNER)0 else 1}
             if(lines.isEmpty())AdmEmpty("Kayıt yok","Seçilen dönemde çalışma veya net ödeme yok.",Icons.Default.Groups)
             lines.forEachIndexed{index,line->
-                val isOwner=line.name==owner?.name
-                val fixed=if(isOwner)finance.fixed else if(owner==null)line.fixed else 0.0
                 val role=line.role?.label.orEmpty()
-                AdmListRow(line.name,hoursText(line.hours)+" sa · "+role+"\n"+if(isOwner)"Net ödemeler: "+money(fixed)
-                    else if(line.role==WorkerPayKind.OFFICE)"Net ödeme karşılığı: "+money(line.fixed) else "Çalışan alacağı: "+(line.hourly?.let(::money)?:"—"),
+                val isOwner=line.role==WorkerPayKind.OWNER
+                val isOffice=line.role==WorkerPayKind.OFFICE
+                val payment=if(isOwner||isOffice)"Net ödeme karşılığı: "+money(line.fixed)
+                    else "Çalışan alacağı: "+(line.hourly?.let(::money)?:"—")
+                AdmListRow(line.name,hoursText(line.hours)+" sa · "+role+"\n"+payment,
                     Icons.Default.PersonOutline,trailing={
                         Column(horizontalAlignment=Alignment.End){
-                            Text(if(line.role==WorkerPayKind.OFFICE)money(line.fixed) else if(line.revenue!=null&&line.hourly!=null)money(line.revenue-line.hourly-fixed) else "—",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-                            Text(if(isOwner)"ADM'ye kalan" else if(line.role==WorkerPayKind.OFFICE)"Net ödeme" else "ADM katkısı",style=MaterialTheme.typography.labelSmall)
+                            Text(if(isOffice)money(line.fixed) else if(line.revenue!=null&&line.hourly!=null)
+                                money(line.revenue-line.hourly-line.fixed) else "—",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                            Text(if(isOffice)"Net ödeme" else "ADM katkısı",style=MaterialTheme.typography.labelSmall)
                         }
                     },onClick={payDetail=line.name})
                 if(index<lines.lastIndex)AdmDivider()

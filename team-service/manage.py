@@ -59,7 +59,7 @@ def main():
     sub.add_parser('reminder-tick')
     args=parser.parse_args();cfg=Config.from_env()
     if args.command=='bootstrap':
-        password=getpass.getpass('Yönetici şifresi (en az 12 karakter): ')
+        password=getpass.getpass('Yönetici şifresi (en az 8 karakter): ')
         if password!=getpass.getpass('Şifreyi tekrar girin: '):raise ValueError('Şifreler aynı değil.')
         Database(cfg).create_admin(args.username,args.name,password)
         print('Yönetici oluşturuldu. Şifre kayda yazılmadı; veritabanında yalnızca güvenli özeti saklanır.')

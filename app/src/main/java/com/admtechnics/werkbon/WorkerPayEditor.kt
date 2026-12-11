@@ -45,7 +45,7 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
                 AdmField("Telefon",phone,{phone=it},icon=Icons.Default.Phone,keyboardType=KeyboardType.Phone,placeholder="+32… / +31…")
                 AdmSection("Portal girişi (isteğe bağlı)",Icons.Default.Language)
                 AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
-                AdmField("Şifre (en az 12 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
+                AdmField("Şifre (en az 8 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
                 Text("Boş bırakırsanız çalışan yalnız APK'ya kaydedilir. Daha sonra aynı çalışan kartından portal hesabı oluşturabilirsiniz.",style=MaterialTheme.typography.bodySmall)
             }
         }else AdmCard{
@@ -68,8 +68,6 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
             if(total.all{it!=null&&it.isFinite()&&it>=0})FinanceAmountRow("Aylık ödeme",if(enabled)total.filterNotNull().sum() else 0.0,strong=true)
             Text("Kapalı veya sıfır maaş için düşüm yapılmaz. Saatlik ücret uygulanmaz.",style=MaterialTheme.typography.bodySmall)
         }
-        if(kind==WorkerPayKind.OWNER&&others.any{!it.profile.active&&it.payTerms.any{t->t.kind==WorkerPayKind.OWNER}})
-            Text("Yeni firma sahibi bugün geçerli olur. Eski pasif firma sahibinin bugünden sonraki maaş düşümü durur; önceki günler ve ücret geçmişi korunur.",style=MaterialTheme.typography.bodySmall)
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         AdmAction(if(original==null)"Çalışanı kaydet" else "Ücret bilgilerini kaydet",{
             try{
@@ -78,11 +76,10 @@ internal fun WorkerPayEditor(original:Worker?,others:List<Worker>,onDismiss:()->
                 val term=if(kind.hourly)WorkerPayTerm(date,kind,number(rate)) else WorkerPayTerm(date,kind,0.0,enabled,number(salary),number(extra),number(meal))
                 val newPhone=if(original==null)workerPhone(phone,country) else original.profile.phone
                 if(original==null&&onCreate!=null&&(username.isNotBlank()||password.isNotEmpty())){
-                    require(username.trim().matches(Regex("[A-Za-z0-9._-]{2,64}"))){"Geçerli kullanıcı adı girin."}
-                    require(password.length in 12..200){"Şifre 12–200 karakter olmalı."}
+                    require(WorkerAccountResolution.validUsername(username)){"Geçerli kullanıcı adı girin."}
+                    require(WorkerAccountResolution.validPassword(password)){"Şifre 8–256 karakter olmalı."}
                 }
                 val worker=WorkerPay.discardFuture(original?:Worker(name.trim(),0.0,profile=WorkerProfile(phone=newPhone)),today)
-                if(kind==WorkerPayKind.OWNER)require(!WorkerPay.activeOwnerConflict(others,today)){"Aynı dönemde yalnız bir aktif firma sahibi tanımlayın."}
                 val old=history.singleOrNull{it.start==date}
                 if(old!=null&&old!=term){proposed=old to term;error=""}
                 else {

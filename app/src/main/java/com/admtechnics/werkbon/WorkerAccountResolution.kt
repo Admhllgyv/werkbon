@@ -1,18 +1,29 @@
 package com.admtechnics.werkbon
 
 import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
 
 /** Explicit server link, not matching display names or unconfirmed local choices. */
 internal object WorkerAccountResolution{
+    private val usernameCharacters=Regex("[\\p{L}\\p{M}\\p{N} ._-]+")
+    fun normalizeUsername(value:String):String =
+        Normalizer.normalize(Normalizer.normalize(value.trim(),Normalizer.Form.NFC).lowercase(Locale.ROOT),Normalizer.Form.NFC)
+    fun validUsername(value:String):Boolean {
+        val login=normalizeUsername(value)
+        return login.codePointCount(0,login.length) in 2..64&&login.matches(usernameCharacters)
+    }
+    fun validPassword(value:String):Boolean=value.codePointCount(0,value.length) in 8..256
+
     fun bound(name:String,confirmed:String,selected:String,users:List<JSONObject>):JSONObject?{
         val row=users.singleOrNull{it.optString("apkSourceWorker")==name}?:return null
         val id=row.optString("id")
         return row.takeIf{id.isNotBlank()&&(confirmed.isBlank()||confirmed==id)&&(selected.isBlank()||selected==id)&&users.count{it.optString("id")==id}==1}
     }
     fun loginCandidate(username:String,users:List<JSONObject>):JSONObject?{
-        val login=username.trim().lowercase(java.util.Locale.ROOT)
+        val login=normalizeUsername(username)
         if(login.isBlank())return null
-        return users.singleOrNull{it.optString("username").lowercase(java.util.Locale.ROOT)==login}
+        return users.singleOrNull{normalizeUsername(it.optString("username"))==login}
     }
     fun validateRecovery(worker:Worker,id:String,username:String,confirmed:Map<String,String>,selected:Map<String,String>,users:List<JSONObject>):JSONObject{
         require(worker.profile.active){"Önce eski çalışanı geri açın."}
@@ -33,6 +44,5 @@ internal object WorkerAccountResolution{
         require(source.isBlank()||source==worker.name){"Web hesabı başka bir kişiye bağlı."}
         require(users.none{it.optString("apkSourceWorker")==worker.name&&it.optString("id")!=id}){"Bu kişinin zaten başka bir web hesabı var."}
         require(account.optBoolean("active")||source==worker.name){"Kapalı hesaba yeni bağlantı kurulamaz."}
-        require(account.optString("role")=="employee"||source==worker.name||WorkerPay.kind(worker,java.time.LocalDate.now())==WorkerPayKind.OWNER){"Yönetici hesabı yalnız firma sahibine bağlanabilir."}
     }
 }

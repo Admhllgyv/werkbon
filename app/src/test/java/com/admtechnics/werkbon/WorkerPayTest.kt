@@ -27,29 +27,28 @@ class WorkerPayTest{
         val disabled=WorkerPay.append(owner,WorkerPayTerm(first.plusDays(1).toString(),WorkerPayKind.OWNER))
         assertEquals(1960.0*12/261,periodFinance(state.copy(workers=listOf(disabled,office,field)),work,first,last).fixed,.001)
     }
-    @Test fun archivedOwnerDoesNotBlockReplacementOrDoubleDeductHistoricalSalary(){
+    @Test fun addingAnotherOwnerPreservesEachDatedSalaryAndFieldRole(){
         val oldTerm=WorkerPayTerm("2026-12-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0)
-        val retired=Worker("Former owner",0.0,listOf(oldTerm),WorkerProfile(active=false))
+        val retired=Worker("First owner",0.0,listOf(oldTerm),WorkerProfile(active=true))
         val date=first.plusDays(2)
         val next=Worker("Current owner",0.0,listOf(WorkerPayTerm(date.toString(),WorkerPayKind.OWNER,salaryEnabled=true,salary=2220.0)))
         val crew=Worker("Synthetic crew",20.0)
-        assertFalse(WorkerPay.activeOwnerConflict(listOf(retired,crew),date))
-        assertTrue(WorkerPay.activeOwnerConflict(listOf(retired.copy(profile=WorkerProfile())),date))
         val workers=WorkerPay.updateCurrentWorker(listOf(retired,crew),next,date)
         val old=workers.single{it.name==retired.name}
         val current=workers.single{it.name==next.name}
         assertEquals(oldTerm,WorkerPay.at(old,date.minusDays(1)))
         assertEquals(1800.0*12/261,WorkerPay.contributionDaily(old,date.minusDays(1),date),.001)
-        assertEquals(0.0,WorkerPay.contributionDaily(old,date,date),.001)
+        assertEquals(retired,old)
+        assertEquals(1800.0*12/261,WorkerPay.contributionDaily(old,date,date),.001)
+        assertTrue(current.isField(date))
         assertEquals(0.0,WorkerPay.contributionDaily(current,date.minusDays(1),date),.001)
         assertEquals(2220.0*12/261,WorkerPay.contributionDaily(current,date,date),.001)
         assertTrue(current.profile.ownerPayStartsHere)
-        assertThrows(IllegalArgumentException::class.java){WorkerPay.updateCurrentWorker(listOf(retired.copy(profile=WorkerProfile())),next,date)}
         val state=Store.defaults().copy(workers=workers,customers=listOf(Customer("Synthetic",btw="",rate=40.0)),
             projects=listOf(Project("T1","One","Synthetic")))
         val rows=listOf(ReportWork(date.minusDays(1),2026,50,WorkEntry(1,"T1 - One",crew.name,420,0,480)),
             ReportWork(date,2026,50,WorkEntry(2,"T1 - One",crew.name,420,0,480)))
-        assertEquals((1800.0+2220.0)*12/261,periodFinance(state,rows,first,last).fixed,.001)
+        assertEquals((1800.0*2+2220.0)*12/261,periodFinance(state,rows,first,last).fixed,.001)
     }
     @Test fun projectSalarySharesReconcileWithOneDailyOwnerDeduction(){
         val owner=Worker("Synthetic owner",0.0,listOf(WorkerPayTerm("2026-01-01",WorkerPayKind.OWNER,salaryEnabled=true,salary=1800.0)))

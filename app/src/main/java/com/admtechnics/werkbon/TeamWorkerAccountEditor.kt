@@ -21,10 +21,12 @@ private val accountLanguages = linkedMapOf("tr" to "Türkçe", "nl" to "Hollanda
 private val accountDays = listOf("Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar")
 
 @Composable
-internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, users: List<JSONObject>,
+internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
                                      onDismiss: () -> Unit, onSaved: (String) -> Unit, allowEnable:Boolean=true) {
     val id = user.getString("id")
     val scope = rememberCoroutineScope()
+    var username by remember(id){mutableStateOf(user.optString("username"))}
+    var administrator by remember(id){mutableStateOf(user.optString("role")=="admin")}
     var phone by remember(id) { mutableStateOf(user.optString("phone")) }
     var language by remember(id) { mutableStateOf(user.optString("preferredLanguage", "tr")) }
     var workDays by remember(id) {
@@ -40,7 +42,11 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
     var error by remember { mutableStateOf("") }
     AdmSheet("Çalışan web hesabı", { if (!busy) onDismiss() }, user.optString("name")) {
         AdmCard {
-            AdmListRow(user.optString("username"), "Web kullanıcı adı", Icons.Default.PersonOutline)
+            AdmField("Web kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Switch(administrator,{administrator=it},enabled=!busy)
+                Text("Yönetici",modifier=Modifier.padding(start=10.dp))
+            }
             AdmField("Telefon (+32… / +31…)", phone, { phone = it; error = ""; recordConsent=false }, icon = Icons.Default.Phone, keyboardType = KeyboardType.Phone)
             Picker("İletişim dili", accountLanguages[language].orEmpty(), accountLanguages.values.toList(), { label ->
                 language = accountLanguages.entries.first { it.value == label }.key
@@ -78,13 +84,13 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                     Text("Web hesabı etkin", style = MaterialTheme.typography.titleSmall)
                     Text("Kapatılırsa oturum sonlanır; geçmiş kayıtlar silinmez.", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(checked = enabled, onCheckedChange = { enabled = it; if(it&&!user.optBoolean("active"))resetPassword=true }, enabled = !busy&&allowEnable)
+                Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !busy&&allowEnable)
             }
             if (!enabled) Text("Bu hesap giriş yapamaz ve hatırlatma alamaz. APK çalışan kaydı ayrı yönetilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if(!allowEnable)Text("Önce yerel çalışanı etkinleştirin. Portal erişimi ayrı açılır.",style=MaterialTheme.typography.bodySmall)
             AdmAction(if(resetPassword)"Şifre alanını kapat" else "Şifre oluştur / sıfırla",{resetPassword=!resetPassword;newPassword=""},icon=Icons.Default.Lock,primary=false,enabled=!busy)
             if(resetPassword){
-                AdmField("Yeni şifre (en az 12 karakter)",newPassword,{newPassword=it},icon=Icons.Default.Lock,secret=true,keyboardType=KeyboardType.Password)
+                AdmField("Yeni şifre (en az 8 karakter)",newPassword,{newPassword=it},icon=Icons.Default.Lock,secret=true,keyboardType=KeyboardType.Password)
                 Text("Kaydettiğinizde eski oturumlar sonlandırılır. Şifre APK verilerine ve yedeklere yazılmaz.",style=MaterialTheme.typography.bodySmall)
             }
         }
@@ -98,19 +104,19 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject, 
                     try {
                         val clean = phone.trim()
                         require(clean.isBlank() || clean.matches(Regex("\\+[1-9]\\d{7,14}"))) { "Telefonu ülke koduyla girin." }
-                        require(clean.isBlank() || users.none { it.optString("id") != id && it.optString("phone") == clean }) { "Bu telefon başka bir hesaba bağlı." }
                         require(language in accountLanguages) { "İletişim dilini seçin." }
-                        val payload = JSONObject().put("phone", clean).put("preferredLanguage", language)
+                        require(WorkerAccountResolution.validUsername(username)){"Kullanıcı adı geçersiz."}
+                        val payload = JSONObject().put("username",WorkerAccountResolution.normalizeUsername(username))
+                            .put("role",if(administrator)"admin" else "employee").put("phone", clean).put("preferredLanguage", language)
                             .put("workDays", JSONArray(workDays.sorted())).put("active", enabled)
                         if(withdrawConsent)payload.put("whatsappOptIn",false)
-                        if(recordConsent){
+                        if(recordConsent&&!administrator){
                             require(enabled&&clean.isNotBlank()&&clean==user.optString("phone")){"Önce telefon ve hesap durumunu kaydedin."}
                             payload.put("whatsappOptIn",true).put("whatsappConsentPhone",clean)
                         }
-                        if(enabled&&!user.optBoolean("active"))require(resetPassword&&newPassword.length in 12..200){"Kapalı hesabı açmak için yeni şifre oluşturun."}
-                        if(resetPassword){require(newPassword.length>=12&&newPassword.length<=200){"Yeni şifre 12–200 karakter olmalı."};payload.put("password",newPassword)}
+                        if(resetPassword){require(WorkerAccountResolution.validPassword(newPassword)){"Yeni şifre 8–256 karakter olmalı."};payload.put("password",newPassword)}
                         val saved=TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload).getJSONObject("user")
-                        if(recordConsent)require(saved.optBoolean("whatsappOptIn")){"İletişim izni sunucuda doğrulanamadı."}
+                        if(recordConsent&&!administrator)require(saved.optBoolean("whatsappOptIn")){"İletişim izni sunucuda doğrulanamadı."}
                         newPassword=""
                         onSaved(if (enabled) "Çalışan hesabı güncellendi." else "Web hesabı kapatıldı. Geçmiş kayıtlar korundu.")
                     } catch (e: CancellationException) { throw e }

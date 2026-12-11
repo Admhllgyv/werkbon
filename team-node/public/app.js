@@ -699,9 +699,9 @@ function userDialog(user=null) {
   showModal(user?'Hesabı düzenle':'Yeni çalışan hesabı',(body)=>{
     const form=el('form',{}),grid=el('div',{class:'form-grid'}),error=el('div',{class:'modal-form-error'});
     const name=field('Ad soyad','name','text',user?.name||'',{required:true,wide:true,attrs:{maxlength:100,autocomplete:'off'}});
-    const username=field('Kullanıcı adı','username','text',user?.username||'',{required:true,attrs:{minlength:3,maxlength:50,autocomplete:'off',autocapitalize:'none',spellcheck:'false',readOnly:!!user}});
+    const username=field('Kullanıcı adı','username','text',user?.username||'',{required:true,attrs:{minlength:2,maxlength:64,autocomplete:'off',autocapitalize:'none',spellcheck:'false',readOnly:!!user}});
     const role=field('Yetki','role','select',user?.role||'employee',{options:[{value:'employee',label:'Çalışan'},{value:'admin',label:'Yönetici'}]});
-    const password=field(user?'Yeni şifre (boşsa değişmez)':'İlk giriş şifresi','password','password','',{required:!user,wide:true,hint:'En az 12 karakter. Şifreyi yalnızca ilgili kişiye ilet.',attrs:{minlength:12,autocomplete:'new-password'}});
+    const password=field(user?'Yeni şifre (boşsa değişmez)':'İlk giriş şifresi','password','password','',{required:!user,wide:true,hint:'En az 8 karakter. Şifreyi yalnızca ilgili kişiye ilet.',attrs:{minlength:8,autocomplete:'new-password'}});
     const phone=field('WhatsApp numarası','phone','tel',user?.phone||'',{wide:true,hint:'Ülke koduyla: +32… veya +31…',attrs:{autocomplete:'off',placeholder:'+32'}});
     grid.append(name.wrap,username.wrap,role.wrap,password.wrap,phone.wrap);
     const selectedDays=new Set(user?.workDays||[0,1,2,3,4]);

@@ -125,6 +125,13 @@ def send_whatsapp(config, user, phase):
     return result['messages'][0]['id']
 
 
+def unique_reminder_phone(conn, user):
+    if not user['phone']:
+        return False
+    rows = conn.execute('SELECT id FROM users WHERE phone=? LIMIT 2', (user['phone'],)).fetchall()
+    return len(rows) == 1 and rows[0]['id'] == user['id']
+
+
 def deliver(db: Database, instant=None, sender=None):
     instant=as_utc(instant or datetime.now(timezone.utc))
     local=instant.astimezone(ZONE)
@@ -139,7 +146,7 @@ def deliver(db: Database, instant=None, sender=None):
             current,cycle=schedule_for(c,user['id'],day,row['phase'],instant)
             if not phase_missing(c,user,day,row['phase'],instant) or not current or row['stage']!=current[0] or row['cycle']!=cycle:
                 c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=?",(instant.isoformat(),reminder_id)); continue
-            if not user['phone'] or not user['whatsapp_opt_in']:
+            if not user['whatsapp_opt_in'] or not unique_reminder_phone(c,user):
                 c.execute("UPDATE reminders SET status='no_consent',detail='Telefon ve çalışan bildirim tercihi gerekli.',updated_at=? WHERE id=?",(instant.isoformat(),reminder_id)); continue
             if sender is None and not db.config.whatsapp_ready:
                 c.execute("UPDATE reminders SET status='waiting_setup',detail='WhatsApp bağlı değil; mesaj gönderilmedi.',updated_at=? WHERE id=?",(instant.isoformat(),reminder_id)); continue
@@ -150,7 +157,7 @@ def deliver(db: Database, instant=None, sender=None):
             # User's state is rechecked as close as possible to the outbound send.
             with db.transaction() as c:
                 user=c.execute('SELECT * FROM users WHERE id=?',(row['user_id'],)).fetchone()
-                if not phase_missing(c,user,day,row['phase'],instant) or not user['whatsapp_opt_in'] or not user['active']:
+                if not phase_missing(c,user,day,row['phase'],instant) or not user['whatsapp_opt_in'] or not user['active'] or not unique_reminder_phone(c,user):
                     c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=?",(instant.isoformat(),reminder_id)); continue
             message_id=(sender or (lambda u,p:send_whatsapp(db.config,u,p)))(dict(user),row['phase'])
             with db.transaction() as c:

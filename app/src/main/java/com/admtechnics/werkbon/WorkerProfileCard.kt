@@ -33,6 +33,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     var phone by remember(worker.profile){mutableStateOf(worker.profile.phone)}
     var username by remember(worker.name){mutableStateOf("")}
     var password by remember(worker.name){mutableStateOf("")}
+    var newAdmin by remember(worker.name){mutableStateOf(false)}
     var recoverConfirm by remember{mutableStateOf<JSONObject?>(null)}
     var field by remember(worker.profile,worker.payTerms){mutableStateOf(worker.profile.fieldOverride?:WorkerPay.kind(worker,today).field)}
     val defaults=worker.workDefaults()
@@ -165,8 +166,20 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                 else AdmAction("Hesap sorununu incele",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
             }else if(sub=="account"&&worker.profile.active){
                 AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
-                AdmField("Şifre (en az 12 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
+                AdmField("Şifre (en az 8 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
                 val existing=WorkerAccountResolution.loginCandidate(username,users.orEmpty())
+                val bindableAdmin=existing?.takeIf{it.optString("role")=="admin"&&it.optBoolean("active")}?.takeIf{row->
+                    val names=state.workers.map{it.name}
+                    val selected=TeamWorkerLinks.selection(ctx,session.url,names)
+                    selected[worker.name].orEmpty() in listOf("",row.optString("id"))&&runCatching{
+                        WorkerAccountResolution.validateChoice(worker,row.getString("id"),
+                            TeamWorkerLinks.confirmed(ctx,session.url,names),selected+(worker.name to row.getString("id")),users.orEmpty())
+                    }.isSuccess
+                }
+                if(existing==null)Row(verticalAlignment=Alignment.CenterVertically){
+                    Switch(newAdmin,{newAdmin=it},enabled=!busy)
+                    Text("Yönetici",modifier=Modifier.padding(start=10.dp))
+                }
                 val oldSource=existing?.optString("apkSourceWorker").orEmpty()
                 val archived=state.workers.singleOrNull{!it.profile.active&&it.name==oldSource&&it.name!=worker.name}
                 val recoverable=existing!=null&&runCatching{
@@ -181,25 +194,36 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                             Text("Bu giriş eski çalışan kaydına bağlı. Geçmişini koruyarak eski kaydı geri açın.",style=MaterialTheme.typography.bodySmall)
                             AdmAction("Eski kaydı geri aç",{password="";sub="";onRestoreArchived(archived)},icon=Icons.Default.History,primary=false)
                         }
-                        recoverable->AdmAction("Mevcut hesabı yeni şifreyle aç",{recoverConfirm=existing},icon=Icons.Default.Lock,enabled=!busy&&!loading&&password.length>=12)
+                        bindableAdmin!=null->AdmAction("Mevcut yönetici hesabını bağla",{
+                            scope.launch{
+                                busy=true
+                                try{
+                                    TeamCatalogSync.bindForManagement(ctx,session,worker.name,bindableAdmin.getString("id"))
+                                    password="";sub="";message="Mevcut yönetici hesabı bağlandı.";reload++
+                                }catch(e:CancellationException){throw e}
+                                catch(e:Exception){message=e.message.orEmpty()}
+                                finally{busy=false}
+                            }
+                        },icon=Icons.Default.Link,enabled=!busy&&!loading)
+                        recoverable->AdmAction("Mevcut hesabı yeni şifreyle aç",{recoverConfirm=existing},icon=Icons.Default.Lock,enabled=!busy&&!loading&&WorkerAccountResolution.validPassword(password))
                         else->FinanceNotice("Bu kullanıcı adı başka bir hesaba bağlı. Yeni hesap oluşturulmadı.",true)
                     }
                 }else AdmAction("Portal hesabı oluştur",{
                     scope.launch{
                         busy=true;message=""
                         try{
-                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,phone)
+                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,phone,admin=newAdmin)
                             password="";sub="";message="Portal hesabı oluşturuldu ve bağlandı.";reload++
                         }catch(e:CancellationException){throw e}
                         catch(e:Exception){message=e.message?:"Portal hesabı bekliyor. Hesap durumunu yenileyin.";reload++}
                         finally{busy=false}
                     }
-                },icon=Icons.Default.PersonAdd,enabled=!busy&&!loading&&users!=null&&username.isNotBlank()&&password.length>=12)
+                },icon=Icons.Default.PersonAdd,enabled=!busy&&!loading&&users!=null&&username.isNotBlank()&&WorkerAccountResolution.validPassword(password))
             }
         }else{
             val done:(String)->Unit={notice->sub="";message=notice;reload++}
             when(sub){
-                "account"->TeamWorkerAccountEditor(session,account,users.orEmpty(),{sub=""},done,allowEnable=worker.profile.active)
+                "account"->TeamWorkerAccountEditor(session,account,{sub=""},done,allowEnable=worker.profile.active)
                 "customer"->TeamCustomerAccessEditor(session,account,{sub=""},done)
                 "timewax"->TeamTimewaxAccessEditor(session,{sub=""},done,onlyUserId=account.getString("id"))
                 "whatsapp"->AdmSheet("WhatsApp ve hatırlatmalar",{sub=""},worker.name){

@@ -1,5 +1,5 @@
 // InnoDB only: metadata and original images commit/restore as one database.
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 export const INVOICE_READY_NOTIFICATION = 'invoice_ready';
 export const WORK_NOTIFICATION_EVENTS = Object.freeze(['returned','approved','cancelled']);
 export const WORK_RECEIVED_NOTIFICATION = 'received';
@@ -22,7 +22,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS application_locks (id VARCHAR(32) PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS schema_versions (version INT PRIMARY KEY, applied_at VARCHAR(32) NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users (
-    id VARCHAR(32) PRIMARY KEY, username VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(100) NOT NULL,
+    id VARCHAR(32) PRIMARY KEY, username VARCHAR(64) COLLATE utf8mb4_bin NOT NULL UNIQUE, name VARCHAR(100) NOT NULL,
     password_hash VARCHAR(150) NOT NULL, role VARCHAR(16) NOT NULL, active TINYINT NOT NULL DEFAULT 1,
     phone VARCHAR(30) NOT NULL DEFAULT '', whatsapp_opt_in TINYINT NOT NULL DEFAULT 0,
     preferred_language VARCHAR(8) NOT NULL DEFAULT 'tr',

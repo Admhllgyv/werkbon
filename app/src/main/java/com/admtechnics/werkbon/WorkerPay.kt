@@ -73,37 +73,16 @@ internal object WorkerPay {
         if(contributionKind(worker,date,asOf)==WorkerPayKind.OWNER)
             (contributionTerm(worker,date,asOf)?.monthly?:0.0)*12.0/261.0 else 0.0
 
-    fun activeOwnerConflict(others:List<Worker>,date:LocalDate):Boolean =
-        others.any{it.profile.active&&kind(it,date)==WorkerPayKind.OWNER}
-
-    /** A role change is dated. Archived staff never block the current owner.
-     * End an archived owner's fixed deduction on the day a new owner takes over;
-     * retain every previous dated term and same-day correction in the pay audit.
-     * A new identity must not backfill salary days belonging to the former owner.
-     */
+    /** Adding a new owner must leave every other person's compensation intact. */
     fun updateCurrentWorker(workers:List<Worker>,updated:Worker,today:LocalDate):List<Worker>{
         val previous=workers.singleOrNull{it.name==updated.name}
         require(workers.count{it.name==updated.name}<=1)
-        val others=workers.filterNot{it.name==updated.name}
-        val owner=updated.profile.active&&kind(updated,today)==WorkerPayKind.OWNER
-        if(owner)require(!activeOwnerConflict(others,today)){"Aynı dönemde yalnız bir aktif firma sahibi tanımlayın."}
-        val takingOver=owner&&(previous==null||!previous.profile.active||kind(previous,today)!=WorkerPayKind.OWNER)
-        val former=if(takingOver)others.filter{!it.profile.active&&terms(it).any{t->t.kind==WorkerPayKind.OWNER}} else emptyList()
-        val current=if(former.isNotEmpty()&&previous?.payTerms.orEmpty().none{it.kind==WorkerPayKind.OWNER})
+        val firstOwnership=kind(updated,today)==WorkerPayKind.OWNER&&
+            previous?.payTerms.orEmpty().none{it.kind==WorkerPayKind.OWNER}
+        val hasOtherOwnerHistory=workers.any{it.name!=updated.name&&it.payTerms.any{term->term.kind==WorkerPayKind.OWNER}}
+        val current=if(firstOwnership&&hasOtherOwnerHistory)
             updated.copy(profile=updated.profile.copy(ownerPayStartsHere=true)) else updated
-        val revised=workers.map{w->
-            when{
-                w.name==current.name->current
-                w in former&&(contributionDaily(w,today)>0.0||terms(w).any{it.kind==WorkerPayKind.OWNER&&it.start>today.toString()&&it.monthly>0}) -> {
-                    val clean=discardFuture(w,today)
-                    val stopped=WorkerPayTerm(today.toString(),WorkerPayKind.OWNER)
-                    val same=terms(clean).singleOrNull{it.start==stopped.start}
-                    if(same==null)append(clean,stopped) else correct(clean,same,stopped)
-                }
-                else->w
-            }
-        }
-        return if(previous==null)revised+current else revised
+        return if(previous==null)workers+current else workers.map{if(it.name==current.name)current else it}
     }
 
     private fun encodeTerm(t:WorkerPayTerm)=JSONObject().put("start",t.start).put("kind",t.kind.name)

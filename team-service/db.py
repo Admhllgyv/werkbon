@@ -1,5 +1,6 @@
 """Durable, single-tenant ADM work intake. No production credentials are bundled."""
 from __future__ import annotations
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,9 +15,19 @@ def now_iso():
 def new_id():
     return secrets.token_hex(16)
 
+def normalize_username(value: str) -> str:
+    return unicodedata.normalize('NFC', unicodedata.normalize('NFC', value.strip()).lower())
+
+
+def valid_username(value: str) -> bool:
+    return 2 <= len(value) <= 64 and all(
+        ch in ' ._-' or unicodedata.category(ch)[0] in 'LMN' for ch in value
+    )
+
+
 def password_hash(password: str) -> str:
-    if len(password) < 12 or len(password) > 256:
-        raise ValueError('Şifre 12–256 karakter olmalı.')
+    if len(password) < 8 or len(password) > 256:
+        raise ValueError('Şifre 8–256 karakter olmalı.')
     salt = secrets.token_bytes(16)
     derived = hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1, dklen=32)
     return 'scrypt$' + base64.urlsafe_b64encode(salt).decode() + '$' + base64.urlsafe_b64encode(derived).decode()
@@ -168,8 +179,8 @@ class Database:
                      (actor,action,entity,now_iso(),json.dumps(detail or {},ensure_ascii=False)))
 
     def create_admin(self, username, name, password):
-        username = username.strip().lower()
-        if not username or len(username)>64:
+        username = normalize_username(username)
+        if not valid_username(username):
             raise ValueError('Kullanıcı adı gerekli (en fazla 64 karakter).')
         with self.transaction() as c:
             if c.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():

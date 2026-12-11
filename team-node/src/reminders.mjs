@@ -65,6 +65,12 @@ function workDays(user) {
   } catch { return []; }
 }
 
+async function uniqueReminderPhone(c,user) {
+  if(!user?.phone)return false;
+  const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
+  return owners.length===1&&owners[0].id===user.id;
+}
+
 export async function phaseMissing(c, user, day, phase, instant) {
   requirePhase(phase);
   const weekday = (validDay(day).getUTCDay() + 6) % 7;
@@ -244,7 +250,7 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=?", [time.toISOString(), item.id]);
         return null;
       }
-      if (!user.phone || !Number(user.whatsapp_opt_in)) {
+      if (!Number(user.whatsapp_opt_in) || !await uniqueReminderPhone(c,user)) {
         await c.execute("UPDATE reminders SET status='no_consent',detail='Telefon ve çalışan bildirim tercihi gerekli.',updated_at=? WHERE id=?", [time.toISOString(), item.id]);
         return null;
       }
@@ -269,7 +275,7 @@ export async function deliver(db, { instant, sender, maxDeliveries = 20, maxDura
         const user = await c.one('SELECT * FROM users WHERE id=?', [claimed.row.user_id]);
         const { current, cycle } = await scheduleFor(c, claimed.row.user_id, day, claimed.row.phase, timeNow,window);
         if (parts.day !== day || !inSendingWindow(parts,window) || !await phaseMissing(c, user, day, claimed.row.phase, timeNow)
-          || !user?.phone || !Number(user?.whatsapp_opt_in) || !current || current.kind!==claimed.kind ||
+          || !Number(user?.whatsapp_opt_in) || !await uniqueReminderPhone(c,user) || !current || current.kind!==claimed.kind ||
           current.stage !== Number(claimed.row.stage) || cycle !== claimed.row.cycle || current.dueAt!==claimed.row.due_at) {
           await c.execute("UPDATE reminders SET status='cancelled',resolved=1,updated_at=? WHERE id=? AND status='dispatching'", [timeNow.toISOString(), item.id]);
           return null;

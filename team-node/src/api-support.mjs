@@ -14,7 +14,7 @@ const id = text(1, 100);
 const revision = integer(1, 2147483647);
 
 export const schemas = {
-  login: { username: text(0, 64), password: text(0, 256) },
+  login: { username: text(0, 64, {codePoints:true}), password: text(0, 256, {codePoints:true}) },
   entry: { clientId: text(8, 100), workDate: text(10, 10), projectId: id, start: text(5, 5), end: text(0, 5, { default: null, nullable: true }), breakMinutes: integer(0, 720, { default: 0 }), note: text(0, 2000, { default: '' }), receiptIds: array(20, { default: [], items: id }), status: text(1, 20, { default: 'draft' }), revision: { ...revision, default: null, nullable: true } },
   mapWhatsAppWork: { revision, projectId: id },
   adminEntryCreate: { workerId: id, clientId: text(8,100), workDate: text(10,10), projectId: id, start: text(5,5), end: text(5,5), breakMinutes: integer(0,720), note: text(0,2000) },
@@ -26,8 +26,8 @@ export const schemas = {
   upload: { imageBase64: text(1, 12000000), mimeType: text(1, 100), fileName: text(0, 200, { default: 'receipt.jpg' }) },
   receipt: { revision, amount: { type: 'number' }, receiptDate: text(10, 10), projectId: id, category: text(1, 100) },
   project: { code: text(1, 80), name: text(1, 200), city: text(0, 100, { default: '' }) },
-  user: { username: text(2, 64), name: text(1, 100), password: text(12, 256), role: text(1, 20, { default: 'employee' }), phone: text(0, 30, { default: '' }), projectIds: array(500, { default: [], items: id }), workDays: array(7, { default: [0, 1, 2, 3, 4], items: integer(0, 6) }) },
-  userUpdate: { preferredLanguage: optional(text(2, 8)), name: optional(text(1, 100)), password: optional(text(12, 256)), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), whatsappConsentPhone: optional(text(1,30)), projectIds: optional(array(500, { items: id })) },
+  user: { username: text(2, 64, {codePoints:true}), name: text(1, 100), password: text(8, 256, {codePoints:true}), role: text(1, 20, { default: 'employee' }), phone: text(0, 30, { default: '' }), projectIds: array(500, { default: [], items: id }), workDays: array(7, { default: [0, 1, 2, 3, 4], items: integer(0, 6) }) },
+  userUpdate: { username: optional(text(2, 64, {codePoints:true})), preferredLanguage: optional(text(2, 8)), name: optional(text(1, 100)), password: optional(text(8, 256, {codePoints:true})), role: optional(text(1, 20)), active: optional({ type: 'boolean' }), phone: optional(text(0, 30)), workDays: optional(array(7, { items: integer(0, 6) })), whatsappOptIn: optional({ type: 'boolean' }), whatsappConsentPhone: optional(text(1,30)), projectIds: optional(array(500, { items: id })) },
   assignments: { workerId: id, projectIds: array(500, { items: id }) },
   reminderSchedule: { revision: integer(0,2147483646), useDefault: {type:'boolean'}, start: optional(array(3,{items:text(5,5)})), end: optional(array(3,{items:text(5,5)})),
     timing:optional({type:'object',schema:{advanceStartMinutes:integer(5,240,{nullable:true}),advanceEndMinutes:integer(5,240,{nullable:true}),
@@ -49,7 +49,11 @@ export const schemas = {
 function validField(value, descriptor) {
   if (value === null && descriptor.nullable) return true;
   switch (descriptor.type) {
-    case 'string': return typeof value === 'string' && value.length >= descriptor.min && value.length <= descriptor.max;
+    case 'string': {
+      if(typeof value !== 'string')return false;
+      const length=descriptor.codePoints?[...value].length:value.length;
+      return length >= descriptor.min && length <= descriptor.max;
+    }
     case 'integer': return Number.isSafeInteger(value) && value >= descriptor.min && value <= descriptor.max;
     case 'number': return typeof value === 'number' && Number.isFinite(value);
     case 'boolean': return typeof value === 'boolean';

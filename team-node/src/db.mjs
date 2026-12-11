@@ -1,6 +1,6 @@
 import mysql from 'mysql2/promise';
 import {SCHEMA, SCHEMA_VERSION, WORK_NOTIFICATION_EVENTS, LEAVE_NOTIFICATION_EVENTS, LEAVE_REQUEST_NOTIFICATION, WORK_RECEIVED_NOTIFICATION, WEEKLY_MISSING_NOTIFICATION, CORRECTION_REQUEST_NOTIFICATION, SIGNATURE_RECEIVED_NOTIFICATION, MANAGER_WORK_NOTIFICATION, MANAGER_MISSING_NOTIFICATION, MANAGER_SUMMARY_EVENTS, INVOICE_READY_NOTIFICATION, WORKFLOW_EVENT_CHECK} from './schema.mjs';
-import {passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
+import {normalizeUsername,validUsername,passwordHash, newId, nowIso, tokenHash} from './auth.mjs';
 
 export function connectionOptions(config) {
   const result = {
@@ -93,6 +93,12 @@ export class Database {
         const [languageColumn] = await conn.execute(
           "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='preferred_language'");
         if (!languageColumn.length) await conn.query("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(8) NOT NULL DEFAULT 'tr'");
+        // Usernames are normalized before lookup. Compare exact normalized characters,
+        // so the existing table collation does not merge distinct Turkish names.
+        const [usernameColumn] = await conn.execute(
+          "SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='username'");
+        if (usernameColumn[0]?.COLLATION_NAME !== 'utf8mb4_bin')
+          await conn.query('ALTER TABLE users MODIFY username VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL');
         const [eventSettingsColumns] = await conn.execute("SELECT CHARACTER_MAXIMUM_LENGTH AS length FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='whatsapp_event_settings' AND COLUMN_NAME='disabled_json'");
         if (Number(eventSettingsColumns[0]?.length) < 512)
           await conn.query('ALTER TABLE whatsapp_event_settings MODIFY disabled_json VARCHAR(512) NOT NULL');
@@ -126,8 +132,8 @@ export class Database {
       [actor,action,entity,nowIso(),JSON.stringify(detail)]);
   }
   async createAdmin(username,name,password) {
-    username = String(username || '').trim().toLowerCase(); name = String(name || '').trim();
-    if (!/^[a-z0-9._-]{2,64}$/.test(username) || !name || [...name].length > 100) throw new Error('Yönetici kullanıcı adı veya adı geçersiz.');
+    username = normalizeUsername(username); name = String(name || '').trim();
+    if (!validUsername(username) || !name || [...name].length > 100) throw new Error('Yönetici kullanıcı adı veya adı geçersiz.');
     if (/^REPLACE_/i.test(password || '')) throw new Error('Örnek yönetici şifresini kendi güçlü şifrenizle değiştirin.');
     const hash = await passwordHash(password);
     return this.transaction(async c => {

@@ -2,7 +2,7 @@ import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { passwordHash, passwordValid, tokenHash, newId, nowIso } from './auth.mjs';
+import { passwordHash, passwordValid, tokenHash, newId, nowIso, normalizeUsername, validUsername } from './auth.mjs';
 import { parseReceipt, recognizeImage, ocrAvailable } from './ocr.mjs';
 import { cancelObsolete, listReminders, reminderJson } from './reminders.mjs';
 import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminderScheduleView, saveReminderSchedule } from './reminder-settings.mjs';
@@ -191,7 +191,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const cutoff = new Date(Date.now() - 15 * 60000).toISOString();
     const precheck = await db.one('SELECT COUNT(*) AS count FROM login_attempts WHERE ip=? AND created_at>=?', [ip, cutoff]);
     if (Number(precheck.count) >= 10) fail(429, 'Çok sayıda giriş denemesi. 15 dakika sonra tekrar deneyin.');
-    const observed = await db.one('SELECT * FROM users WHERE username=?', [payload.username.trim().toLowerCase()]);
+    const observed = await db.one('SELECT * FROM users WHERE username=?', [normalizeUsername(payload.username)]);
     const valid = await passwordValid(payload.password, observed?.password_hash || DUMMY_HASH);
     const result = await db.transaction(async c => {
       await c.one("SELECT id FROM application_locks WHERE id='domain' FOR UPDATE");
@@ -476,12 +476,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     await getUser(req, db, true);
     const p = body(req.body, schemas.user);
     if (!['admin', 'employee'].includes(p.role)) fail(422, 'Rol geçersiz.');
-    if (!/^[A-Za-z0-9._-]{2,64}$/.test(p.username)) fail(422, 'Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli.');
+    const username=normalizeUsername(p.username);
+    if (!validUsername(username)) fail(422, 'Kullanıcı adı geçersiz.');
     const name = nonBlank(p.name), phone = requirePhone(p.phone), days = requireDays(p.workDays), hash = await passwordHash(p.password);
     const result = await mutate(req, true, async (c, admin) => {
-      if (phone && await c.one('SELECT id FROM users WHERE phone=? LIMIT 1',[phone])) fail(409,'Bu telefon başka bir hesaba bağlı.');
       const uid = newId();
-      await c.execute('INSERT INTO users(id,username,name,password_hash,role,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)', [uid, p.username.toLowerCase(), name, hash, p.role, phone, days, nowIso()]);
+      await c.execute('INSERT INTO users(id,username,name,password_hash,role,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)', [uid, username, name, hash, p.role, phone, days, nowIso()]);
       await assign(c, uid, p.projectIds); await db.audit(c, admin.id, 'user_created', uid);
       return { user: await userJson(c, await c.one('SELECT * FROM users WHERE id=?', [uid])) };
     });
@@ -495,6 +495,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       const old = await c.one('SELECT * FROM users WHERE id=?', [req.params.id]);
       if (!old) fail(404, 'Çalışan bulunamadı.');
       const role = p.role ?? old.role, active = p.active ?? !!old.active;
+      const username=p.username===undefined?old.username:normalizeUsername(p.username);
+      if(!validUsername(username))fail(422,'Kullanıcı adı geçersiz.');
       if (!['admin', 'employee'].includes(role)) fail(422, 'Rol geçersiz.');
       if (old.role === 'admin' && old.active && (role !== 'admin' || !active)) {
         if (Number((await c.one("SELECT COUNT(*) AS count FROM users WHERE role='admin' AND active=1")).count) <= 1) fail(409, 'Son etkin yönetici kaldırılamaz.');
@@ -511,15 +513,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       }
       if(p.whatsappOptIn===true&&old.id!==admin.id&&!recordedConsent)
         fail(403,'Çalışan izni doğrulanmadan bildirim açılamaz.');
-      if (phone && await c.one('SELECT id FROM users WHERE phone=? AND id<>? LIMIT 1',[phone,old.id])) fail(409,'Bu telefon başka bir hesaba bağlı.');
       const language = p.preferredLanguage ?? old.preferred_language ?? 'tr';
       if (!['tr','nl','ro','en','fr','de','bg'].includes(language)) fail(422,'Dil seçimi geçersiz.');
       let consent = p.whatsappOptIn ?? !!old.whatsapp_opt_in;
       if (phone !== old.phone || !phone) consent = false;
-      await c.execute('UPDATE users SET name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,preferred_language=?,password_hash=? WHERE id=?', [nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), language, preparedHash || old.password_hash, old.id]);
+      await c.execute('UPDATE users SET username=?,name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,preferred_language=?,password_hash=? WHERE id=?', [username, nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), language, preparedHash || old.password_hash, old.id]);
       if (!consent || !active || phone !== old.phone || role !== old.role || language !== old.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
       if (p.projectIds) await assign(c, old.id, p.projectIds);
-      if (preparedHash || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
+      if (preparedHash || username!==old.username || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
       if(recordedConsent&&consent)
         await db.audit(c,admin.id,'whatsapp_consent_recorded',old.id,{method:'employee_permission_recorded_by_manager',phoneHash:tokenHash(phone)});
       await db.audit(c, admin.id, 'user_updated', old.id);
@@ -636,13 +637,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   }
   // Project publication is independent of wage/worker mapping and never deletes APK work.
   write('post','/api/admin/apk-worker-account',{
-    name:{type:'string',min:1,max:100},username:{type:'string',min:2,max:64},
-    password:{type:'string',min:12,max:256},phone:{type:'string',min:0,max:30},
+    name:{type:'string',min:1,max:100},username:{type:'string',min:2,max:64,codePoints:true},
+    password:{type:'string',min:8,max:256,codePoints:true},phone:{type:'string',min:0,max:30,default:''},
+    role:{type:'string',min:1,max:20,default:'employee'},
     rateCents:{type:'integer',min:0,max:10000000},
     recoverUserId:{type:'string',min:1,max:100,optional:true},
   },true,async(_req,p,c,admin)=>{
-    const name=nonBlank(p.name),username=p.username.trim().toLowerCase(),phone=requirePhone(p.phone);
-    if(!/^[a-z0-9._-]{2,64}$/.test(username))fail(422,'Kullanıcı adı geçersiz.');
+    const name=nonBlank(p.name),username=normalizeUsername(p.username),phone=requirePhone(p.phone),role=p.role;
+    if(!validUsername(username)||!['admin','employee'].includes(role))fail(422,'Kullanıcı adı geçersiz.');
     const existing=await c.one('SELECT * FROM users WHERE username=?',[username]);
     const link=await c.one('SELECT user_id,source_worker FROM apk_worker_links WHERE source_worker=?',[name]);
     if(p.recoverUserId!==undefined){
@@ -660,15 +662,14 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       return {user:await userJson(c,await c.one('SELECT * FROM users WHERE id=?',[existing.id]))};
     }
     if(existing||link){
-      if(existing?.role==='employee'&&Number(existing.active)===1&&link?.user_id===existing.id&&link.source_worker===name&&
+      if(existing?.role===role&&Number(existing.active)===1&&link?.user_id===existing.id&&link.source_worker===name&&
         existing.phone===phone&&await passwordValid(p.password,existing.password_hash))
         return {user:await userJson(c,existing)};
       fail(409,'Kullanıcı adı veya çalışan için mevcut bir hesap var. Aynı işlem yeniden deneniyorsa önceki bilgileri kullanın.');
     }
-    if(phone&&await c.one('SELECT id FROM users WHERE phone=?',[phone]))fail(409,'Bu telefon başka bir hesaba bağlı.');
     const id=newId(),stamp=nowIso();
-    await c.execute("INSERT INTO users(id,username,name,role,password_hash,phone,work_days,created_at) VALUES(?,?,?,'employee',?,?,?,?)",
-      [id,username,name,await passwordHash(p.password),phone,JSON.stringify([0,1,2,3,4,5]),stamp]);
+    await c.execute("INSERT INTO users(id,username,name,role,password_hash,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)",
+      [id,username,name,role,await passwordHash(p.password),phone,JSON.stringify([0,1,2,3,4,5]),stamp]);
     await c.execute('INSERT INTO apk_worker_links(user_id,source_worker,rate_cents,updated_at) VALUES(?,?,?,?)',[id,name,p.rateCents,stamp]);
     await db.audit(c,admin.id,'apk_worker_account_created',id);
     return {user:await userJson(c,await c.one('SELECT * FROM users WHERE id=?',[id]))};

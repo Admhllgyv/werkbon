@@ -5,10 +5,14 @@ const derive = promisify(scryptCallback);
 export const nowIso = () => new Date().toISOString();
 export const newId = () => randomBytes(16).toString('hex');
 export const tokenHash = token => createHash('sha256').update(token).digest('hex');
+export const normalizeUsername = value => String(value ?? '').trim().normalize('NFC').toLowerCase().normalize('NFC');
+export function validUsername(value) {
+  return [...value].length >= 2 && [...value].length <= 64 && /^[\p{L}\p{M}\p{N} ._-]+$/u.test(value);
+}
 const options = {N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024};
 export async function passwordHash(password) {
-  if (typeof password !== 'string' || [...password].length < 12 || [...password].length > 256) {
-    const error = new Error('Şifre 12–256 karakter olmalı.'); error.status = 422; throw error;
+  if (typeof password !== 'string' || [...password].length < 8 || [...password].length > 256) {
+    const error = new Error('Şifre 8–256 karakter olmalı.'); error.status = 422; throw error;
   }
   const salt = randomBytes(16);
   const hash = await derive(password, salt, 32, options);

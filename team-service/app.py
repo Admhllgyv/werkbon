@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request, Response, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field
-from db import Config, Database, new_id, now_iso, password_hash, password_valid, token_hash
+from db import Config, Database, new_id, now_iso, password_hash, password_valid, token_hash, normalize_username, valid_username
 from ocr import recognize_image, parse_receipt
 from reminders import ZONE, tick, list_reminders, cancel_obsolete
 
@@ -53,14 +53,14 @@ class ProjectInput(Input):
 class UserInput(Input):
     username:str=Field(min_length=2,max_length=64)
     name:str=Field(min_length=1,max_length=100)
-    password:str=Field(min_length=12,max_length=256)
+    password:str=Field(min_length=8,max_length=256)
     role:str='employee'
     phone:str=Field(default='',max_length=30)
     projectIds:list[str]=Field(default_factory=list,max_length=500)
     workDays:list[int]=Field(default_factory=lambda:[0,1,2,3,4],max_length=7)
 class UserUpdate(Input):
     name:str|None=Field(default=None,min_length=1,max_length=100)
-    password:str|None=Field(default=None,min_length=12,max_length=256)
+    password:str|None=Field(default=None,min_length=8,max_length=256)
     role:str|None=None
     active:bool|None=None
     phone:str|None=Field(default=None,max_length=30)
@@ -241,7 +241,7 @@ def create_app(config:Config|None=None):
             c.execute('DELETE FROM login_attempts WHERE created_at<?',(cutoff,))
             failures=c.execute('SELECT COUNT(*) FROM login_attempts WHERE ip=?',(ip,)).fetchone()[0]
             if failures>=10: raise HTTPException(429,'Çok sayıda giriş denemesi. 15 dakika sonra tekrar deneyin.')
-            row=c.execute('SELECT * FROM users WHERE username=? COLLATE NOCASE',(payload.username.strip(),)).fetchone()
+            row=c.execute('SELECT * FROM users WHERE username=? COLLATE NOCASE',(normalize_username(payload.username),)).fetchone()
             good=row and row['active'] and password_valid(payload.password,row['password_hash'])
             if not good:
                 # Commit this attempt before returning an authentication error.
@@ -442,11 +442,11 @@ def create_app(config:Config|None=None):
     @app.post('/api/admin/users')
     def create_user(payload:UserInput,admin=Depends(get_admin)):
         if payload.role not in ('admin','employee'): raise HTTPException(422,'Rol geçersiz.')
-        if not re.fullmatch(r'[A-Za-z0-9._-]{2,64}',payload.username): raise HTTPException(422,'Kullanıcı adı harf, rakam, nokta, alt çizgi veya tire içermeli.')
+        if not valid_username(normalize_username(payload.username)): raise HTTPException(422,'Kullanıcı adı geçersiz.')
         uid=new_id()
         with database.transaction() as c:
             c.execute('INSERT INTO users(id,username,name,password_hash,role,phone,work_days,created_at) VALUES(?,?,?,?,?,?,?,?)',
-                      (uid,payload.username.lower(),payload.name.strip(),password_hash(payload.password),payload.role,require_phone(payload.phone),require_days(payload.workDays),now_iso()))
+                      (uid,normalize_username(payload.username),payload.name.strip(),password_hash(payload.password),payload.role,require_phone(payload.phone),require_days(payload.workDays),now_iso()))
             assign(c,uid,payload.projectIds); database.audit(c,admin['id'],'user_created',uid)
             return {'user':user_json(c,c.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone(),True)}
     @app.put('/api/admin/users/{user_id}')

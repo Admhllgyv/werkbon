@@ -1536,7 +1536,7 @@ integration('only APK admins may set standard or worker reminder schedules with 
 });
 
 
-integration('manager can edit employee language and workdays but cannot grant consent or reuse a phone',async t=>{
+integration('manager can edit employee language and workdays and share a phone without granting consent',async t=>{
   const f=await fixture(t);
   const path='/api/admin/users/'+f.uid;
   assert.equal((await f.request('PUT',path,{preferredLanguage:'ro'},f.employee)).status,403);
@@ -1548,9 +1548,11 @@ integration('manager can edit employee language and workdays but cannot grant co
   assert.equal(changed.data.user.whatsappOptIn,false);
   assert.equal((await f.request('PUT',path,{whatsappOptIn:true},f.admin)).status,403);
   const duplicate=await f.request('POST','/api/admin/users',{username:'second-worker',name:'Other',password:PASSWORD,phone:changed.data.user.phone},f.admin);
-  assert.equal(duplicate.status,409);
+  assert.equal(duplicate.status,200);
+  assert.notEqual(duplicate.data.user.id,f.uid);
+  assert.equal(duplicate.data.user.phone,changed.data.user.phone);
   const ownerDuplicate=await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:changed.data.user.phone},f.admin);
-  assert.equal(ownerDuplicate.status,409);
+  assert.equal(ownerDuplicate.status,200);
   const entry=await f.entry();
   assert.equal((await f.request('PUT',path,{active:false},f.admin)).status,200);
   assert.equal((await f.request('GET','/api/me',undefined,f.employee)).status,401);
@@ -2568,4 +2570,27 @@ integration('personal work defaults are private and retime relative reminders wi
   const actual=await f.db.one('SELECT \x60start\x60,\x60end\x60,break_minutes FROM apk_work WHERE source_id=?',[work.sourceId]);
   assert.deepEqual([actual.start,actual.end,Number(actual.break_minutes)],[work.start,work.end,work.breakMinutes]);
   assert.deepEqual((await f.request('GET','/api/me',undefined,f.employee)).data.settings.workDefaults,after.data.settings.workDefaults);
+});
+
+integration('shared optional phone permits independent Turkish user names and manager linking',async t=>{
+  const f=await fixture(t),url='/api/admin/apk-worker-account';
+  const common={password:'abcdefgh',phone:'+32470000001',rateCents:1900};
+  const first=await f.request('POST',url,{...common,name:'Synthetic first',username:'Örnek İşçi'},f.admin);
+  const second=await f.request('POST',url,{...common,name:'Synthetic second',username:'Ornek Isci',role:'admin'},f.admin);
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(second.status,200,JSON.stringify(second.data));
+  assert.notEqual(first.data.user.id,second.data.user.id);
+  const firstToken=await f.login('Örnek İşçi',common.password);
+  const secondToken=await f.login('Ornek Isci',common.password);
+  assert.equal((await f.request('GET','/api/admin/users',undefined,firstToken)).status,403);
+  assert.equal((await f.request('GET','/api/admin/users',undefined,secondToken)).status,200);
+  assert.equal((await f.request('POST',url,{...common,name:'Synthetic duplicate',username:'Örnek İşçi'},f.admin)).status,409);
+  const existingLink=await f.request('PUT','/api/admin/apk-worker-rates',{workers:[
+    {name:'Synthetic original manager',userId:f.ownerId,rateCents:0}
+  ]},f.admin);
+  assert.equal(existingLink.status,200,JSON.stringify(existingLink.data));
+  assert.equal((await f.request('GET','/api/me',undefined,f.admin)).data.user.id,f.ownerId);
+  const noPhone=await f.request('POST',url,{name:'Synthetic third',username:'no phone',password:'abcdefgh',rateCents:0},f.admin);
+  assert.equal(noPhone.status,200,JSON.stringify(noPhone.data));
+  assert.equal(noPhone.data.user.phone,'');
 });

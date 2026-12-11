@@ -55,7 +55,7 @@ python manage.py bootstrap --username yonetici --name Adem
 uvicorn app:app --host 127.0.0.1 --port 8080
 ```
 
-Bootstrap şifreyi gizli olarak sorar; argümanda veya kaynakta şifre yoktur. En az 12 karakter gerekir. İlk yönetici bir kez oluşturulur, diğer kullanıcılar/projeler panelden eklenir. Şifreler scrypt ile, oturum anahtarları yalnızca SHA-256 özetiyle tutulur. Oturum varsayılan 7 gündür (`ADM_SESSION_DAYS`, 1–30). Şifre, etkinlik veya rol değişimi oturumları iptal eder.
+Bootstrap şifreyi gizli olarak sorar; argümanda veya kaynakta şifre yoktur. En az 8 karakter gerekir. İlk yönetici bir kez oluşturulur, diğer kullanıcılar/projeler panelden eklenir. Şifreler scrypt ile, oturum anahtarları yalnızca SHA-256 özetiyle tutulur. Oturum varsayılan 7 gündür (`ADM_SESSION_DAYS`, 1–30). Şifre, etkinlik veya rol değişimi oturumları iptal eder.
 
 `/health` içinde `ocrAvailable` kontrol edilmelidir. Tesseract eksikse fotoğraf korunur ancak alanlar boş ve kontrol gerekli gelir; bu durumda otomatik OCR hazır sayılmaz.
 
