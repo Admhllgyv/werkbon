@@ -1,6 +1,7 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
+import androidx.core.content.FileProvider
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
@@ -58,8 +59,9 @@ internal fun pdfExportName(ctx: Context, file: File, preferredName: String? = nu
     return file.name
 }
 
+class PdfShareProvider : FileProvider()
+
 internal fun createNamedPdfShareCopy(ctx: Context, original: File, displayName: String): File {
-    if (displayName == original.name) return original
     val root = File(ctx.cacheDir, "pdf-sharing")
     check(root.isDirectory || root.mkdirs() || root.isDirectory)
     val expiresBefore = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)

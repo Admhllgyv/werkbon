@@ -155,7 +155,7 @@ class DesignRenderTest {
     @Test fun timewaxIsReachableWithoutAProviderAndReturnsToActualWeek(){
         launch(7)
         compose.onNodeWithText("Timewax").performScrollTo().performClick()
-        compose.onNodeWithText("Timewax · Salt okunur planlama").assertIsDisplayed()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Ekip bağlantısı kurulmamış.").assertExists()
         compose.onNodeWithText("Timewax erişimleri").assertIsNotEnabled()
         compose.onNodeWithText("Planlanan işler").assertDoesNotExist()
@@ -170,7 +170,7 @@ class DesignRenderTest {
         compose.onNodeWithText("2026 · Hafta 48").assertExists()
         compose.onNodeWithText("Kayıtlı çalışma").assertExists()
         compose.onNodeWithTag("team-calendar-timewax").performScrollTo().performClick()
-        compose.onNodeWithText("Timewax · Salt okunur planlama").assertIsDisplayed()
+        compose.onNodeWithText("Timewax · Salt okunur planlama").performScrollTo().assertIsDisplayed()
     }
     @Test fun teamCalendarOpensFromHub() {
         launch(2)

@@ -45,7 +45,7 @@ class DocumentStoreTest {
         assertArrayEquals(original.readBytes(), second.readBytes())
         assertEquals(listOf(archived), DocumentStore.load(ctx))
 
-        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", first)
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.pdfshares", first)
         assertEquals(expected, uri.lastPathSegment)
         ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)!!.use {
             assertTrue(it.moveToFirst())

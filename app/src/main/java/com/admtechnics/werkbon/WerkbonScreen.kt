@@ -619,7 +619,7 @@ fun sharePdf(ctx: Context, file: File, preferredName: String? = null) {
                 val name = pdfExportName(context, file, preferredName)
                 createNamedPdfShareCopy(context, file, name)
             }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", attachment)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.pdfshares", attachment)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_STREAM, uri)
