@@ -51,8 +51,9 @@ export function extractIncoming(body,phoneId,instant=new Date(),diagnostics){
 async function employee(c,config,phone){
   // Test recipients must also match exactly one active consenting employee.
   if(!pilotPhoneAllowed(config,phone))return null;
-  const rows=await c.query('SELECT * FROM users WHERE phone=? LIMIT 2',[phone]);
-  return rows.length===1&&rows[0].role==='employee'&&Number(rows[0].active)&&Number(rows[0].whatsapp_opt_in)?rows[0]:null;
+  const rows=await c.query('SELECT u.*,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? LIMIT 2',[phone]);
+  const user=rows[0];
+  return rows.length===1&&(user.role==='employee'||user.apk_link)&&Number(user.active)&&Number(user.whatsapp_opt_in)?user:null;
 }
 async function clear(c,u){await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[u.id]);}
 async function persist(c,u,s,instant){

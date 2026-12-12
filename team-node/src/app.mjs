@@ -221,11 +221,11 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     res.clearCookie('adm_session', { path: '/', httpOnly: true, secure: config.secureCookies, sameSite: 'strict' }).json({ ok: true });
   });
   read('get', '/api/me', false, async (_req, user) => {
-    const admin=user.role==='admin';
+    const managementOnly=user.role==='admin'&&!await db.one('SELECT 1 FROM apk_worker_links WHERE user_id=?',[user.id]);
     const day=todayAmsterdam(), window=await effectiveWhatsAppWindow(db,day);
     const defaults=await readWorkerDefaults(db,user.id);
     const {schedule,timing,preview}=reminderScheduleView(
-      await effectiveReminderSchedule(db,admin?DEFAULT_SCOPE:user.id,day),admin?undefined:defaults??undefined,window);
+      await effectiveReminderSchedule(db,managementOnly?DEFAULT_SCOPE:user.id,day),managementOnly?undefined:defaults??undefined,window);
     const question=phase=>preview?preview[phase].find(event=>event.kind==='question')?.time??null:
       schedule[phase].slice(0,2).find(clock=>{
         const minute=clockMinutes(clock);
@@ -506,8 +506,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       const recordedConsent=p.whatsappConsentPhone!==undefined;
       if(recordedConsent){
         // The manager records real permission already obtained, only for the
-        // exact saved number of an APK-linked employee. Not a blanket opt-in.
-        if(p.whatsappOptIn!==true||old.role!=='employee'||role!=='employee'||!active||
+        // exact saved number of an APK-linked staff account.
+        if(p.whatsappOptIn!==true||!active||
            !phone||phone!==old.phone||p.whatsappConsentPhone!==phone||
            !await c.one('SELECT 1 FROM apk_worker_links WHERE user_id=?',[old.id]))
           fail(422,'İletişim izni için bağlı çalışanı ve kayıtlı telefon numarasını doğrulayın.');
@@ -521,7 +521,12 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       await c.execute('UPDATE users SET username=?,name=?,role=?,active=?,phone=?,work_days=?,whatsapp_opt_in=?,preferred_language=?,password_hash=? WHERE id=?', [username, nonBlank(p.name ?? old.name), role, Number(active), phone, p.workDays ? requireDays(p.workDays) : old.work_days, Number(consent), language, preparedHash || old.password_hash, old.id]);
       if (!consent || !active || phone !== old.phone || role !== old.role || language !== old.preferred_language) await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[old.id]);
       if (p.projectIds) await assign(c, old.id, p.projectIds);
-      if (preparedHash || username!==old.username || !active || role !== old.role) await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
+      if (preparedHash || !active || role !== old.role || (username!==old.username && old.id!==admin.id)) {
+        await c.execute('DELETE FROM sessions WHERE user_id=?', [old.id]);
+      } else if (username!==old.username) {
+        // Keep only the authenticated session that renamed its own account.
+        await c.execute('DELETE FROM sessions WHERE user_id=? AND hash<>?', [old.id,tokenHash(sessionToken(req))]);
+      }
       if(recordedConsent&&consent)
         await db.audit(c,admin.id,'whatsapp_consent_recorded',old.id,{method:'employee_permission_recorded_by_manager',phoneHash:tokenHash(phone)});
       await db.audit(c, admin.id, 'user_updated', old.id);
@@ -1039,8 +1044,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     };
     const matched=[];
     for(const phone of phones){
-      const owners=await db.query('SELECT role,active,whatsapp_opt_in,preferred_language FROM users WHERE phone=? LIMIT 2',[phone]);
-      if(owners.length===1&&owners[0].role==='employee'&&!!owners[0].active)matched.push(owners[0]);
+      const owners=await db.query('SELECT u.role,u.active,u.whatsapp_opt_in,u.preferred_language,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? LIMIT 2',[phone]);
+      if(owners.length===1&&(owners[0].role==='employee'||owners[0].apk_link)&&!!owners[0].active)matched.push(owners[0]);
     }
     const consenting=matched.filter(u=>!!u.whatsapp_opt_in);
     const pilotEmployee=phones.length>0&&matched.length===phones.length;

@@ -76,6 +76,13 @@ class WorkUiRegressionTest {
         compose.onNodeWithTag("team-calendar-timewax").performScrollTo().performClick()
         compose.onNodeWithText("Timewax · Salt okunur planlama").assertExists()
         compose.onNodeWithText("Ekip durumu").assertExists()
+        val status = compose.onNodeWithTag("weekly-summary").fetchSemanticsNode().boundsInRoot
+        val refresh = compose.onNodeWithTag("team-portal-refresh").fetchSemanticsNode().boundsInRoot
+        val portal = compose.onNodeWithTag("team-portal-link").fetchSemanticsNode().boundsInRoot
+        val records = compose.onNodeWithTag("team-records-0").fetchSemanticsNode().boundsInRoot
+        assertTrue(refresh.top >= status.bottom)
+        assertEquals(refresh.top, portal.top, .01f)
+        assertTrue(refresh.bottom <= records.top)
         compose.onNodeWithTag("team-records-0").assertExists()
         compose.onNodeWithTag("team-calendar-actual").performScrollTo().performClick()
         compose.onNodeWithText("Timewax · Salt okunur planlama").assertDoesNotExist()
@@ -481,6 +488,29 @@ class WorkUiRegressionTest {
         compose.waitForIdle()
         compose.onNodeWithText("Çalışmayı düzenle").assertIsDisplayed()
         assertEquals(original, WeekStore.load(context).getValue("2026-W48").single())
+    }
+
+    @Test fun androidSendsVerifiedHoursDespiteAnUnmatchedHistoricProject() {
+        val project = fixture.projects.single()
+        val key = "a".repeat(64)
+        val userId = "b".repeat(32)
+        val worker = original.worker
+        val user = org.json.JSONObject().put("id", userId).put("apkSourceWorker", worker).put("active", true)
+        val bindings = listOf(TeamProjectKeys.Binding(key, "portal-project", project.code, project.name, project.customerName))
+        WeekStore.save(context, mapOf("2026-W48" to listOf(original),
+            "2026-W47" to listOf(original.copy(project = "Unknown historical project"))))
+        val batch = TeamCatalogSync.mirrorPayloads(context, fixture, listOf(user), mapOf(worker to userId),
+            bindings, "https://portal.example.invalid")
+        assertEquals(1, batch.deferred)
+        val request = batch.requests.single()
+        assertTrue(request.getBoolean("partial"))
+        assertEquals(userId, request.getJSONObject("worker").getString("userId"))
+        assertEquals(1, request.getJSONArray("work").length())
+        val row = request.getJSONArray("work").getJSONObject(0)
+        assertEquals("2026-11-23", row.getString("workDate"))
+        assertEquals(key, row.getString("projectKey"))
+        assertEquals(45, row.getInt("breakMinutes"))
+        assertEquals(2, WeekStore.load(context).values.flatten().size)
     }
 
     @Test fun werkbonShowsWorkerTotalsOnlyForTheSelectedWeek() {

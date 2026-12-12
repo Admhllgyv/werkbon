@@ -1,3 +1,12 @@
+# RC28 — PDF filenames, linked owners and portal hours
+
+Isolated from RC27 `5131dc2ab9680761dfb72853e93f9e808f8d76ad`. Android versionCode 57 and portal schema 33. Branch `werkbon-2.5.1-rc28-portal-hours`.
+
+- Werkbon and Proforma share and download names now use the document type, original project code, project name, and ISO week as `W49`. Archived PDFs keep their paths and bytes. Sharing creates a named cache copy so the name is visible to the receiving app.
+- Owners can explicitly link their already authenticated administrator account to their employee profile. Linked administrators keep their identity and have access to their personal reminder settings. Renaming one's own login preserves the current authenticated session, while password changes still revoke sessions.
+- Portal controls sit under the Team status box. Manual refresh forces a work publication. A legacy row with a missing project or unresolved identity previously blocked the whole worker snapshot. Partial publication now copies verified rows without pruning missing rows; complete publication retains existing deletion behavior. Employee visibility remains scoped to the signed-in user.
+- Update the APK and the Hostinger `team-node` deployment together to use partial publication. Live portal testing, employee login and device sharing are still acceptance steps. No live deployment or message sending was performed.
+
 # RC27 — Android layout and staff connection
 
 Focused continuation of RC26 on `werkbon-2.5.1-rc27-layout-staff`. Android versionCode 56, compatible portal schema 33.

@@ -23,7 +23,7 @@ internal object TeamStaffRoster {
     fun currentAccount(worker:Worker,users:List<JSONObject>,confirmed:String="",selected:String=""):JSONObject?{
         if(!worker.profile.active)return null
         return WorkerAccountResolution.bound(worker.name,confirmed,selected,users)?.takeIf{
-            it.optString("role")=="employee"&&it.optBoolean("active")
+            it.optString("role") in setOf("employee","admin")&&it.optBoolean("active")
         }
     }
     // Never use a display name, an unconfirmed draft, or an account on a
@@ -40,7 +40,7 @@ internal object TeamStaffRoster {
         workers.filter{w->
             val target=w.profile.portalRetirement
             if(w.profile.active||target==null)return@filter false
-            // The management login is not an employee login and is never retired.
+            // Retiring the local staff profile never disables a management login.
             if(WorkerAccountResolution.bound(w.name,confirmed[w.name].orEmpty(),selected[w.name].orEmpty(),users)?.optString("role")=="admin")return@filter false
             val row=retirementTarget(w,url,users,confirmed[w.name].orEmpty(),selected[w.name].orEmpty())
             if(row!=null)return@filter row.optBoolean("active")

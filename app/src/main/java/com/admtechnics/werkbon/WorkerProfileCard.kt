@@ -21,8 +21,10 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     onLink:()->Unit,onReminders:(String)->Unit){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
     val today=LocalDate.now()
+    val owner=WorkerPay.kind(worker,today)==WorkerPayKind.OWNER
     var reload by remember{mutableStateOf(0)}
     val session=remember(reload){TeamCredentials.load(ctx)}
+    var signedInAdminId by remember(session,reload){mutableStateOf("")}
     var users by remember(session,reload){mutableStateOf<List<JSONObject>?>(null)}
     var loading by remember(session,reload){mutableStateOf(session!=null)}
     var busy by remember{mutableStateOf(false)}
@@ -39,10 +41,12 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     var start by remember(worker.profile){mutableStateOf(hm(defaults[0]))}
     var pause by remember(worker.profile){mutableStateOf(hm(defaults[1]))}
     var end by remember(worker.profile){mutableStateOf(hm(defaults[2]))}
-    LaunchedEffect(session,reload){
+    LaunchedEffect(session,reload,owner){
         if(session==null)return@LaunchedEffect
         try{
-            val rows=TeamApi(session).json("/api/admin/users").getJSONArray("users")
+            val api=TeamApi(session)
+            if(owner) signedInAdminId=api.json("/api/me").getJSONObject("user").optString("id")
+            val rows=api.json("/api/admin/users").getJSONArray("users")
             require(rows.length()<=1000)
             val verified=(0 until rows.length()).map{rows.getJSONObject(it)}
             TeamWorkerLinks.reconcileVerified(ctx,session.url,state.workers.map{it.name},verified)
@@ -62,6 +66,20 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
     val account=users?.let{WorkerAccountResolution.bound(worker.name,localId,selectedId,it)}
     val conflicting=(localId.isNotBlank()||selectedId.isNotBlank()&&bound!=null)&&account==null
     val needsBinding=account==null&&(bound!=null||selectedId.isNotBlank())
+    fun bindableAccount(row:JSONObject):Boolean{
+        val active=session?:return false
+        val id=row.optString("id")
+        if(!row.optBoolean("active")||id.isBlank())return false
+        val names=state.workers.map{it.name}
+        val choices=TeamWorkerLinks.selection(ctx,active.url,names)
+        return choices[worker.name].orEmpty() in listOf("",id)&&runCatching{
+            WorkerAccountResolution.validateChoice(worker,id,TeamWorkerLinks.confirmed(ctx,active.url,names),
+                choices+(worker.name to id),users.orEmpty())
+        }.isSuccess
+    }
+    val signedInAdmin=users?.singleOrNull{
+        owner&&signedInAdminId.isNotBlank()&&it.optString("id")==signedInAdminId&&it.optString("role")=="admin"
+    }?.takeIf(::bindableAccount)
     val selectedAccount=users?.singleOrNull{it.optString("id")==selectedId}
     var confirmLink by remember{mutableStateOf<JSONObject?>(null)}
     val canLink=worker.profile.active&&users?.let{rows->
@@ -170,18 +188,12 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                 if(canLink)AdmAction("Mevcut hesabı doğrula",{confirmLink=selectedAccount},icon=Icons.Default.Link,enabled=!busy&&!loading)
                 else AdmAction("Hesap sorununu incele",{sub="";onLink()},icon=Icons.Default.PersonOutline,primary=false,enabled=!busy&&!loading)
             }else if(sub=="account"&&worker.profile.active){
+                if(signedInAdmin!=null)AdmAction("Açık yönetici hesabını bağla",{password="";confirmLink=signedInAdmin},icon=Icons.Default.Link,primary=false,enabled=!busy&&!loading)
                 AdmField("Kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
                 AdmField("Şifre (en az 8 karakter)",password,{password=it},secret=true,keyboardType=KeyboardType.Password)
                 val existing=WorkerAccountResolution.loginCandidate(username,users.orEmpty())
-                val bindable=existing?.takeIf{it.optBoolean("active")}?.takeIf{row->
-                    val names=state.workers.map{it.name}
-                    val selected=TeamWorkerLinks.selection(ctx,session.url,names)
-                    selected[worker.name].orEmpty() in listOf("",row.optString("id"))&&runCatching{
-                        WorkerAccountResolution.validateChoice(worker,row.getString("id"),
-                            TeamWorkerLinks.confirmed(ctx,session.url,names),selected+(worker.name to row.getString("id")),users.orEmpty())
-                    }.isSuccess
-                }
-                if(existing==null)Row(verticalAlignment=Alignment.CenterVertically){
+                val bindable=existing?.takeIf(::bindableAccount)
+                if(existing==null&&!owner)Row(verticalAlignment=Alignment.CenterVertically){
                     Switch(newAdmin,{newAdmin=it},enabled=!busy)
                     Text("Yönetici",modifier=Modifier.padding(start=10.dp))
                 }
@@ -196,7 +208,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
                     scope.launch{
                         busy=true;message=""
                         try{
-                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,phone,admin=newAdmin)
+                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,phone,admin=owner||newAdmin)
                             password="";sub="";message="Portal hesabı oluşturuldu ve bağlandı.";reload++
                         }catch(e:CancellationException){throw e}
                         catch(e:Exception){message=e.message?:"Portal hesabı bekliyor. Hesap durumunu yenileyin.";reload++}
@@ -207,7 +219,7 @@ internal fun WorkerProfileCard(state:AppState,worker:Worker,onSave:(Worker)->Uni
         }else{
             val done:(String)->Unit={notice->sub="";message=notice;reload++}
             when(sub){
-                "account"->TeamWorkerAccountEditor(session,account,{sub=""},done,allowEnable=worker.profile.active)
+                "account"->TeamWorkerAccountEditor(session,account,{sub=""},done,allowEnable=worker.profile.active,ownerAccount=owner)
                 "customer"->TeamCustomerAccessEditor(session,account,{sub=""},done)
                 "timewax"->TeamTimewaxAccessEditor(session,{sub=""},done,onlyUserId=account.getString("id"))
                 "whatsapp"->AdmSheet("WhatsApp ve hatırlatmalar",{sub=""},worker.name){

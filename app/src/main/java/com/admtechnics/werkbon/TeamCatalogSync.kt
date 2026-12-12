@@ -43,7 +43,12 @@ internal object TeamCatalogSync {
         return state.workers.filter{it.isField(LocalDate.now())||it.name in history||confirmed[it.name].orEmpty().isNotBlank()}.map{it.name}.toSet()
     }
 
-    suspend fun synchronize(ctx: Context, state: AppState): String? =
+    data class Publication(val workers: Int,val work: Int,val deferred: Int,val retirements: Int) {
+        val summary get() = "$workers çalışan / $work çalışma · $deferred yansıma bekliyor" +
+            if(retirements>0) " · $retirements hesap kapatma bekliyor" else ""
+    }
+
+    suspend fun synchronize(ctx: Context, state: AppState): Publication? =
         synchronizationLock.withLock {
             if(!TeamRestoreGate.tryBeginPublication(ctx))return@withLock null
             try{
@@ -63,8 +68,7 @@ internal object TeamCatalogSync {
                 val latest=DataFiles.withLock{Store.load(ctx)}
                 val links=TeamWorkerLinks.reconcileVerified(ctx,session.url,latest.workers.map{it.name},users)
                 val answer=sendMirrors(ctx,session,api,latest,users,links,bindings)
-                "${answer.optInt("workers")} çalışan / ${answer.optInt("work")} çalışma · ${answer.optInt("deferred")} yansıma bekliyor" +
-                    if(retirementPending>0) " · $retirementPending hesap kapatma bekliyor" else ""
+                Publication(answer.optInt("workers"),answer.optInt("work"),answer.optInt("deferred"),retirementPending)
             }finally{TeamRestoreGate.endPublication()}
         }
 
@@ -195,36 +199,46 @@ internal object TeamCatalogSync {
                 .put("workDate",date).put("start",hm(e.start)).put("end",hm(e.end)).put("breakMinutes",e.pause)
             if(includeRate){
                 val pay=worker?.let{WorkerPay.hourly(it,LocalDate.parse(date))}?:return null
-                row.put("rateCents",cents(pay)).put("earnedCents",Math.round(pay*e.netMinutes()*100/60.0))
+                val earned = Math.round(pay*e.netMinutes()*100/60.0)
+                val rate = cents(pay)
+                if(rate !in 0..10_000_000||earned !in 0L..240_000_000L)return null
+                row.put("rateCents",rate).put("earnedCents",earned)
             }
             return row
         }
-        fun packet(worker:JSONObject?,work:List<JSONObject>,retired:Set<String> = emptySet())=
+        fun packet(worker:JSONObject?,work:List<JSONObject>,retired:Set<String> = emptySet(),partial:Boolean=false)=
             JSONObject().put("version",1).put("worker",worker?:JSONObject.NULL)
-                .put("work",JSONArray(work)).put("retired",JSONArray(retired.sorted()))
+                .put("work",JSONArray(work)).put("retired",JSONArray(retired.sorted())).apply {
+                    if(partial)put("partial",true)
+                }
+        fun uniqueRows(rows:List<JSONObject>):List<JSONObject> {
+            val counts=rows.groupingBy{it.getString("sourceId")}.eachCount()
+            return rows.filter{counts[it.getString("sourceId")]==1}
+        }
         val requests=mutableListOf<JSONObject>()
         var deferred=0
         val sourceRows=rows.filter{it.third.sourceId.startsWith("team:")&&TeamLocalWorkAuthority.matchesPortal(ctx,it.third.sourceId,url)}
-        val exact=sourceRows.mapNotNull{makeRow(it,false)}
-        deferred+=sourceRows.size-exact.size
         val retired=TeamLocalWorkAuthority.retired(ctx,url).filter{Regex("team:[a-f0-9]{32}").matches(it)}.toSet()
-        if(exact.isNotEmpty()||retired.isNotEmpty())requests.add(packet(null,exact,retired))
+        val exact=uniqueRows(sourceRows.mapNotNull{makeRow(it,false)}).filterNot{it.getString("sourceId") in retired}
+        deferred+=sourceRows.size-exact.size
+        exact.chunked(10_000).forEach{requests.add(packet(null,it))}
+        retired.chunked(10_000).forEach{requests.add(packet(null,emptyList(),it.toSet()))}
         for(worker in state.workers){
             val id=links[worker.name].orEmpty()
             val own=rows.filter{it.third.worker==worker.name}
-            if(id.isBlank()||users.count{it.optString("id")==id&&it.optString("apkSourceWorker")==worker.name}!=1||
+            if(id.isBlank()||users.count{it.optString("id")==id&&it.optString("apkSourceWorker")==worker.name&&it.optBoolean("active",true)}!=1||
                 links.values.count{it==id}!=1){
                 if(own.any{!it.third.sourceId.startsWith("team:")})deferred++
                 continue
             }
-            val items=own.mapNotNull{makeRow(it,true,worker)}
-            if(items.size!=own.size||items.size>10000||items.map{it.getString("sourceId")}.toSet().size!=items.size){
-                deferred++;continue
-            }
+            val items=uniqueRows(own.mapNotNull{makeRow(it,true,worker)})
+            val partial=items.size!=own.size||items.size>10_000
+            if(partial)deferred++
             val defaults=worker.workDefaults()
             val profile=JSONObject().put("name",worker.name).put("userId",id).put("rateCents",cents(WorkerPay.hourly(worker,LocalDate.now())?:0.0))
                 .put("workDefaults",JSONObject().put("start",defaults[0]).put("pause",defaults[1]).put("end",defaults[2]))
-            requests.add(packet(profile,items))
+            if(items.isEmpty()&&!partial)requests.add(packet(profile,emptyList()))
+            items.chunked(10_000).forEach{requests.add(packet(profile,it,partial=partial))}
         }
         MirrorBatch(requests,deferred)
     }
@@ -236,7 +250,12 @@ internal object TeamCatalogSync {
         for(request in batch.requests){
             require(TeamCredentials.load(ctx)==session)
             try{
-                val result=api.json("/api/admin/apk-work-mirror","PUT",request)
+                val result=try{api.json("/api/admin/apk-work-mirror","PUT",request)}
+                catch(e:TeamApi.HttpFailure){
+                    if(e.status!=409||request.isNull("worker")||request.optBoolean("partial"))throw e
+                    // A legacy conflict must not block other rows, and this retry cannot prune history.
+                    api.json("/api/admin/apk-work-mirror","PUT",JSONObject(request.toString()).put("partial",true))
+                }
                 require(result.optBoolean("ok"))
                 workers+=result.optInt("workers");work+=result.optInt("work")
                 deferred+=result.optJSONArray("skipped")?.length()?:0

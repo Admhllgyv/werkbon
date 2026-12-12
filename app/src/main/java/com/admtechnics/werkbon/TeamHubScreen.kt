@@ -78,6 +78,12 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                     }
                 }
             }
+            Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                AdmAction("Yenile",{refresh++;scope.launch{TeamForegroundSync.refresh(ctx,forcePublish=true)}},Modifier.weight(1f).testTag("team-portal-refresh"),Icons.Default.Refresh,primary=false)
+                AdmAction("Ekip sayfası",{
+                    session?.let{runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(it.url)))}}
+                },Modifier.weight(1f).testTag("team-portal-link"),Icons.Default.Language,primary=false,enabled=session!=null)
+            }
             Text("Telefonunuzdaki kayıtlı saatler ve tarihli saatlik ücretlerle hesaplanır; aktarılmamış saatler dahil değildir. İş tutarı KDV ve gider hariçtir.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (costs.missingWorkers.isNotEmpty() || missing.isNotEmpty()) Text("Eksik ücret veya proje eşleşmesi var. Gösterilen toplamlar kısmi olabilir.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if(syncStatus.connected)Text(
@@ -129,12 +135,6 @@ internal fun TeamHubScreen(state: AppState, onChange: (AppState) -> Unit, initia
                     if(i<latest.lastIndex)AdmDivider()
                 }
                 Text("Son kayıtlı çalışma tarihleri",modifier=Modifier.padding(10.dp),style=MaterialTheme.typography.labelSmall)
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                AdmAction("Yenile",{refresh++;scope.launch{TeamForegroundSync.refresh(ctx)}},Modifier.weight(1f),Icons.Default.Refresh,primary=false)
-                AdmAction("Ekip sayfası",{
-                    session?.let{runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(it.url)))}}
-                },Modifier.weight(1f),Icons.Default.Language,primary=false,enabled=session!=null)
             }
             AdmSection("Çalışanlar", Icons.Default.Groups)
             val names=currentWorkerNames(state)

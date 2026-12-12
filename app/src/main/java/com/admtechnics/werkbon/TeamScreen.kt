@@ -243,7 +243,11 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
             AdmSection("APK çalışanları",Icons.Default.Groups)
             roster.forEach{person->
                 val account=TeamStaffRoster.currentAccount(person,siteUsers,workerLinks[person.name].orEmpty(),workerLinks[person.name].orEmpty())
-                AdmListRow(person.name,if(account==null)"Etkin çalışan web hesabı yok / doğrulanmadı" else "Portal hesabı bağlı",Icons.Default.PersonOutline)
+                AdmListRow(person.name,when {
+                    account==null->"Etkin çalışan web hesabı yok / doğrulanmadı"
+                    account.optString("role")=="admin"->"Yönetici · Portal hesabı bağlı"
+                    else->"Portal hesabı bağlı"
+                },Icons.Default.PersonOutline)
             }
             val retirementPending=TeamStaffRoster.pendingRetirements(state.workers,connection!!.url,siteUsers,
                 TeamWorkerLinks.confirmed(ctx,connection!!.url,state.workers.map{it.name}),workerLinks)
@@ -263,7 +267,7 @@ internal fun TeamSettings(state: AppState, initialPage: Int = 0, initialHistory:
                             }
                             notice = "${answer.optInt("workers")} çalışan, ${answer.optInt("projects")} proje ve ${answer.optInt("work")} çalışma kaydı siteye eşitlendi."
                         }else{
-                            notice=withContext(Dispatchers.IO){TeamCatalogSync.synchronize(ctx,Store.load(ctx))}
+                            notice=withContext(Dispatchers.IO){TeamCatalogSync.synchronize(ctx,Store.load(ctx))?.summary}
                                 ?:"Eşitleme başka bir işlem nedeniyle bekliyor."
                         }
                         refresh++

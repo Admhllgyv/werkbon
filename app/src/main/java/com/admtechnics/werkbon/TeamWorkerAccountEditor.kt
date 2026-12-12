@@ -22,11 +22,12 @@ private val accountDays = listOf("Pazartesi","Salı","Çarşamba","Perşembe","C
 
 @Composable
 internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
-                                     onDismiss: () -> Unit, onSaved: (String) -> Unit, allowEnable:Boolean=true) {
+                                     onDismiss: () -> Unit, onSaved: (String) -> Unit, allowEnable:Boolean=true, ownerAccount:Boolean=false) {
     val id = user.getString("id")
     val scope = rememberCoroutineScope()
     var username by remember(id){mutableStateOf(user.optString("username"))}
-    var administrator by remember(id){mutableStateOf(user.optString("role")=="admin")}
+    var administrator by remember(id,ownerAccount){mutableStateOf(ownerAccount||user.optString("role")=="admin")}
+    var displayName by remember(id){mutableStateOf(user.optString("name"))}
     var phone by remember(id) { mutableStateOf(user.optString("phone")) }
     var language by remember(id) { mutableStateOf(user.optString("preferredLanguage", "tr")) }
     var workDays by remember(id) {
@@ -43,7 +44,9 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
     AdmSheet("Çalışan web hesabı", { if (!busy) onDismiss() }, user.optString("name")) {
         AdmCard {
             AdmField("Web kullanıcı adı",username,{username=it},icon=Icons.Default.PersonOutline)
-            Row(verticalAlignment=Alignment.CenterVertically){
+            AdmField("Portalda görünen ad",displayName,{displayName=it},icon=Icons.Default.Badge)
+            if(ownerAccount)Text("Firma sahibi · Yönetici",style=MaterialTheme.typography.titleSmall)
+            else Row(verticalAlignment=Alignment.CenterVertically){
                 Switch(administrator,{administrator=it},enabled=!busy)
                 Text("Yönetici",modifier=Modifier.padding(start=10.dp))
             }
@@ -54,7 +57,7 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
             Text(if (user.optBoolean("whatsappOptIn")) "Çalışan WhatsApp izni vermiş." else "Çalışan WhatsApp izni vermemiş.",
                 style = MaterialTheme.typography.bodySmall)
             Text("İzni aldıktan sonra burada kaydedebilirsiniz. Numara değişirse önce numarayı kaydedin. Çalışan portalda mesajları kapatabilir.", style = MaterialTheme.typography.bodySmall)
-            if(!user.optBoolean("whatsappOptIn")&&user.optString("role")=="employee"&&phone.isNotBlank()&&phone.trim()==user.optString("phone")){
+            if(!user.optBoolean("whatsappOptIn")&&phone.isNotBlank()&&phone.trim()==user.optString("phone")){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Checkbox(recordConsent,{recordConsent=it},enabled=!busy&&enabled)
                     Text("Çalışanın WhatsApp iletişim iznini aldım")
@@ -106,11 +109,12 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
                         require(clean.isBlank() || clean.matches(Regex("\\+[1-9]\\d{7,14}"))) { "Telefonu ülke koduyla girin." }
                         require(language in accountLanguages) { "İletişim dilini seçin." }
                         require(WorkerAccountResolution.validUsername(username)){"Kullanıcı adı geçersiz."}
+                        require(displayName.isNotBlank()){"Portalda görünen adı girin."}
                         val payload = JSONObject().put("username",WorkerAccountResolution.normalizeUsername(username))
-                            .put("role",if(administrator)"admin" else "employee").put("phone", clean).put("preferredLanguage", language)
+                            .put("name",displayName.trim()).put("role",if(administrator)"admin" else "employee").put("phone", clean).put("preferredLanguage", language)
                             .put("workDays", JSONArray(workDays.sorted())).put("active", enabled)
                         if(withdrawConsent)payload.put("whatsappOptIn",false)
-                        if(recordConsent&&!administrator){
+                        if(recordConsent){
                             require(enabled&&clean.isNotBlank()&&clean==user.optString("phone")){"Önce telefon ve hesap durumunu kaydedin."}
                             payload.put("whatsappOptIn",true).put("whatsappConsentPhone",clean)
                         }
@@ -118,7 +122,8 @@ internal fun TeamWorkerAccountEditor(session: TeamConnection, user: JSONObject,
                         val saved=TeamApi(session).json("/api/admin/users/${TeamApi.id(id)}", "PUT", payload).getJSONObject("user")
                         if(recordConsent&&!administrator)require(saved.optBoolean("whatsappOptIn")){"İletişim izni sunucuda doğrulanamadı."}
                         newPassword=""
-                        onSaved(if (enabled) "Çalışan hesabı güncellendi." else "Web hesabı kapatıldı. Geçmiş kayıtlar korundu.")
+                        onSaved(if (enabled && resetPassword) "Şifre güncellendi. Bu hesapla açık oturumlar için yeni şifreyle tekrar giriş yapın."
+                            else if (enabled) "Çalışan hesabı güncellendi." else "Web hesabı kapatıldı. Geçmiş kayıtlar korundu.")
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { error = e.message ?: "Çalışan hesabı kaydedilemedi." }
                     finally { busy = false }

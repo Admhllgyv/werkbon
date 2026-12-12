@@ -36,7 +36,7 @@ function timestamp(value) {
 
 async function assertScope(c, scope) {
   if (!validScope(scope) || (scope !== COMPANY &&
-      !await c.one("SELECT id FROM users WHERE id=? AND role='employee'", [scope]))) {
+      !await c.one("SELECT u.id FROM users u WHERE u.id=? AND (u.role='employee' OR EXISTS (SELECT 1 FROM apk_worker_links l WHERE l.user_id=u.id))", [scope]))) {
     fail(404, 'Çalışan hesabı bulunamadı.');
   }
 }

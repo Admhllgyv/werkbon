@@ -1,7 +1,6 @@
 package com.admtechnics.werkbon
 
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -13,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -254,7 +252,7 @@ internal fun ProformaScreen(
                 close();action()
             }else{failed=true;notice="Belge durumu kaydedilemedi; dışa aktarılmadı.";close()}
         }
-        AdmSheet("PDF işlemleri",::close,file.name){
+        AdmSheet("PDF işlemleri",::close,rememberPdfExportName(file)){
             AdmCard(padding=0.dp){
                 AdmListRow("Görüntüle","PDF dosyasını aç",Icons.Default.Visibility,onClick={close();viewPdf(ctx,file)})
                 AdmDivider()
@@ -290,24 +288,5 @@ internal fun createProformaPdfFile(
 }
 
 fun showProformaPdfOptions(ctx: Context, file: File) {
-    val options = arrayOf("👁️ Görüntüle", "İndir (Kaydet)", "Paylaş")
-    android.app.AlertDialog.Builder(ctx).setTitle("Proforma PDF İşlemleri").setItems(options) { _, which ->
-        when (which) {
-            0 -> {
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, "application/pdf"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY) }
-                ctx.startActivity(intent)
-            }
-            1 -> {
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                val intent = Intent(Intent.ACTION_SEND).apply { type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                ctx.startActivity(Intent.createChooser(intent, "Proforma PDF Kaydet/Gönder"))
-            }
-            2 -> {
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                val intent = Intent(Intent.ACTION_SEND).apply { type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                ctx.startActivity(Intent.createChooser(intent, "Proforma PDF Paylaş"))
-            }
-        }
-    }.show()
+    showPdfOptions(ctx, file)
 }

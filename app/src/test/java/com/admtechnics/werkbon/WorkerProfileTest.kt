@@ -115,6 +115,18 @@ class WorkerProfileTest{
         assertNull(TeamStaffRoster.currentAccount(person,users,"wrong","wrong"))
         assertEquals(listOf(real,extra),TeamStaffRoster.employeeAccounts(users))
     }
+    @Test fun linkedAdministratorCanAppearAsStaffWithoutBecomingRetirementTarget(){
+        val person=Worker("Synthetic owner",30.0)
+        val admin=org.json.JSONObject().put("id","account-a").put("role","admin").put("active",true)
+            .put("name",person.name)
+        assertNull(TeamStaffRoster.currentAccount(person,listOf(admin)))
+        val linked=org.json.JSONObject(admin.toString()).put("apkSourceWorker",person.name)
+        assertEquals(linked,TeamStaffRoster.currentAccount(person,listOf(linked),"account-a","account-a"))
+        assertNull(TeamStaffRoster.currentAccount(person,listOf(linked),"other-account","account-a"))
+        val retired=TeamStaffRoster.retire(person,"https://team.example.test")
+        assertNull(TeamStaffRoster.currentAccount(retired,listOf(linked),"account-a","account-a"))
+        assertNull(TeamStaffRoster.retirementTarget(retired,"https://team.example.test",listOf(linked),"account-a","account-a"))
+    }
     @Test fun serverManagementBindingDoesNotTrustDraftOrDisplayName(){
         val person=Worker("Synthetic",30.0)
         val unbound=org.json.JSONObject().put("id","a").put("name",person.name).put("role","employee").put("active",true)

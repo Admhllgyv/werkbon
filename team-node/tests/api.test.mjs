@@ -846,6 +846,35 @@ integration('deactivation, role and password changes revoke sessions; last admin
   assert.equal((await f.request('GET', '/api/me', undefined, changed)).status, 401);
 });
 
+integration('a linked owner can rename the same login and manage their personal reminders', async t => {
+  const f = await fixture(t);
+  const oldOtherSession = await f.login('owner');
+  const accountRoute = '/api/admin/users/' + f.ownerId;
+  const settingsRoute = '/api/admin/whatsapp-event-settings/' + f.ownerId;
+  assert.equal((await f.request('GET', settingsRoute, undefined, f.admin)).status, 404);
+  assert.equal((await f.request('PUT', '/api/admin/apk-worker-rates',
+    {workers:[{userId:f.ownerId,name:'Synthetic owner',rateCents:0}]}, f.admin)).status, 200);
+  assert.equal((await f.request('PUT', accountRoute, {username:'synthetic manager',name:'Synthetic owner'}, f.admin)).status, 200);
+  const current = await f.request('GET','/api/me',undefined,f.admin);
+  assert.equal(current.status,200);
+  assert.equal(current.data.user.id,f.ownerId);
+  assert.equal(current.data.user.role,'admin');
+  assert.equal(current.data.user.username,'synthetic manager');
+  assert.equal((await f.request('GET','/api/me',undefined,oldOtherSession)).status,401);
+  assert.equal((await f.request('POST','/api/login',{username:'owner',password:PASSWORD})).status,401);
+  const newLogin=await f.login('synthetic manager');
+  const scheduleRoute='/api/admin/reminder-schedules';
+  const schedules=await f.request('GET',scheduleRoute,undefined,newLogin);
+  assert.equal(schedules.data.workers.find(row=>row.scopeId===f.ownerId).role,'admin');
+  assert.equal((await f.request('PUT',scheduleRoute+'/'+f.ownerId,{revision:0,useDefault:true},newLogin)).status,200);
+  assert.equal((await f.request('PUT',settingsRoute,{revision:0,disabled:['work_received']},newLogin)).status,200);
+  assert.equal((await f.request('GET',settingsRoute,undefined,f.employee)).status,403);
+  const work=await f.request('POST','/api/entries',f.entryBody(),newLogin);
+  assert.equal(work.status,200);
+  assert.equal(work.data.entry.workerId,f.ownerId);
+  assert.equal((await f.request('PUT',accountRoute,{active:false},newLogin)).status,409);
+});
+
 integration('parallel administrator demotions cannot remove both active administrators', async t => {
   const f = await fixture(t);
   await f.request('PUT', `/api/admin/users/${f.uid}`, { role: 'admin' }, f.admin);

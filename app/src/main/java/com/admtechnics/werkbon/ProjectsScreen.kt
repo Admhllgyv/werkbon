@@ -123,6 +123,7 @@ private fun ProjectDetails(
     var invoiceDetail by remember { mutableStateOf<SentInvoice?>(null) }
     var proformaDetail by remember { mutableStateOf<Proforma?>(null) }
     var activePdf by remember { mutableStateOf<File?>(null) }
+    var legacyPdfName by remember { mutableStateOf<String?>(null) }
     var pdfOwner by remember { mutableStateOf("") }
     var documentRevision by remember { mutableStateOf(0) }
     var chooseWerkbon by rememberSaveable { mutableStateOf(false) }
@@ -330,7 +331,12 @@ private fun ProjectDetails(
                     AdmCard(padding = 0.dp) {
                         legacyDocuments.forEachIndexed { index, legacy ->
                             AdmListRow("Werkbon · ${legacy.year} / Hafta ${legacy.week}", "Eski sürümde kayıtlı PDF", Icons.Default.PictureAsPdf, onClick = {
-                                if (legacy.file.isFile) { history = ""; activePdf = legacy.file }
+                                if (legacy.file.isFile) {
+                                    val code = legacy.projectLabel.substringBefore(" - ", project.code)
+                                    val name = legacy.projectLabel.substringAfter(" - ", project.name)
+                                    legacyPdfName = pdfExportFilename("Werkbon", code, name, legacy.week)
+                                    history = ""; activePdf = legacy.file
+                                }
                                 else Toast.makeText(ctx, "Bu PDF dosyası artık bulunamıyor.", Toast.LENGTH_LONG).show()
                             })
                             if (index < legacyDocuments.lastIndex) AdmDivider()
@@ -396,8 +402,8 @@ private fun ProjectDetails(
         }
     }
     activePdf?.let { file ->
-        PdfActionDialog(file, onExport = { if (pdfOwner.isNotBlank()) onExportProforma(pdfOwner) }) {
-            activePdf = null; pdfOwner = ""
+        PdfActionDialog(file, onExport = { if (pdfOwner.isNotBlank()) onExportProforma(pdfOwner) }, preferredName = legacyPdfName) {
+            activePdf = null; pdfOwner = ""; legacyPdfName = null
         }
     }
     if(confirmArchive)AdmConfirm(if(project.archived)"Projeyi etkinleştir" else "Projeyi arşivle",if(project.archived)"Proje yeniden yeni çalışma seçimlerinde görünecek." else "Yeni çalışma ve fiş seçimlerinden kalkar. Portal eşitlendiğinde yeni kayıt girişi de kapanır. Geçmiş kayıtlar silinmez.",if(project.archived)"Etkinleştir" else "Arşivle",{confirmArchive=false;onSave(project.copy(archived=!project.archived))},{confirmArchive=false},destructive=!project.archived)
@@ -455,7 +461,7 @@ private fun DocumentHistoryRow(document: GeneratedDocument, onClick: () -> Unit)
 }
 
 
-internal data class LegacyWerkbonPdf(val year: Int, val week: Int, val file: File)
+internal data class LegacyWerkbonPdf(val year: Int, val week: Int, val file: File, val projectLabel: String)
 
 /** Read actual old files only; filenames establish the work period, never creation or delivery. */
 internal fun existingLegacyWerkbonPdfs(
@@ -489,7 +495,7 @@ internal fun existingLegacyWerkbonPdfs(
             val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             if (samePeriod.any { it.sha256 == hash && DocumentStore.file(ctx, it) != null }) return@mapNotNull null
         }
-        LegacyWerkbonPdf(year, week, file.canonicalFile)
+        LegacyWerkbonPdf(year, week, file.canonicalFile, matches.first())
     }.sortedWith(compareByDescending<LegacyWerkbonPdf> { it.year }.thenByDescending { it.week }.thenBy { it.file.name })
 }
 

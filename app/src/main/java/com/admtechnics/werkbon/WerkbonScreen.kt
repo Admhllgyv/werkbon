@@ -569,15 +569,16 @@ fun viewPdf(ctx: Context, file: File) {
         ctx.startActivity(intent)
     } catch (e: Exception) { Toast.makeText(ctx, "PDF açıcı bulunamadı.", Toast.LENGTH_SHORT).show() }
 }
-fun savePdfToDownloads(ctx: Context, file: File) {
+fun savePdfToDownloads(ctx: Context, file: File, preferredName: String? = null) {
     val context=ctx.applicationContext
     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
         try {
             withContext(Dispatchers.IO){
+                val name = pdfExportName(context, file, preferredName)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val resolver=context.contentResolver
                     val values=ContentValues().apply{
-                        put(MediaStore.MediaColumns.DISPLAY_NAME,file.name)
+                        put(MediaStore.MediaColumns.DISPLAY_NAME,name)
                         put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf")
                         put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS)
                         put(MediaStore.MediaColumns.IS_PENDING,1)
@@ -592,7 +593,17 @@ fun savePdfToDownloads(ctx: Context, file: File) {
                     }
                 } else {
                     val downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    file.copyTo(File(downloads,file.name),overwrite=true)
+                    var destination = File(downloads, name)
+                    var copyNumber = 1
+                    while (!destination.createNewFile()) {
+                        destination = File(downloads, "${name.removeSuffix(".pdf")} (${copyNumber++}).pdf")
+                    }
+                    try {
+                        destination.outputStream().use { out -> file.inputStream().use { it.copyTo(out) } }
+                    } catch (e: Exception) {
+                        destination.delete()
+                        throw e
+                    }
                 }
             }
             Toast.makeText(context,"İndirilenler'e kaydedildi.",Toast.LENGTH_LONG).show()
@@ -600,10 +611,24 @@ fun savePdfToDownloads(ctx: Context, file: File) {
     }
 }
 
-fun sharePdf(ctx: Context, file: File) {
-    try {
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply { type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        ctx.startActivity(Intent.createChooser(intent, "PDF Paylaş"))
-    } catch (e: Exception) { Toast.makeText(ctx, "Hata: ${e.message}", Toast.LENGTH_LONG).show() }
+fun sharePdf(ctx: Context, file: File, preferredName: String? = null) {
+    val context = ctx.applicationContext
+    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+        try {
+            val attachment = withContext(Dispatchers.IO) {
+                val name = pdfExportName(context, file, preferredName)
+                createNamedPdfShareCopy(context, file, name)
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", attachment)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newRawUri(attachment.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "PDF Paylaş"))
+        } catch (_: Exception) {
+            Toast.makeText(context, "PDF paylaşılamadı.", Toast.LENGTH_SHORT).show()
+        }
+    }
 }

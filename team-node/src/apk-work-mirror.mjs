@@ -27,7 +27,8 @@ function readRow(row,scoped){
 }
 export function parseWorkMirror(input){
   requireValue(object(input)&&input.version===1&&Array.isArray(input.work)&&Array.isArray(input.retired)&&
-    input.work.length<=10000&&input.retired.length<=10000&&Object.keys(input).every(k=>['version','worker','work','retired'].includes(k)));
+    input.work.length<=10000&&input.retired.length<=10000&&Object.keys(input).every(k=>['version','worker','work','retired','partial'].includes(k)));
+  requireValue(input.partial===undefined||input.partial===true&&input.worker!==null);
   let worker=null;
   if(input.worker!==null){
     const w=input.worker;
@@ -39,7 +40,7 @@ export function parseWorkMirror(input){
   requireValue(retired.every(s=>typeof s==='string'&&TEAM.test(s)));
   requireValue(new Set([...work.map(r=>r.sourceId),...retired]).size===work.length+retired.length);
   requireValue(!worker||work.every(r=>r.workerName===worker.name));
-  return {worker,work,retired};
+  return {worker,work,retired,partial:input.partial===true};
 }
 export async function assertLegacyWorkProtocol(c){
   if(await c.one("SELECT 1 FROM audit WHERE action=? AND entity_id='v1' LIMIT 1",[ENABLED]))
@@ -104,13 +105,13 @@ async function upsertCopy(c,w,userId,projectId,historicalRate,stamp){
     [w.sourceId,userId,projectId,w.workDate,w.start,w.end,w.breakMinutes,historicalRate,stamp,w.earnedCents]);
 }
 export async function mirrorApkWork(c,db,admin,input,config=db.config??{}){
-  const {worker,work,retired}=input,stamp=nowIso();
+  const {worker,work,retired,partial}=input,stamp=nowIso();
   const projects=new Map((await c.query('SELECT source_key,project_id FROM apk_project_links')).map(p=>[p.source_key,p.project_id]));
   const skipped=[];
   let reflected=0,deleted=0;
   if(worker){
-    // Full snapshot only for this exact linked employee. Other employees and
-    // unprocessed submissions are never removed by this operation.
+    // A validated full snapshot may prune rows for its own account. Partial
+    // batches only update verified sources, so unknown history stays visible.
     const link=await c.one('SELECT source_worker,rate_cents FROM apk_worker_links WHERE user_id=?',[worker.userId]);
     if(!link||link.source_worker!==worker.name)fail(409,'Bu çalışanın doğrulanmış portal hesabı yok.');
     const previous=await c.query('SELECT * FROM apk_work WHERE user_id=?',[worker.userId]);
@@ -118,16 +119,23 @@ export async function mirrorApkWork(c,db,admin,input,config=db.config??{}){
     const validated=[];
     for(const w of work){
       const projectId=projects.get(w.projectKey);
-      if(!projectId)fail(409,'Bu çalışanın bir projesi henüz portala eşlenmedi.');
+      if(!projectId){
+        if(!partial)fail(409,'Bu çalışanın bir projesi henüz portala eşlenmedi.');
+        skipped.push(w.sourceId);
+        continue;
+      }
       const existing=oldBySource.get(w.sourceId)||await c.one('SELECT * FROM apk_work WHERE source_id=?',[w.sourceId]);
-      if(existing&&existing.user_id!==worker.userId)fail(409,'Çalışma kaynağı farklı hesaba bağlı.');
       const entry=TEAM.test(w.sourceId)?await c.one('SELECT * FROM entries WHERE id=?',[w.sourceId.slice(5)]):null;
-      if(TEAM.test(w.sourceId)&&(!entry||entry.user_id!==worker.userId))fail(409,'Gönderimin çalışan kimliği uyuşmuyor.');
+      if(existing&&existing.user_id!==worker.userId||TEAM.test(w.sourceId)&&(!entry||entry.user_id!==worker.userId)){
+        if(!partial)fail(409,'Gönderimin çalışan kimliği uyuşmuyor.');
+        skipped.push(w.sourceId);
+        continue;
+      }
       if(entry&&await ownerRetired(c,entry.id)){skipped.push(w.sourceId);continue;}
       validated.push({w,projectId,existing,entry});
     }
     const wanted=new Set(validated.map(({w})=>w.sourceId));
-    for(const old of previous)if(!wanted.has(old.source_id)){
+    for(const old of previous)if(!partial&&!wanted.has(old.source_id)){
       // Exact deletion decisions are sent separately; don't silently cancel unmatched submissions.
       await c.execute('DELETE FROM apk_work WHERE source_id=? AND user_id=?',[old.source_id,worker.userId]);
     }

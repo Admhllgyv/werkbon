@@ -11,8 +11,8 @@ android {
         applicationId = "com.admtechnics.werkbon"
         minSdk = 26
         targetSdk = 34
-        versionCode = 56
-        versionName = "2.5.1-rc27"
+        versionCode = 57
+        versionName = "2.5.1-rc28"
     }
 
        signingConfigs {

@@ -36,7 +36,7 @@ internal fun validateReminderClocks(values: List<Int>) {
     }
 }
 private data class ScheduleView(
-    val scopeId: String, val name: String, val role: String, val active: Boolean, val revision: Int,
+    val scopeId: String, val name: String, val active: Boolean, val revision: Int,
     val useDefault: Boolean, val effectiveFrom: String?, val clocks: List<Int>, val effective: List<Int>,
     val timing: ReminderTiming?, val preview: String?, val effectivePreview: String?
 ) {
@@ -52,7 +52,7 @@ private data class ScheduleView(
             val revision = json.getInt("revision")
             require(revision >= 0)
             return ScheduleView(id, if (id == "default") "Standart hatırlatma düzeni" else json.getString("name"),
-                json.optString("role"), json.optBoolean("active", true), revision, json.getBoolean("useDefault"),
+                json.optBoolean("active", true), revision, json.getBoolean("useDefault"),
                 json.optString("effectiveFrom").takeIf { !json.isNull("effectiveFrom") && it.isNotBlank() },
                 clocks(json.getJSONObject("schedule")), clocks(json.getJSONObject("effectiveSchedule")),
                 json.optJSONObject("timing")?.let(ReminderTiming::from),
@@ -154,7 +154,7 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:Li
         val confirmed=connection?.let{TeamWorkerLinks.confirmed(ctx,it.url,names)}.orEmpty()
         val selectedLinks=connection?.let{TeamWorkerLinks.selection(ctx,it.url,names)}.orEmpty()
         val linked=people.associateWith{TeamStaffRoster.currentAccount(it,accounts,confirmed[it.name].orEmpty(),selectedLinks[it.name].orEmpty())}
-        if (connection != null && onlyUserId != null && linked.values.any{it?.optString("id")==onlyUserId} && data.workers.any { it.scopeId == onlyUserId && it.role == "employee" && it.active })
+        if (connection != null && onlyUserId != null && linked.values.any{it?.optString("id")==onlyUserId} && data.workers.any { it.scopeId == onlyUserId && it.active })
             TeamWhatsAppEventSettings(connection, onlyUserId)
         if(onlyUserId==null)AdmCard(padding = 0.dp) {
             AdmListRow(data.standard.name, data.standard.preview ?: scheduleSummary(data.standard.clocks), Icons.Default.Schedule,
@@ -170,7 +170,7 @@ internal fun TeamReminderSchedulePanel(onlyUserId:String?=null,currentWorkers:Li
             workers.forEachIndexed { index, person ->
                 if (index > 0) AdmDivider()
                 val id=linked[person]?.optString("id")
-                val worker=data.workers.singleOrNull{it.scopeId==id&&it.role=="employee"&&it.active}
+                val worker=data.workers.singleOrNull{it.scopeId==id&&it.active}
                 AdmListRow(person.name, when{
                     worker==null->"Etkin çalışan web hesabı yok / doğrulanmadı"
                     worker.useDefault->"Standart düzen"

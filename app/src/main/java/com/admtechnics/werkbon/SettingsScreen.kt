@@ -245,7 +245,8 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                     registrationScope.launch {
                         try{
                             val session=TeamCredentials.load(ctx)?:error("Portal bağlantısı yok. Çalışan APK'ya kaydedildi; web hesabını çalışan kartından oluşturun.")
-                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,worker.profile.phone)
+                            TeamCatalogSync.createEmployeeAccount(ctx,session,worker.name,username,password,worker.profile.phone,
+                                admin=WorkerPay.kind(worker,java.time.LocalDate.now())==WorkerPayKind.OWNER)
                             registrationNotice="Çalışan ve portal hesabı oluşturuldu."
                             runCatching{TeamCatalogSync.synchronize(ctx,Store.load(ctx))}
                         }catch(e:kotlinx.coroutines.CancellationException){throw e}

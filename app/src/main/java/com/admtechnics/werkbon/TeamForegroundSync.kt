@@ -21,20 +21,21 @@ internal object TeamForegroundSync {
     private var dirtyCatalog=false
     private var catalogSession:String?=null
     private var lastCatalogAt=0L
+    private var publicationWarning=""
     private var lastMirroredWorkRevision=-1L
     private var lastMirroredDecisionRevision=-1L
 
-    suspend fun refresh(ctx:Context)=mutex.withLock{
+    suspend fun refresh(ctx:Context,forcePublish:Boolean=false)=mutex.withLock{
         withContext(Dispatchers.IO){
             val session=TeamCredentials.load(ctx)
-            if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;return@withContext}
+            if(session==null){mutableStatus.value=Status();dirtyCatalog=false;catalogSession=null;publicationWarning="";return@withContext}
             if(TeamRestoreGate.paused(ctx)){
                 mutableStatus.value=mutableStatus.value.copy(message=TeamRestoreGate.MESSAGE)
                 dirtyCatalog=true
                 return@withContext
             }
-            if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L}
-            if(System.currentTimeMillis()-lastCatalogAt>=300_000L||WeekStore.changes.value!=lastMirroredWorkRevision||TeamLocalWorkAuthority.changes.value!=lastMirroredDecisionRevision)dirtyCatalog=true
+            if(catalogSession!=session.url){dirtyCatalog=true;catalogSession=session.url;lastCatalogAt=0L;publicationWarning=""}
+            if(forcePublish||System.currentTimeMillis()-lastCatalogAt>=300_000L||WeekStore.changes.value!=lastMirroredWorkRevision||TeamLocalWorkAuthority.changes.value!=lastMirroredDecisionRevision)dirtyCatalog=true
             val before=WeekStore.changes.value
             try {
                 if(TeamCorrectionSync.adoptLegacyForAuthority(ctx))dirtyCatalog=true
@@ -71,12 +72,22 @@ internal object TeamForegroundSync {
                 if(dirtyCatalog&&TeamCredentials.load(ctx)==session){
                     val sendingRevision=WeekStore.changes.value
                     val decisionRevision=TeamLocalWorkAuthority.changes.value
-                    val published=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
-                    if(published!=null){dirtyCatalog=false;lastCatalogAt=System.currentTimeMillis();lastMirroredWorkRevision=sendingRevision;lastMirroredDecisionRevision=decisionRevision}
+                    val publication=TeamCatalogSync.synchronize(ctx,Store.load(ctx))
+                    if(publication!=null){
+                        dirtyCatalog=false
+                        lastCatalogAt=System.currentTimeMillis()
+                        lastMirroredWorkRevision=sendingRevision
+                        lastMirroredDecisionRevision=decisionRevision
+                        publicationWarning=if(publication.deferred>0)
+                            "${publication.deferred} eşleşme veya saat grubu portal aktarımı için kontrol bekliyor." else ""
+                    }
                 }
                 val waiting=runCatching{TeamWorkInbox.pending(ctx,session.url).size}.getOrDefault(summary.unmatched)
                 mutableStatus.value=Status(true,System.currentTimeMillis(),waiting,
-                    (transportWarnings+summary.warnings).firstOrNull().orEmpty())
+                    listOfNotNull(
+                        publicationWarning.takeIf{it.isNotBlank()},
+                        (transportWarnings+summary.warnings).firstOrNull()
+                    ).joinToString(" "))
                 if(summary.added>0||summary.recovered>0)mutableUpdates.value=mutableUpdates.value+1
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
