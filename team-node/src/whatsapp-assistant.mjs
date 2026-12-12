@@ -51,7 +51,7 @@ export function extractIncoming(body,phoneId,instant=new Date(),diagnostics){
 async function employee(c,config,phone){
   // Test recipients must also match exactly one active consenting employee.
   if(!pilotPhoneAllowed(config,phone))return null;
-  const rows=await c.query('SELECT u.*,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? LIMIT 2',[phone]);
+  const rows=await c.query('SELECT u.*,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? AND u.active=1 LIMIT 2',[phone]);
   const user=rows[0];
   return rows.length===1&&(user.role==='employee'||user.apk_link)&&Number(user.active)&&Number(user.whatsapp_opt_in)?user:null;
 }

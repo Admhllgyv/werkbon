@@ -51,7 +51,7 @@ async function owner(c,config){
   const u=await c.one("SELECT id,username,role,active,phone,whatsapp_opt_in,preferred_language FROM users WHERE username=?",[config.bestellingOwnerUsername]);
   if(!u||u.username!==config.bestellingOwnerUsername||u.role!=='admin'||!Number(u.active)||!Number(u.whatsapp_opt_in)||
     !PHONE.test(u.phone||'')||!pilotPhoneAllowed(config,u.phone)||config.bestellingAlertLanguage.split('_')[0]!==u.preferred_language)return null;
-  const phones=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[u.phone]);
+  const phones=await c.query('SELECT id FROM users WHERE phone=? AND active=1 LIMIT 2',[u.phone]);
   return phones.length===1&&phones[0].id===u.id?u:null;
 }
 async function policies(c,config,u){

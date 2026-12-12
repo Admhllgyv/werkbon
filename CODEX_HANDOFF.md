@@ -1,3 +1,11 @@
+# RC31 — legacy test invoice recovery and inactive WhatsApp accounts
+
+Isolated from verified RC30 `9b348935b5d3225b69093cf984835bca0f8e583e`. Android versionCode 60, server schema 33. Branch `werkbon-2.5.1-rc31-legacy-recovery`.
+
+- The two-week proforma recovery also offers manager-confirmed legacy test invoices. It verifies those records by the exact invoice number in the configured Billit Sandbox and keeps the original evidence. Drafts and hours can reopen while production duplicate and order-reference checks still see those legacy records. If a draft remains missing, its project and local blocker are included in the result.
+- WhatsApp excludes inactive accounts from phone ambiguity checks while keeping active shared numbers blocked for automatic identification. The manual test recipient list uses the APK-linked staff name when available.
+- No production deployments, real messages or live invoice changes were performed. Physical validation of the two weeks and WhatsApp remains open.
+
 # RC30 — bulk sandbox cleanup and WhatsApp sender diagnosis
 
 Isolated from verified RC29 `b9f5efe7d0e57354910c71ea80983b14a86b672f`. Android versionCode 59, server schema 33. Branch `werkbon-2.5.1-rc30-sandbox-reset`.

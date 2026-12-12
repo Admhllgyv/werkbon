@@ -853,9 +853,14 @@ integration('manual WhatsApp delivery test requires exact consent and reports si
   await f.request('PUT','/api/admin/users/'+f.ownerId,{phone},f.admin);
   assert.equal((await f.request('POST',route,payload,f.admin)).status,422);
   await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:''},f.admin);
+  const former=await f.request('POST','/api/admin/users',
+    {username:'former-synthetic-test',name:'Former test account',role:'employee',phone,password:PASSWORD},f.admin);
+  assert.equal(former.status,200);
+  assert.equal((await f.request('POST',route,payload,f.admin)).status,422);
+  assert.equal((await f.request('PUT','/api/admin/users/'+former.data.user.id,{active:false},f.admin)).status,200);
   const testSetup=(await f.request('GET',route,undefined,f.admin)).data;
   assert.equal(testSetup.setupIssue,'');
-  assert.equal(testSetup.recipients.find(r=>r.id===f.uid).reason,'');
+  assert.deepEqual(testSetup.recipients.find(r=>r.id===f.uid),{id:f.uid,name:'Synthetic worker',reason:''});
   assert.equal((await f.request('GET','/api/admin/whatsapp-status',undefined,f.admin)).data.remindersEnabled,false);
   const sent=await f.request('POST',route,payload,f.admin);
   assert.equal(sent.status,200,JSON.stringify(sent.data));

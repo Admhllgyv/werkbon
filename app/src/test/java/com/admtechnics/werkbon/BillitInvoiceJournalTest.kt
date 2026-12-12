@@ -115,6 +115,34 @@ class BillitInvoiceJournalTest{
         assertEquals(live,BillitManager.duplicateWork(result,live.projectName,2026,50))
     }
 
+    @Test fun legacySandboxRecoveryRestoresDraftsWithoutDroppingProductionProtection(){
+        val legacy=invoice.copy(invoiceNumber="2026W49-01-003",workYear=0,workWeek=0,
+            workProjectCode="",workCustomerVat="",environment=InvoiceEnvironment.UNKNOWN)
+        val outside=legacy.copy(invoiceNumber="2026W48-01-004")
+        val verifiedLive=legacy.copy(invoiceNumber="2026W50-01-005",environment=InvoiceEnvironment.PRODUCTION)
+        val state=Store.load(ctx).copy(sentInvoices=listOf(legacy,outside,verifiedLive))
+        val periods=SandboxReset.periods(2026,50)
+        assertEquals(listOf(legacy),SandboxReset.legacyCandidates(state,periods))
+        val dryRun=SandboxReset.legacyAbsent(BillitLiveConnection("test-key","12"),legacy){_,path,environment->
+            assertEquals(InvoiceEnvironment.SANDBOX,environment)
+            assertTrue(path.contains("OrderNumber"))
+            assertTrue(path.contains(legacy.invoiceNumber))
+            JSONObject().put("Items",org.json.JSONArray())
+        }
+        assertTrue(dryRun)
+        val stale=WorkEntry(0,legacy.projectName,"Synthetic worker",420,30,960)
+        val updated=SandboxReset.apply(state,emptyList(),periods,
+            mapOf("2026-W49" to listOf(stale),"2026-W50" to listOf(stale)),emptyMap(),listOf(legacy))
+        Store.save(ctx,updated)
+        val restored=Store.load(ctx)
+        assertEquals(listOf(outside,verifiedLive),restored.visibleInvoices)
+        assertEquals(1,restored.visibleProformas.count{it.week==49})
+        assertEquals(0,restored.visibleProformas.count{it.week==50})
+        assertNull(BillitManager.duplicateWork(restored,legacy.projectName,2026,49))
+        assertEquals(legacy,BillitManager.duplicateWork(restored,legacy.projectName,2026,49,InvoiceEnvironment.PRODUCTION))
+        assertEquals(verifiedLive,BillitManager.duplicateWork(restored,legacy.projectName,2026,50))
+    }
+
     @Test fun reservationSurvivesProcessBoundaryAndCannotBeReplaced(){
         val p=pending();BillitInvoiceJournal.reserve(ctx,p)
         assertEquals(p,BillitInvoiceJournal.read(ctx))

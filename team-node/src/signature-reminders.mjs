@@ -29,7 +29,7 @@ function ready(config,user){
 async function eligible(c,config,user){
   if(!user||user.role!=='employee'||!Number(user.active)||!Number(user.whatsapp_opt_in)||
     !PHONE.test(user.phone||'')||!pilotPhoneAllowed(config,user.phone))return false;
-  const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
+  const owners=await c.query('SELECT id FROM users WHERE phone=? AND active=1 LIMIT 2',[user.phone]);
   return owners.length===1&&owners[0].id===user.id&&await allowedWhatsAppEvent(c,'signature_missing',user.id);
 }
 function weekDays(user){

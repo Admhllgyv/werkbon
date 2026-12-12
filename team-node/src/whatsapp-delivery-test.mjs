@@ -17,14 +17,14 @@ export function deliveryTestSetupIssue(config){
 
 async function recipients(c,actorId){
   return c.query(
-    'SELECT u.id,u.name,u.phone,u.whatsapp_opt_in,u.active,(SELECT COUNT(*) FROM users other WHERE other.phone=u.phone) AS phone_count FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.active=1 AND (u.id=? OR l.user_id IS NOT NULL) ORDER BY u.name,u.id LIMIT 501',
+    'SELECT u.id,u.name,l.source_worker,u.phone,u.whatsapp_opt_in,u.active,(SELECT COUNT(*) FROM users other WHERE other.phone=u.phone AND other.active=1) AS phone_count FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.active=1 AND (u.id=? OR l.user_id IS NOT NULL) ORDER BY u.name,u.id LIMIT 501',
     [actorId]);
 }
 
 function blocked(config,person){
   if(!person.phone)return 'Kayıtlı telefon yok.';
   if(!Number(person.whatsapp_opt_in))return 'WhatsApp izni yok.';
-  if(Number(person.phone_count)!==1)return 'Telefon birden fazla hesaba bağlı.';
+  if(Number(person.phone_count)!==1)return 'Telefon birden fazla etkin hesaba bağlı.';
   if(!pilotPhoneAllowed(config,person.phone))return 'Telefon sunucunun test listesinde yok.';
   return '';
 }
@@ -32,7 +32,7 @@ function blocked(config,person){
 export async function listDeliveryTestRecipients(c,config,actorId){
   const people=await recipients(c,actorId);
   if(people.length>500)fail(422,'Test alıcı listesi çok büyük.');
-  return {setupIssue:deliveryTestSetupIssue(config),recipients:people.map(person=>({id:person.id,name:person.name,reason:blocked(config,person)}))};
+  return {setupIssue:deliveryTestSetupIssue(config),recipients:people.map(person=>({id:person.id,name:person.source_worker||person.name,reason:blocked(config,person)}))};
 }
 
 export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId){

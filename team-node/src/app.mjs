@@ -1045,7 +1045,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     };
     const matched=[];
     for(const phone of phones){
-      const owners=await db.query('SELECT u.role,u.active,u.whatsapp_opt_in,u.preferred_language,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? LIMIT 2',[phone]);
+      const owners=await db.query('SELECT u.role,u.active,u.whatsapp_opt_in,u.preferred_language,l.user_id AS apk_link FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.phone=? AND u.active=1 LIMIT 2',[phone]);
       if(owners.length===1&&(owners[0].role==='employee'||owners[0].apk_link)&&!!owners[0].active)matched.push(owners[0]);
     }
     const consenting=matched.filter(u=>!!u.whatsapp_opt_in);

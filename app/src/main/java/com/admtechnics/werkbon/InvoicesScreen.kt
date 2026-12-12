@@ -215,9 +215,10 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     val matchedProforma = matchingProformas.singleOrNull()
     val bestellingUnverified = customer?.workflow?.bestellingRequired == true && (order == null || !matchesOrder)
     val orderKey = reference.substringBefore('/').trim()
-    val duplicateOrder = state.billingInvoices.any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
+    val targetEnvironment=if(liveMode)InvoiceEnvironment.PRODUCTION else InvoiceEnvironment.SANDBOX
+    val duplicateOrder = state.invoiceSendHistory(targetEnvironment).any { orderKey.isNotBlank() && it.reference.substringBefore('/').trim().equals(orderKey, true) }
     val canonicalProject = selectedProjectInfo?.let { "${it.code} - ${it.name}" } ?: selectedProject
-    val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek)
+    val duplicateWork = BillitManager.duplicateWork(state, canonicalProject, selectedYear, selectedWeek,targetEnvironment)
     // An explicitly opened, matching local PDF remains a valid review path even
     // when an older automatic mail draft is waiting for its source to return.
     val localOrderReview=order!=null&&mailSourceKey.isBlank()&&matchesOrder

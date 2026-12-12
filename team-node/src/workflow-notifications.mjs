@@ -182,7 +182,7 @@ function validLeave(row,event){
 async function consentingRecipient(c,config,user,role){
   if(!user||user.role!==role||!Number(user.active)||!Number(user.whatsapp_opt_in)||
     !PHONE.test(user.phone||'')||!pilotPhoneAllowed(config,user.phone))return null;
-  const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
+  const owners=await c.query('SELECT id FROM users WHERE phone=? AND active=1 LIMIT 2',[user.phone]);
   return owners.length===1&&owners[0].id===user.id?user:null;
 }
 async function recipient(c,config,userId){
@@ -310,7 +310,7 @@ async function planWeeklyMissing(db,weekStart,parts,instant){
   await db.transaction(async c=>{
     await lock(c);
     for(const phone of phones){
-      const accounts=await c.query('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language,work_days FROM users WHERE phone=? LIMIT 2',[phone]);
+      const accounts=await c.query('SELECT id,role,active,phone,whatsapp_opt_in,preferred_language,work_days FROM users WHERE phone=? AND active=1 LIMIT 2',[phone]);
       const user=accounts.length===1?await consentingRecipient(c,config,accounts[0],'employee'):null;
       if(!user||!await allowedWhatsAppEvent(c,WEEKLY_MISSING_NOTIFICATION,user.id))continue;
       const id=weeklyMissingId(user.id,weekStart);

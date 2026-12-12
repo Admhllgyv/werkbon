@@ -13,11 +13,12 @@ import kotlinx.coroutines.CancellationException
 
 object BillitManager {
 
-    fun duplicateWork(state: AppState, projectLabel: String, year: Int, week: Int): SentInvoice? {
+    fun duplicateWork(state: AppState, projectLabel: String, year: Int, week: Int,
+                      environment: InvoiceEnvironment = InvoiceEnvironment.SANDBOX): SentInvoice? {
         val project = resolveProject(state,projectLabel) ?: return null
         val customer = customerForProject(state,projectLabel)
         val vat = customer?.let(WeeklyFinance::vatId)
-        return state.billingInvoices.firstOrNull { inv ->
+        return state.invoiceSendHistory(environment).firstOrNull { inv ->
             if(inv.workCustomerVat.isNotBlank()&&vat!=null&&!inv.workCustomerVat.equals(vat,true))return@firstOrNull false
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(inv.invoiceNumber)
             val oldYear = if (inv.workYear > 0) inv.workYear else period?.groupValues?.get(1)?.toIntOrNull()
@@ -83,7 +84,7 @@ object BillitManager {
             return
         }
         val invoiceReference=bestelling?.reference?:reference.trim()
-        if (duplicateWork(state, projectLabel, workYear, workWeek) != null) {
+        if (duplicateWork(state, projectLabel, workYear, workWeek, environment) != null) {
             Toast.makeText(ctx, "Bu çalışma daha önce faturalanmış.", Toast.LENGTH_LONG).show()
             onFinished()
             return

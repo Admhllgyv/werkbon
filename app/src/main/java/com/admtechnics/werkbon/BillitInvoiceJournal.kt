@@ -80,9 +80,9 @@ internal object BillitInvoiceJournal{
         p.validate();require(p.orderId==0L);requireClear(ctx)
         val current=Store.load(ctx)
         check(current.sentInvoices.none{it.invoiceNumber.equals(p.invoice.invoiceNumber,true)}){"Fatura numarası zaten kayıtlı."}
-        check(BillitManager.duplicateWork(current,p.invoice.projectName,p.invoice.workYear,p.invoice.workWeek)==null){"Bu çalışma daha önce faturalanmış."}
+        check(BillitManager.duplicateWork(current,p.invoice.projectName,p.invoice.workYear,p.invoice.workWeek,p.invoice.environment)==null){"Bu çalışma daha önce faturalanmış."}
         val reference=p.invoice.reference.substringBefore('/').trim()
-        check(reference.isBlank()||current.billingInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş numarası zaten kayıtlı."}
+        check(reference.isBlank()||current.invoiceSendHistory(p.invoice.environment).none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş numarası zaten kayıtlı."}
         write(ctx,p)
     }
     fun acknowledge(ctx:Context,p:PendingBillitInvoice,id:Long):PendingBillitInvoice=DataFiles.withLock{
@@ -104,7 +104,7 @@ internal object BillitInvoiceJournal{
         check(current.sentInvoices.none{it!=confirmed&&(it.billitOrderId==id&&it.environment==confirmed.environment||
             it.billitExternalKey==p.key)}){"Billit kimliği başka yerel faturaya bağlı."}
         if(byNumber.isEmpty()){
-            check(BillitManager.duplicateWork(current,confirmed.projectName,confirmed.workYear,confirmed.workWeek)==null){"Yerel çalışma başka faturaya bağlı; kayıtlar korunuyor."}
+            check(BillitManager.duplicateWork(current,confirmed.projectName,confirmed.workYear,confirmed.workWeek,confirmed.environment)==null){"Yerel çalışma başka faturaya bağlı; kayıtlar korunuyor."}
             val reference=confirmed.reference.substringBefore('/').trim()
             check(reference.isBlank()||current.billingInvoices.none{it.reference.substringBefore('/').trim().equals(reference,true)}){"Sipariş başka faturaya bağlı."}
             val merged=current.copy(sentInvoices=current.sentInvoices+confirmed)

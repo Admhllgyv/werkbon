@@ -67,7 +67,7 @@ function workDays(user) {
 
 async function uniqueReminderPhone(c,user) {
   if(!user?.phone)return false;
-  const owners=await c.query('SELECT id FROM users WHERE phone=? LIMIT 2',[user.phone]);
+  const owners=await c.query('SELECT id FROM users WHERE phone=? AND active=1 LIMIT 2',[user.phone]);
   return owners.length===1&&owners[0].id===user.id;
 }
 

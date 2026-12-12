@@ -42,15 +42,22 @@ internal object SandboxInvoiceWithdrawal {
 internal fun AppState.isReleasedSandboxInvoice(invoice:SentInvoice):Boolean =
     invoice.environment==InvoiceEnvironment.SANDBOX&&invoice.invoiceNumber.isNotBlank()&&invoice.invoiceNumber in releasedSandboxInvoices
 
-internal val AppState.billingInvoices get()=sentInvoices.filterNot{isReleasedSandboxInvoice(it)}
+internal fun AppState.isClearedLegacyTestInvoice(invoice:SentInvoice):Boolean =
+    invoice.environment==InvoiceEnvironment.UNKNOWN&&invoice.invoiceNumber in clearedLegacyTestInvoices
+
+internal val AppState.billingInvoices get()=sentInvoices.filterNot{isReleasedSandboxInvoice(it)||isClearedLegacyTestInvoice(it)}
+internal fun AppState.invoiceSendHistory(environment:InvoiceEnvironment):List<SentInvoice> =
+    if(environment==InvoiceEnvironment.PRODUCTION)sentInvoices.filterNot{isReleasedSandboxInvoice(it)} else billingInvoices
 internal fun AppState.isReleasedSandboxProforma(record:Proforma):Boolean =
-    record.invoiceNumber.isNotBlank()&&sentInvoices.any{it.invoiceNumber==record.invoiceNumber&&isReleasedSandboxInvoice(it)}
+    record.invoiceNumber.isNotBlank()&&sentInvoices.any{
+        it.invoiceNumber==record.invoiceNumber&&(isReleasedSandboxInvoice(it)||isClearedLegacyTestInvoice(it))
+    }
 internal val AppState.billingProformas get()=proformas.filterNot{isReleasedSandboxProforma(it)}
 
 internal fun AppState.isClearedSandboxInvoice(invoice:SentInvoice):Boolean =
-    isReleasedSandboxInvoice(invoice)&&invoice.invoiceNumber in clearedSandboxInvoices
+    isReleasedSandboxInvoice(invoice)&&invoice.invoiceNumber in clearedSandboxInvoices||isClearedLegacyTestInvoice(invoice)
 
 internal fun AppState.isClearedSandboxProforma(record:Proforma):Boolean =
-    record.invoiceNumber in clearedSandboxInvoices&&sentInvoices.any{
+    sentInvoices.any{
         it.invoiceNumber==record.invoiceNumber&&isClearedSandboxInvoice(it)
     }
