@@ -24,7 +24,7 @@ async function fixture(t, options = {}) {
     if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
     return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
   });
-  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch, timewaxFetch: options.timewaxFetch, whatsappTestFetch: options.whatsappTestFetch });
+  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch, timewaxFetch: options.timewaxFetch, whatsappTestFetch: options.whatsappTestFetch, whatsappCheckFetch: options.whatsappCheckFetch });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -830,6 +830,59 @@ integration('WhatsApp opt-in belongs to employee and resets when phone changes',
   assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, true);
   assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { phone: '+32470000002' }, f.admin)).status, 200);
   assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, false);
+});
+
+integration('company WhatsApp uses the selected sender and requires a fresh inbound message for that number', async t=>{
+  const first='123456789',next='123456790',unknown='123456791',phone='+32470000001';
+  const secret='company-test-signing-secret',sent=[];
+  const f=await fixture(t,{
+    config:{whatsappAssistantEnabled:true,publicUrl:'https://synthetic.example',whatsappToken:'synthetic-token',whatsappPhoneId:first,
+      whatsappCompanySenderIds:next,whatsappGraphVersion:'v23.0',whatsappAppSecret:secret,
+      whatsappVerifyToken:'synthetic-verifier',whatsappPilotPhones:phone},
+    assistantSender:async()=>{},
+    whatsappCheckFetch:async(url)=>{
+      const id=new URL(url).pathname.split('/').at(-1);
+      return Response.json({id,display_phone_number:id===first?'+15550000001':'+15550000002'});
+    },
+    whatsappTestFetch:async(url,options)=>{
+      sent.push({url,body:JSON.parse(options.body)});
+      return Response.json({messages:[{id:'synthetic-company-message'}]});
+    }
+  });
+  const route='/api/admin/whatsapp-company-message',settings='/api/admin/whatsapp-company-sender';
+  const requestId='d'.repeat(32),recipientId=f.uid,message='Synthetic company message';
+  const write=(senderId,id=requestId)=>f.request('POST',route,{senderId,requestId:id,recipientId,message},f.admin);
+  const rotate=(id,admin=f.admin)=>f.request('PUT',settings,{id},admin);
+  const inbound=(sender,tag)=>{
+    const data={object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{
+      messaging_product:'whatsapp',metadata:{phone_number_id:sender},
+      messages:[{type:'text',id:tag,from:phone.slice(1),timestamp:String(Math.floor(Date.now()/1000)),text:{body:'Merhaba'}}]
+    }}]}]};
+    const signature='sha256='+createHmac('sha256',secret).update(JSON.stringify(data)).digest('hex');
+    return f.request('POST','/webhooks/whatsapp',data,undefined,{'X-Hub-Signature-256':signature});
+  };
+  assert.equal((await rotate(next,f.employee)).status,403);
+  assert.equal((await rotate(unknown)).status,422);
+  assert.equal((await f.request('GET',settings,undefined,f.admin)).data.activeId,first);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',
+    {workers:[{userId:f.uid,name:'Synthetic worker',rateCents:0}]},f.admin)).status,200);
+  assert.equal((await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee)).status,200);
+  assert.equal((await write(first)).status,422);
+  assert.equal((await inbound(first,'synthetic-message-first')).status,200);
+  assert.equal((await write(first)).data.state,'accepted');
+  assert.equal((await write(first)).data.state,'accepted');
+  assert.equal(sent.length,1);
+  assert.match(sent[0].url,new RegExp('/'+first+'/messages$'));
+  assert.deepEqual(sent[0].body,{messaging_product:'whatsapp',to:phone.slice(1),type:'text',text:{body:message}});
+  assert.equal((await rotate(next)).data.activeId,next);
+  const nextId='e'.repeat(32);
+  assert.equal((await write(first,nextId)).status,409);
+  assert.equal((await write(next,nextId)).status,422);
+  assert.equal((await inbound(first,'synthetic-message-old')).status,200);
+  assert.equal((await write(next,nextId)).status,422);
+  assert.equal((await inbound(next,'synthetic-message-next')).status,200);
+  assert.equal((await write(next,nextId)).data.state,'accepted');
+  assert.match(sent[1].url,new RegExp('/'+next+'/messages$'));
 });
 
 integration('manual WhatsApp delivery test requires exact consent and reports signed webhook states without resending', async t => {

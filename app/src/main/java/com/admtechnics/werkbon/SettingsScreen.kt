@@ -143,7 +143,7 @@ fun SettingsScreen(state: AppState, onChange: (AppState) -> Unit, title: String,
                 18 -> TeamSettings(state,initialPage=4,connectionOnly=true)
                 9 -> TeamSettings(state, initialPage = 4,focusWorker=profileName)
                 10 -> TeamReminderSchedulePanel(currentWorkers=state.workers, onConnect={fromConnections=false;section=9})
-                11 -> TeamWhatsAppPanel(state.workers)
+                11 -> TeamWhatsAppPanel()
                 0 -> ThemeSettings(state, onChange)
                 1 -> {
                     BillitSettings(state, onChange)

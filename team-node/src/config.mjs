@@ -136,6 +136,7 @@ export function configFromEnv(env = process.env) {
     whatsappPilotPhones: env.WHATSAPP_PILOT_PHONES || '',
     whatsappToken: env.WHATSAPP_TOKEN || '',
     whatsappPhoneId: env.WHATSAPP_PHONE_ID || '',
+    whatsappCompanySenderIds: env.ADM_WHATSAPP_COMPANY_SENDER_IDS || '',
     whatsappTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
     whatsappLanguage: env.WHATSAPP_LANGUAGE || 'tr',
     // Explicit, operator-verified template names and exact approved Meta language codes.

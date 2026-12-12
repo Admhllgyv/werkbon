@@ -6,13 +6,16 @@ import {tickSignatureReminders} from './src/signature-reminders.mjs';
 import {tickBestellingAlerts} from './src/bestelling-alerts.mjs';
 import {cleanupAssistant,deliverAssistantReplies} from './src/whatsapp-assistant.mjs';
 
+import {activeCompanyWhatsApp} from './src/company-whatsapp.mjs';
+
 // Hostinger launches this finite command every five minutes. It must load --env-file explicitly.
 const config = configFromEnv();
 const db = new Database(config);
 try {
   await db.init();
   await cleanupAssistant(db);
-  await deliverAssistantReplies(db,config,{limit:5});
+  await deliverAssistantReplies(db,await activeCompanyWhatsApp(db,config),{limit:5});
+  db.config=await activeCompanyWhatsApp(db,config);
   await tick(db,{maxDeliveries:20,maxDurationMs:60000});
   await deliverWorkflowNotifications(db,{limit:5});
   await tickSignatureReminders(db,{limit:3});

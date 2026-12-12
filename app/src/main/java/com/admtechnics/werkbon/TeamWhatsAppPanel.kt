@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 /** WhatsApp connection, delivery checks and company settings. */
 @Composable
-internal fun TeamWhatsAppPanel(workers: List<Worker>) {
+internal fun TeamWhatsAppPanel() {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
     var refresh by remember { mutableStateOf(0) }
@@ -63,7 +63,7 @@ internal fun TeamWhatsAppPanel(workers: List<Worker>) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
-    TeamWhatsAppManualActions(connection,workers)
+    TeamWhatsAppManualActions(connection) { checkResult = ""; refresh++ }
     result?.let { data ->
         if (connection != null) {
             TeamWhatsAppWindow(connection)

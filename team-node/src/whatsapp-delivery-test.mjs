@@ -1,8 +1,11 @@
 import {fail} from './api-support.mjs';
+import {companyContactWindow} from './company-whatsapp.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
 
 const requestAction='whatsapp_delivery_test_requested';
 const outcomeAction='whatsapp_delivery_test_outcome';
+const manualRequestAction='whatsapp_company_message_requested';
+const manualOutcomeAction='whatsapp_company_message_outcome';
 const idPattern=/^[a-f0-9]{32}$/;
 
 export function deliveryTestSetupIssue(config){
@@ -55,26 +58,50 @@ export async function listDeliveryTestRecipients(c,config,actorId){
   return {setupIssue:deliveryTestSetupIssue(config),conflicts,recipients:people.map(person=>({id:person.id,name:person.source_worker||person.name,reason:blocked(config,person)}))};
 }
 
-export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId){
+function companyMessageIssue(config){
+  return config.whatsappAssistantReady?'':'Firma göndericisi ve gelen mesaj webhook’u hazır değil.';
+}
+
+function companyRecipientIssue(config,person,hasWindow){
+  return blocked(config,person)||(hasWindow(person)?'':'Son 24 saatte firma numarasına yeni mesaj gelmedi.');
+}
+
+export async function listCompanyMessageRecipients(c,config,actorId){
+  const people=await recipients(c,actorId);
+  if(people.length>500)fail(422,'Alıcı listesi çok büyük.');
+  const setupIssue=companyMessageIssue(config);
+  const hasWindow=setupIssue?()=>false:await companyContactWindow(c,config.whatsappPhoneId);
+  return {senderId:config.whatsappPhoneId,setupIssue,recipients:people.map(person=>({
+    id:person.id,name:person.source_worker||person.name,reason:companyRecipientIssue(config,person,hasWindow)
+  }))};
+}
+
+export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId,manual){
+  const action=manual?manualRequestAction:requestAction;
   if(!idPattern.test(requestId)||!idPattern.test(recipientId))fail(422,'Test isteği veya alıcı geçersiz.');
-  const previous=await c.one('SELECT details FROM audit WHERE actor_id=? AND action=? AND entity_id=?',[actor.id,requestAction,requestId]);
+  const previous=await c.one('SELECT details FROM audit WHERE actor_id=? AND action=? AND entity_id=?',[actor.id,action,requestId]);
   if(previous){
     if(JSON.parse(previous.details).recipientId!==recipientId)fail(409,'Test isteğinin alıcısı değişti.');
     return null;
   }
   const person=(await recipients(c,actor.id)).find(row=>row.id===recipientId);
   if(!person)fail(404,'Etkin ve bağlı alıcı bulunamadı.');
-  const reason=deliveryTestSetupIssue(config)||blocked(config,person);
+  if(manual&&manual.senderId!==config.whatsappPhoneId)fail(409,'Firma numarası değişti. Alıcı listesini yenileyin.');
+  const setupIssue=manual?companyMessageIssue(config):deliveryTestSetupIssue(config);
+  const reason=setupIssue||(manual?companyRecipientIssue(config,person,await companyContactWindow(c,config.whatsappPhoneId)):blocked(config,person));
   if(reason)fail(422,reason);
-  const recent=new Date(Date.now()-30_000).toISOString();
-  if(await c.one('SELECT 1 FROM audit WHERE actor_id=? AND action=? AND created_at>=? LIMIT 1',[actor.id,requestAction,recent]))
-    fail(429,'Yeni bir test için 30 saniye bekleyin.');
-  await db.audit(c,actor.id,requestAction,requestId,{recipientId});
+  if(!manual){
+    const recent=new Date(Date.now()-30_000).toISOString();
+    if(await c.one('SELECT 1 FROM audit WHERE actor_id=? AND action=? AND created_at>=? LIMIT 1',[actor.id,action,recent]))
+      fail(429,'Yeni bir test için 30 saniye bekleyin.');
+  }
+  await db.audit(c,actor.id,action,requestId,{recipientId});
+  if(manual)return {messaging_product:'whatsapp',to:person.phone.slice(1),type:'text',text:{body:manual.message}};
   return {messaging_product:'whatsapp',to:person.phone.slice(1),type:'template',
     template:{name:config.whatsappTestTemplate,language:{code:config.whatsappTestLanguage}}};
 }
 
-export async function deliverTestTemplate(config,payload,fetchImpl){
+export async function deliverExplicitWhatsApp(config,payload,fetchImpl){
   try{
     const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
       method:'POST',headers:{authorization:'Bearer '+config.whatsappToken,'content-type':'application/json'},
@@ -93,16 +120,16 @@ export async function deliverTestTemplate(config,payload,fetchImpl){
   }catch{return {state:'uncertain'};}
 }
 
-export async function recordDeliveryTest(db,actorId,requestId,outcome){
-  await db.audit(db,actorId,outcomeAction,requestId,outcome);
+export async function recordDeliveryTest(db,actorId,requestId,outcome,manual){
+  await db.audit(db,actorId,manual?manualOutcomeAction:outcomeAction,requestId,outcome);
 }
 
-export async function readDeliveryTest(c,actorId,requestId){
+export async function readDeliveryTest(c,actorId,requestId,manual){
   if(!idPattern.test(requestId))fail(404,'Test kaydı bulunamadı.');
   const row=await c.one('SELECT details FROM audit WHERE actor_id=? AND entity_id=? AND action=? ORDER BY id DESC LIMIT 1',
-    [actorId,requestId,outcomeAction]);
+    [actorId,requestId,manual?manualOutcomeAction:outcomeAction]);
   if(!row){
-    if(!await c.one('SELECT 1 FROM audit WHERE actor_id=? AND entity_id=? AND action=?',[actorId,requestId,requestAction]))
+    if(!await c.one('SELECT 1 FROM audit WHERE actor_id=? AND entity_id=? AND action=?',[actorId,requestId,manual?manualRequestAction:requestAction]))
       fail(404,'Test kaydı bulunamadı.');
     return {state:'pending'};
   }

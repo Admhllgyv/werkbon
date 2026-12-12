@@ -9,12 +9,13 @@ import { DEFAULT_SCOPE, effectiveReminderSchedule, listScheduleSettings, reminde
 import {clockMinutes} from './reminder-schedule.mjs';
 import { registerWhatsAppWebhooks, reminderTemplate } from './whatsapp.mjs';
 import {pilotPhones} from './whatsapp-scope.mjs';
+import {activeCompanyWhatsApp,companyWhatsAppSenders,verifyCompanySender,selectCompanySender} from './company-whatsapp.mjs';
 import {checkWhatsAppConnection} from './whatsapp-connection-check.mjs';
 import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
-import {listDeliveryTestRecipients,prepareDeliveryTest,deliverTestTemplate,recordDeliveryTest,readDeliveryTest,closeUnusedPhoneConflict} from './whatsapp-delivery-test.mjs';
+import {listDeliveryTestRecipients,listCompanyMessageRecipients,prepareDeliveryTest,deliverExplicitWhatsApp,recordDeliveryTest,readDeliveryTest,closeUnusedPhoneConflict} from './whatsapp-delivery-test.mjs';
 import {readManagerSummaries,saveManagerSummary,managerSummarySchema,readLinkedManagerSummary} from './manager-summary.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
@@ -1031,13 +1032,22 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   // Read-only readiness and actual pilot processing counts. Never return tokens,
   // phone numbers, confirmation codes, raw messages or reply bodies.
-  read('get','/api/admin/whatsapp-connection-check',true,()=>checkWhatsAppConnection(config,whatsappCheckFetch));
+  read('get','/api/admin/whatsapp-connection-check',true,async()=>checkWhatsAppConnection(await activeCompanyWhatsApp(db,config),whatsappCheckFetch));
+  read('get','/api/admin/whatsapp-company-sender',true,()=>companyWhatsAppSenders(db,config,whatsappCheckFetch));
+  app.put('/api/admin/whatsapp-company-sender',async(req,res)=>{
+    await getUser(req,db,true);
+    const {id}=body(req.body,{id:{type:'string',min:1,max:40}});
+    const number=await verifyCompanySender(config,id,whatsappCheckFetch);
+    await mutate(req,true,(c,admin)=>selectCompanySender(c,db,config,admin,id));
+    res.json({activeId:id,number});
+  });
   read('get','/api/admin/whatsapp-status',true,async()=>{
+    const active=await activeCompanyWhatsApp(db,config);
     const phones=pilotPhones(config);
     const checks={
       publicHttps:config.publicUrl.startsWith('https://'),
       tokenPresent:Boolean(config.whatsappToken),
-      senderIdValid:/^\d{1,40}$/.test(config.whatsappPhoneId),
+      senderIdValid:/^\d{1,40}$/.test(active.whatsappPhoneId),
       graphVersionValid:/^v\d+\.\d+$/.test(config.whatsappGraphVersion),
       secretPresent:Boolean(config.whatsappAppSecret),
       verifyTokenPresent:Boolean(config.whatsappVerifyToken),
@@ -1054,7 +1064,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
     const counts=await db.query('SELECT state,COUNT(*) AS n,MAX(created_at) AS latest FROM whatsapp_incoming WHERE created_at>=? GROUP BY state',[cutoff]);
     const workers=await db.query("SELECT preferred_language,COUNT(*) AS n FROM users WHERE active=1 AND role='employee' AND whatsapp_opt_in=1 GROUP BY preferred_language");
     const workflowCounts=await db.query('SELECT status,COUNT(*) AS n FROM workflow_notifications WHERE created_at>=? GROUP BY status',[cutoff]);
-    return {checks,assistantEnabled:!!config.whatsappAssistantEnabled,assistantConfigured:!!config.whatsappAssistantReady,
+    return {checks,assistantEnabled:!!config.whatsappAssistantEnabled,assistantConfigured:!!active.whatsappAssistantReady,
       pilotEmployee,pilotConsent:pilotEmployee&&consenting.length===phones.length,
       pilotLanguage:phones.length===1&&pilotEmployee?matched[0].preferred_language:null,
       pilotCount:phones.length,pilotMatchedCount:matched.length,pilotConsentCount:consenting.length,
@@ -1092,18 +1102,33 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
   });
   write('put','/api/admin/whatsapp-delivery-test/conflict/:id',schemas.empty,true,
     (req,_p,c,admin)=>closeUnusedPhoneConflict(c,db,admin.id,req.params.id));
-  read('get','/api/admin/whatsapp-delivery-test',true,(_req,admin)=>listDeliveryTestRecipients(db,config,admin.id));
-  read('get','/api/admin/whatsapp-delivery-test/:id',true,(req,admin)=>readDeliveryTest(db,admin.id,req.params.id));
-  app.post('/api/admin/whatsapp-delivery-test',async(req,res)=>{
-    const admin=await getUser(req,db,true);
-    const input=body(req.body,{requestId:{type:'string',min:32,max:32},recipientId:{type:'string',min:32,max:32}});
-    const payload=await mutate(req,true,(c,current)=>prepareDeliveryTest(c,db,config,current,input.requestId,input.recipientId));
-    if(payload){
-      const outcome=await deliverTestTemplate(config,payload,whatsappTestFetch);
-      await recordDeliveryTest(db,admin.id,input.requestId,outcome);
-    }
-    res.json(await readDeliveryTest(db,admin.id,input.requestId));
-  });
+  const testRoute='/api/admin/whatsapp-delivery-test', messageRoute='/api/admin/whatsapp-company-message';
+  read('get',testRoute,true,async(_req,admin)=>
+    listDeliveryTestRecipients(db,await activeCompanyWhatsApp(db,config),admin.id));
+  read('get',messageRoute,true,async(_req,admin)=>
+    listCompanyMessageRecipients(db,await activeCompanyWhatsApp(db,config),admin.id));
+  for(const [route,manual] of [[testRoute,false],[messageRoute,true]]){
+    read('get',route+'/:id',true,(req,admin)=>readDeliveryTest(db,admin.id,req.params.id,manual));
+    app.post(route,async(req,res)=>{
+      const admin=await getUser(req,db,true);
+      const input=body(req.body,{
+        requestId:{type:'string',min:32,max:32},recipientId:{type:'string',min:32,max:32},
+        ...(manual?{senderId:{type:'string',min:1,max:40},message:{type:'string',min:1,max:1000}}:{})
+      });
+      if(manual&&!input.message.trim())fail(422,'Mesaj yazın.');
+      const {active,payload}=await mutate(req,true,async(c,current)=>{
+        const active=await activeCompanyWhatsApp(c,config);
+        const text=manual?{senderId:input.senderId,message:input.message.trim()}:null;
+        const payload=await prepareDeliveryTest(c,db,active,current,input.requestId,input.recipientId,text);
+        return {active,payload};
+      });
+      if(payload){
+        const outcome=await deliverExplicitWhatsApp(active,payload,whatsappTestFetch);
+        await recordDeliveryTest(db,admin.id,input.requestId,outcome,manual);
+      }
+      res.json(await readDeliveryTest(db,admin.id,input.requestId,manual));
+    });
+  }
   read('get','/api/admin/whatsapp-window',true,async()=>readWhatsAppWindow(db,todayAmsterdam()));
   write('put','/api/admin/whatsapp-window',whatsappWindowSchema,true,async(_req,p,c,admin)=>{
     const stamp=nowIso();

@@ -1,6 +1,7 @@
 /** Official WhatsApp templates, signed webhooks and opt-in text pilot. */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { nowIso } from './auth.mjs';
+import {activeCompanyWhatsApp} from './company-whatsapp.mjs';
 import {extractIncoming,processIncoming,deliverAssistantReplies} from './whatsapp-assistant.mjs';
 
 function httpError(status, message) {
@@ -164,13 +165,14 @@ export function registerWhatsAppWebhooks(app, db, config, {saveEntry,assistantSe
       if(diagnostics)diagnostics.status_events=statuses.length;
       await applyStatuses(db,statuses);
       stage='assistant_not_ready';
-      if(config.whatsappAssistantReady){
+      const active=await activeCompanyWhatsApp(db,config);
+      if(active.whatsappAssistantReady){
         stage='extract_incoming';
-        const events=extractIncoming(request.body,config.whatsappPhoneId,undefined,diagnostics);
+        const events=extractIncoming(request.body,active.whatsappPhoneId,undefined,diagnostics);
         stage='process_incoming';
-        const keys=await processIncoming(db,config,events,saveEntry,undefined,diagnostics);
+        const keys=await processIncoming(db,active,events,saveEntry,undefined,diagnostics);
         stage='deliver_reply';
-        await deliverAssistantReplies(db,config,{keys,sender:assistantSender,limit:1,diagnostics});
+        await deliverAssistantReplies(db,active,{keys,sender:assistantSender,limit:1,diagnostics});
         stage='complete';
       }
       response.json({ ok: true });

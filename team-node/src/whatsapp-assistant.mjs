@@ -7,6 +7,7 @@ import {normalize,isAmbiguous,intentOf,parseTime,breakFrom,leaveDates,workDay,ex
 import {place,activeRequest,storeWorkRequest} from './whatsapp-work.mjs';
 import {copyFor} from './whatsapp-copy.mjs';
 import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
+import {activeCompanyWhatsApp,recordCompanyContact} from './company-whatsapp.mjs';
 import {enqueueLeaveRequest} from './workflow-notifications.mjs';
 
 const PHONE=/^\+[1-9]\d{7,14}$/;
@@ -304,8 +305,10 @@ export async function processIncoming(db,config,events,saveEntry,instant=new Dat
   for(const event of events){
     const key=await db.transaction(async c=>{
       await lock(c);
+      if((await activeCompanyWhatsApp(c,db.config??config)).whatsappPhoneId!==config.whatsappPhoneId)return null;
       if(await c.one('SELECT message_id FROM whatsapp_incoming WHERE message_id=?',[event.key])){countDiagnostic(diagnostics,'duplicate');return null;}
       const u=await employee(c,config,event.phone);if(!u){countDiagnostic(diagnostics,!pilotPhoneAllowed(config,event.phone)?'pilot_mismatch':'employee_not_eligible');return null;}
+      await recordCompanyContact(c,db,config.whatsappPhoneId,u,event.time);
       const reply=await converse(c,db,config,u,event,saveEntry,instant);
       const message=reply?encodeReply(event.phone,u.preferred_language,reply):'';
       await c.execute('INSERT INTO whatsapp_incoming(message_id,user_id,state,reply_text,created_at) VALUES(?,?,?,?,?)',
@@ -371,6 +374,7 @@ export async function deliverAssistantReplies(db,config,{keys,sender,instant=new
   for(const key of candidates){
     const job=await db.transaction(async c=>{
       await lock(c);
+      if((await activeCompanyWhatsApp(c,db.config??config)).whatsappPhoneId!==config.whatsappPhoneId)return null;
       const row=await c.one("SELECT * FROM whatsapp_incoming WHERE message_id=? AND state='pending'",[key]);if(!row)return null;
       let p=null;try{p=JSON.parse(row.reply_text);}catch{}
       const u=p?await employee(c,config,p.phone):null;
