@@ -6,6 +6,7 @@ Isolated from RC28 on `werkbon-2.5.1-rc29-sandbox-whatsapp`. Android versionCode
 - Hidden Bestelling records use a compact history action. They do not count as billed. The verified order-to-Billit reference and explicit send confirmation remain the same. Live Gmail read-only OAuth is pending.
 - The owner customer screen shows the administrator's existing access to all active projects. Existing BE/NL employee grants and history remain intact.
 - APK can open a personal WhatsApp conversation or request one consented Meta template test. The status distinguishes Meta acceptance from verified delivery and uses the existing signed webhook. The automated daily summary schedule stays separate and shows missing recipient or template setup.
+- Source `18e045b3460ab96209d6035ebddea94d0cf72452` passed all five [GitHub Actions stages](https://github.com/Admhllgyv/werkbon/actions/runs/48948674367). Verified [matched bundle download](https://github.com/Admhllgyv/werkbon/actions/runs/48948674367/artifacts/16606121258), with separate [APK](https://github.com/Admhllgyv/werkbon/actions/runs/48948674367/artifacts/16606165997) and [Hostinger package](https://github.com/Admhllgyv/werkbon/actions/runs/48948674367/artifacts/16605818678). The delivery integration used a synthetic Meta response and webhook records. Physical device, real Meta delivery and live deployment remain unverified. No real messages were sent.
 
 # RC28 — PDF filenames, linked owners and portal hours
 
