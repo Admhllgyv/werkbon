@@ -163,6 +163,9 @@ try{
   assert.equal(await page.locator('[data-report-week]').count(),6);
   await page.locator('[data-report-week="2026-08-10"]').click();
   await page.locator('[data-week-day="2026-08-13"]').waitFor();
+  assert.ok(await page.locator('[data-week-day="2026-08-13"]').evaluate(day=>
+    Boolean(day.closest('.staff-period-list').compareDocumentPosition(document.querySelector('.staff-project'))&Node.DOCUMENT_POSITION_FOLLOWING)),
+    'Weekly days precede project cards');
   assert.equal(await page.locator('[data-week-day]').count(),7);
   if(lang==='tr'){
     const totals=page.locator('.staff-page > .staff-stats strong');
@@ -266,8 +269,16 @@ try{
   await page.locator('.modal .staff-day-project').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.staff-calendar-quick,.calendar-controls').count(),0);
-  assert.equal(await page.locator('.calendar-week-row.selected-week').getAttribute('data-week'),'2026-08-10');
+  assert.equal(await page.locator('.calendar-week-row.current-week').getAttribute('data-week'),'2026-08-10');
   assert.equal(await page.locator('.staff-week-project').count(),1);
+  await page.locator('[data-calendar-project="one"]').click();
+  assert.equal(await page.locator('.modal [data-project-work-day="2026-08-13"]').count(),1);
+  assert.equal(await page.locator('.modal [data-project-work-day]').count(),2);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-date="2026-08-17"]').click();
+  assert.equal(await page.locator('.calendar-week-row.current-week').getAttribute('data-week'),'2026-08-10');
+  assert.equal(await page.locator('.today-mark').getAttribute('data-date'),'2026-08-13');
+  await page.keyboard.press('Escape');
   await page.locator('[data-date="2026-08-06"]').click();
   await checkStaffSheet(page,viewport);
   const leave=page.locator('.staff-day-leave');

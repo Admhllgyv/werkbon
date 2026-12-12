@@ -449,7 +449,7 @@ summary { cursor:pointer; min-height:32px; }
 .staff-layout .staff-calendar-card .calendar-day{box-sizing:border-box;height:56px;min-height:56px;display:grid;grid-template-rows:18px 15px 11px;justify-items:center;align-content:center;align-items:center;gap:2px;padding:2px 0;line-height:1;overflow:hidden}
 .staff-layout .calendar-day .calendar-date-number{grid-row:1;font-size:1rem;line-height:18px;min-width:0;text-decoration:none}
 .staff-layout .calendar-day.today-mark .calendar-date-number{text-decoration:none;font-weight:850}
-.staff-layout .calendar-day.today-mark:not(.selected-day){box-shadow:inset 0 0 0 1px #163b53}
+
 .staff-layout .calendar-day .calendar-hours{grid-row:2;display:block;font-size:.78rem;line-height:15px;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.025em;font-weight:650}
 .staff-layout .calendar-day .country-marker{grid-row:3;display:flex;align-items:center;justify-content:center;gap:1px;line-height:11px;min-height:0;max-width:100%;margin:0}
 .staff-layout .calendar-day .country-marker b{font-size:.53rem;line-height:11px;padding:0 2px}
@@ -471,14 +471,17 @@ summary { cursor:pointer; min-height:32px; }
 
 /* Approved calendar-first prototype: fixed weekly contour and project palette. */
 .staff-layout .calendar-week-row{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:inherit;position:relative;border-radius:10px;min-width:0}
-.staff-layout .calendar-week-row.selected-week{outline:2px solid #163b53;outline-offset:2px;z-index:1}
-.staff-layout .calendar-week-row.current-week:not(.selected-week){outline:1px dashed #7a8fa0;outline-offset:2px}
+.staff-layout .calendar-week-row.current-week{background:#f4e4d3;box-shadow:0 0 0 3px #f4e4d3}
 .staff-layout .calendar-day.project-colored{background:var(--project-bg);color:var(--project-ink);border-color:var(--project-border)}
-.staff-layout .calendar-day.today-mark{box-shadow:inset 0 0 0 2px #163b53}
+.staff-layout .calendar-day.today-mark{position:relative;box-shadow:inset 0 -3px 0 #b74e08}
+.staff-layout .calendar-day.today-mark::after{content:"";position:absolute;top:6px;right:6px;width:5px;height:5px;border-radius:50%;background:#b74e08}
+.staff-layout .calendar-day:focus-visible,.staff-week-project-info:focus-visible{outline:2px solid #163b53;outline-offset:1px}
 .staff-layout .staff-week-project-heading{margin-top:14px;align-items:center;flex-wrap:wrap;gap:4px}
 .staff-layout .staff-week-project{padding:10px;margin-bottom:8px;min-width:0}
-.staff-week-project-info{display:flex;align-items:center;gap:10px;min-width:0}
-.staff-week-project-info>div{flex:1;min-width:0}.staff-week-project-info h2{font-size:.98rem;margin:0;overflow-wrap:anywhere}
+.staff-week-project-info{display:flex;align-items:center;gap:10px;width:100%;min-width:0;border:0;border-radius:10px;padding:2px;text-align:start;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.staff-week-project-copy{display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}
+.staff-week-project-copy strong{font-size:.98rem}
+.staff-week-project-arrow{flex:none;color:#b74e08;font-size:1.35rem;line-height:1;padding-inline-end:4px}
 .staff-project-swatch{flex:none;width:24px;height:24px;border-radius:7px;background:var(--project-bg);border:1px solid var(--project-border)}
 .staff-day-leave{padding:12px;margin-bottom:10px}
 .staff-leave-decision-note { margin:8px 0; padding:8px 10px; background:#edf3f8; border-radius:11px; font-size:.8125rem; overflow-wrap:anywhere; }
