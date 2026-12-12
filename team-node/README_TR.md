@@ -47,7 +47,7 @@ sonrasında panelde Redeploy ile uygulayın. Böylece devam eden kod geliştirme
 
 ### ZIP ile alternatif kurulum
 
-`ADM_Ekip_Hostinger_2_5_1_RC1.zip` yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
+Sürüme ait Hostinger ZIP paketi yalnızca sunucu dosyalarını içerir. ZIP'in kökünde
 `package.json`, `package-lock.json`, `server.mjs`, `src`, `public` ve `scripts`
 bulunur. Bu yöntemde kök dizin `.` olur. Aynı Express/Node/build/entry ayarları geçerlidir.
 `node_modules` ve kişisel veriler pakete dahil değildir; bağımlılıklar Hostinger'da kurulur.
@@ -371,6 +371,12 @@ APK açıkken doğrulanmış otomatik taslakların yalnızca opak dönem kimlikl
 
 ## Elle WhatsApp teslimat testi
 
-APK → Ayarlar → Çalışanlar → WhatsApp sekreteri bölümündeki **Test mesajı gönder** tek bir izinli test alıcısına Meta üzerinden şablon yollar. `ADM_OUTBOUND_ENABLED` ve mevcut Meta gönderici ayarları gerekir. `WHATSAPP_TEST_TEMPLATE` ve `WHATSAPP_TEST_LANGUAGE` için varsayılan Meta test şablonu `hello_world / en_US` kullanılır. Gönderici bu şablonu kabul etmiyorsa kendi Meta hesabınızda onaylanmış, parametresiz test şablonunu ve dilini tanımlayın. Test telefonu mevcut izinli pilot listesinde, etkin ve tek bir hesaba bağlı olmalı. Çalışan iletişim izni gerekir. **Teslimi kontrol et**, imzalı webhook'tan gelen durumu gösterir. **WhatsApp’ta mesaj yaz** ise telefonun WhatsApp sohbetini açar ve Meta Cloud API testinden bağımsızdır.
+APK → Ayarlar → Çalışanlar → WhatsApp sekreteri bölümündeki **Test mesajı gönder** tek bir izinli test alıcısına Meta üzerinden şablon yollar. `ADM_OUTBOUND_ENABLED` ve mevcut Meta gönderici ayarları gerekir. `WHATSAPP_TEST_TEMPLATE` ve `WHATSAPP_TEST_LANGUAGE` için varsayılan Meta test şablonu `hello_world / en_US` kullanılır. Gönderici bu şablonu kabul etmiyorsa kendi Meta hesabınızda onaylanmış, parametresiz test şablonunu ve dilini tanımlayın. Test telefonu mevcut izinli pilot listesinde, etkin ve tek bir hesaba bağlı olmalı. Çalışan iletişim izni gerekir. **Teslimi kontrol et**, imzalı webhook'tan gelen durumu gösterir.
 
 RC30: `ADM_WHATSAPP_MANUAL_TEST_ENABLED=1` yalnızca APK’da açıkça onaylanan test şablonuna izin verir. Otomatik hatırlatmaları açmaz. Pilot listedeki benzersiz telefon ve iletişim izni kontrolleri devam eder. Meta bağlantı kontrolü, hesabın döndürdüğü gönderici numarasını yöneticiye gösterir.
+
+## Firma WhatsApp numarası (RC33)
+
+**Firma numarasından mesaj yaz**, APK’nın bağlı olduğu ekip sunucusu üzerinden Meta ile gönderim yapar. Çalışan etkin ve izinli olmalı, telefon tekil olmalı ve çalışan son 24 saatte seçili firma numarasına yazmış olmalı. Şablonlu teslimat testi ayrı çalışır. Teslimat durumunu APK’dan kontrol edebilirsiniz.
+
+Mevcut `WHATSAPP_PHONE_ID` varsayılan firma göndericisidir. Yeni hat Meta’ya kaydedildiğinde erişim belirtecinin ve webhook aboneliğinin bu numarayı kapsadığını doğrulayın. Meta’nın verdiği Phone Number ID’yi Hostinger’daki `ADM_WHATSAPP_COMPANY_SENDER_IDS` listesine ekleyin. Gerekirse birden fazla kimliği virgülle ayırın. APK’da **WhatsApp sekreteri → Firma WhatsApp numarası** bölümünden Meta’nın doğruladığı numarayı seçin. Firma gönderimi, otomatik hatırlatmalar ve sekreter yanıtları seçili numarayı kullanır.
