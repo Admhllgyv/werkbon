@@ -5,6 +5,7 @@ Isolated from verified RC30 `9b348935b5d3225b69093cf984835bca0f8e583e`. Android 
 - The two-week proforma recovery also offers manager-confirmed legacy test invoices. It verifies those records by the exact invoice number in the configured Billit Sandbox and keeps the original evidence. Drafts and hours can reopen while production duplicate and order-reference checks still see those legacy records. If a draft remains missing, its project and local blocker are included in the result.
 - WhatsApp excludes inactive accounts from phone ambiguity checks while keeping active shared numbers blocked for automatic identification. The manual test recipient list uses the APK-linked staff name when available.
 - No production deployments, real messages or live invoice changes were performed. Physical validation of the two weeks and WhatsApp remains open.
+- Source `8ec54d6f0f1ee5a06c20aadd4616d89f4e46404c` passed all five [GitHub Actions stages](https://github.com/Admhllgyv/werkbon/actions/runs/48956581933). Verified [matched bundle download](https://github.com/Admhllgyv/werkbon/actions/runs/48956581933/artifacts/16609785456), with separate [APK](https://github.com/Admhllgyv/werkbon/actions/runs/48956581933/artifacts/16609306998) and [Hostinger package](https://github.com/Admhllgyv/werkbon/actions/runs/48956581933/artifacts/16609231188). Synthetic regressions verify legacy test proforma recovery with the production guard still active and disabled accounts not blocking a manual WhatsApp test.
 
 # RC30 — bulk sandbox cleanup and WhatsApp sender diagnosis
 
