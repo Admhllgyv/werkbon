@@ -5,6 +5,7 @@ Isolated from verified RC31 `6b16ad5e620a16e9e1ba2406e006581af49399c0`. Android 
 - Refresh current weekly proformas from changed hours and expenses, including changes to older weeks while the app is active. Archived test drafts no longer consume the single current slot. A shared document without an order or invoice gets a new draft when its source changes, preserving its original record and PDF. Bestellung-linked and invoiced originals remain protected.
 - The fourth action in the Werkbon PDF sheet prepares the current proforma for that exact project and week. It opens the PDF when a tax choice is already available or opens the normal tax editor. The original hour and expense values are read again before saving.
 - WhatsApp lists active accounts sharing the current linked administrator's number. Only explicitly selected unlinked duplicate accounts may be disabled by that administrator. The verified linked account remains active, and disabled accounts retain historical records. No production changes were made.
+- The first Android run caught an unchanged legacy subtotal-only proforma being rebuilt during Bestelling review. Existing evidence is retained when the stored amount and any available line details still agree.
 
 # RC31 — legacy test invoice recovery and inactive WhatsApp accounts
 

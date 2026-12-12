@@ -96,10 +96,11 @@ internal object WeeklyFinance {
             }
             val validOrigin=prior.autoSource.isBlank()||prior.autoSource in keys(state,source)
             val snapshotChanged=if(prior.autoFingerprint.isBlank()){
-                val labor=prior.items.filter{it.description=="Uren"}
-                val expenses=prior.items.filter{it.description=="Kosten"}.sumOf{it.quantity*it.price}
-                labor.singleOrNull()?.let{abs(it.quantity-source.hours)>=.005||abs(it.price-source.rate)>=.005}!=false||
-                    abs(expenses-source.expenses)>=.005||abs(prior.subtotal-source.subtotal)>=.005
+                val labor=prior.items.singleOrNull{it.description=="Uren"}
+                val expenses=prior.items.filter{it.description=="Kosten"}
+                abs(prior.subtotal-source.subtotal)>=.005||
+                    labor?.let{abs(it.quantity-source.hours)>=.005||abs(it.price-source.rate)>=.005}==true||
+                    expenses.isNotEmpty()&&abs(expenses.sumOf{it.quantity*it.price}-source.expenses)>=.005
             } else prior.autoFingerprint!=source.fingerprint
             val vat=prior.vatRate.takeIf{prior.customerVat.isNotBlank()&&proformaMatchesCustomer(prior,source.customer)}
             if(validOrigin&&prior.canEditLocally()){
