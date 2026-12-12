@@ -24,7 +24,7 @@ async function fixture(t, options = {}) {
     if (!raw.equals(PNG)) throw Object.assign(new Error('Fotoğraf verisi okunamadı.'), { status: 422 });
     return { ...parseReceipt(options.ocrText || RECEIPT_TEXT), normalized: JPEG, mimeType: 'image/jpeg', originalMimeType: 'image/png' };
   });
-  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch, timewaxFetch: options.timewaxFetch });
+  const app = createApp({ db, config, recognize: recognized, assistantSender: options.assistantSender, bestellingFetch: options.bestellingFetch, timewaxFetch: options.timewaxFetch, whatsappTestFetch: options.whatsappTestFetch });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -830,6 +830,42 @@ integration('WhatsApp opt-in belongs to employee and resets when phone changes',
   assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, true);
   assert.equal((await f.request('PUT', `/api/admin/users/${f.uid}`, { phone: '+32470000002' }, f.admin)).status, 200);
   assert.equal((await f.request('GET', '/api/me', undefined, f.employee)).data.user.whatsappOptIn, false);
+});
+
+integration('manual WhatsApp delivery test requires exact consent and reports signed webhook states without resending', async t => {
+  const phone='+32470000001', requests=[];
+  const f=await fixture(t,{config:{outboundEnabled:true,whatsappToken:'synthetic-token',
+    whatsappAppSecret:'synthetic-signing-secret',whatsappVerifyToken:'synthetic-verifier',
+    whatsappPhoneId:'123456789',whatsappGraphVersion:'v23.0',whatsappPilotPhones:phone,
+    whatsappTestTemplate:'synthetic_test',whatsappTestLanguage:'en_US'},
+    whatsappTestFetch:async(url,options)=>{
+      requests.push({url,body:JSON.parse(options.body)});
+      return new Response(JSON.stringify({messages:[{id:'synthetic-manual-message'}]}),{status:200});
+    }});
+  const route='/api/admin/whatsapp-delivery-test';
+  const payload={requestId:'a'.repeat(32),recipientId:f.uid};
+  assert.equal((await f.request('POST',route,payload,f.employee)).status,403);
+  assert.equal((await f.request('POST',route,payload,f.admin)).status,404);
+  assert.equal((await f.request('PUT','/api/admin/apk-worker-rates',
+    {workers:[{userId:f.uid,name:'Synthetic worker',rateCents:0}]},f.admin)).status,200);
+  assert.equal((await f.request('POST',route,payload,f.admin)).status,422);
+  await f.request('PUT','/api/profile',{whatsappOptIn:true},f.employee);
+  await f.request('PUT','/api/admin/users/'+f.ownerId,{phone},f.admin);
+  assert.equal((await f.request('POST',route,payload,f.admin)).status,422);
+  await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:''},f.admin);
+  assert.equal((await f.request('GET',route,undefined,f.admin)).data.recipients.find(r=>r.id===f.uid).reason,'');
+  const sent=await f.request('POST',route,payload,f.admin);
+  assert.equal(sent.status,200,JSON.stringify(sent.data));
+  assert.deepEqual(sent.data,{state:'accepted'});
+  assert.equal(requests.length,1);
+  assert.deepEqual(requests[0].body,{messaging_product:'whatsapp',to:phone.slice(1),type:'template',
+    template:{name:'synthetic_test',language:{code:'en_US'}}});
+  assert.equal((await f.request('POST',route,payload,f.admin)).data.state,'accepted');
+  assert.equal(requests.length,1);
+  await applyStatuses(f.db,[{id:'synthetic-manual-message',state:'sent',timestamp:'1'},
+    {id:'synthetic-manual-message',state:'delivered',timestamp:'2'}]);
+  assert.deepEqual((await f.request('GET',route+'/'+payload.requestId,undefined,f.admin)).data,{state:'delivered'});
+  assert.equal((await f.request('GET',route+'/'+payload.requestId,undefined,f.employee)).status,403);
 });
 
 integration('deactivation, role and password changes revoke sessions; last admin stays active', async t => {
@@ -2246,6 +2282,13 @@ integration('APK customer assignment editor uses exact customer groups, preserve
   const be2=await make('Second BE site','Synthetic BE','b');
   const nl=await make('NL site','Synthetic NL','c');
   const unlinked=await make('No customer',null,'d');
+  const ownerUrl='/api/admin/users/'+f.ownerId+'/customer-access';
+  const owner=await f.request('GET',ownerUrl,undefined,f.admin);
+  assert.equal(owner.status,200);
+  assert.equal(owner.data.unrestricted,true);
+  assert.ok(owner.data.groups.find(g=>g.key==='customer:Synthetic BE').selected);
+  assert.ok(owner.data.groups.find(g=>g.key==='customer:Synthetic NL').selected);
+  assert.equal((await f.request('PUT',ownerUrl,{revision:owner.data.revision,selectedKeys:[]},f.admin)).status,409);
   const url='/api/admin/users/'+f.uid+'/customer-access';
   const get=async()=>{
     const result=await f.request('GET',url,undefined,f.admin);

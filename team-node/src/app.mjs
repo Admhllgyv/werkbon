@@ -14,12 +14,13 @@ import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
+import {listDeliveryTestRecipients,prepareDeliveryTest,deliverTestTemplate,recordDeliveryTest,readDeliveryTest} from './whatsapp-delivery-test.mjs';
 import {readManagerSummaries,saveManagerSummary,managerSummarySchema,readLinkedManagerSummary} from './manager-summary.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
 import {enqueueWorkflowNotification,workflowReady,workflowTemplate,workReceivedReady,workReceivedTemplate,recordWorkSubmission,recordManagerWork,managerWorkReady,managerWorkTemplate,managerMissingReady,managerMissingTemplate,leaveDecisionReady,leaveDecisionTemplate,
   weeklyMissingReady,weeklyMissingTemplate,correctionRequestReady,correctionRequestTemplate,signatureReceivedReady,signatureReceivedTemplate,
-  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices,managerSummariesEnabled,managerSummaryReady,publishInvoiceReady} from './workflow-notifications.mjs';
+  leaveRequestReady,leaveRequestTemplate,leaveRequestRecipientReady,cancelPendingWorkNotices,managerSummariesEnabled,managerSummaryReady,managerSummaryRecipientReady,publishInvoiceReady} from './workflow-notifications.mjs';
 import { registerPeopleApis } from './people.mjs';
 import {customerAccess,updateCustomerAccess} from './customer-access.mjs';
 import {timewaxAvailable,timewaxAccounts,updateTimewaxAccess,readTimewaxPlanning} from './timewax.mjs';
@@ -60,7 +61,7 @@ function sessionToken(req) {
   return sessionCookie(req);
 }
 
-export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch, timewaxFetch=globalThis.fetch,whatsappCheckFetch=globalThis.fetch }) {
+export function createApp({ db, config = db.config, recognize = recognizeImage, assistantSender, bestellingFetch=globalThis.fetch, timewaxFetch=globalThis.fetch,whatsappCheckFetch=globalThis.fetch,whatsappTestFetch=globalThis.fetch }) {
   const app = express();
   app.disable('x-powered-by');
   // Only trust explicitly configured proxy hops/ranges. Never trust arbitrary X-Forwarded-For.
@@ -1074,6 +1075,7 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
       managerMissingConfigured:managerMissingReady(config),
       managerSummariesEnabled:managerSummariesEnabled(config),
       managerDailyConfigured:managerSummaryReady(config,'daily'),
+      managerSummaryRecipientReady:await managerSummaryRecipientReady(db,config),
       managerWeeklyConfigured:managerSummaryReady(config,'weekly'),
       workflowLast24Hours:workflowCounts.map(r=>({state:r.status,count:Number(r.n)})),
       languages:['tr','nl','ro','en','fr','de','bg'].map(code=>({code,templateConfigured:!!reminderTemplate(config,{preferred_language:code}),workflowTemplateConfigured:!!workflowTemplate(config,{preferred_language:code}),
@@ -1087,6 +1089,18 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         managerMissingTemplateConfigured:!!managerMissingTemplate(config,{preferred_language:code}),
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
+  });
+  read('get','/api/admin/whatsapp-delivery-test',true,(_req,admin)=>listDeliveryTestRecipients(db,config,admin.id));
+  read('get','/api/admin/whatsapp-delivery-test/:id',true,(req,admin)=>readDeliveryTest(db,admin.id,req.params.id));
+  app.post('/api/admin/whatsapp-delivery-test',async(req,res)=>{
+    const admin=await getUser(req,db,true);
+    const input=body(req.body,{requestId:{type:'string',min:32,max:32},recipientId:{type:'string',min:32,max:32}});
+    const payload=await mutate(req,true,(c,current)=>prepareDeliveryTest(c,db,config,current,input.requestId,input.recipientId));
+    if(payload){
+      const outcome=await deliverTestTemplate(config,payload,whatsappTestFetch);
+      await recordDeliveryTest(db,admin.id,input.requestId,outcome);
+    }
+    res.json(await readDeliveryTest(db,admin.id,input.requestId));
   });
   read('get','/api/admin/whatsapp-window',true,async()=>readWhatsAppWindow(db,todayAmsterdam()));
   write('put','/api/admin/whatsapp-window',whatsappWindowSchema,true,async(_req,p,c,admin)=>{

@@ -72,8 +72,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
     var message by rememberSaveable { mutableStateOf("") }
     var messageError by rememberSaveable { mutableStateOf(false) }
     var historyQuery by rememberSaveable { mutableStateOf("") }
-    var withdrawing by remember { mutableStateOf(false) }
-    var withdrawalError by remember { mutableStateOf("") }
+    var showHiddenOrders by remember { mutableStateOf(false) }
     var historyRecord by remember { mutableStateOf<SentInvoice?>(null) }
     var closedHistory by rememberSaveable { mutableStateOf(false) }
     var invoiceNote by remember(historyRecord){mutableStateOf(historyRecord?.localNote.orEmpty())}
@@ -368,14 +367,9 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                     })
             }
             val waiting=pendingOrders.filterNot{it.decision.closed}
-            val closed=pendingOrders.filter{it.decision.closed}
             if(waiting.isNotEmpty()){
                 AdmSection("Bestelling bekleyenler",Icons.Default.HourglassEmpty)
                 waiting.forEach{row->PendingBestellingRow(row){note,done->onChange(WeeklyInvoiceDrafts.changePending(state,row,note,done))}}
-            }
-            if(closed.isNotEmpty()){
-                AdmSection("Kapatılan Bestelling kayıtları",Icons.Default.History)
-                closed.forEach{row->PendingBestellingRow(row){note,done->onChange(WeeklyInvoiceDrafts.changePending(state,row,note,done))}}
             }
             val unresolved=weeklyPlan.sources.filter{source->!source.customer.workflow.bestellingRequired&&automaticOffers.none{it.source.key==source.key}}
             if(staleDrafts.isNotEmpty()||unresolved.isNotEmpty()||weeklyPlan.warnings.isNotEmpty()){
@@ -495,6 +489,9 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         }
         AdmAction(if (busy) "Billit işlemi devam ediyor…" else if(liveMode)"Canlı faturayı oluştur" else "Faturayı Billit'e gönder", { openReview() }, Modifier.fillMaxWidth(), Icons.Default.CloudUpload, enabled = canSend)
         Text(if(liveMode)"Billit canlı · gerçek fatura" else "Billit sandbox · test ortamı", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+        val hiddenOrders=pendingOrders.filter{it.decision.closed}
+        if(hiddenOrders.isNotEmpty())AdmListRow("Gizlenen Bestelling kayıtları",
+            "${hiddenOrders.size} kayıt · Sipariş takibine geri alabilirsiniz",Icons.Default.History,onClick={showHiddenOrders=true})
         AdmSection("Fatura geçmişi", Icons.Default.History)
         if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -599,6 +596,12 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
             })
     }
 
+    if(showHiddenOrders)AdmSheet("Gizlenen Bestelling kayıtları",{showHiddenOrders=false}){
+        Text("Bu kayıtlar bekleyen listesinden gizlendi. Eşleşen Bestelling geldiğinde fatura hazırlığı devam eder.")
+        val hidden=pendingOrders.filter{it.decision.closed}
+        if(hidden.isEmpty())AdmEmpty("Gizlenen kayıt yok","Açık siparişleri haftalık hazırlıkta görebilirsiniz.",Icons.Default.History)
+        hidden.forEach{row->PendingBestellingRow(row){note,done->onChange(WeeklyInvoiceDrafts.changePending(state,row,note,done))}}
+    }
     if(closedHistory&&historyRecord==null)AdmSheet("Kaldırılan yerel faturalar",{closedHistory=false}){
         hiddenInvoices.forEach{inv->
             AdmListRow(inv.invoiceNumber,inv.projectName,Icons.Default.ReceiptLong,onClick={historyRecord=inv})
@@ -621,33 +624,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
                 editInvNumber = inv.invoiceNumber; editCustomerName = inv.customerName
                 editProjectName = inv.projectName; editAmount = inv.amount.toString()
             }, Modifier.fillMaxWidth(), Icons.Default.Edit, primary = false)
-            if(SandboxInvoiceWithdrawal.available(state,inv)){
-                Text("Billit Sandbox’ta bu faturayı kaldırdıktan sonra burada doğrulayın. İşlem bir kez kullanılabilir.",
-                    style=MaterialTheme.typography.bodySmall)
-                if(withdrawalError.isNotBlank())FinanceNotice(withdrawalError,true)
-                AdmAction("Sandbox kaydını doğrula ve saatleri aç",{
-                    withdrawing=true
-                    withdrawalError=""
-                    val snapshot=latestState
-                    scope.launch{
-                        try{
-                            val connection=BillitInvoiceTransport.credentials(ctx,snapshot,InvoiceEnvironment.SANDBOX)
-                            withContext(Dispatchers.IO){SandboxInvoiceWithdrawal.verifyAbsent(connection,snapshot,inv)}
-                            DataFiles.withLock{
-                                BillitInvoiceJournal.requireClear(ctx)
-                                val current=latestState
-                                check(current.billitApiKey==snapshot.billitApiKey&&current.billitPartyId==snapshot.billitPartyId){
-                                    "Sandbox bağlantısı değişti. Tekrar deneyin."
-                                }
-                                latestOnChange(SandboxInvoiceWithdrawal.release(current,inv))
-                            }
-                            historyRecord=null
-                        }catch(e:kotlinx.coroutines.CancellationException){throw e}
-                        catch(e:Exception){withdrawalError=e.message?:"Sandbox kaydı doğrulanamadı."}
-                        finally{withdrawing=false}
-                    }
-                },icon=Icons.Default.LockOpen,primary=false,enabled=!withdrawing)
-            }
+            SandboxInvoiceReleaseAction(state,inv,latestOnChange){historyRecord=null}
             AdmField("Yerel not",invoiceNote,{invoiceNote=it.take(500)})
             fun saveLocalHistory(hidden:Boolean){
                 val latest=latestState

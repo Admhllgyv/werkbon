@@ -1,3 +1,12 @@
+# RC29 — sandbox corrections, order queue and manual WhatsApp delivery
+
+Isolated from RC28 on `werkbon-2.5.1-rc29-sandbox-whatsapp`. Android versionCode 58, portal schema 33.
+
+- Each verified original sandbox receipt can be released independently from invoice history or the test archive. Previous single-receipt releases migrate during load. Old originals stay in the archive and verified production locks are preserved.
+- Hidden Bestelling records use a compact history action. They do not count as billed. The verified order-to-Billit reference and explicit send confirmation remain the same. Live Gmail read-only OAuth is pending.
+- The owner customer screen shows the administrator's existing access to all active projects. Existing BE/NL employee grants and history remain intact.
+- APK can open a personal WhatsApp conversation or request one consented Meta template test. The status distinguishes Meta acceptance from verified delivery and uses the existing signed webhook. The automated daily summary schedule stays separate and shows missing recipient or template setup.
+
 # RC28 — PDF filenames, linked owners and portal hours
 
 Isolated from RC27 `5131dc2ab9680761dfb72853e93f9e808f8d76ad`. Android versionCode 57 and portal schema 33. Branch `werkbon-2.5.1-rc28-portal-hours`.

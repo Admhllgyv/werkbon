@@ -1,0 +1,91 @@
+import {fail} from './api-support.mjs';
+import {pilotPhoneAllowed} from './whatsapp-scope.mjs';
+
+const requestAction='whatsapp_delivery_test_requested';
+const outcomeAction='whatsapp_delivery_test_outcome';
+const idPattern=/^[a-f0-9]{32}$/;
+
+function available(config){
+  return Boolean(config.outboundEnabled&&config.whatsappToken&&config.whatsappAppSecret&&config.whatsappVerifyToken&&
+    /^\d{1,40}$/.test(config.whatsappPhoneId)&&/^v\d+\.\d+$/.test(config.whatsappGraphVersion)&&
+    /^[a-z0-9_]{1,512}$/.test(config.whatsappTestTemplate)&&/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(config.whatsappTestLanguage));
+}
+
+async function recipients(c,actorId){
+  return c.query(
+    'SELECT u.id,u.name,u.phone,u.whatsapp_opt_in,u.active,(SELECT COUNT(*) FROM users other WHERE other.phone=u.phone) AS phone_count FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.active=1 AND (u.id=? OR l.user_id IS NOT NULL) ORDER BY u.name,u.id LIMIT 501',
+    [actorId]);
+}
+
+function blocked(config,person){
+  if(!available(config))return 'Sunucuda WhatsApp gönderimi veya test şablonu hazır değil.';
+  if(!person.phone)return 'Kayıtlı telefon yok.';
+  if(!Number(person.whatsapp_opt_in))return 'WhatsApp izni yok.';
+  if(Number(person.phone_count)!==1)return 'Telefon birden fazla hesaba bağlı.';
+  if(!pilotPhoneAllowed(config,person.phone))return 'Telefon sunucunun test listesinde yok.';
+  return '';
+}
+
+export async function listDeliveryTestRecipients(c,config,actorId){
+  const people=await recipients(c,actorId);
+  if(people.length>500)fail(422,'Test alıcı listesi çok büyük.');
+  return {recipients:people.map(person=>({id:person.id,name:person.name,reason:blocked(config,person)}))};
+}
+
+export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId){
+  if(!idPattern.test(requestId)||!idPattern.test(recipientId))fail(422,'Test isteği veya alıcı geçersiz.');
+  const previous=await c.one('SELECT details FROM audit WHERE actor_id=? AND action=? AND entity_id=?',[actor.id,requestAction,requestId]);
+  if(previous){
+    if(JSON.parse(previous.details).recipientId!==recipientId)fail(409,'Test isteğinin alıcısı değişti.');
+    return null;
+  }
+  const person=(await recipients(c,actor.id)).find(row=>row.id===recipientId);
+  if(!person)fail(404,'Etkin ve bağlı alıcı bulunamadı.');
+  const reason=blocked(config,person);
+  if(reason)fail(422,reason);
+  const recent=new Date(Date.now()-30_000).toISOString();
+  if(await c.one('SELECT 1 FROM audit WHERE actor_id=? AND action=? AND created_at>=? LIMIT 1',[actor.id,requestAction,recent]))
+    fail(429,'Yeni bir test için 30 saniye bekleyin.');
+  await db.audit(c,actor.id,requestAction,requestId,{recipientId});
+  return {messaging_product:'whatsapp',to:person.phone.slice(1),type:'template',
+    template:{name:config.whatsappTestTemplate,language:{code:config.whatsappTestLanguage}}};
+}
+
+export async function deliverTestTemplate(config,payload,fetchImpl){
+  try{
+    const response=await fetchImpl('https://graph.facebook.com/'+config.whatsappGraphVersion+'/'+config.whatsappPhoneId+'/messages',{
+      method:'POST',headers:{authorization:'Bearer '+config.whatsappToken,'content-type':'application/json'},
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(10_000),redirect:'error',
+    });
+    if(response.status===429)return {state:'rate_limited'};
+    if(response.status>=500)return {state:'uncertain'};
+    if(!response.ok){
+      const code=await response.json().then(data=>data?.error?.code).catch(()=>null);
+      return {state:'rejected',code:Number.isInteger(code)?code:null};
+    }
+    const result=await response.json();
+    const messageId=result?.messages?.[0]?.id;
+    return typeof messageId==='string'&&messageId.length>0&&messageId.length<=255?
+      {state:'accepted',messageId}:{state:'uncertain'};
+  }catch{return {state:'uncertain'};}
+}
+
+export async function recordDeliveryTest(db,actorId,requestId,outcome){
+  await db.audit(db,actorId,outcomeAction,requestId,outcome);
+}
+
+export async function readDeliveryTest(c,actorId,requestId){
+  if(!idPattern.test(requestId))fail(404,'Test kaydı bulunamadı.');
+  const row=await c.one('SELECT details FROM audit WHERE actor_id=? AND entity_id=? AND action=? ORDER BY id DESC LIMIT 1',
+    [actorId,requestId,outcomeAction]);
+  if(!row){
+    if(!await c.one('SELECT 1 FROM audit WHERE actor_id=? AND entity_id=? AND action=?',[actorId,requestId,requestAction]))
+      fail(404,'Test kaydı bulunamadı.');
+    return {state:'pending'};
+  }
+  const {state,messageId,code}=JSON.parse(row.details);
+  if(state!=='accepted')return {state,...(Number.isInteger(code)?{code}:{})};
+  const events=new Set((await c.query('SELECT DISTINCT state FROM webhook_events WHERE message_id=?',[messageId])).map(event=>event.state));
+  const delivery=['read','delivered','failed','sent'].find(status=>events.has(status));
+  return {state:delivery??'accepted'};
+}

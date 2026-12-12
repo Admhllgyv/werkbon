@@ -1,9 +1,9 @@
 package com.admtechnics.werkbon
 
-/** A single local release, after the exact sandbox document has been removed in Billit. */
+/** Release one original sandbox invoice only after Billit confirms its absence. */
 internal object SandboxInvoiceWithdrawal {
     fun available(state:AppState,invoice:SentInvoice):Boolean =
-        state.releasedSandboxInvoice.isEmpty()&&invoice.environment==InvoiceEnvironment.SANDBOX&&
+        !state.isReleasedSandboxInvoice(invoice)&&!invoice.sandboxReplacement&&invoice.environment==InvoiceEnvironment.SANDBOX&&
             invoice.billitOrderId>0&&invoice.billitExternalKey.isNotBlank()&&invoice.workYear>0&&invoice.workWeek in 1..53&&
             invoice.workProjectCode.isNotBlank()&&invoice.workCustomerVat.isNotBlank()&&
             state.sentInvoices.singleOrNull{it.invoiceNumber.equals(invoice.invoiceNumber,true)}==invoice
@@ -23,15 +23,15 @@ internal object SandboxInvoiceWithdrawal {
     }
 
     fun release(state:AppState,invoice:SentInvoice):AppState {
-        require(available(state,invoice)){"Fatura değişti veya tek seferlik işlem kullanıldı."}
-        return state.copy(releasedSandboxInvoice=invoice.invoiceNumber)
+        require(available(state,invoice)){"Bu sandbox kaydı değişti veya daha önce açıldı."}
+        return state.copy(releasedSandboxInvoices=state.releasedSandboxInvoices+invoice.invoiceNumber)
     }
 }
 
 internal fun AppState.isReleasedSandboxInvoice(invoice:SentInvoice):Boolean =
-    invoice.environment==InvoiceEnvironment.SANDBOX&&invoice.invoiceNumber.isNotBlank()&&invoice.invoiceNumber==releasedSandboxInvoice
+    invoice.environment==InvoiceEnvironment.SANDBOX&&invoice.invoiceNumber.isNotBlank()&&invoice.invoiceNumber in releasedSandboxInvoices
 
 internal val AppState.billingInvoices get()=sentInvoices.filterNot{isReleasedSandboxInvoice(it)}
 internal fun AppState.isReleasedSandboxProforma(record:Proforma):Boolean =
-    releasedSandboxInvoice.isNotBlank()&&record.invoiceNumber==releasedSandboxInvoice&&sentInvoices.any{isReleasedSandboxInvoice(it)}
+    record.invoiceNumber.isNotBlank()&&sentInvoices.any{it.invoiceNumber==record.invoiceNumber&&isReleasedSandboxInvoice(it)}
 internal val AppState.billingProformas get()=proformas.filterNot{isReleasedSandboxProforma(it)}

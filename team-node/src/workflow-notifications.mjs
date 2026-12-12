@@ -197,6 +197,9 @@ async function managerRecipient(c,config,username=config.whatsappLeaveRequestAdm
 export async function leaveRequestRecipientReady(c,config){
   return leaveRequestEnabled(config)&&Boolean(await managerRecipient(c,config));
 }
+export async function managerSummaryRecipientReady(c,config){
+  return Boolean(await managerRecipient(c,config,config.whatsappManagerSummaryAdmin));
+}
 const activeRequester=(c,userId)=>c.one("SELECT id FROM users WHERE id=? AND role='employee' AND active=1",[userId]);
 async function eligibleWorkRecipient(c,config,row){
   const user=await recipient(c,config,row.user_id);

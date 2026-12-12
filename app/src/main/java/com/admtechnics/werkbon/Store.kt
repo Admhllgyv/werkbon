@@ -110,7 +110,7 @@ data class AppState(
     val suppressedProformas: List<String> = emptyList(),
     val suppressedInvoiceDrafts: List<String> = emptyList(),
     val bestellingDecisions: Map<String, BestellingDecision> = emptyMap(),
-    val releasedSandboxInvoice:String = ""
+    val releasedSandboxInvoices:Set<String> = emptySet()
 )
 
 object Store {
@@ -240,7 +240,7 @@ object Store {
         o.put("invoiceDrafts", drafts)
         o.put("suppressedProformas",JSONArray(s.suppressedProformas))
         o.put("suppressedInvoiceDrafts",JSONArray(s.suppressedInvoiceDrafts))
-        o.put("releasedSandboxInvoice",s.releasedSandboxInvoice)
+        o.put("releasedSandboxInvoices",JSONArray(s.releasedSandboxInvoices.sorted()))
         o.put("bestellingDecisions",JSONObject(s.bestellingDecisions.mapValues { (_,entry)->
             JSONObject().put("closed",entry.closed).put("note",entry.note)
         }))
@@ -366,7 +366,10 @@ object Store {
             suppressedInvoiceDrafts = o.array("suppressedInvoiceDrafts").let{rows->
                 (0 until rows.length()).map{rows.getString(it).also{key->require(key.matches(Regex("[a-f0-9]{64}")))}}.distinct()
             },
-            releasedSandboxInvoice=o.optString("releasedSandboxInvoice"),
+            releasedSandboxInvoices=o.array("releasedSandboxInvoices").let{rows->
+                ((0 until rows.length()).map{rows.getString(it)}+o.optString("releasedSandboxInvoice"))
+                    .filter{it.isNotBlank()}.toSet()
+            },
             bestellingDecisions = o.optJSONObject("bestellingDecisions")?.let{data->
                 data.keys().asSequence().associateWith{key->
                     require(key.matches(Regex("[a-f0-9]{64}")))

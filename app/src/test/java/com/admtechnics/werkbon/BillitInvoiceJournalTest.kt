@@ -57,6 +57,39 @@ class BillitInvoiceJournalTest{
         assertNotEquals(pending().key,PendingBillitInvoice.key(invoice.copy(sandboxReplacement=true),"12"))
     }
 
+    @Test fun aPreviousSandboxReleaseDoesNotBlockAnotherOriginalPeriod(){
+        val first=invoice.copy(billitOrderId=5,billitExternalKey=pending().key)
+        val secondBase=invoice.copy(invoiceNumber="2026W49-01-002",workWeek=49)
+        val second=secondBase.copy(billitOrderId=6,billitExternalKey=PendingBillitInvoice.key(secondBase,"12"),testArchived=true)
+        val oldProforma=Proforma("original",second.projectName,second.date,emptyList(),year=2026,week=49,
+            subtotal=100.0,invoiceNumber=second.invoiceNumber,customerVat=second.workCustomerVat)
+        Store.save(ctx,Store.load(ctx).copy(sentInvoices=listOf(first,second),proformas=listOf(oldProforma)))
+        val file="werkbon_data.json"
+        val legacy=JSONObject(DataFiles.readText(ctx,file)!!).apply{
+            remove("releasedSandboxInvoices")
+            put("releasedSandboxInvoice",first.invoiceNumber)
+        }
+        DataFiles.writeText(ctx,file,legacy.toString())
+        val migrated=Store.load(ctx)
+        assertTrue(migrated.isReleasedSandboxInvoice(first))
+        assertEquals(second,BillitManager.duplicateWork(migrated,second.projectName,2026,49))
+        assertTrue(SandboxInvoiceWithdrawal.available(migrated,second))
+        assertFalse(SandboxInvoiceWithdrawal.available(migrated,second.copy(sandboxReplacement=true)))
+        val released=SandboxInvoiceWithdrawal.release(migrated,second)
+        Store.save(ctx,released)
+        val saved=Store.load(ctx)
+        assertEquals(setOf(first.invoiceNumber,second.invoiceNumber),saved.releasedSandboxInvoices)
+        assertEquals(listOf(first,second),saved.sentInvoices)
+        assertEquals(listOf(oldProforma),saved.proformas)
+        assertTrue(saved.isReleasedSandboxProforma(oldProforma))
+        assertNull(BillitManager.duplicateWork(saved,second.projectName,2026,49))
+        TeamImport.checkInvoice(saved,second.projectName,java.time.LocalDate.of(2026,11,30))
+        val row=WorkEntry(0,second.projectName,"Synthetic worker",420,30,960)
+        val plan=WeeklyFinance.plan(saved,2026,49,listOf(row),emptyList())
+        val regenerated=WeeklyFinance.refresh(saved,plan).state
+        assertTrue(regenerated.proformas.any{it.id!="original"&&it.week==49&&it.invoiceNumber.isBlank()})
+    }
+
     @Test fun reservationSurvivesProcessBoundaryAndCannotBeReplaced(){
         val p=pending();BillitInvoiceJournal.reserve(ctx,p)
         assertEquals(p,BillitInvoiceJournal.read(ctx))

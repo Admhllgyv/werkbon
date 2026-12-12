@@ -12,9 +12,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** Read-only pilot diagnostics; keys, phone and reply content never enter the response. */
+/** WhatsApp connection, delivery checks and company settings. */
 @Composable
-internal fun TeamWhatsAppPanel() {
+internal fun TeamWhatsAppPanel(workers: List<Worker>) {
     val ctx = LocalContext.current
     val connection = remember { TeamCredentials.load(ctx) }
     var refresh by remember { mutableStateOf(0) }
@@ -60,11 +60,12 @@ internal fun TeamWhatsAppPanel() {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
+    TeamWhatsAppManualActions(connection,workers)
     result?.let { data ->
         if (connection != null) {
             TeamWhatsAppWindow(connection)
             if (data.has("weeklyMissingEnabled")) TeamWhatsAppWeeklyMissing(connection)
-            if (data.has("managerSummariesEnabled")) TeamWhatsAppManagerSummaries(connection)
+            if (data.has("managerSummariesEnabled")) TeamWhatsAppManagerSummaries(connection,data)
             TeamWhatsAppEventSettings(connection)
             TeamWhatsAppTemplateLibrary(connection)
         }

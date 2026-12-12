@@ -58,6 +58,7 @@ internal fun TestArchivePanel(state:AppState,onChange:(AppState)->Unit) {
                     invoiceNumbers=if(it)invoiceNumbers+row.invoiceNumber else invoiceNumbers-row.invoiceNumber
                     verified=false;error=""
                 }
+                SandboxInvoiceReleaseAction(state,row,onChange)
                 if(!allowed)Text("Bu kayıt korunuyor: canlı ortam veya belirsiz kimlik.",
                     modifier=Modifier.padding(horizontal=12.dp,vertical=5.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }

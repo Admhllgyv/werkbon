@@ -32,7 +32,7 @@ internal fun PendingBestellingRow(
     if(editing)AdmSheet("Bestelling durumu",{editing=false},source.label){
         AdmField("Not",note,{note=it.take(500)})
         AdmAction("Notu kaydet",{onDecision(note,row.decision.closed);editing=false})
-        AdmAction(if(row.decision.closed)"Yeniden aç" else "Bekleyenlerden kaldır",{
+        AdmAction(if(row.decision.closed)"Bestelling bekleyenlere geri al" else "Bekleyenlerden gizle",{
             onDecision(note,!row.decision.closed);editing=false
         },primary=false)
     }

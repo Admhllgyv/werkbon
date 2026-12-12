@@ -32,7 +32,7 @@ private fun scheduleLabel(rule: JSONObject): String {
 }
 
 @Composable
-internal fun TeamWhatsAppManagerSummaries(connection: TeamConnection) {
+internal fun TeamWhatsAppManagerSummaries(connection: TeamConnection, diagnostics: JSONObject) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var settings by remember(connection) { mutableStateOf<JSONObject?>(null) }
@@ -51,6 +51,10 @@ internal fun TeamWhatsAppManagerSummaries(connection: TeamConnection) {
     }
     AdmCard {
         AdmSection("Yönetici özetleri", Icons.Default.Schedule)
+        if(diagnostics.has("managerSummaryRecipientReady")&&!diagnostics.optBoolean("managerSummaryRecipientReady"))
+            Text("Özet alıcısı doğrulanmadı. Sunucudaki yönetici kullanıcı adı, telefon ve WhatsApp iznini kontrol edin.",style=MaterialTheme.typography.bodySmall)
+        else if(!diagnostics.optBoolean("managerDailyConfigured"))
+            Text("Günlük özet için sunucu gönderim ayarı ve onaylı şablon gerekli.",style=MaterialTheme.typography.bodySmall)
         val rows = settings?.getJSONArray("schedules")
         if (rows == null) {
             if (error.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
@@ -84,7 +88,7 @@ internal fun TeamWhatsAppManagerSummaries(connection: TeamConnection) {
             }, Modifier.fillMaxWidth())
         }
         AdmAction("Saat · ${reminderClock(minute)}", { pickTime(context, minute) { minute = it; saveError = "" } }, primary = false, enabled = !saving)
-        Text("Yeni saat ertesi gün uygulanır. Gönderimi kapatınca sıradaki özetler iptal edilir.", style = MaterialTheme.typography.bodySmall)
+        Text("Kaydet, planı günceller. İlk gönderim ertesi gün veya seçilen haftalık günde yapılır.", style = MaterialTheme.typography.bodySmall)
         if (saveError.isNotBlank()) Text(saveError, color = MaterialTheme.colorScheme.error)
         if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

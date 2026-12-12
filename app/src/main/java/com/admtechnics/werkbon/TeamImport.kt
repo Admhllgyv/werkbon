@@ -32,14 +32,18 @@ internal object TeamImport {
         val year = date.get(IsoFields.WEEK_BASED_YEAR)
         val week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         // Historical invoice identity still matters if its customer was later renamed or removed.
-        val historicalMatch = state.billingInvoices.any { invoice ->
+        val historicalMatch = state.billingInvoices.firstOrNull { invoice ->
             val period = Regex("^(\\d{4})W(\\d{1,2})-").find(invoice.invoiceNumber)
             val invoiceYear = invoice.workYear.takeIf { it > 0 } ?: period?.groupValues?.get(1)?.toIntOrNull()
             val invoiceWeek = invoice.workWeek.takeIf { it > 0 } ?: period?.groupValues?.get(2)?.toIntOrNull()
             invoiceYear == year && invoiceWeek == week && invoice.projectName.trim().equals(project.trim(), true)
         }
-        check(!historicalMatch && BillitManager.duplicateWork(state, project, year, week) == null) {
-            "Bu proje ve hafta için fatura kaydı var. Sonradan gelen çalışma/gider için önce fatura düzeltmesini değerlendirin. Kayıt sunucuda korunuyor."
+        val blocking = BillitManager.duplicateWork(state, project, year, week) ?: historicalMatch
+        if(blocking!=null){
+            val route=if(SandboxInvoiceWithdrawal.available(state,blocking))
+                " Billit Sandbox’tan kaldırdıysanız Ayarlar → Billit entegrasyonu → Test kayıtları bölümünde faturayı doğrulayın."
+            else " Değişiklik için önce fatura kaydını kontrol edin."
+            error("Bu proje ve hafta için fatura kaydı var: ${blocking.invoiceNumber}."+route)
         }
     }
     /** Read-only check before approval; import repeats every check under its own lock. */
