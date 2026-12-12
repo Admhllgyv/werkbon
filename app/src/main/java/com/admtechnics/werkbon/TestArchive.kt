@@ -56,7 +56,7 @@ internal fun changeTestArchive(
 /** Hide only PDF snapshots explicitly linked to an archived test record, not Werkbons
  * or unlinked historical previews. The append-only document index is unchanged. */
 internal fun visibleProjectDocuments(state:AppState,documents:List<GeneratedDocument>):List<GeneratedDocument> {
-    val archived=state.proformas.filter { it.testArchived&&it.id.isNotBlank()&&state.proformas.count { p->p.id==it.id }==1 }.map{it.id}.toSet()
+    val archived=state.proformas.filter { (it.testArchived||state.isClearedSandboxProforma(it))&&it.id.isNotBlank()&&state.proformas.count { p->p.id==it.id }==1 }.map{it.id}.toSet()
     val current = state.proformas.groupBy { it.id }
     return documents.filter { document ->
         if (document.type == DocumentType.WERKBON || document.recordId.isBlank()) true

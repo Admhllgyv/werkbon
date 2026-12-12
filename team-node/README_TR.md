@@ -372,3 +372,5 @@ APK açıkken doğrulanmış otomatik taslakların yalnızca opak dönem kimlikl
 ## Elle WhatsApp teslimat testi
 
 APK → Ayarlar → Çalışanlar → WhatsApp sekreteri bölümündeki **Test mesajı gönder** tek bir izinli test alıcısına Meta üzerinden şablon yollar. `ADM_OUTBOUND_ENABLED` ve mevcut Meta gönderici ayarları gerekir. `WHATSAPP_TEST_TEMPLATE` ve `WHATSAPP_TEST_LANGUAGE` için varsayılan Meta test şablonu `hello_world / en_US` kullanılır. Gönderici bu şablonu kabul etmiyorsa kendi Meta hesabınızda onaylanmış, parametresiz test şablonunu ve dilini tanımlayın. Test telefonu mevcut izinli pilot listesinde, etkin ve tek bir hesaba bağlı olmalı. Çalışan iletişim izni gerekir. **Teslimi kontrol et**, imzalı webhook'tan gelen durumu gösterir. **WhatsApp’ta mesaj yaz** ise telefonun WhatsApp sohbetini açar ve Meta Cloud API testinden bağımsızdır.
+
+RC30: `ADM_WHATSAPP_MANUAL_TEST_ENABLED=1` yalnızca APK’da açıkça onaylanan test şablonuna izin verir. Otomatik hatırlatmaları açmaz. Pilot listedeki benzersiz telefon ve iletişim izni kontrolleri devam eder. Meta bağlantı kontrolü, hesabın döndürdüğü gönderici numarasını yöneticiye gösterir.

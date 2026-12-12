@@ -27,10 +27,11 @@ internal fun TestArchivePanel(state:AppState,onChange:(AppState)->Unit) {
     var error by remember { mutableStateOf("") }
     var activePdf by remember { mutableStateOf<File?>(null) }
     val selectedCount=invoiceNumbers.size+proformaIds.size
-    val archiveCount=state.sentInvoices.count{it.testArchived}+state.proformas.count{it.testArchived}
-    val records=state.sentInvoices.filter{it.testArchived==archived&&
+    val archiveCount=state.sentInvoices.count{it.testArchived&&!state.isClearedSandboxInvoice(it)}+
+        state.proformas.count{it.testArchived&&!state.isClearedSandboxProforma(it)}
+    val records=state.sentInvoices.filter{it.testArchived==archived&&!state.isClearedSandboxInvoice(it)&&
         "${it.invoiceNumber} ${it.customerName} ${it.projectName} ${it.reference} ${it.date}".contains(query.trim(),true)}.asReversed()
-    val documents=state.proformas.filter{it.testArchived==archived&&
+    val documents=state.proformas.filter{it.testArchived==archived&&!state.isClearedSandboxProforma(it)&&
         "${it.id} ${it.projectName} ${it.reference} ${it.invoiceNumber} ${it.year} ${it.week}".contains(query.trim(),true)}.asReversed()
     AdmCard {
         AdmSection("Test kayıtları",Icons.Default.Inventory2)
@@ -45,6 +46,7 @@ internal fun TestArchivePanel(state:AppState,onChange:(AppState)->Unit) {
             "Eski faturaların ortamı bilinmiyor. Billit'ten kontrol edin. Arşiv, aynı çalışmanın yeniden faturalanmasına izin vermez.",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    SandboxResetPanel(state,onChange)
     if(records.isNotEmpty()) {
         AdmSection("Faturalar",Icons.Default.ReceiptLong)
         AdmCard(padding=0.dp) {

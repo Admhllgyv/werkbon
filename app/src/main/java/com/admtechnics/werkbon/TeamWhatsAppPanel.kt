@@ -44,8 +44,11 @@ internal fun TeamWhatsAppPanel(workers: List<Worker>) {
             checkResult=""
             scope.launch {
                 try{
-                    checkResult=when(TeamApi(connection).json("/api/admin/whatsapp-connection-check").optString("status")){
-                        "verified"->"Meta, gönderici hesabına erişimi doğruladı. Mesaj teslimi ayrı denenir."
+                    val checked=TeamApi(connection).json("/api/admin/whatsapp-connection-check")
+                    checkResult=when(checked.optString("status")){
+                        "verified"->checked.optString("senderNumber").takeIf{it.isNotBlank()}
+                            ?.let{"Meta gönderici numarası $it. Test alıcısını çalışan listesinden seçin."}
+                            ?: "Meta, gönderici hesabına erişimi doğruladı. Test alıcısı çalışan listesinden seçilir."
                         "not_configured"->"Meta bağlantı ayarları eksik."
                         "rejected"->"Meta erişimi reddetti. Anahtarı ve gönderici ayarını kontrol edin."
                         "rate_limited"->"Meta geçici istek sınırına ulaştı."

@@ -90,6 +90,31 @@ class BillitInvoiceJournalTest{
         assertTrue(regenerated.proformas.any{it.id!="original"&&it.week==49&&it.invoiceNumber.isBlank()})
     }
 
+    @Test fun verifiedBatchClearsOnlyTestHistoryAndRebuildsBothWeeksFromActualRows(){
+        val projects=(1..7).map{Project("P00"+it,"Synthetic site "+it,"Synthetic")}
+        fun work(index:Int)=WorkEntry(0,TeamProjectKeys.label(projects[index]),"Synthetic worker",420,30,960)
+        val sandboxBase=invoice.copy(invoiceNumber="2026W49-01-002",workWeek=49,projectName=work(0).project)
+        val sandbox=sandboxBase.copy(billitOrderId=8,billitExternalKey=PendingBillitInvoice.key(sandboxBase,"12"))
+        val live=sandbox.copy(invoiceNumber="2026W50-01-003",workWeek=50,projectName=work(6).project,
+            workProjectCode=projects[6].code,environment=InvoiceEnvironment.PRODUCTION)
+        val old=Proforma("retained-test-original",sandbox.projectName,sandbox.date,emptyList(),year=2026,week=49,
+            subtotal=100.0,invoiceNumber=sandbox.invoiceNumber,customerVat=sandbox.workCustomerVat)
+        val state=Store.load(ctx).copy(projects=projects,sentInvoices=listOf(sandbox,live),proformas=listOf(old))
+        val periods=SandboxReset.periods(2026,50)
+        val data=mapOf("2026-W49" to (0..5).map(::work),"2026-W50" to listOf(work(0),work(1),work(6)))
+        val reloaded=SandboxReset.apply(state,listOf(sandbox),periods,data,emptyMap())
+        Store.save(ctx,reloaded)
+        val result=Store.load(ctx)
+        assertEquals(listOf(live),result.visibleInvoices)
+        assertTrue(result.isClearedSandboxInvoice(sandbox))
+        assertEquals(listOf(sandbox,live),result.sentInvoices)
+        assertTrue(old in result.proformas)
+        assertFalse(old in result.visibleProformas)
+        assertEquals(6,result.visibleProformas.count{it.week==49})
+        assertEquals(2,result.visibleProformas.count{it.week==50})
+        assertEquals(live,BillitManager.duplicateWork(result,live.projectName,2026,50))
+    }
+
     @Test fun reservationSurvivesProcessBoundaryAndCannotBeReplaced(){
         val p=pending();BillitInvoiceJournal.reserve(ctx,p)
         assertEquals(p,BillitInvoiceJournal.read(ctx))

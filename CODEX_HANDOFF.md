@@ -1,3 +1,10 @@
+# RC30 — bulk sandbox cleanup and WhatsApp sender diagnosis
+
+Isolated from verified RC29 `b9f5efe7d0e57354910c71ea80983b14a86b672f`. Android versionCode 59, server schema 33. Branch `werkbon-2.5.1-rc30-sandbox-reset`.
+
+- The APK can clear verified removed test invoices from normal history and the test archive in one operation. Billit is queried read-only by the original exact identity. Known sandbox releases remain valid. Production, unknown and unverified records, original PDFs, work and expense history remain intact. The same operation refreshes the selected week and its predecessor from real APK data and displays the actual proforma counts.
+- WhatsApp connection diagnostics show the sender's Meta number. Recipient selection remains usable when sending is unavailable, and the test screen names the specific setup problem. A dedicated manual-test switch allows approved test templates without enabling automatic reminders. Pilot membership, unique phone, opt-in and explicit send confirmation stay required.
+
 # RC29 — sandbox corrections, order queue and manual WhatsApp delivery
 
 Isolated from RC28 on `werkbon-2.5.1-rc29-sandbox-whatsapp`. Android versionCode 58, portal schema 33.

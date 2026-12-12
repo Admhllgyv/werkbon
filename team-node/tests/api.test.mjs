@@ -834,7 +834,7 @@ integration('WhatsApp opt-in belongs to employee and resets when phone changes',
 
 integration('manual WhatsApp delivery test requires exact consent and reports signed webhook states without resending', async t => {
   const phone='+32470000001', requests=[];
-  const f=await fixture(t,{config:{outboundEnabled:true,whatsappToken:'synthetic-token',
+  const f=await fixture(t,{config:{outboundEnabled:false,whatsappManualTestEnabled:true,whatsappToken:'synthetic-token',
     whatsappAppSecret:'synthetic-signing-secret',whatsappVerifyToken:'synthetic-verifier',
     whatsappPhoneId:'123456789',whatsappGraphVersion:'v23.0',whatsappPilotPhones:phone,
     whatsappTestTemplate:'synthetic_test',whatsappTestLanguage:'en_US'},
@@ -853,7 +853,10 @@ integration('manual WhatsApp delivery test requires exact consent and reports si
   await f.request('PUT','/api/admin/users/'+f.ownerId,{phone},f.admin);
   assert.equal((await f.request('POST',route,payload,f.admin)).status,422);
   await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:''},f.admin);
-  assert.equal((await f.request('GET',route,undefined,f.admin)).data.recipients.find(r=>r.id===f.uid).reason,'');
+  const testSetup=(await f.request('GET',route,undefined,f.admin)).data;
+  assert.equal(testSetup.setupIssue,'');
+  assert.equal(testSetup.recipients.find(r=>r.id===f.uid).reason,'');
+  assert.equal((await f.request('GET','/api/admin/whatsapp-status',undefined,f.admin)).data.remindersEnabled,false);
   const sent=await f.request('POST',route,payload,f.admin);
   assert.equal(sent.status,200,JSON.stringify(sent.data));
   assert.deepEqual(sent.data,{state:'accepted'});

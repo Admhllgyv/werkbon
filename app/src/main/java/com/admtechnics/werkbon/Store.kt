@@ -110,7 +110,8 @@ data class AppState(
     val suppressedProformas: List<String> = emptyList(),
     val suppressedInvoiceDrafts: List<String> = emptyList(),
     val bestellingDecisions: Map<String, BestellingDecision> = emptyMap(),
-    val releasedSandboxInvoices:Set<String> = emptySet()
+    val releasedSandboxInvoices:Set<String> = emptySet(),
+    val clearedSandboxInvoices:Set<String> = emptySet()
 )
 
 object Store {
@@ -241,6 +242,7 @@ object Store {
         o.put("suppressedProformas",JSONArray(s.suppressedProformas))
         o.put("suppressedInvoiceDrafts",JSONArray(s.suppressedInvoiceDrafts))
         o.put("releasedSandboxInvoices",JSONArray(s.releasedSandboxInvoices.sorted()))
+        o.put("clearedSandboxInvoices",JSONArray(s.clearedSandboxInvoices.sorted()))
         o.put("bestellingDecisions",JSONObject(s.bestellingDecisions.mapValues { (_,entry)->
             JSONObject().put("closed",entry.closed).put("note",entry.note)
         }))
@@ -369,6 +371,9 @@ object Store {
             releasedSandboxInvoices=o.array("releasedSandboxInvoices").let{rows->
                 ((0 until rows.length()).map{rows.getString(it)}+o.optString("releasedSandboxInvoice"))
                     .filter{it.isNotBlank()}.toSet()
+            },
+            clearedSandboxInvoices=o.array("clearedSandboxInvoices").let{rows->
+                (0 until rows.length()).map{rows.getString(it)}.filter{it.isNotBlank()}.toSet()
             },
             bestellingDecisions = o.optJSONObject("bestellingDecisions")?.let{data->
                 data.keys().asSequence().associateWith{key->

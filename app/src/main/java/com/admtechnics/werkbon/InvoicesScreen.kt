@@ -493,7 +493,7 @@ internal fun InvoicesScreenWithInbox(state: AppState,onChange:(AppState)->Unit,t
         if(hiddenOrders.isNotEmpty())AdmListRow("Gizlenen Bestelling kayıtları",
             "${hiddenOrders.size} kayıt · Sipariş takibine geri alabilirsiniz",Icons.Default.History,onClick={showHiddenOrders=true})
         AdmSection("Fatura geçmişi", Icons.Default.History)
-        if (state.sentInvoices.any{it.testArchived}) Text("${state.sentInvoices.count{it.testArchived}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
+        if (state.sentInvoices.any{it.testArchived&&!state.isClearedSandboxInvoice(it)}) Text("${state.sentInvoices.count{it.testArchived&&!state.isClearedSandboxInvoice(it)}} test faturası arşivde · Ayarlar → Billit entegrasyonu → Test kayıtları",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(hiddenInvoices.isNotEmpty())AdmListRow("Kaldırılan yerel fatura kayıtları",hiddenInvoices.size.toString(),
             Icons.Default.History,onClick={closedHistory=true})

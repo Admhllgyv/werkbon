@@ -75,6 +75,7 @@ export function configFromEnv(env = process.env) {
     ocrLangPath: env.ADM_OCR_LANG_PATH ? path.resolve(env.ADM_OCR_LANG_PATH) : languagePath(),
     ocrTimeoutMs: integer(env.ADM_OCR_TIMEOUT_MS, 45000, 1000, 60000, 'ADM_OCR_TIMEOUT_MS'),
     outboundEnabled: flag(env.ADM_OUTBOUND_ENABLED),
+    whatsappManualTestEnabled: flag(env.ADM_WHATSAPP_MANUAL_TEST_ENABLED),
     whatsappTestTemplate: env.WHATSAPP_TEST_TEMPLATE?.trim() || 'hello_world',
     whatsappTestLanguage: env.WHATSAPP_TEST_LANGUAGE?.trim() || 'en_US',
     whatsappWorkflowEnabled: flag(env.ADM_WORKFLOW_NOTIFICATIONS_ENABLED),

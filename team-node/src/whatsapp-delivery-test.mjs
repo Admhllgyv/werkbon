@@ -5,10 +5,14 @@ const requestAction='whatsapp_delivery_test_requested';
 const outcomeAction='whatsapp_delivery_test_outcome';
 const idPattern=/^[a-f0-9]{32}$/;
 
-function available(config){
-  return Boolean(config.outboundEnabled&&config.whatsappToken&&config.whatsappAppSecret&&config.whatsappVerifyToken&&
-    /^\d{1,40}$/.test(config.whatsappPhoneId)&&/^v\d+\.\d+$/.test(config.whatsappGraphVersion)&&
-    /^[a-z0-9_]{1,512}$/.test(config.whatsappTestTemplate)&&/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(config.whatsappTestLanguage));
+export function deliveryTestSetupIssue(config){
+  if(!config.outboundEnabled&&!config.whatsappManualTestEnabled)return 'Sunucuda elle WhatsApp testi kapalı.';
+  if(!config.whatsappToken||!/^\d{1,40}$/.test(config.whatsappPhoneId)||!/^v\d+\.\d+$/.test(config.whatsappGraphVersion))
+    return 'Meta gönderici ayarları eksik.';
+  if(!config.whatsappAppSecret||!config.whatsappVerifyToken)return 'Teslimat için Meta webhook ayarları eksik.';
+  if(!/^[a-z0-9_]{1,512}$/.test(config.whatsappTestTemplate)||!/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(config.whatsappTestLanguage))
+    return 'Parametresiz Meta test şablonu veya dili geçersiz.';
+  return '';
 }
 
 async function recipients(c,actorId){
@@ -18,7 +22,6 @@ async function recipients(c,actorId){
 }
 
 function blocked(config,person){
-  if(!available(config))return 'Sunucuda WhatsApp gönderimi veya test şablonu hazır değil.';
   if(!person.phone)return 'Kayıtlı telefon yok.';
   if(!Number(person.whatsapp_opt_in))return 'WhatsApp izni yok.';
   if(Number(person.phone_count)!==1)return 'Telefon birden fazla hesaba bağlı.';
@@ -29,7 +32,7 @@ function blocked(config,person){
 export async function listDeliveryTestRecipients(c,config,actorId){
   const people=await recipients(c,actorId);
   if(people.length>500)fail(422,'Test alıcı listesi çok büyük.');
-  return {recipients:people.map(person=>({id:person.id,name:person.name,reason:blocked(config,person)}))};
+  return {setupIssue:deliveryTestSetupIssue(config),recipients:people.map(person=>({id:person.id,name:person.name,reason:blocked(config,person)}))};
 }
 
 export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId){
@@ -41,7 +44,7 @@ export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientI
   }
   const person=(await recipients(c,actor.id)).find(row=>row.id===recipientId);
   if(!person)fail(404,'Etkin ve bağlı alıcı bulunamadı.');
-  const reason=blocked(config,person);
+  const reason=deliveryTestSetupIssue(config)||blocked(config,person);
   if(reason)fail(422,reason);
   const recent=new Date(Date.now()-30_000).toISOString();
   if(await c.one('SELECT 1 FROM audit WHERE actor_id=? AND action=? AND created_at>=? LIMIT 1',[actor.id,requestAction,recent]))

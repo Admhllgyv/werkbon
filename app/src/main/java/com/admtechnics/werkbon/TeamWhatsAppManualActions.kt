@@ -63,6 +63,7 @@ private data class DeliveryTestRecipient(val id: String, val name: String, val r
 private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var recipients by remember { mutableStateOf<List<DeliveryTestRecipient>>(emptyList()) }
+    var setupIssue by remember { mutableStateOf("") }
     var recipientId by rememberSaveable { mutableStateOf("") }
     var requestId by rememberSaveable { mutableStateOf("") }
     var attempted by rememberSaveable { mutableStateOf(false) }
@@ -93,7 +94,9 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
         loading = true
         issue = ""
         try {
-            val rows = TeamApi(connection).json(deliveryTestRoute).getJSONArray("recipients")
+            val response = TeamApi(connection).json(deliveryTestRoute)
+            setupIssue = response.optString("setupIssue")
+            val rows = response.getJSONArray("recipients")
             recipients = (0 until rows.length()).map {
                 val row = rows.getJSONObject(it)
                 DeliveryTestRecipient(row.getString("id"), row.getString("name"), row.optString("reason"))
@@ -106,11 +109,13 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
     AdmSheet("WhatsApp teslimat testi", { if (!sending) close() }) {
         Text("Seçilen kişiye bir test şablonu gider. Bu işlem günlük özetin saatini değiştirmez.",
             style = MaterialTheme.typography.bodySmall)
+        if(setupIssue.isNotBlank())FinanceNotice(setupIssue,true)
         if (loading) Text("Alıcılar yükleniyor…")
         else recipients.forEach { row ->
-            AdmListRow(row.name, row.reason.ifBlank { if (row.id == recipientId) "Seçildi" else "Test alıcısı" },
+            val detail = listOf(if(row.id==recipientId) "Seçildi" else "",row.reason).filter{it.isNotBlank()}.joinToString(" · ")
+            AdmListRow(row.name, detail.ifBlank{"Test alıcısı"},
                 Icons.Default.PersonOutline, onClick = {
-                    if (!attempted && !sending && row.reason.isBlank()) recipientId = row.id
+                    if (!attempted && !sending) recipientId = row.id
                 })
         }
         if (notify.isNotBlank()) FinanceNotice(notify)
@@ -132,7 +137,7 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
                 primary = false, enabled = !sending)
         } else {
             AdmAction("Test mesajı gönder", { confirm = true }, icon = Icons.Default.Send,
-                enabled = !loading && !sending && selected?.reason == "")
+                enabled = !loading && !sending && setupIssue.isBlank() && selected?.reason == "")
         }
     }
     if (confirm && selected != null) AdmConfirm("Test mesajı gönder", selected.name + " adlı alıcıya bir WhatsApp test mesajı gönderilsin mi?", "Gönder", {
