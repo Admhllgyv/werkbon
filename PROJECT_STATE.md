@@ -6,6 +6,7 @@ Isolated from verified RC31 `6b16ad5e620a16e9e1ba2406e006581af49399c0`. Android 
 - The fourth action in the Werkbon PDF sheet prepares the current proforma for that exact project and week. It opens the PDF when a tax choice is already available or opens the normal tax editor. The original hour and expense values are read again before saving.
 - WhatsApp lists active accounts sharing the current linked administrator's number. Only explicitly selected unlinked duplicate accounts may be disabled by that administrator. The verified linked account remains active, and disabled accounts retain historical records. No production changes were made.
 - The first Android run caught an unchanged legacy subtotal-only proforma being rebuilt during Bestelling review. Existing evidence is retained when the stored amount and any available line details still agree.
+- Source `925834f4c5fff585746c8b2dcd0afa3f0d972955` passed all five [GitHub Actions stages](https://github.com/Admhllgyv/werkbon/actions/runs/48969024503). Verified [matched bundle download](https://github.com/Admhllgyv/werkbon/actions/runs/48969024503/artifacts/16614488741), with separate [APK](https://github.com/Admhllgyv/werkbon/actions/runs/48969024503/artifacts/16614886612) and [Hostinger package](https://github.com/Admhllgyv/werkbon/actions/runs/48969024503/artifacts/16613973435). The actual device proforma counts, real Meta delivery and live accounts remain unverified.
 
 # RC31 — legacy test invoice recovery and inactive WhatsApp accounts
 
