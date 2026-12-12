@@ -876,6 +876,31 @@ integration('manual WhatsApp delivery test requires exact consent and reports si
   assert.equal((await f.request('GET',route+'/'+payload.requestId,undefined,f.employee)).status,403);
 });
 
+integration('only the linked current administrator can close an exact unlinked phone conflict',async t=>{
+  const f=await fixture(t);
+  const number='+32470000001';
+  const base='/api/admin/whatsapp-delivery-test';
+  const old=await f.request('POST','/api/admin/users',
+    {username:'older-synthetic-admin',name:'Older test admin',role:'admin',phone:number,password:PASSWORD},f.admin);
+  assert.equal(old.status,200);
+  const id=old.data.user.id;
+  const oldSession=await f.login('older-synthetic-admin');
+  await f.request('PUT','/api/admin/users/'+f.ownerId,{phone:number},f.admin);
+  assert.equal((await f.request('PUT',base+'/conflict/'+id,{},f.admin)).status,409);
+  await f.request('PUT','/api/admin/apk-worker-rates',{workers:[
+    {userId:f.ownerId,name:'Synthetic owner',rateCents:0},{userId:f.uid,name:'Synthetic employee',rateCents:0}
+  ]},f.admin);
+  const result=await f.request('GET',base,undefined,f.admin);
+  assert.deepEqual(result.data.conflicts.map(row=>[row.id,row.closable]).sort(),[[id,true],[f.uid,false]].sort());
+  assert.equal((await f.request('PUT',base+'/conflict/'+id,{},f.employee)).status,403);
+  assert.equal((await f.request('PUT',base+'/conflict/'+f.ownerId,{},f.admin)).status,422);
+  assert.equal((await f.request('PUT',base+'/conflict/'+f.uid,{},f.admin)).status,409);
+  assert.equal((await f.request('PUT',base+'/conflict/'+id,{},f.admin)).status,200);
+  assert.equal((await f.request('GET','/api/me',undefined,oldSession)).status,401);
+  assert.equal((await f.request('GET','/api/me',undefined,f.admin)).status,200);
+  assert.ok(await f.db.one('SELECT id FROM users WHERE id=?',[id]));
+});
+
 integration('deactivation, role and password changes revoke sessions; last admin stays active', async t => {
   const f = await fixture(t);
   assert.equal((await f.request('PUT', `/api/admin/users/${f.ownerId}`, { active: false }, f.admin)).status, 409);

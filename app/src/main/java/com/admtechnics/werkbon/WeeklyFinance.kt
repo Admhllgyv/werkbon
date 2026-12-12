@@ -81,9 +81,10 @@ internal object WeeklyFinance {
             .mapNotNull{it.vatRate}.distinct().singleOrNull()?.takeIf{it in listOf(0.0,6.0,9.0,12.0,21.0)}
     fun reconcile(state:AppState,plan:Plan):Result {
         val records=state.proformas.toMutableList()
+        val superseded=state.supersededProformaIds.toMutableSet()
         val warnings=plan.warnings.toMutableList()
         for(source in plan.sources.filter{it.customer.proformaRequired}){
-            val existing=records.filter{!state.isReleasedSandboxProforma(it)&&samePeriod(state,it,source)}
+            val existing=records.filter{!it.testArchived&&it.id !in superseded&&!state.isReleasedSandboxProforma(it)&&samePeriod(state,it,source)}
             if(existing.isEmpty()){
                 if(keys(state,source).none{it in state.suppressedProformas})records.add(source.proforma(vat=previousVat(state,source)))
                 continue
@@ -93,29 +94,42 @@ internal object WeeklyFinance {
                 warnings.add(source.label+" · Dönem belgesi belirsiz veya müşteri değişmiş; otomatik belge oluşturulmadı.")
                 continue
             }
-            if(prior.autoSource in keys(state,source)&&prior.canEditLocally()){
-                if(prior.autoFingerprint!=source.fingerprint||prior.items!=source.items||abs(prior.subtotal-source.subtotal)>=.005){
+            val validOrigin=prior.autoSource.isBlank()||prior.autoSource in keys(state,source)
+            val snapshotChanged=if(prior.autoFingerprint.isBlank()){
+                val labor=prior.items.filter{it.description=="Uren"}
+                val expenses=prior.items.filter{it.description=="Kosten"}.sumOf{it.quantity*it.price}
+                labor.singleOrNull()?.let{abs(it.quantity-source.hours)>=.005||abs(it.price-source.rate)>=.005}!=false||
+                    abs(expenses-source.expenses)>=.005||abs(prior.subtotal-source.subtotal)>=.005
+            } else prior.autoFingerprint!=source.fingerprint
+            val vat=prior.vatRate.takeIf{prior.customerVat.isNotBlank()&&proformaMatchesCustomer(prior,source.customer)}
+            if(validOrigin&&prior.canEditLocally()){
+                if(snapshotChanged||prior.autoFingerprint.isNotBlank()&&prior.items!=source.items){
                     // Recompute the unsent document; retain an explicit choice only for the same VAT identity.
-                    val vat=prior.vatRate.takeIf{prior.customerVat.isNotBlank()&&proformaMatchesCustomer(prior,source.customer)}
                     records[records.indexOf(prior)]=source.proforma(prior.id,prior.date,prior.note,vat)
                 }
+            }else if(validOrigin&&snapshotChanged&&prior.exported&&prior.reference.isBlank()&&prior.invoiceNumber.isBlank()&&
+                keys(state,source).none{it in state.suppressedProformas}){
+                // Review a new revision while the actual shared bytes remain under their original ID.
+                records.add(source.proforma(note=prior.note,vat=vat))
+                superseded.add(prior.id)
             }else if((prior.autoFingerprint.isNotBlank()&&prior.autoFingerprint!=source.fingerprint)||
                 abs(prior.subtotal-source.subtotal)>=.005){
                 warnings.add(source.label+" · Kayıtlı belge ile güncel Werkbon farklı. Eski belge korundu; düzeltme için kontrol gerekli.")
             }
         }
-        return Result(if(records==state.proformas)state else state.copy(proformas=records),warnings)
+        return Result(if(records==state.proformas&&superseded==state.supersededProformaIds)state
+            else state.copy(proformas=records,supersededProformaIds=superseded),warnings)
     }
     fun sourceFor(state:AppState,plan:Plan,record:Proforma):Source? =
         plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
             proformaMatchesCustomer(record,source.customer)&&requiresProforma(state,record)&&
-            state.billingProformas.count{samePeriod(state,it,source)}==1}
+            state.visibleProformas.count{samePeriod(state,it,source)}==1}
     /** An unsent draft can be repaired from a unique current work source even when its old VAT snapshot differs.
      * A caller must explicitly confirm that change; exported/referenced/invoiced originals never qualify. */
     fun sourceForEdit(state:AppState,plan:Plan,record:Proforma):Source? =
         if(!record.canEditLocally()||state.proformas.singleOrNull{it.id==record.id}!=record)null
         else plan.sources.singleOrNull{source->source.customer.proformaRequired&&samePeriod(state,record,source)&&
-            requiresProforma(state,record)&&state.billingProformas.count{samePeriod(state,it,source)}==1}
+            requiresProforma(state,record)&&state.visibleProformas.count{samePeriod(state,it,source)}==1}
     fun edit(state:AppState,record:Proforma,source:Source,note:String,vat:Double,rebindCustomer:Boolean=false):AppState{
         require(state.proformas.singleOrNull{it.id==record.id}==record&&record.canEditLocally())
         require(sourceForEdit(state,Plan(listOf(source),emptyList()),record)==source)

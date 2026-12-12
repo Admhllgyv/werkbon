@@ -16,7 +16,7 @@ import java.io.File
 
 /** Shared PDF sheet: all three actions stay visible, with the same icon and row geometry. */
 @Composable
-fun PdfActionDialog(file: File, onExport: () -> Unit = {}, preferredName: String? = null, close: () -> Unit) {
+fun PdfActionDialog(file: File, onExport: () -> Unit = {}, preferredName: String? = null, onCreateProforma: (() -> Unit)? = null, close: () -> Unit) {
     val ctx = LocalContext.current
     val displayName = rememberPdfExportName(file, preferredName)
     AdmSheet("PDF işlemleri", close, displayName) {
@@ -26,6 +26,11 @@ fun PdfActionDialog(file: File, onExport: () -> Unit = {}, preferredName: String
             AdmListRow("İndir ve kaydet", "Telefonun İndirilenler klasörüne kaydet", Icons.Default.Download, onClick = { onExport(); close(); savePdfToDownloads(ctx, file, preferredName) })
             AdmDivider()
             AdmListRow("Paylaş", "E-posta veya başka bir uygulama ile gönder", Icons.Default.Share, onClick = { onExport(); close(); sharePdf(ctx, file, preferredName) })
+            if(onCreateProforma!=null){
+                AdmDivider()
+                AdmListRow("Manuel proforma oluştur","Bu projenin güncel saat ve fişlerinden hazırla",Icons.Default.Description,
+                    onClick={close();onCreateProforma()})
+            }
         }
         AdmAction("Kapat", close, Modifier.fillMaxWidth(), primary = false)
     }

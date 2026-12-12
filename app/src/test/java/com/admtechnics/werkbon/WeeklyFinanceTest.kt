@@ -46,7 +46,9 @@ class WeeklyFinanceTest {
         assertEquals(TeamProjectKeys.label(edited),refreshed.projectName)
         val original=draft.copy(exported=true,pdfId="original")
         val archived=updated.copy(proformas=listOf(original))
-        assertEquals(listOf(original),WeeklyFinance.refresh(archived,current).state.proformas)
+        val revised=WeeklyFinance.refresh(archived,current).state
+        assertTrue(original in revised.proformas)
+        assertEquals(1,revised.visibleProformas.size)
     }
 
     @Test fun pendingOrdersDoNotCountAProformaForADirectBillingCustomer(){
@@ -101,13 +103,28 @@ class WeeklyFinanceTest {
     @Test fun exportedApprovedOrInvoicedAndArchivedRecordsAreNeverReplaced(){
         val initial=WeeklyFinance.reconcile(state,plan()).state.proformas.single()
         val changed=rows.map{if(it.project==label)it.copy(end=1005)else it}
-        for(protected in listOf(initial.copy(exported=true),initial.copy(reference="TEST-ORDER"),initial.copy(invoiceNumber="TEST-INVOICE"),initial.copy(testArchived=true))){
+        for(protected in listOf(initial.copy(reference="TEST-ORDER"),initial.copy(invoiceNumber="TEST-INVOICE"))){
             val s=state.copy(proformas=listOf(protected))
             val next=WeeklyFinance.reconcile(s,plan(s,changed))
             assertEquals(s,next.state)
             assertTrue(next.warnings.isNotEmpty())
         }
     }
+    @Test fun archivedTestDoesNotBlockCurrentDraftAndAnExportedOriginalStaysInHistory(){
+        val initial=WeeklyFinance.reconcile(state,plan()).state.proformas.single()
+        val changed=rows.map{if(it.project==label)it.copy(end=1005)else it}
+        for(original in listOf(initial.copy(testArchived=true),initial.copy(exported=true,pdfId="original"))){
+            val old=state.copy(proformas=listOf(original))
+            val fresh=WeeklyFinance.reconcile(old,plan(old,changed)).state
+            assertEquals(original,fresh.proformas.first())
+            val latest=fresh.visibleProformas.single()
+            assertNotEquals(original.id,latest.id)
+            assertEquals(370.0,latest.subtotal,.001)
+            assertEquals("",latest.pdfId)
+            assertEquals(fresh,WeeklyFinance.reconcile(fresh,plan(fresh,changed)).state)
+        }
+    }
+
     @Test fun deletionIsDurableUntilExplicitRefreshAndVatIsAnExplicitChoice(){
         val p=plan()
         val s=WeeklyFinance.reconcile(state,p).state

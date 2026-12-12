@@ -31,7 +31,9 @@ internal fun ProformaScreen(
     title: String,
     onOrderPdf: (() -> Unit)? = null,
     writePdf: ((AdmPdfPages, File) -> Unit)? = null,
-    onProjects: (() -> Unit)? = null
+    onProjects: (() -> Unit)? = null,
+    manualProject: String? = null,
+    onManualHandled: () -> Unit = {}
 ) {
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -45,6 +47,7 @@ internal fun ProformaScreen(
     val rows=remember(workRevision,weekKey){WeekStore.load(ctx)[weekKey].orEmpty()}
     val costs=remember(expenseRevision,weekKey){ExpenseStore.load(ctx)[weekKey].orEmpty()}
     val plan=remember(state,rows,costs,year,week){WeeklyFinance.plan(state,year,week,rows,costs)}
+    var manualPdfId by rememberSaveable{mutableStateOf("")}
     var selected by rememberSaveable{mutableStateOf("")}
     var editing by rememberSaveable{mutableStateOf("")}
     var deleting by rememberSaveable{mutableStateOf("")}
@@ -69,13 +72,39 @@ internal fun ProformaScreen(
         }
         failed=false;true
     }catch(e:Exception){notice=e.message?:"Belge güncellenemedi.";failed=true;false}
-    fun sync(force:Boolean=false){
+    fun sync(force:Boolean=false):Boolean =
         mutate{current,source->
             val result=if(force)WeeklyFinance.refresh(current,source) else WeeklyFinance.reconcile(current,source)
             warnings=result.warnings;result.state
         }
+    LaunchedEffect(state,workRevision,expenseRevision,billitRevision,weekKey){
+        if(manualProject==null)sync()
     }
-    LaunchedEffect(state,workRevision,expenseRevision,billitRevision,weekKey){sync()}
+    LaunchedEffect(manualProject){
+        val label=manualProject?:return@LaunchedEffect
+        var opened=""
+        val ok=mutate{current,p->
+            val source=p.sources.singleOrNull{it.label==WeeklyFinance.projectLabel(current,label)}
+                ?:error("Bu projeye ait güncel proforma kaynağı bulunamadı. "+p.warnings.firstOrNull{it.startsWith(label)}.orEmpty())
+            require(source.customer.proformaRequired){"Bu müşteri doğrudan fatura akışını kullanıyor."}
+            val result=WeeklyFinance.refresh(current,WeeklyFinance.Plan(listOf(source),emptyList()))
+            val record=result.state.visibleProformas.singleOrNull{WeeklyFinance.samePeriod(result.state,it,source)}
+                ?:error(result.warnings.firstOrNull()?:"Proforma hazırlanamadı.")
+            if(record.canEditLocally()&&record.autoSource.isBlank()){
+                val vat=record.vatRate.takeIf{record.customerVat.isNotBlank()&&proformaMatchesCustomer(record,source.customer)}
+                val refreshed=source.proforma(record.id,record.date,record.note,vat)
+                opened=refreshed.id
+                return@mutate result.state.copy(proformas=result.state.proformas.map{if(it.id==record.id)refreshed else it})
+            }
+            check(WeeklyFinance.sourceFor(result.state,p,record)?.fingerprint==record.autoFingerprint){
+                result.warnings.firstOrNull()?:"Bu proforma güncel saatlerle eşleşmiyor."
+            }
+            opened=record.id
+            result.state
+        }
+        if(ok){manualPdfId=opened;selected=opened}
+        onManualHandled()
+    }
     fun startEdit(record:Proforma){
         selected="";editing=record.id;editNote=record.note
         val source=WeeklyFinance.sourceForEdit(state,plan,record)
@@ -132,11 +161,11 @@ internal fun ProformaScreen(
     }
     val records=state.visibleProformas.filter{it.year==year&&it.week==week}.sortedBy{it.projectName}
     AdmScreen{
-        AdmWeekPicker(year,week){y,w->year=y;week=w;selected="";editing="";notice=""}
+        AdmWeekPicker(year,week){y,w->year=y;week=w;WeekNav.year=y;WeekNav.week=w;selected="";editing="";manualPdfId="";notice=""}
         AdmCard{
             AdmSection("Haftanın proformaları",Icons.Default.Description)
             Text("Werkbon saatleri ve fişlerinden otomatik hazırlanan taslaklar. Gönderilmiş belgeler değişmez.",style=MaterialTheme.typography.bodySmall)
-            AdmAction("Yenile",{sync(true);if(!failed)notice="Haftanın proformaları güncellendi."},icon=Icons.Default.Refresh,primary=false)
+            AdmAction("Yenile",{if(sync(true))notice=if(plan.sources.any{it.customer.proformaRequired})"Haftanın proformaları kontrol edildi." else "Bu hafta yeni proforma kaynağı bulunamadı."},icon=Icons.Default.Refresh,primary=false)
             if(plan.sources.any{source->WeeklyFinance.keys(state,source).any{it in state.suppressedProformas}})
                 Text("Silinen taslaklar otomatik geri gelmez. Yenile ile tekrar hazırlanabilir.",style=MaterialTheme.typography.bodySmall)
             val direct=plan.sources.count{!it.customer.proformaRequired}
@@ -162,8 +191,14 @@ internal fun ProformaScreen(
             original=withContext(Dispatchers.IO){runCatching{originalProformaPdf(ctx,record)}.getOrNull()}
             checkingOriginal=false
         }
+        LaunchedEffect(record,checkingOriginal,manualPdfId){
+            if(manualPdfId==record.id&&!checkingOriginal){
+                if(record.vatRate!=null||!record.canEditLocally()||original!=null)manualPdfId=""
+                openPdf(record,original)
+            }
+        }
         val stale=record.autoSource.isNotBlank()&&record.autoFingerprint!=source?.fingerprint&&record.invoiceNumber.isBlank()
-        AdmSheet(proformaDocumentLabel(state,record)+" ayrıntıları",{selected=""},year.toString()+" · Hafta "+week){
+        AdmSheet(proformaDocumentLabel(state,record)+" ayrıntıları",{selected="";manualPdfId=""},year.toString()+" · Hafta "+week){
             Text(record.projectName,style=MaterialTheme.typography.titleMedium)
             FinanceStatus(status(record,source),record.invoiceNumber.isNotBlank())
             for(item in record.items)FinanceAmountRow(if(item.description=="Uren")"İşçilik · "+hoursText(item.quantity)+" saat" else if(item.description=="Kosten")"Giderler" else item.description,r2(item.quantity*item.price))
@@ -186,7 +221,7 @@ internal fun ProformaScreen(
     }
     state.proformas.singleOrNull{it.id==editing}?.let{record->
         val source=WeeklyFinance.sourceForEdit(state,plan,record)
-        AdmSheet("Proformayı düzenle",{editing=""},record.projectName){
+        AdmSheet("Proformayı düzenle",{editing="";manualPdfId=""},record.projectName){
             if(source!=null){
                 val rebind=!proformaMatchesCustomer(record,source.customer)
                 if(rebind){

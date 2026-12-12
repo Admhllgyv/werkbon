@@ -57,11 +57,15 @@ private fun WhatsAppChatSheet(workers: List<Worker>, close: () -> Unit) {
     }
 }
 
+private data class PhoneConflict(val id: String,val name: String,val username: String,val closable: Boolean)
+
 private data class DeliveryTestRecipient(val id: String, val name: String, val reason: String)
 
 @Composable
 private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var conflicts by remember { mutableStateOf<List<PhoneConflict>>(emptyList()) }
+    var closing by remember { mutableStateOf<PhoneConflict?>(null) }
     var recipients by remember { mutableStateOf<List<DeliveryTestRecipient>>(emptyList()) }
     var setupIssue by remember { mutableStateOf("") }
     var recipientId by rememberSaveable { mutableStateOf("") }
@@ -96,6 +100,11 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
         try {
             val response = TeamApi(connection).json(deliveryTestRoute)
             setupIssue = response.optString("setupIssue")
+            val collisions=response.optJSONArray("conflicts")
+            conflicts=(0 until (collisions?.length()?:0)).map { i ->
+                val row=checkNotNull(collisions).getJSONObject(i)
+                PhoneConflict(row.getString("id"),row.getString("name"),row.getString("username"),row.getBoolean("closable"))
+            }
             val rows = response.getJSONArray("recipients")
             recipients = (0 until rows.length()).map {
                 val row = rows.getJSONObject(it)
@@ -118,6 +127,13 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
                     if (!attempted && !sending) recipientId = row.id
                 })
         }
+        if(conflicts.isNotEmpty()){
+            AdmSection("Yönetici telefonunu kullanan diğer hesaplar",Icons.Default.PersonOutline)
+            conflicts.forEach { other ->
+                AdmListRow(other.name,other.username+if(other.closable)" · Eski veya bağlantısız hesap" else " · Çalışana bağlı",
+                    Icons.Default.PersonOutline,onClick=if(other.closable&&!sending)({closing=other}) else null)
+            }
+        }
         if (notify.isNotBlank()) FinanceNotice(notify)
         if (issue.isNotBlank()) FinanceNotice(issue, true)
         if (recipients.isEmpty() && !loading) AdmAction("Alıcıları yenile", { reload++ }, primary = false)
@@ -139,6 +155,22 @@ private fun WhatsAppDeliveryTestSheet(connection: TeamConnection, close: () -> U
             AdmAction("Test mesajı gönder", { confirm = true }, icon = Icons.Default.Send,
                 enabled = !loading && !sending && setupIssue.isBlank() && selected?.reason == "")
         }
+    }
+    closing?.let { other ->
+        AdmConfirm("Eski portal hesabını kapat", other.name+" ("+other.username+") artık giriş yapamayacak. Açık yönetici hesabınız ve kayıt geçmişi korunur.",
+            "Hesabı kapat",{
+                closing=null
+                sending=true
+                scope.launch{
+                    try{
+                        TeamApi(connection).json("$deliveryTestRoute/conflict/"+TeamApi.id(other.id),"PUT",JSONObject())
+                        notify="Eski portal hesabı kapatıldı."
+                        reload++
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){issue=e.message?:"Eski hesap kapatılamadı."}
+                    finally{sending=false}
+                }
+            },{closing=null},destructive=true)
     }
     if (confirm && selected != null) AdmConfirm("Test mesajı gönder", selected.name + " adlı alıcıya bir WhatsApp test mesajı gönderilsin mi?", "Gönder", {
         confirm = false

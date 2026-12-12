@@ -112,7 +112,8 @@ data class AppState(
     val bestellingDecisions: Map<String, BestellingDecision> = emptyMap(),
     val releasedSandboxInvoices:Set<String> = emptySet(),
     val clearedSandboxInvoices:Set<String> = emptySet(),
-    val clearedLegacyTestInvoices:Set<String> = emptySet()
+    val clearedLegacyTestInvoices:Set<String> = emptySet(),
+    val supersededProformaIds:Set<String> = emptySet()
 )
 
 object Store {
@@ -245,6 +246,7 @@ object Store {
         o.put("releasedSandboxInvoices",JSONArray(s.releasedSandboxInvoices.sorted()))
         o.put("clearedSandboxInvoices",JSONArray(s.clearedSandboxInvoices.sorted()))
         o.put("clearedLegacyTestInvoices",JSONArray(s.clearedLegacyTestInvoices.sorted()))
+        o.put("supersededProformaIds",JSONArray(s.supersededProformaIds.sorted()))
         o.put("bestellingDecisions",JSONObject(s.bestellingDecisions.mapValues { (_,entry)->
             JSONObject().put("closed",entry.closed).put("note",entry.note)
         }))
@@ -378,6 +380,9 @@ object Store {
                 (0 until rows.length()).map{rows.getString(it)}.filter{it.isNotBlank()}.toSet()
             },
             clearedLegacyTestInvoices=o.array("clearedLegacyTestInvoices").let{rows->
+                (0 until rows.length()).map{rows.getString(it)}.filter{it.isNotBlank()}.toSet()
+            },
+            supersededProformaIds=o.array("supersededProformaIds").let{rows->
                 (0 until rows.length()).map{rows.getString(it)}.filter{it.isNotBlank()}.toSet()
             },
             bestellingDecisions = o.optJSONObject("bestellingDecisions")?.let{data->

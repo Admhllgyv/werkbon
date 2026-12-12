@@ -52,7 +52,7 @@ internal fun AppState.isReleasedSandboxProforma(record:Proforma):Boolean =
     record.invoiceNumber.isNotBlank()&&sentInvoices.any{
         it.invoiceNumber==record.invoiceNumber&&(isReleasedSandboxInvoice(it)||isClearedLegacyTestInvoice(it))
     }
-internal val AppState.billingProformas get()=proformas.filterNot{isReleasedSandboxProforma(it)}
+internal val AppState.billingProformas get()=proformas.filterNot{isReleasedSandboxProforma(it)||it.id in supersededProformaIds}
 
 internal fun AppState.isClearedSandboxInvoice(invoice:SentInvoice):Boolean =
     isReleasedSandboxInvoice(invoice)&&invoice.invoiceNumber in clearedSandboxInvoices||isClearedLegacyTestInvoice(invoice)

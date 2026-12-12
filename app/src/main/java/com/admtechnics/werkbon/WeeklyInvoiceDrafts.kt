@@ -21,7 +21,7 @@ internal object WeeklyInvoiceDrafts {
             val vat=WeeklyFinance.vatId(customer)
             // Proforma creation and the customer's Bestellung requirement are independent.
             val p=if(customer.proformaRequired){
-                val related=state.billingProformas.filter{WeeklyFinance.samePeriod(state,it,source)}
+                val related=state.visibleProformas.filter{WeeklyFinance.samePeriod(state,it,source)}
                 val record=related.singleOrNull()?:return@mapNotNull null
                 if(record.testArchived||record.invoiceNumber.isNotBlank()||!requiresProforma(state,record)||
                     !proformaMatchesCustomer(record,customer)||abs(record.subtotal-source.subtotal)>=.005||
@@ -132,15 +132,26 @@ internal object WeeklyInvoiceDrafts {
         val reconciled=WeeklyFinance.reconcile(state,plan).state
         return reconcile(reconciled,offers(reconciled,plan,mail))
     }
-    fun prepareForeground(ctx:Context,state:AppState,mail:BestellingInbox.Snapshot,today:LocalDate=LocalDate.now()):AppState{
-        val work=WeekStore.load(ctx)
-        val expenses=ExpenseStore.load(ctx)
-        val periods=(listOf(today,today.minusWeeks(1)).map{it.get(IsoFields.WEEK_BASED_YEAR) to it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}+
+    data class SourceData(val work:Map<String,List<WorkEntry>>,val expenses:Map<String,List<Expense>>){
+        fun changedWeeks(previous:SourceData?):List<Pair<Int,Int>> =
+            if(previous==null)emptyList()
+            else (work.keys+expenses.keys+previous.work.keys+previous.expenses.keys).mapNotNull{key->
+                if(work[key]==previous.work[key]&&expenses[key]==previous.expenses[key])return@mapNotNull null
+                val parts=Regex("""^(\d{4})-W(\d{1,2})$""").matchEntire(key)?.groupValues?:return@mapNotNull null
+                parts[1].toInt() to parts[2].toInt()
+            }
+    }
+    fun readSourceData(ctx:Context)=SourceData(WeekStore.load(ctx),ExpenseStore.load(ctx))
+    fun prepareForeground(ctx:Context,state:AppState,mail:BestellingInbox.Snapshot,today:LocalDate=LocalDate.now(),
+        selectedPeriod:Pair<Int,Int>?=null, data:SourceData=readSourceData(ctx), previous:SourceData?=null):AppState{
+        val (work,expenses)=data
+        val periods=(data.changedWeeks(previous)+listOfNotNull(selectedPeriod)+listOf(today,today.minusWeeks(1)).map{it.get(IsoFields.WEEK_BASED_YEAR) to it.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}+
             BestellingInbox.reviewMatches(state,mail).mapNotNull{it.proforma?.let{p->p.year to p.week}}+
             mail.candidates.mapNotNull{it.order?.let{order->order.year?.takeIf{it in 2000..2100&&
                 order.week in 1..LocalDate.of(it,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}?.let{year->year to order.week}}}).distinct()
         var current=state
         for((year,week) in periods){
+            if(year !in 1900..9999||week !in 1..LocalDate.of(year,12,28).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))continue
             val key=year.toString()+"-W"+week
             val plan=WeeklyFinance.plan(current,year,week,work[key].orEmpty(),expenses[key].orEmpty())
             current=preparePeriod(current,plan,mail)

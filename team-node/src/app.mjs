@@ -14,7 +14,7 @@ import {registerManagerAppLinks} from './manager-app-links.mjs';
 import {listTemplateDrafts,saveTemplateDraft,templateDraftSchema} from './whatsapp-template-library.mjs';
 import {effectiveWhatsAppWindow,readWhatsAppWindow,saveWhatsAppWindow,whatsappWindowSchema} from './whatsapp-window.mjs';
 import {readWeeklyMissing,saveWeeklyMissing,weeklyMissingSchema} from './weekly-missing.mjs';
-import {listDeliveryTestRecipients,prepareDeliveryTest,deliverTestTemplate,recordDeliveryTest,readDeliveryTest} from './whatsapp-delivery-test.mjs';
+import {listDeliveryTestRecipients,prepareDeliveryTest,deliverTestTemplate,recordDeliveryTest,readDeliveryTest,closeUnusedPhoneConflict} from './whatsapp-delivery-test.mjs';
 import {readManagerSummaries,saveManagerSummary,managerSummarySchema,readLinkedManagerSummary} from './manager-summary.mjs';
 import {readWhatsAppEventSettings,saveWhatsAppEventSettings,whatsAppEventSettingsSchema} from './whatsapp-event-settings.mjs';
 import {parseCustomerWorkflows,replaceCustomerWorkflows,projectWorkflowMap} from './customer-workflows.mjs';
@@ -1090,6 +1090,8 @@ export function createApp({ db, config = db.config, recognize = recognizeImage, 
         consentingWorkers:Number(workers.find(r=>r.preferred_language===code)?.n||0)})),
       last24Hours:counts.map(r=>({state:r.state,count:Number(r.n),latest:r.latest}))};
   });
+  write('put','/api/admin/whatsapp-delivery-test/conflict/:id',schemas.empty,true,
+    (req,_p,c,admin)=>closeUnusedPhoneConflict(c,db,admin.id,req.params.id));
   read('get','/api/admin/whatsapp-delivery-test',true,(_req,admin)=>listDeliveryTestRecipients(db,config,admin.id));
   read('get','/api/admin/whatsapp-delivery-test/:id',true,(req,admin)=>readDeliveryTest(db,admin.id,req.params.id));
   app.post('/api/admin/whatsapp-delivery-test',async(req,res)=>{

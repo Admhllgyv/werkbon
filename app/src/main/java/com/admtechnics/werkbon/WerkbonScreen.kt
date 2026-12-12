@@ -270,10 +270,12 @@ private fun EntryCard(e: WorkEntry,onEdit:()->Unit) {
 @Composable
 internal fun WerkbonScreen(state: AppState, title: String, initialAction:String="",initialDay:Int=0,
     correctImported:suspend (Context,TeamCorrectionSync.Located,WorkEntry?)->Unit=TeamCorrectionSync::changeFromWerkbon,
-    historicalWork:ReportWork?=null,onHistoricalWorkOpened:()->Unit={}) {
+    historicalWork:ReportWork?=null,onHistoricalWorkOpened:()->Unit={},
+    onManualProforma:((String,Int,Int)->Unit)?=null) {
     val ctx = LocalContext.current
     val syncScope = rememberCoroutineScope()
     var activePdf by remember { mutableStateOf<File?>(null) }
+    var pdfPeriod by remember { mutableStateOf<Triple<String,Int,Int>?>(null) }
     var pdfChoice by remember { mutableStateOf<String?>(null) }
     var pdfBusy by remember { mutableStateOf(false) }
     var year by rememberSaveable { mutableStateOf(WeekNav.year) }
@@ -542,6 +544,7 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
                 val (file, signatureSummary) = withContext(Dispatchers.IO) {
                     WerkbonDocumentGeneration.create(ctx,label,selectedYear,selectedWeek)
                 }
+                pdfPeriod=Triple(label,selectedYear,selectedWeek)
                 activePdf = file
                 if(signatureSummary!=null)Toast.makeText(ctx,signatureSummary,Toast.LENGTH_LONG).show()
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
@@ -553,7 +556,13 @@ internal fun WerkbonScreen(state: AppState, title: String, initialAction:String=
     pdfChoice?.let { label ->
         LaunchedEffect(label) { generatePdf(label) }
     }
-    activePdf?.let { PdfActionDialog(it) { activePdf = null } }
+    activePdf?.let { file ->
+        val period=pdfPeriod
+        val create=if(onManualProforma!=null&&period!=null) {
+            {onManualProforma(period.first,period.second,period.third)}
+        } else null
+        PdfActionDialog(file,onCreateProforma=create) { activePdf = null;pdfPeriod=null }
+    }
 }
 
 fun showPdfOptions(ctx: Context, file: File) {

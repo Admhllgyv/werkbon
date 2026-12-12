@@ -135,6 +135,20 @@ class FinanceUiRegressionTest {
         assertEquals(1, Store.load(context).sentInvoices.size)
     }
 
+    @Test fun werkbonPdfOffersAProjectSpecificManualProformaAction() {
+        var selected by mutableStateOf(false)
+        compose.setContent {
+            WerkbonTheme(getPrimaryColor("orange")) {
+                PdfActionDialog(File(context.cacheDir,"synthetic.pdf"),onCreateProforma={selected=true}){}
+            }
+        }
+        compose.onNodeWithText("Görüntüle").assertExists()
+        compose.onNodeWithText("İndir ve kaydet").assertExists()
+        compose.onNodeWithText("Paylaş").assertExists()
+        compose.onNodeWithText("Manuel proforma oluştur").performScrollTo().performClick()
+        compose.runOnIdle{assertTrue(selected)}
+    }
+
     @Test fun cachedProformaReopensItsOriginalPdfAndOffersAllActions() {
         // Robolectric 4.13 has no PdfDocument JNI/shadow. Native Android PDF creation
         // needs a device check; this test verifies the real cached-PDF/history UI.

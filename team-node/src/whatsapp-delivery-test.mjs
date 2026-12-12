@@ -29,10 +29,30 @@ function blocked(config,person){
   return '';
 }
 
+async function managerPhoneConflicts(c,actorId){
+  const keep=await c.one("SELECT u.phone FROM users u JOIN apk_worker_links l ON l.user_id=u.id WHERE u.id=? AND u.active=1 AND u.role='admin'",[actorId]);
+  if(!keep?.phone)return [];
+  return c.query("SELECT u.id,u.name,u.username,l.source_worker FROM users u LEFT JOIN apk_worker_links l ON l.user_id=u.id WHERE u.active=1 AND u.phone=? AND u.id<>? ORDER BY u.id LIMIT 40",[keep.phone,actorId]);
+}
+
+export async function closeUnusedPhoneConflict(c,db,actorId,otherId){
+  if(!idPattern.test(otherId)||actorId===otherId)fail(422,'Hesap kimliği geçersiz.');
+  const target=(await managerPhoneConflicts(c,actorId)).find(row=>row.id===otherId);
+  if(!target||target.source_worker)fail(409,'Bu hesap bağlı veya çakışma değişti. Hesap kapatılmadı.');
+  await c.execute('UPDATE users SET active=0,whatsapp_opt_in=0 WHERE id=?',[otherId]);
+  await c.execute('DELETE FROM sessions WHERE user_id=?',[otherId]);
+  await c.execute('DELETE FROM whatsapp_sessions WHERE user_id=?',[otherId]);
+  await db.audit(c,actorId,'unused_phone_conflict_closed',otherId);
+  return {ok:true};
+}
+
 export async function listDeliveryTestRecipients(c,config,actorId){
   const people=await recipients(c,actorId);
   if(people.length>500)fail(422,'Test alıcı listesi çok büyük.');
-  return {setupIssue:deliveryTestSetupIssue(config),recipients:people.map(person=>({id:person.id,name:person.source_worker||person.name,reason:blocked(config,person)}))};
+  const conflicts=(await managerPhoneConflicts(c,actorId)).map(row=>({
+    id:row.id,name:row.source_worker||row.name,username:row.username,closable:!row.source_worker
+  }));
+  return {setupIssue:deliveryTestSetupIssue(config),conflicts,recipients:people.map(person=>({id:person.id,name:person.source_worker||person.name,reason:blocked(config,person)}))};
 }
 
 export async function prepareDeliveryTest(c,db,config,actor,requestId,recipientId){
